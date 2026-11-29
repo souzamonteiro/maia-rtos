@@ -897,9 +897,16 @@ esp_codec_dev_handle_t bsp_audio_codec_microphone_init(void)
 
 static esp_err_t bsp_i2s_read(void* audio_buffer, size_t len, size_t* bytes_read, uint32_t timeout_ms)
 {
-    esp_err_t ret = ESP_OK;
-    ret           = esp_codec_dev_read(record_dev_handle, audio_buffer, len);
-    *bytes_read   = len;
+    (void)timeout_ms;
+    if (bytes_read == NULL) return ESP_ERR_INVALID_ARG;
+    *bytes_read = 0;
+    esp_err_t ret = esp_codec_dev_read(record_dev_handle, audio_buffer, len);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Microphone I2S read failed: err=%d bytes=%u",
+                 ret, (unsigned)len);
+        return ret;
+    }
+    *bytes_read = len;
     return ret;
 }
 

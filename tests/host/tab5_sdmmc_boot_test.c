@@ -56,6 +56,7 @@
 #define CMD_RESPONSE_LONG (UINT32_C(1) << 7)
 #define CMD_DATA_EXPECTED (UINT32_C(1) << 9)
 #define CMD_WRITE (UINT32_C(1) << 10)
+#define CMD_STOP_ABORT (UINT32_C(1) << 14)
 #define INT_DONE (UINT32_C(1) << 2)
 #define INT_DATA_OVER (UINT32_C(1) << 3)
 #define INT_DCRC (UINT32_C(1) << 7)
@@ -93,12 +94,13 @@ static unsigned invalid_timer_at, freeze_timer, freeze_after_cmd0, reset_stuck, 
 static unsigned stall_command, lock_command, silent_command, clear_dropped;
 static unsigned full_mode, acmd41_count, acmd41_ready_after, cmd2_count, cmd3_count;
 static unsigned cmd7_count, cmd9_count, cmd13_count, cmd17_count, cmd24_count;
+static unsigned cmd25_count, cmd12_count;
 static unsigned bad_app_cmd, bad_rca, bad_ocr_voltage, bad_ocr_ccs;
 static unsigned bad_csd, bad_select, bad_status, bad_status_after_write;
 static unsigned cmd17_error, cmd24_response_error;
 static unsigned stall_data_over, stall_second_data_over;
 static unsigned dma_error, dma_owner_stuck;
-static unsigned cmd17_rint_reads, cmd24_rint_reads;
+static unsigned cmd17_rint_reads, cmd24_rint_reads, cmd25_rint_reads;
 static uintptr_t dropped_write;
 static uint32_t response_value, response_index, cmd0_event, cmd8_event;
 static uint32_t ticks, clock_started, cmd0_time, cmd8_time;
@@ -139,6 +141,7 @@ static void reset_mock(void) {
     updates = cmd0_count = cmd8_count = timer_updates = 0U;
     full_mode = acmd41_count = cmd2_count = cmd3_count = 0U;
     cmd7_count = cmd9_count = cmd13_count = cmd17_count = cmd24_count = 0U;
+    cmd25_count = cmd12_count = 0U;
     acmd41_ready_after = 1U;
     context_ok = 1U;
     invalid_timer_at = freeze_timer = freeze_after_cmd0 = reset_stuck = d3_low = 0U;
@@ -148,7 +151,7 @@ static void reset_mock(void) {
     cmd17_error = cmd24_response_error = 0U;
     stall_data_over = stall_second_data_over = 0U;
     dma_error = dma_owner_stuck = 0U;
-    cmd17_rint_reads = cmd24_rint_reads = 0U;
+    cmd17_rint_reads = cmd24_rint_reads = cmd25_rint_reads = 0U;
     runtime_reenter = runtime_reentry_attempted = 0U;
     runtime_reentry_device = NULL;
     runtime_reentry_result = MAIA_SD_INVALID;
@@ -241,6 +244,46 @@ uint32_t maia_tab5_sdmmc_test_read(uintptr_t address) {
             runtime_reentry_buffer, &runtime_reentry_completed);
         CHECK(reads == reads_before && writes == writes_before);
     }
+    if (address == RINTSTS && cmd25_count && cmd25_rint_reads < 3U) {
+        if (++cmd25_rint_reads == 3U && !stall_data_over) {
+            uint32_t *storage = maia_tab5_sdmmc_test_dma_storage();
+            uint32_t *descriptor = storage;
+            uint8_t *dma_data = (uint8_t *)(storage + 32U);
+            uint32_t bytes = reg(BYTCNT)->value;
+            CHECK(reg(DBADDR)->value == (uint32_t)(uintptr_t)storage);
+            CHECK(reg(IDINTEN)->value == (DMA_IDSTS_NIS | DMA_IDSTS_TX));
+            CHECK((reg(CTRL)->value & ((UINT32_C(1) << 25) | (UINT32_C(1) << 5))) ==
+                  ((UINT32_C(1) << 25) | (UINT32_C(1) << 5)));
+            CHECK((reg(BMOD)->value & 0x82U) == 0x82U);
+            CHECK(descriptor[0] == (DMA_DESC_OWN | DMA_DESC_SINGLE));
+            CHECK(bytes >= 2U * MAIA_SD_BLOCK_BYTES &&
+                  bytes <= 7U * MAIA_SD_BLOCK_BYTES);
+            CHECK(descriptor[1] == bytes);
+            CHECK(descriptor[2] == (uint32_t)(uintptr_t)(storage + 32U));
+            CHECK(descriptor[3] == 0U);
+            CHECK(reg(CMDARG)->value == expected_lba);
+            for (uint32_t offset = 0U; offset < bytes;
+                 offset += MAIA_SD_BLOCK_BYTES) {
+                if (memcmp(dma_data + offset, expected_write_block,
+                           sizeof expected_write_block) != 0) {
+                    fprintf(stderr, "multi-write mismatch offset=%u got=%u expected=%u\n",
+                            offset, dma_data[offset], expected_write_block[0]);
+                    CHECK(0);
+                }
+            }
+            memcpy(written_sector, dma_data, sizeof written_sector);
+            reg(TCBCNT)->value = bytes;
+            reg(TBBCNT)->value = bytes;
+            if (!dma_owner_stuck) descriptor[0] &= ~DMA_DESC_OWN;
+            reg(IDSTS)->value |= dma_error ? DMA_IDSTS_FBE :
+                                 (DMA_IDSTS_TX | DMA_IDSTS_NIS);
+            reg(STATUS)->value =
+                (reg(STATUS)->value & ~((UINT32_C(0x1FFF) << 17U) |
+                                        STATUS_FIFO_EMPTY)) |
+                STATUS_FIFO_EMPTY;
+            reg(RINTSTS)->value |= INT_DATA_OVER;
+        }
+    }
     if (address == RINTSTS && cmd24_count && cmd24_rint_reads < 3U) {
         if (++cmd24_rint_reads == 3U && !stall_data_over &&
             !(stall_second_data_over && cmd24_count == 2U) &&
@@ -325,7 +368,7 @@ static void check_pins_and_clock(void) {
         CHECK((reg(MAIA_ESP32P4_IO_MUX_GPIO_REG(pins[i]))->value & 0x7E80U) == 0x0E00U);
     CHECK((reg(CD_INPUT)->value & 0xFFU) == 0xBEU);
     CHECK((reg(INT_INPUT)->value & 0xFFU) == 0xBFU);
-    CHECK((reg(CLKDIV)->value & 0xFFU) == 20U);
+    CHECK((reg(CLKDIV)->value & 0xFFU) == (updates > 3U ? 1U : 20U));
     CHECK((reg(CLKSRC)->value & 3U) == 0U);
     CHECK((reg(CLKENA)->value & 0x10001U) == 1U);
     CHECK((reg(CTYPE)->value & 0x10001U) == 0U);
@@ -500,6 +543,27 @@ void maia_tab5_sdmmc_test_write(uintptr_t address, uint32_t value) {
                 reg(STATUS)->value = (reg(STATUS)->value & ~(0x3FU << 11U)) |
                                      (24U << 11U) | STATUS_FIFO_EMPTY;
                 response = cmd24_response_error ? R1_ERROR : R1_READY_TRAN;
+                break;
+            case 25U:
+                CHECK(value == (CMD_START | CMD_HOLD | CMD_WAIT | CMD_CRC |
+                               CMD_RESPONSE | CMD_DATA_EXPECTED | CMD_WRITE | 25U));
+                CHECK(reg(CMDARG)->value == expected_lba);
+                CHECK(reg(CARDTHRCTL)->value == 0U);
+                CHECK(reg(BLKSIZ)->value == sizeof sector0);
+                CHECK(reg(BYTCNT)->value >= 2U * sizeof sector0 &&
+                      reg(BYTCNT)->value <= 7U * sizeof sector0);
+                ++cmd25_count;
+                cmd25_rint_reads = 0U;
+                reg(STATUS)->value = (reg(STATUS)->value & ~(0x3FU << 11U)) |
+                                     (25U << 11U) | STATUS_FIFO_EMPTY;
+                response = R1_READY_TRAN;
+                break;
+            case 12U:
+                CHECK(value == (CMD_START | CMD_HOLD | CMD_WAIT | CMD_CRC |
+                               CMD_RESPONSE | CMD_STOP_ABORT | 12U));
+                CHECK(reg(CMDARG)->value == 0U);
+                ++cmd12_count;
+                response = R1_READY_TRAN;
                 break;
             default:
                 CHECK(0 && "unexpected SD command");
@@ -834,6 +898,7 @@ int main(void) {
     CHECK(maia_tab5_sdmmc_service_init(
               maia_tab5_sdmmc_test_dma_storage(),
               MAIA_TAB5_SDMMC_DMA_STORAGE_BYTES, &report) == MAIA_SDMMC_BOOT_OK);
+    CHECK(updates == 4U && (reg(CLKDIV)->value & 0xFFU) == 1U);
     maia_sd_block_device_t *device = maia_tab5_sdmmc_service_device();
     CHECK(device != NULL && device->geometry.block_count == UINT64_C(124735488));
 
@@ -855,9 +920,11 @@ int main(void) {
     expected_lba = 60U;
     for (unsigned i = 0U; i < sizeof expected_write_block; ++i)
         expected_write_block[i] = (uint8_t)(i * 13U + 7U);
-    uint8_t write_buffer[2U * MAIA_SD_BLOCK_BYTES];
+    uint8_t write_buffer[3U * MAIA_SD_BLOCK_BYTES];
     memcpy(write_buffer, expected_write_block, sizeof expected_write_block);
     memcpy(write_buffer + MAIA_SD_BLOCK_BYTES, expected_write_block,
+           sizeof expected_write_block);
+    memcpy(write_buffer + 2U * MAIA_SD_BLOCK_BYTES, expected_write_block,
            sizeof expected_write_block);
     CHECK(maia_tab5_sdmmc_service_init(
               maia_tab5_sdmmc_test_dma_storage(),
@@ -866,7 +933,23 @@ int main(void) {
     completed_blocks = 0U;
     CHECK(maia_sd_block_device_write(device, expected_lba, 2U, write_buffer,
                                     &completed_blocks) == MAIA_SD_OK);
-    CHECK(completed_blocks == 2U && cmd24_count == 2U && cmd13_count == 5U);
+    CHECK(completed_blocks == 2U && cmd24_count == 2U && cmd13_count == 4U);
+    CHECK(memcmp(written_sector, expected_write_block, sizeof written_sector) == 0);
+    reset_mock();
+
+    full_mode = 1U;
+    expected_lba = 80U;
+    for (unsigned i = 0U; i < sizeof expected_write_block; ++i)
+        expected_write_block[i] = (uint8_t)(i * 13U + 7U);
+    CHECK(maia_tab5_sdmmc_service_init(
+              maia_tab5_sdmmc_test_dma_storage(),
+              MAIA_TAB5_SDMMC_DMA_STORAGE_BYTES, &report) == MAIA_SDMMC_BOOT_OK);
+    device = maia_tab5_sdmmc_service_device();
+    completed_blocks = 0U;
+    CHECK(maia_sd_block_device_write(device, expected_lba, 3U, write_buffer,
+                                    &completed_blocks) == MAIA_SD_OK);
+    CHECK(completed_blocks == 3U && cmd25_count == 1U && cmd12_count == 1U &&
+          cmd24_count == 0U && cmd13_count == 3U);
     CHECK(memcmp(written_sector, expected_write_block, sizeof written_sector) == 0);
     reset_mock();
 

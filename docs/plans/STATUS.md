@@ -1,9 +1,31 @@
 # Project status
 
-Date: 2026-11-26
+Date: 2026-11-28
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Gravador WAV nativo — 2026-11-28
+
+A fila de captura foi ampliada de 56 para 128 blocos sem aumentar a SRAM alta
+estática: 72 blocos extras (69.120 bytes) são reservados no heap somente
+durante a gravação. Se não houver memória contígua suficiente, `rec` falha
+explicitamente com `MAIA_TAB5_AUDIO_RECORD_MEMORY_ERROR`, antes de iniciar as
+tarefas. A captura final protegida no Tab5 gravou 768.000 bytes em 4 s, com
+pico de fila 7/128 e maior escrita síncrona de 38.943 µs; sem fatal e com
+restauração do app original verificada. O teste não repetiu o stall de 290 ms
+nem usou som conhecido, portanto qualidade acústica e tolerância máxima
+continuam abertas. Evidências: [registro de áudio](../hardware/EVIDENCE.md#native-wav-queue-headroom--2026-11-28).
+
+O gravador legado revelou dois lados do mesmo estado duplex: RX retornava
+`ESP_ERR_TIMEOUT` após 1 s, enquanto TX retornava `ESP_ERR_INVALID_STATE`.
+Um desligamento adiado do TX sobrevivia à reabertura e podia parar o clock
+mestre quando RX era fechado. O adaptador agora cancela esse estado pendente
+ao habilitar novamente o canal e registra os retornos I2S originais. A
+captura protegida de referência gravou 384.000 bytes em 2 s sem warmup; a
+imagem original foi restaurada e os setores alterados comparados byte a byte.
+A qualidade com tom conhecido ainda está aberta, assim como a validação
+acústica do gravador MaiaRTOS nativo.
 
 ## Desenho direto no framebuffer exibido — 2026-11-26
 

@@ -70,6 +70,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: report MNM loader and directory-list timings" OFF)
   option(MAIA_DIAGNOSTIC_AUDIO_PROBE
     "DIAGNOSTIC ONLY: play one bounded Tab5 speaker tone after native audio init" OFF)
+  option(MAIA_DIAGNOSTIC_AUDIO_CAPTURE
+    "DIAGNOSTIC ONLY: capture Tab5 microphone slot statistics after native audio init" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -87,6 +89,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   endif()
   if(MAIA_DIAGNOSTIC_AUDIO_PROBE AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_AUDIO_PROBE requires the flash-XIP product")
+  endif()
+  if(MAIA_DIAGNOSTIC_AUDIO_CAPTURE AND
+     (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR NOT MAIA_PRODUCT_HIGH_SRAM))
+    message(FATAL_ERROR "MAIA_DIAGNOSTIC_AUDIO_CAPTURE requires the flash-XIP product with high SRAM")
   endif()
   add_executable(maia_m0.elf
     arch/riscv/start.S
@@ -183,6 +189,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_NATIVE_LCD_DISPLAY=1)
     if(MAIA_DIAGNOSTIC_AUDIO_PROBE)
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_AUDIO_PROBE=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_AUDIO_CAPTURE)
+      target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_AUDIO_CAPTURE=1)
     endif()
     target_include_directories(maia_m0.elf PRIVATE
       platforms/tab5/components/sensor_bmi270/include)
@@ -1698,7 +1707,8 @@ else()
     add_test(NAME tab5_i2s_tx_test COMMAND tab5_i2s_tx_test)
     add_executable(tab5_audio_test tests/host/tab5_audio_test.c boards/m5stack/tab5/audio.c)
     target_include_directories(tab5_audio_test PRIVATE include)
-    target_compile_definitions(tab5_audio_test PRIVATE MAIA_TAB5_AUDIO_TEST=1)
+    target_compile_definitions(tab5_audio_test PRIVATE
+      MAIA_TAB5_AUDIO_TEST=1 MAIA_PRODUCT_FATFS=1)
     target_compile_options(tab5_audio_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME tab5_audio_test COMMAND tab5_audio_test)
     add_executable(ldo3_acquire_test tests/host/ldo3_acquire_test.c

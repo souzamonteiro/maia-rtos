@@ -18,6 +18,7 @@
 #endif
 #include "esp_codec_dev_os.h"
 #include "esp_log.h"
+#include "esp_err.h"
 
 #define TAG "I2S_IF"
 
@@ -358,6 +359,14 @@ static int _i2s_data_enable(const audio_codec_data_if_t *h, esp_codec_dev_type_t
     if (i2s_data->is_open == false) {
         return ESP_CODEC_DEV_WRONG_STATE;
     }
+    if (enable) {
+        if (dev_type & ESP_CODEC_DEV_TYPE_OUT) {
+            i2s_data->out_disable_pending = false;
+        }
+        if (dev_type & ESP_CODEC_DEV_TYPE_IN) {
+            i2s_data->in_disable_pending = false;
+        }
+    }
     int ret = ESP_CODEC_DEV_OK;
     if (dev_type == ESP_CODEC_DEV_TYPE_IN_OUT) {
         ret = _i2s_drv_enable(i2s_data, true, enable);
@@ -499,6 +508,10 @@ static int _i2s_data_read(const audio_codec_data_if_t *h, uint8_t *data, int siz
 #else
     int ret = i2s_read(i2s_data->port, data, size, &bytes_read, portMAX_DELAY);
 #endif
+    if (ret != 0 || bytes_read == 0) {
+        ESP_LOGE(TAG, "I2S read failed: ret=%d (%s), requested=%d, bytes_read=%u",
+                 ret, esp_err_to_name(ret), size, (unsigned)bytes_read);
+    }
     return ret == 0 ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
 
@@ -525,6 +538,10 @@ static int _i2s_data_write(const audio_codec_data_if_t *h, uint8_t *data, int si
 #else
     int ret = i2s_write(i2s_data->port, data, size, &bytes_written, portMAX_DELAY);
 #endif
+    if (ret != 0 || bytes_written == 0) {
+        ESP_LOGE(TAG, "I2S write failed: ret=%d (%s), requested=%d, bytes_written=%u",
+                 ret, esp_err_to_name(ret), size, (unsigned)bytes_written);
+    }
     return ret == 0 ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
 

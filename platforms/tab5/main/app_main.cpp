@@ -1539,8 +1539,25 @@ extern "C" int32_t host_record_wav(const char *path, uint32_t duration_sec) {
         if (frames_to_read > frames_per_chunk) frames_to_read = frames_per_chunk;
 
         size_t bytes_read = 0;
-        esp_err_t err = codec->i2s_read((char *)mic_raw, frames_to_read * 4 * sizeof(int16_t), &bytes_read, portMAX_DELAY);
-        if (err != ESP_OK || bytes_read == 0) break;
+        size_t requested_bytes = frames_to_read * 4U * sizeof(int16_t);
+        esp_err_t err = codec->i2s_read((char *)mic_raw, requested_bytes,
+                                        &bytes_read, portMAX_DELAY);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "WAV microphone read failed after %u frames: err=%d",
+                     (unsigned)frames_recorded, err);
+            break;
+        }
+        if (bytes_read == 0U) {
+            ESP_LOGE(TAG, "WAV microphone read returned zero bytes after %u frames",
+                     (unsigned)frames_recorded);
+            break;
+        }
+        if (bytes_read > requested_bytes ||
+            bytes_read % (4U * sizeof(int16_t)) != 0U) {
+            ESP_LOGE(TAG, "WAV microphone read returned invalid byte count: %u",
+                     (unsigned)bytes_read);
+            break;
+        }
 
         size_t actual_frames = bytes_read / (4 * sizeof(int16_t));
         for (size_t i = 0; i < actual_frames; ++i) {

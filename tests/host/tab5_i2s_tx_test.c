@@ -16,6 +16,9 @@
 #define DMA_LINK_ADDR MAIA_ESP32P4_AHB_DMA_OUT_LINK_ADDR_CH0_REG
 #define DMA_OWNER (UINT32_C(1) << 31U)
 #define DMA_PARK MAIA_ESP32P4_AHB_DMA_OUTLINK_PARK_CH0
+#define RX_CONF MAIA_ESP32P4_I2S1_RX_CONF_REG
+#define RX_LINK MAIA_ESP32P4_AHB_DMA_IN_LINK_CH0_REG
+#define RX_FAULT_REG MAIA_ESP32P4_AHB_DMA_IN_INT_RAW_CH0_REG
 
 typedef struct {
     uintptr_t address;
@@ -25,6 +28,7 @@ typedef struct {
 static reg_t regs[128];
 static unsigned reg_count;
 static unsigned i2s_reset_assertions;
+static unsigned rx_stop_stuck;
 
 static reg_t *find_reg(uintptr_t address, int create) {
     for (unsigned i = 0U; i < reg_count; ++i) {
@@ -50,6 +54,14 @@ void maia_tab5_i2s_test_write(uintptr_t address, uint32_t value) {
     if (address == I2S_TX_CONF && (value & MAIA_ESP32P4_I2S1_TX_UPDATE)) {
         value &= ~MAIA_ESP32P4_I2S1_TX_UPDATE;
     }
+    if (address == RX_CONF) value &= ~MAIA_ESP32P4_I2S1_RX_UPDATE;
+    if (address == RX_LINK) {
+        value = (value & MAIA_ESP32P4_AHB_DMA_INLINK_STOP_CH0) && !rx_stop_stuck ?
+            MAIA_ESP32P4_AHB_DMA_INLINK_PARK_CH0 : 0U;
+    }
+    if (address == MAIA_ESP32P4_AHB_DMA_IN_INT_CLR_CH0_REG) {
+        find_reg(RX_FAULT_REG, 1)->value &= ~value;
+    }
     if (address == DMA_LINK) {
         if (value & MAIA_ESP32P4_AHB_DMA_OUTLINK_START_CH0) value = 0U;
         if (value & MAIA_ESP32P4_AHB_DMA_OUTLINK_RESTART_CH0) value = 0U;
@@ -62,6 +74,67 @@ uintptr_t maia_arch_irq_save(void) { return 0U; }
 void maia_arch_irq_restore(uintptr_t state) { (void)state; }
 void maia_tab5_i2s_test_reset(void);
 uint32_t *maia_tab5_i2s_test_descriptor(unsigned index);
+uint32_t *maia_tab5_i2s_test_rx_descriptor(unsigned index);
+int16_t *maia_tab5_i2s_test_rx_samples(unsigned index);
+
+static void test_rx_and_return_to_tx(void) {
+    const unsigned block = MAIA_TAB5_I2S_RX_BLOCK_FRAMES;
+    int16_t samples[MAIA_TAB5_I2S_RX_BLOCK_FRAMES * MAIA_TAB5_I2S_RX_CHANNELS] = {0};
+    int16_t *tx;
+    unsigned index;
+    const uint32_t bytes = sizeof samples;
+    const uint32_t tx_clock = maia_tab5_i2s_test_read(MAIA_ESP32P4_HP_CLKRST_I2S1_CLK_CTRL15_REG);
+    CHECK(maia_tab5_i2s_rx_read(samples, block) == MAIA_TAB5_I2S_NOT_INITIALIZED);
+    CHECK(maia_tab5_i2s_tx_acquire(&index, &tx) == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_rx_start() == MAIA_TAB5_I2S_BUSY);
+    CHECK(maia_tab5_i2s_tx_stop() == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_rx_start() == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_rx_start() == MAIA_TAB5_I2S_BUSY);
+    CHECK(maia_tab5_i2s_tx_acquire(&index, &tx) == MAIA_TAB5_I2S_BUSY);
+    CHECK(maia_tab5_i2s_tx_stop() == MAIA_TAB5_I2S_BUSY);
+    CHECK(maia_tab5_i2s_test_read(RX_CONF) & MAIA_ESP32P4_I2S1_RX_START);
+    CHECK(maia_tab5_i2s_test_read(MAIA_ESP32P4_I2S1_RX_TDM_CTRL_REG) == 0x3000FU);
+    CHECK(maia_tab5_i2s_test_read(MAIA_ESP32P4_I2S1_RX_EOF_NUM_REG) == bytes);
+    CHECK((maia_tab5_i2s_test_read(MAIA_ESP32P4_HP_CLKRST_I2S1_CLK_CTRL15_REG) & 0x70000000U) ==
+          (tx_clock & 0x70000000U));
+    CHECK(maia_tab5_i2s_test_read(MAIA_ESP32P4_GPIO_FUNC_OUT_SEL_REG(29U)) ==
+          (MAIA_ESP32P4_I2S1_I_WS_PAD_OUT_IDX | MAIA_ESP32P4_GPIO_FUNC_OEN_SEL));
+
+    uint32_t *first = maia_tab5_i2s_test_rx_descriptor(0U);
+    uint32_t *second = maia_tab5_i2s_test_rx_descriptor(1U);
+    second[0] = bytes | (bytes << 12U);
+    CHECK(maia_tab5_i2s_rx_read(samples, block - 1U) == MAIA_TAB5_I2S_INVALID);
+    CHECK(maia_tab5_i2s_rx_read(samples, block) == MAIA_TAB5_I2S_BUSY);
+    first[0] = bytes | (bytes << 12U);
+    int16_t *src = maia_tab5_i2s_test_rx_samples(0U);
+    src[0] = -234;
+    src[3] = 1234;
+    src[sizeof samples / sizeof samples[0] - 1U] = -77;
+    CHECK(maia_tab5_i2s_rx_read(samples, block) == MAIA_TAB5_I2S_OK);
+    CHECK(samples[0] == -234 && samples[3] == 1234);
+    CHECK(samples[sizeof samples / sizeof samples[0] - 1U] == -77);
+    CHECK((first[0] & DMA_OWNER) != 0U);
+    CHECK(maia_tab5_i2s_rx_read(samples, block) == MAIA_TAB5_I2S_OK);
+    maia_tab5_i2s_test_rx_descriptor(2U)[0] = bytes | ((bytes - 8U) << 12U);
+    CHECK(maia_tab5_i2s_rx_read(samples, block) == MAIA_TAB5_I2S_DMA_ERROR);
+
+    rx_stop_stuck = 1U;
+    CHECK(maia_tab5_i2s_rx_stop() == MAIA_TAB5_I2S_TIMEOUT);
+    CHECK(maia_tab5_i2s_tx_acquire(&index, &tx) == MAIA_TAB5_I2S_BUSY);
+    rx_stop_stuck = 0U;
+    CHECK(maia_tab5_i2s_rx_stop() == MAIA_TAB5_I2S_OK);
+    CHECK(!(maia_tab5_i2s_test_read(RX_CONF) & MAIA_ESP32P4_I2S1_RX_START));
+    CHECK(maia_tab5_i2s_test_read(MAIA_ESP32P4_GPIO_FUNC_OUT_SEL_REG(29U)) ==
+          (MAIA_ESP32P4_I2S1_O_WS_PAD_OUT_IDX | MAIA_ESP32P4_GPIO_FUNC_OEN_SEL));
+    CHECK(!(maia_tab5_i2s_test_descriptor(0U)[0] & DMA_OWNER));
+    CHECK(maia_tab5_i2s_tx_acquire(&index, &tx) == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_tx_submit(index, 100U) == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_tx_stop() == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_rx_start() == MAIA_TAB5_I2S_OK);
+    find_reg(RX_FAULT_REG, 1)->value = MAIA_ESP32P4_AHB_DMA_IN_FAULT_CH0;
+    CHECK(maia_tab5_i2s_rx_read(samples, block) == MAIA_TAB5_I2S_DMA_ERROR);
+    CHECK(maia_tab5_i2s_rx_stop() == MAIA_TAB5_I2S_OK);
+}
 
 int main(void) {
     maia_tab5_i2s_test_reset();
@@ -165,6 +238,8 @@ int main(void) {
     CHECK(maia_tab5_i2s_tx_acquire(&first_index, &first_samples) == MAIA_TAB5_I2S_OK);
     CHECK(maia_tab5_i2s_tx_stop() == MAIA_TAB5_I2S_OK);
     CHECK(maia_tab5_i2s_tx_acquire(&first_index, &first_samples) == MAIA_TAB5_I2S_OK);
+    CHECK(maia_tab5_i2s_tx_stop() == MAIA_TAB5_I2S_OK);
+    test_rx_and_return_to_tx();
     puts("tab5_i2s_tx_test: PASS");
     return 0;
 }

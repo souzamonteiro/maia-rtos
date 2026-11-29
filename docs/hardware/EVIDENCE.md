@@ -1,5 +1,170 @@
 # Hardware evidence register
 
+## Native Tab5 WAV recording to SD — 2026-11-27
+
+The product records stereo PCM WAV (16-bit, 48 kHz) from I2S1 RX/TDM slots 0
+and 2. Capture and VFS writing run in separate core-0 tasks. The current
+128-block queue holds 640 ms nominally: 56 blocks remain in high internal SRAM
+and 72 spill blocks are allocated from the MaiaRTOS heap only while recording.
+Each write batch is copied to a separate buffer before the synchronous VFS
+call. The native SDMMC service switches from its 400 kHz identification clock
+to transfer divider 1 and supports multi-block writes with CMD25/CMD12,
+avoiding the earlier per-sector CMD24 bottleneck.
+
+On `/dev/cu.usbmodem1301`, `rec /sd/MAIA-WAV-PROBE.wav 2` completed with
+`Recording complete: 384000 bytes`. The guarded probe had no fatal marker and
+restored the factory application successfully; its report recorded
+`probe_pass=true` and `restore_verified=true`. The host tests
+`tab5_audio_test` and `tab5_sdmmc_boot_test` passed, and the P4 product image
+passed link, packaging, and image-structure validation.
+
+The guarded probe report and UART capture are retained at
+`/Users/roberto/.copilot/session-state/79e3a5d6-7653-4cda-9830-edbdcc7ecc6a/files/tab5-wav-recording-probe-20261127-09/`.
+Tested image SHA-256:
+`b54ff0a487cd6aa5aad101541dcec422811e762d9394d768d0f19a1109df0c0b`.
+Restored factory app SHA-256:
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+The restored reference firmware read all 384,044 bytes back from the SD
+over USB serial. The RIFF header, end of file and PCM length agreed:
+96,000 stereo frames at 48 kHz, 16 bits, or 2.00 s at the declared rate.
+Both channels had signal and no full-scale samples; RMS levels were
+−50.22 dBFS (left) and −48.60 dBFS (right). WAV SHA-256:
+`26eab056682e1eeb4787ea2aa3c103f8c3424c1cae61c738d1b90b8e44d04d55`.
+Only the readback measurements were retained, in
+`tab5-wav-readback-20261127.json` in the session artifacts.
+
+The reference firmware played the file twice through the Tab5 speaker.
+The owner heard a low, shrill sound that was not recognizable. The file
+readback passed, but acoustic acceptance is still open; a capture with a
+known sound is needed to establish where the quality degrades. This test
+did not exercise native WAV playback.
+
+## Controlled 440 Hz recording comparison — 2026-11-27
+
+A 48 kHz stereo PCM source with a 440 Hz, one-second tone and leading/trailing
+silence was played from the host during recording. The owner confirmed the
+source tone was audible and played well.
+
+The installed reference firmware's `rec /sd/MAIA-REF-440-1610.wav 4` returned
+`Recorded 0 bytes` and `rec: failed to record audio`; it did not provide a
+valid comparison WAV. Log:
+`tab5-wav-comparison-reference-20261127-1610.log` in the session artifacts.
+
+The native image completed a four-second recording (`768000` PCM bytes). The
+restored reference firmware reported the file as `768044` bytes and its RIFF
+header declared the expected PCM length. Short readback windows showed only a
+weak peak near 433 Hz (10 Hz analysis resolution) at about `-69.6 dBFS` in the
+tone interval, with interval RMS at `-59.6 dBFS` versus `-66.8 dBFS` in the
+preceding quiet interval. Despite the audible source, the captured tone was
+weak relative to the noise floor, so this is not enough to conclude that the
+microphone captured it clearly. The readback measurements are in
+`tab5-wav-comparison-native-20261127-1610/readback.json` in the session artifacts.
+
+A repeat with a stronger source exposed native recorder overrun: the queue
+reached 56 blocks, a synchronous SD write took `290128 us` (longer than the
+queue's nominal 280 ms), and capture stopped at `72960` PCM bytes with error
+`-7`. No fatal occurred; the guarded runner restored the original firmware
+and verified its SHA-256. Probe report and log:
+`tab5-wav-comparison-native-strong-20261127/` in the session artifacts
+(`probe_pass=false`, `restore_verified=true`). Thus neither a reference
+recording comparison nor a reliable strong-tone native capture was obtained.
+
+## Native WAV queue headroom — 2026-11-28
+
+The ring was extended to 128 blocks (640 ms nominal) without growing the
+product's fixed high-SRAM section. The 72-block spill allocation is 69,120
+bytes and is acquired before starting capture; failure is returned explicitly
+as `MAIA_TAB5_AUDIO_RECORD_MEMORY_ERROR`. Success and failure paths now report
+the queue high-water mark and maximum synchronous write duration.
+
+On `/dev/cu.usbmodem1301`, a guarded native probe recorded 4 s to
+`/sd/MAIA-WAV-RING-METRICS-20261128.wav` and completed with 768,000 PCM bytes.
+The observed queue high-water mark was 7/128 blocks and the longest write was
+38,943 us. There was no fatal marker; `probe_pass=true`,
+`restore_verified=true`, and the restored factory app SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`. The
+probe sent cleanup commands for both temporary WAVs and returned to the shell
+prompt. Log and report:
+`tab5-wav-ring-metrics-20261128/` in the session artifacts.
+Tested image SHA-256:
+`1ac93627d804b90f5ed825e0b08c66a43a78dd2eae8820a20b9e65d9961ff66e`.
+
+This run did not reproduce the earlier 290 ms SD stall and had no known sound
+playing. It validates recording completion and cleanup on this run, not the
+queue's full 640 ms tolerance or acoustic quality. The reference recorder's
+source now logs its read error and reports zero bytes on failure, but the
+legacy ESP-IDF project had not yet been rebuilt or flashed at that point.
+
+### Instrumented reference recorder — 2026-11-28
+
+The ESP-IDF 5.4.2 reference build ran `rec` for a requested 2 s. The ES7210
+reported unmute and successful codec open at 17,357 ms. At 18,357 ms the
+first 4,096-byte microphone read failed after about 1 s; the codec adapter
+reported `-1` and 0 frames.
+All 2,101,248 bytes of affected flash sectors matched the pre-test backup on
+readback, and the original desktop booted. Serial evidence:
+`tab5-reference-rec-20261128-2156/retry-diagnostic.log` in the session artifacts.
+The follow-up raw-I2S trace recorded both TX `ESP_ERR_INVALID_STATE` and RX
+`ESP_ERR_TIMEOUT` with zero bytes:
+`tab5-reference-rec-20261128-2214/diagnostic.log`.
+
+### Reference duplex I2S pending-disable fix — 2026-11-28
+
+A diagnostic TX write during recording also failed immediately with
+`ESP_ERR_INVALID_STATE` and 0 bytes. In the shared full-duplex I2S data
+interface, closing TX while RX was active defers the TX stop in
+`out_disable_pending`; re-enabling TX did not cancel that pending stop. A
+later RX close could therefore stop the TX master that supplies shared BCLK
+and WS, leaving the following RX capture without DMA data. Clearing the
+corresponding pending-disable flag when a channel is enabled fixed the state
+transition. The diagnostic logs also retain the raw I2S return codes instead
+of exposing only the codec layer's generic `-1`.
+
+The final reference image, with the temporary TX warmup removed, recorded
+exactly 384,000 PCM bytes for a 2 s `rec`; no I2S read or write failure was
+logged. All 2,101,248 affected flash bytes were restored and compared
+byte-for-byte, and the original desktop booted. Build image SHA-256:
+`4a9955ecb4e0bd95992a362259c7e605e8efacc032a63e3dad7e47dc76801db3`.
+Raw error and final-capture logs:
+`tab5-reference-rec-20261128-2214/diagnostic.log` and
+`tab5-reference-rec-20261128-2230/diagnostic.log`; restore and boot evidence:
+`tab5-reference-rec-20261128-2230/restore.log` and `restore-boot.log` in the
+session artifacts. This verifies reference capture recovery, not acoustic
+quality; the run used no known sound.
+
+## Native Tab5 ES7210 capture and playback handoff — 2026-11-27
+
+The native driver configures the ES7210 at I2C address `0x40` and receives
+four interleaved signed 16-bit TDM slots at a nominal 48 kHz via GPIO28.
+RX temporarily drives BCLK/WS/MCLK; stopping capture parks the AHB-DMA
+input, restores TX clock routing, and puts the ES7210 in standby. The RX
+ring has eight 240-frame blocks (40 ms nominal) in high internal SRAM;
+AHB-DMA ownership checks remain enabled. Capture and playback are exclusive.
+
+An early diagnostic at boot measured a 99.3 ms gap between service calls and
+reported an RX descriptor fault. The optional diagnostic waits 250 ms before
+starting capture to avoid early console contention. A 40 ms ring alone does
+not cover that pause; a recorder will need to drain RX independently of file
+writes and report overruns.
+
+With `MAIA_DIAGNOSTIC_AUDIO_CAPTURE=ON` and `MAIA_DIAGNOSTIC_AUDIO_PROBE=ON`,
+two guarded USB boots each captured 24,000 frames in about 493 ms (largest
+service gap 6.01 ms), logged variable samples in all four slots, and completed
+the 1 kHz playback probe after capture stopped. Peak-to-peak values by TDM
+slot were `339, 17, 341, 143` and `627, 114, 674, 192`. No samples were
+printed or saved. The test validates short capture and the handoff back to
+playback, not acoustic quality, exact sample clock frequency, or WAV files.
+
+The report (`tab5-es7210-final-20261127/report.json` in the session artifacts)
+records `probe_pass=true`, no fatal marker in either boot, and
+`restore_verified=true`. Tested image SHA-256:
+`310016e73e831dc7ecc83f3131ada8d47ad11d628295cdb8265f0ca6a4c40d53`.
+Restored factory app SHA-256:
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The three focused host tests passed. The normal P4 image passed packaging
+and structure validation, with no capture probe or RX ring linked.
+
 ## Native Tab5 I2S playback and ES8388 startup — 2026-11-26
 
 The native I2S1 TX clock now uses the ESP32-P4 XTAL source (40 MHz), with a

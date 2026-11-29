@@ -224,13 +224,22 @@ boot frio e recuperação segura de falhas continuam pendentes.
 
 - [x] I2S com DMA
   - [x] Driver nativo I2S1 TX estéreo 48 kHz/16-bit com AHB-DMA; testes host e imagem P4 passaram. Tom de prova completado em dois boots no Tab5 (26/11).
-- [ ] Codecs ES8388 e ES7210
-  - [x] ES8388 configurado e inicializado no Tab5; ES7210/captura ainda pendentes.
+  - [x] Captura I2S1 RX em TDM de quatro canais, 16 bits, 48 kHz nominal, com AHB-DMA. Dois boots receberam 24.000 frames cada e voltaram à reprodução sem erro (27/11). Captura e reprodução não são simultâneas.
+- [x] Codecs ES8388 e ES7210
+  - [x] ES8388 validado com saída acústica; ES7210 validado com amostras variáveis nos quatro slots. A qualidade da gravação ainda não passou na audição.
 - [x] Amplificador NS4150B
   - [x] Controle de enable via PI4IOE1 e saída acústica confirmados no Tab5.
 - [ ] Beep e som de boot 👀
   - [x] Tom de prova de 1 kHz enviado pelo I2S, concluído em dois boots e ouvido pelo usuário; beep/som de boot do produto ainda não implementado.
 - [ ] Reprodução e gravação de WAV 👀
+  - [x] Gravação WAV estéreo PCM 16-bit/48 kHz com captura DMA e escritor VFS em tarefas separadas; `rec /sd/MAIA-WAV-PROBE.wav 2` concluiu no Tab5 com 384.000 bytes, sem fatal e com restauração da aplicação original verificada (27/11).
+  - [x] Leitura integral do SD pelo firmware de referência: 384.044 bytes, cabeçalho RIFF válido e 96.000 frames estéreo (27/11).
+  - [x] Aumentar a tolerância do gravador: fila de 128 blocos (640 ms nominais), com 72 blocos adicionais alocados temporariamente no heap; falha de reserva reportada explicitamente. Testes host e build P4 passaram.
+  - [x] Repetir gravação protegida após a correção: 4 s/768.000 bytes, pico da fila 7/128, maior escrita SD 38.943 µs, sem fatal e com firmware original restaurado/verificado (28/11). A execução não reproduziu a pausa de 290 ms.
+  - [x] Compilar e executar a imagem de referência instrumentada (ESP-IDF 5.4.2, 28/11). A primeira leitura retornou `ESP_ERR_TIMEOUT` após 1 s, antes de qualquer frame; o TX também estava desabilitado (`ESP_ERR_INVALID_STATE`).
+  - [x] Corrigir estado pendente do TX duplex: reabilitar um canal agora cancela seu desligamento adiado. Confirmado na placa sem warmup adicional: `rec` de 2 s gravou 384.000 bytes, sem erro de I2S; imagem original restaurada e flash conferida byte a byte.
+  - [ ] Validar a qualidade da gravação com um som conhecido. A captura de referência voltou a produzir PCM, mas ainda não foi comparada com tom conhecido. No MaiaRTOS, a medição anterior ficou próxima do ruído de fundo e uma gravação forte transbordou a fila original de 56 blocos após escrita SD de 290 ms (27/11).
+  - [ ] Implementar e validar a reprodução WAV no firmware nativo.
 - [ ] MP3 (libhelix) 👀
 
 ## F6 — Pendrive USB

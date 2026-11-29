@@ -63,6 +63,7 @@
 #define CMD_RESPONSE_LONG (UINT32_C(1) << 7)
 #define CMD_DATA_EXPECTED (UINT32_C(1) << 9)
 #define CMD_WRITE (UINT32_C(1) << 10)
+#define CMD_STOP_ABORT (UINT32_C(1) << 14)
 #define INT_END_BIT (UINT32_C(1) << 15)
 #define INT_START_BIT (UINT32_C(1) << 13)
 #define INT_HARDWARE_LOCK (UINT32_C(1) << 12)
@@ -110,7 +111,9 @@
 #define DMA_DESCRIPTOR_STORAGE_WORDS 32U
 #define DMA_DATA_OFFSET (DMA_DESCRIPTOR_STORAGE_WORDS * sizeof(uint32_t))
 #define DMA_DATA_BYTES 512U
-#define DMA_STORAGE_BYTES (DMA_DATA_OFFSET + DMA_DATA_BYTES)
+#define DMA_MAX_WRITE_BLOCKS 7U
+#define DMA_WRITE_BYTES (DMA_DATA_BYTES * DMA_MAX_WRITE_BLOCKS)
+#define DMA_STORAGE_BYTES (DMA_DATA_OFFSET + DMA_WRITE_BYTES)
 #define DMA_INTERNAL_SRAM_START UINT32_C(0x4FF00000)
 #define DMA_INTERNAL_SRAM_END UINT32_C(0x4FF28000)
 #define STATUS_DATA_BUSY (UINT32_C(1) << 9)
@@ -126,6 +129,7 @@
 #define R6_ERROR_MASK UINT32_C(0x0000E000)
 #define SDMMC_ACMD41_RETRIES 100U
 #define CPU_CYCLES_PER_US 400U
+#define SDMMC_TRANSFER_CLKDIV 1U
 
 enum { UNCLAIMED, OWNED, FAULTED };
 static unsigned state;
@@ -153,7 +157,7 @@ static uint32_t *dma_storage =
     sdmmc_dma_storage;
 #endif
 
-_Static_assert(DMA_STORAGE_BYTES == 640U, "unexpected SDMMC DMA storage size");
+_Static_assert(DMA_STORAGE_BYTES == 3712U, "unexpected SDMMC DMA storage size");
 
 #ifdef MAIA_SDMMC_BOOT_TEST
 int maia_tab5_sdmmc_test_context(void);
@@ -737,6 +741,140 @@ static maia_sdmmc_boot_result_t transfer_block(
     return MAIA_SDMMC_BOOT_OK;
 }
 
+static maia_sdmmc_boot_result_t transfer_write_blocks(
+    maia_sdmmc_boot_report_t *report, uint32_t first_lba,
+    const uint8_t *write_source, uint32_t count) {
+    if (write_source == NULL || count < 2U || count > DMA_MAX_WRITE_BLOCKS ||
+        (uint64_t)first_lba + count > UINT32_MAX + UINT64_C(1)) {
+        return MAIA_SDMMC_BOOT_INVALID;
+    }
+
+    uint32_t initial_status = read32(HOST_STATUS);
+    if (((initial_status & STATUS_FIFO_COUNT_MASK) >> STATUS_FIFO_COUNT_SHIFT) != 0U ||
+        (initial_status & (STATUS_DATA_BUSY | STATUS_DATA_FSM_BUSY))) {
+        return MAIA_SDMMC_BOOT_BUSY;
+    }
+    report->block_fifoth_before = read32(HOST_FIFOTH);
+    if (!modify(HOST_INTMASK, 0x3FFFFU, 0U)) return MAIA_SDMMC_BOOT_VERIFY;
+    report->block_intmask = read32(HOST_INTMASK);
+    report->block_cardthrctl_before = read32(HOST_CARDTHRCTL);
+    if (!modify(HOST_CARDTHRCTL, CARDTHRCTL_CONFIG_MASK, 0U)) {
+        return MAIA_SDMMC_BOOT_VERIFY;
+    }
+    report->block_cardthrctl = read32(HOST_CARDTHRCTL);
+    if (!dma_prepare_storage(report)) return MAIA_SDMMC_BOOT_VERIFY;
+
+    volatile uint32_t *storage = dma_cpu_storage();
+    volatile uint8_t *data =
+        (volatile uint8_t *)(storage + DMA_DESCRIPTOR_STORAGE_WORDS);
+    uint32_t bytes = count * DMA_DATA_BYTES;
+    for (unsigned i = 0U; i < DMA_DESCRIPTOR_STORAGE_WORDS; ++i) {
+        storage[i] = 0U;
+    }
+    for (uint32_t i = 0U; i < bytes; ++i) data[i] = write_source[i];
+    volatile uint32_t *descriptor = storage;
+    descriptor[0] = (UINT32_C(1) << 31) | (UINT32_C(1) << 4) |
+                    (UINT32_C(1) << 3) | (UINT32_C(1) << 2);
+    descriptor[1] = bytes;
+    descriptor[2] = (uint32_t)(dma_storage_address() + DMA_DATA_OFFSET);
+    descriptor[3] = 0U;
+    dma_memory_fence();
+
+    if (!modify(HOST_CTRL, CTRL_DMA_ENABLE, CTRL_DMA_ENABLE)) {
+        return dma_abort(MAIA_SDMMC_BOOT_VERIFY);
+    }
+    write32(HOST_BMOD, BMOD_SOFTWARE_RESET);
+    if (!dma_wait_software_reset()) return dma_abort(MAIA_SDMMC_BOOT_TIMEOUT);
+    write32(HOST_IDSTS, IDSTS_CLEAR_MASK);
+    if (read32(HOST_IDSTS) & IDSTS_CLEAR_MASK) {
+        return dma_abort(MAIA_SDMMC_BOOT_VERIFY);
+    }
+    if (!modify(HOST_IDINTEN, IDSTS_CLEAR_MASK,
+                IDSTS_NORMAL_SUMMARY | IDSTS_TX) ||
+        !modify(HOST_FIFOTH, UINT32_C(0x07FF0000), 0U)) {
+        return dma_abort(MAIA_SDMMC_BOOT_VERIFY);
+    }
+    report->block_fifoth = read32(HOST_FIFOTH);
+    if (!modify(HOST_BLKSIZ, UINT32_MAX, DMA_DATA_BYTES) ||
+        !modify(HOST_BYTCNT, UINT32_MAX, bytes) ||
+        !modify(HOST_DBADDR, UINT32_MAX, (uint32_t)dma_storage_address()) ||
+        !modify(HOST_CTRL, CTRL_DMA_ENABLE | CTRL_USE_INTERNAL_DMA,
+                CTRL_DMA_ENABLE | CTRL_USE_INTERNAL_DMA) ||
+        !modify(HOST_BMOD, BMOD_ENABLE | BMOD_FIXED_BURST,
+                BMOD_ENABLE | BMOD_FIXED_BURST)) {
+        return dma_abort(MAIA_SDMMC_BOOT_VERIFY);
+    }
+    write32(HOST_PLDMND, 1U);
+
+    uint32_t response[4];
+    maia_sdmmc_boot_result_t result = send_response(
+        25U, first_lba,
+        CMD_RESPONSE | CMD_RESPONSE_CRC | CMD_DATA_EXPECTED | CMD_WRITE,
+        25U, 1, response, report);
+    if (result != MAIA_SDMMC_BOOT_OK) return dma_abort(result);
+    if (response[0] & R1_ERROR_MASK) {
+        return dma_abort(MAIA_SDMMC_BOOT_RESPONSE);
+    }
+
+    uint32_t raw = 0U;
+    uint32_t dma_status = 0U;
+    unsigned poll;
+    for (poll = 0U; poll < POLL_LIMIT; ++poll) {
+        raw = read32(HOST_RINTSTS);
+        dma_status = read32(HOST_IDSTS);
+        if (raw & INT_DATA_ERRORS) {
+            report->block_raw_status = raw;
+            dma_report_state(report, descriptor);
+            result = (raw & (INT_HOST_TIMEOUT | INT_DATA_TIMEOUT)) ?
+                MAIA_SDMMC_BOOT_TIMEOUT : MAIA_SDMMC_BOOT_IO;
+            return dma_abort(result);
+        }
+        if (dma_status & IDSTS_ERROR_MASK) {
+            report->block_raw_status = raw;
+            dma_report_state(report, descriptor);
+            return dma_abort(MAIA_SDMMC_BOOT_IO);
+        }
+        if ((raw & INT_DATA_OVER) && (dma_status & IDSTS_TX) &&
+            !(descriptor[0] & (UINT32_C(1) << 31))) {
+            break;
+        }
+    }
+    if (poll == POLL_LIMIT) {
+        report->block_raw_status = read32(HOST_RINTSTS);
+        report->block_host_status = read32(HOST_STATUS);
+        dma_report_state(report, descriptor);
+        return dma_abort(MAIA_SDMMC_BOOT_TIMEOUT);
+    }
+
+    report->block_raw_status = raw;
+    dma_memory_fence();
+    uint32_t status = read32(HOST_STATUS);
+    report->block_host_status = status;
+    dma_report_state(report, descriptor);
+    if (((status & STATUS_FIFO_COUNT_MASK) >> STATUS_FIFO_COUNT_SHIFT) != 0U ||
+        !(status & 4U) || (status & STATUS_DATA_FSM_BUSY) ||
+        read32(HOST_TCBCNT) != bytes || read32(HOST_TBBCNT) != bytes) {
+        return dma_abort(MAIA_SDMMC_BOOT_IO);
+    }
+    if ((report->block_dma_desc0 & (UINT32_C(1) << 31)) ||
+        !dma_stop()) {
+        return MAIA_SDMMC_BOOT_IO;
+    }
+
+    result = send_response(
+        12U, 0U, CMD_RESPONSE | CMD_RESPONSE_CRC | CMD_STOP_ABORT,
+        12U, 1, response, report);
+    if (result != MAIA_SDMMC_BOOT_OK || (response[0] & R1_ERROR_MASK)) {
+        return result != MAIA_SDMMC_BOOT_OK ? result : MAIA_SDMMC_BOOT_RESPONSE;
+    }
+    result = wait_transfer_ready(report);
+    if (result != MAIA_SDMMC_BOOT_OK) return result;
+
+    report->block_write_count += count;
+    report->completed = MAIA_SDMMC_BOOT_BLOCK;
+    return MAIA_SDMMC_BOOT_OK;
+}
+
 static maia_sdmmc_boot_result_t initialize_card(maia_sdmmc_boot_report_t *report) {
     maia_sdmmc_boot_result_t result = boot_initialize(report);
     if (result != MAIA_SDMMC_BOOT_OK) return result;
@@ -755,6 +893,14 @@ static maia_sdmmc_boot_result_t select_card(maia_sdmmc_boot_report_t *report) {
     if (result != MAIA_SDMMC_BOOT_OK) return result;
     report->completed = MAIA_SDMMC_BOOT_SELECTED;
     return MAIA_SDMMC_BOOT_OK;
+}
+
+static maia_sdmmc_boot_result_t set_transfer_clock(
+    maia_sdmmc_boot_report_t *report) {
+    if (!modify(HOST_CLKDIV, 0xFFU, SDMMC_TRANSFER_CLKDIV)) {
+        return MAIA_SDMMC_BOOT_VERIFY;
+    }
+    return update_clock(report);
 }
 
 static maia_sdmmc_boot_result_t read_blocks(
@@ -888,13 +1034,29 @@ static maia_sd_result_t runtime_transfer(
     maia_sd_result_t result = MAIA_SD_OK;
     uint32_t transferred = 0U;
     for (uint32_t i = 0U; i < count; ++i) {
+        uint32_t remaining = count - i;
         uint32_t lba = first_block + i;
-        maia_sdmmc_boot_result_t boot_result = wait_transfer_ready(&report);
-        if (boot_result == MAIA_SDMMC_BOOT_OK) {
+        const uint8_t *write_source =
+            write_buffer != NULL
+                ? write_buffer + (size_t)i * MAIA_SD_BLOCK_BYTES : NULL;
+        maia_sdmmc_boot_result_t boot_result = MAIA_SDMMC_BOOT_OK;
+        if (read_buffer != NULL || i == 0U) {
+            boot_result = wait_transfer_ready(&report);
+        }
+        if (boot_result == MAIA_SDMMC_BOOT_OK &&
+            write_source != NULL && remaining > 2U) {
+            uint32_t batch = remaining < DMA_MAX_WRITE_BLOCKS
+                ? remaining : DMA_MAX_WRITE_BLOCKS;
+            boot_result = transfer_write_blocks(
+                &report, lba, write_source, batch);
+            if (boot_result == MAIA_SDMMC_BOOT_OK) {
+                transferred += batch;
+                i += batch - 1U;
+                continue;
+            }
+        } else if (boot_result == MAIA_SDMMC_BOOT_OK) {
             boot_result = transfer_block(
-                &report, lba,
-                write_buffer != NULL
-                    ? write_buffer + (size_t)i * MAIA_SD_BLOCK_BYTES : NULL,
+                &report, lba, write_source,
                 read_buffer != NULL
                     ? read_buffer + (size_t)i * MAIA_SD_BLOCK_BYTES : NULL);
         }
@@ -961,6 +1123,7 @@ maia_sdmmc_boot_result_t maia_tab5_sdmmc_service_init(
     dma_storage = (uint32_t *)storage;
     maia_sdmmc_boot_result_t result = initialize_card(report);
     if (result == MAIA_SDMMC_BOOT_OK) result = select_card(report);
+    if (result == MAIA_SDMMC_BOOT_OK) result = set_transfer_clock(report);
     if (result != MAIA_SDMMC_BOOT_OK) return result;
 
     card_rca = report->rca;

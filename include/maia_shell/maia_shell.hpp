@@ -88,7 +88,11 @@ static inline bool host_is_usb_mounted(void) { return false; }
 static inline int32_t host_usb_unmount(void) { return -1; }
 static inline int32_t host_play_beep(uint32_t freq_hz, uint32_t duration_ms) { return -1; }
 static inline int32_t host_play_wav(const char *path) { return -1; }
+#if defined(MAIA_PRODUCT_FATFS)
+extern "C" int32_t host_record_wav(const char *path, uint32_t duration_sec);
+#else
 static inline int32_t host_record_wav(const char *path, uint32_t duration_sec) { return -1; }
+#endif
 static inline int32_t host_set_volume(uint32_t vol) { return -1; }
 static inline int32_t host_get_volume(void) { return -1; }
 static inline int32_t host_wifi_init(void) { return -1; }
@@ -4098,7 +4102,8 @@ private:
             println(msg);
             return 0;
         }
-        println("rec: failed to record audio");
+        snprintf(msg, sizeof(msg), "rec: failed to record audio (code: %d)", bytes);
+        println(msg);
         return 1;
     }
 
