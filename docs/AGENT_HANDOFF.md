@@ -2009,7 +2009,9 @@ electrically. TRM v0.7 uses `RSTB` and documents `ADC_APB_ADC_EOF_NUM`; it is a
 later manual and its applicability to the Tab5 v1.3 silicon is unverified.
 See the version comparison in `hardware/EVIDENCE.md`.
 
-A bounded official-documentation and public ESP-IDF issue search found no
-v1.3-specific erratum or clarification as of 2026-12-04. Treat this only as a
-search result, not proof of absence; keep UQ-020 open and do not write the
-entropy route until revision-specific behavior is established.
+The official ESP32-P4 Errata v1.5 (2026-11-17) includes v1.3 in its revision
+table but lists no ADC/RNG erratum; I2C-308 is about I2C slave non-FIFO reads,
+not the analog REGI2C route. Public ESP-IDF issue searches found no matching
+clarification. This errata result does not specify the operating procedure;
+keep UQ-020 open and do not write the entropy route until revision-specific
+behavior is established.

@@ -301,10 +301,11 @@ prévios nem documenta o significado elétrico da rota. O TRM v0.7 posterior usa
 aplicabilidade desses procedimentos ao chip v1.3 do Tab5. A implementação
 nativa continua bloqueada por essa lacuna.
 
-Busca delimitada em fontes oficiais e no issue tracker público do ESP-IDF não
-localizou errata ou esclarecimento específico para v1.3 (04/12). A ausência de
-resultado não fecha a UQ-020; segue necessária documentação revisionada ou
-confirmação da Espressif.
+O Errata oficial ESP32-P4 v1.5 (17/11/2026) inclui v1.3 na tabela de revisões,
+mas não lista errata de ADC/RNG; o item I2C listado trata de I2C slave non-FIFO,
+não do REGI2C analógico. As buscas no issue tracker público também não
+retornaram esclarecimento correspondente. Isso não define a operação do ADC:
+a UQ-020 segue aberta para confirmação específica da rota e do timer.
 
 ### Pendrive no produto — 2026-12-01
 

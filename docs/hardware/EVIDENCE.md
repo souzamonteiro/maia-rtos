@@ -5120,14 +5120,18 @@ chip-revision-v1.3 audit; no source found establishes that its changed
 procedures apply unchanged to that silicon. It therefore does not close the
 v1.3 reset, entropy-route, or timer questions.
 
-On 2026-12-04, the official v1.3 TRM v0.4, pinned ESP-IDF v5.4.2 source,
-current upstream P4 source/TRM v0.7, and public `espressif/esp-idf` issue
-tracker were checked for a v1.3-specific erratum or clarification of the
-entropy route, reset name, and timer termination. The targeted issue searches
-for `ENT_VDD_GRP1`/`DTEST_VDD_GRP1`, `ESP32-P4` revision v1.3 with ADC/RNG,
-and `PMU_PERIF_I2C_RST`/`ADC_APB_ADC_EOF_NUM` returned no matching issues.
-This is a bounded negative search result, not evidence that no private erratum
-or vendor clarification exists; the hardware questions remain open.
+On 2026-12-04, the official [ESP32-P4 Series SoC Errata v1.5 revision
+history](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html)
+showed v1.5 dated 2026-11-17. Its [Errata Summary, Table
+3](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html)
+has an explicit v1.3 affected-revision column and lists no ADC- or RNG-related
+erratum. The listed I2C-308 item concerns I2C slave multiple reads in non-FIFO
+mode, not the SAR ADC's internal analog REGI2C route. Targeted searches of the
+public `espressif/esp-idf` issue tracker for the route fields, v1.3 ADC/RNG,
+and reset/timer names returned no matching issue. This confirms only that no
+matching item appears in this published errata edition or those searches; it
+does not document the entropy route or prove its safe use. The v1.3 hardware
+questions remain open.
 
 The TRM RNG procedure (Chapter 32, §§32.3–32.4, pp. 1513–1514) says to enable
 at least SAR ADC or `RC_FAST_CLK`, warns that output is pseudo-random if neither

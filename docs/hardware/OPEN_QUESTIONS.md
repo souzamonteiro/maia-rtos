@@ -570,11 +570,12 @@ pipeline. Keep the entry guards unchanged.
   Tab5 v1.3 audit, and applicability to that silicon is unverified. Obtain
   revision-specific clarification for the route, reset, and timer behavior;
   do not apply the later manual or choose plausible values without confirming
-  compatibility. A bounded search of official documents, pinned/current
-  ESP-IDF sources, later TRM v0.7, and public ESP-IDF issues found no
-  v1.3-specific erratum or clarification as of 2026-12-04. This does not prove
-  none exists; the item remains open pending revision-specific documentation
-  or vendor confirmation.
+  compatibility. The official ESP32-P4 Series SoC Errata v1.5 (2026-11-17)
+  includes v1.3 in its affected-revision table but lists no ADC/RNG erratum;
+  its I2C-308 item is about I2C slave non-FIFO reads, not analog REGI2C.
+  Public ESP-IDF issue searches also returned no matching clarification. This
+  does not specify the hardware procedure: keep the item open pending
+  revision-specific documentation or vendor confirmation.
   Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
   establish analog routing, ADC ownership, entropy, or product/cold-boot state.
   Before implementation, define shared analog-bus and exclusive ADC ownership,
