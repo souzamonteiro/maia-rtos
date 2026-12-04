@@ -292,6 +292,38 @@ integração ao produto e a aceitação física continuam pendentes. As regress�
 `tab5_c6_lwip_input_test`, `tab5_c6_sta_rx_test` e `tab5_c6_rpc_test` também
 passaram junto com este teste (4/4).
 
+### Gate SMP para o `sys_arch` do lwIP — 2026-12-04
+
+A auditoria dos contratos Maia impede integrar o adaptador à configuração SMP
+por enquanto. [`MAIA_PRODUCT_SMP`](../../CMakeLists.txt) é ON por padrão; após
+o launch bem-sucedido do core 1, o boot mantém drivers no core 0 e shell/apps
+no core 1
+([`boot_main.c`](../../boards/m5stack/tab5/boot_main.c)). O
+[`sys_arch.c`](../../network/lwip_port/sys_arch.c) compartilha a mailbox do
+lwIP entre quem chama a API e a tarefa TCP/IP, mas
+[`kernel.h`](../../include/maia/kernel.h) documenta as filas e as notificações
+usadas pelos waits como single-core/sem garantia SMP. A criação da tarefa no
+port também não fixa afinidade: tarefas em runtime herdam a afinidade de quem
+as cria. Além disso, `maia_time_us` não promete serialização SMP; o adaptador
+usa essa leitura para calcular tempos decorridos.
+
+A conversão ms→ticks coincide com o boot atual, que chama
+`maia_soc_systimer_init(1000U)`. Em macOS arm64 / Apple Clang 21,
+`cmake --build build --target sync_wait_test scheduler_smp_test -j4` e
+`ctest --test-dir build --output-on-failure -R '^(sync_wait_test|scheduler_smp_test)$'`
+passaram (2/2). O teste de waits cobre bloqueio/timeout/notificação espúria
+com scheduler determinístico; o teste SMP cobre seleção/afinidade/ticks/kicks.
+Nenhum combina fila e wakeup entre núcleos. O probe físico da fila existente
+é limitado à concorrência no mesmo núcleo
+([auditoria](../audits/native-driver-queues.md)); teste físico de queue/wait
+cross-core: **NOT RUN**.
+
+Antes do link ao produto, é necessário fornecer um contrato comprovado para
+mailbox/wakeup/timebase cross-core ou encaminhar todas as chamadas do lwIP a um
+dono único que também receba chamadas da shell/apps. Próxima unidade: projetar
+e validar a sincronização cross-core para `sys_arch`; não habilitar DHCP/DNS nem
+alegar tráfego de rede com base nos testes host.
+
 ### RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas

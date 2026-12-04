@@ -2058,7 +2058,30 @@ not product integration or Tab5 validation.
 The project lwIP options now explicitly disable DHCP and DNS, and define the
 Espressif-fork timer/ARP configuration required to compile its pool sizing
 expression. `LWIP_RAND` remains undefined; the test enforces that and disables
-IPv6, netconn and sockets. Keep UQ-020 open. Next small step: evaluate the real
-Maia semaphore/queue/thread and timebase contracts needed before linking this
-core into the P4 product. Do not claim networking or physical STA RX from this
-host test.
+IPv6, netconn and sockets. Keep UQ-020 open. Do not claim networking or
+physical STA RX from this host test.
+
+## Maia synchronization contract gate for lwIP SMP — 2026-12-04
+
+The kernel/API audit found a blocker before product integration. The default
+product configuration enables `MAIA_PRODUCT_SMP`; after a successful core 1
+launch the boot path keeps drivers on core 0 and assigns shell/apps to core 1.
+The lwIP `sys_arch` mailbox is
+shared between its TCP/IP task and API callers, while the public queue and
+task-notification contracts are single-core/no-SMP. `sys_thread_new` does not
+set affinity, and runtime task creation inherits the creator's mask. The
+adapter also calls `maia_time_us` for wait durations, but that API explicitly
+does not promise SMP serialization.
+
+`sync_wait_test` and `scheduler_smp_test` both pass (2/2 on macOS arm64 /
+Apple Clang 21). The former checks wait/timeout/spurious notification behavior
+with a deterministic scheduler harness; the latter checks core selection,
+affinity, tick accounting and scheduler kicks. They do not test queue/wakeup
+cross-core. The existing RAM queue probe covers task/IRQ concurrency on one
+core only; cross-core hardware validation is **NOT RUN**. See
+`docs/audits/native-driver-queues.md`.
+
+Next small unit: establish and validate an SMP-safe mailbox/wakeup/timebase
+contract for the port, or route all lwIP calls—including shell/app callers—to
+one owning core. Do not link the current port into the default SMP product
+until that gate passes. Keep DHCP, DNS and RNG disabled.
