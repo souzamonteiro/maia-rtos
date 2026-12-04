@@ -1,0 +1,303 @@
+#include "lwip/sys.h"
+
+#include <maia/arch/irq.h>
+#include <maia/kernel.h>
+
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        exit(1); \
+    } \
+} while (0)
+
+static uint64_t g_now_us = 1000000U;
+static uint64_t g_ticks;
+static uint32_t g_wait_timeout;
+static uint32_t g_delay_ticks;
+static uint32_t g_critical_depth;
+static size_t g_allocations;
+static maia_task_info_t g_tasks[MAIA_MAX_TASKS];
+static maia_task_id_t g_next_task_id;
+static maia_task_entry_fn g_created_entry;
+static void *g_created_arg;
+static void *g_created_stack;
+static size_t g_created_stack_size;
+static uint8_t g_created_priority;
+static unsigned g_thread_runs;
+static jmp_buf g_task_exit;
+
+uintptr_t maia_arch_irq_save(void) {
+    uintptr_t previous = g_critical_depth;
+    ++g_critical_depth;
+    return previous;
+}
+
+void maia_arch_irq_restore(uintptr_t previous) {
+    g_critical_depth = (uint32_t)previous;
+}
+
+maia_status_t maia_sem_init(maia_sem_t *sem, uint32_t initial_count,
+                            uint32_t max_count) {
+    if (sem == NULL || max_count == 0U || initial_count > max_count)
+        return MAIA_ERR_INVALID;
+    sem->count = initial_count;
+    sem->max_count = max_count;
+    sem->waiters = 0U;
+    return MAIA_OK;
+}
+
+maia_status_t maia_sem_trywait(maia_sem_t *sem) {
+    if (sem == NULL) return MAIA_ERR_INVALID;
+    if (sem->count == 0U) return MAIA_ERR_EMPTY;
+    --sem->count;
+    return MAIA_OK;
+}
+
+maia_status_t maia_sem_wait(maia_sem_t *sem, uint32_t timeout_ticks) {
+    g_wait_timeout = timeout_ticks;
+    if (maia_sem_trywait(sem) == MAIA_OK) return MAIA_OK;
+    if (timeout_ticks != MAIA_TASK_WAIT_FOREVER)
+        g_now_us += (uint64_t)timeout_ticks * 1000U;
+    return MAIA_ERR_TIMEOUT;
+}
+
+maia_status_t maia_sem_post(maia_sem_t *sem) {
+    if (sem == NULL) return MAIA_ERR_INVALID;
+    if (sem->count >= sem->max_count) return MAIA_ERR_FULL;
+    ++sem->count;
+    return MAIA_OK;
+}
+
+maia_status_t maia_mutex_init(maia_mutex_t *mutex) {
+    if (mutex == NULL) return MAIA_ERR_INVALID;
+    memset(mutex, 0, sizeof(*mutex));
+    mutex->owner_task_id = -1;
+    return MAIA_OK;
+}
+
+maia_status_t maia_mutex_trylock(maia_mutex_t *mutex, int32_t task_id) {
+    if (mutex == NULL || task_id < 0) return MAIA_ERR_INVALID;
+    if (mutex->locked != 0U) return MAIA_ERR_BUSY;
+    mutex->locked = 1U;
+    mutex->owner_task_id = task_id;
+    return MAIA_OK;
+}
+
+maia_status_t maia_mutex_lock(maia_mutex_t *mutex, uint32_t timeout_ticks) {
+    (void)timeout_ticks;
+    return maia_mutex_trylock(mutex, maia_task_current_id());
+}
+
+maia_status_t maia_mutex_unlock(maia_mutex_t *mutex, int32_t task_id) {
+    if (mutex == NULL || mutex->owner_task_id != task_id) return MAIA_ERR_PERM;
+    mutex->locked = 0U;
+    mutex->owner_task_id = -1;
+    return MAIA_OK;
+}
+
+maia_status_t maia_queue_init(maia_queue_t *queue, void *storage,
+                              size_t item_size, size_t capacity) {
+    if (queue == NULL || storage == NULL || item_size == 0U || capacity == 0U)
+        return MAIA_ERR_INVALID;
+    queue->buffer = storage;
+    queue->item_size = item_size;
+    queue->capacity = capacity;
+    queue->head = 0U;
+    queue->tail = 0U;
+    queue->count = 0U;
+    queue->send_waiters = 0U;
+    queue->recv_waiters = 0U;
+    return MAIA_OK;
+}
+
+maia_status_t maia_queue_send(maia_queue_t *queue, const void *item) {
+    if (queue == NULL || item == NULL) return MAIA_ERR_INVALID;
+    if (queue->count == queue->capacity) return MAIA_ERR_FULL;
+    memcpy(queue->buffer + queue->tail * queue->item_size, item, queue->item_size);
+    queue->tail = (queue->tail + 1U) % queue->capacity;
+    ++queue->count;
+    return MAIA_OK;
+}
+
+maia_status_t maia_queue_send_wait(maia_queue_t *queue, const void *item,
+                                   uint32_t timeout_ticks) {
+    (void)timeout_ticks;
+    return maia_queue_send(queue, item);
+}
+
+maia_status_t maia_queue_recv(maia_queue_t *queue, void *item) {
+    if (queue == NULL || item == NULL) return MAIA_ERR_INVALID;
+    if (queue->count == 0U) return MAIA_ERR_EMPTY;
+    memcpy(item, queue->buffer + queue->head * queue->item_size, queue->item_size);
+    queue->head = (queue->head + 1U) % queue->capacity;
+    --queue->count;
+    return MAIA_OK;
+}
+
+maia_status_t maia_queue_recv_wait(maia_queue_t *queue, void *item,
+                                   uint32_t timeout_ticks) {
+    g_wait_timeout = timeout_ticks;
+    maia_status_t status = maia_queue_recv(queue, item);
+    if (status == MAIA_OK || timeout_ticks == MAIA_TASK_WAIT_FOREVER)
+        return status;
+    g_now_us += (uint64_t)timeout_ticks * 1000U;
+    return MAIA_ERR_TIMEOUT;
+}
+
+size_t maia_queue_count(const maia_queue_t *queue) {
+    return queue == NULL ? 0U : queue->count;
+}
+
+void *maia_mem_alloc_aligned(size_t size, size_t alignment) {
+    (void)alignment;
+    void *result = malloc(size);
+    if (result != NULL) ++g_allocations;
+    return result;
+}
+
+maia_status_t maia_mem_free(void *ptr) {
+    free(ptr);
+    return MAIA_OK;
+}
+
+maia_task_id_t maia_task_current_id(void) {
+    return 1;
+}
+
+maia_status_t maia_task_create(const char *name, maia_task_entry_fn entry,
+                               void *arg, uint8_t priority, void *stack,
+                               size_t stack_size, maia_task_id_t *out_id) {
+    if (g_critical_depth != 0U) return MAIA_ERR_PERM;
+    maia_task_id_t id = g_next_task_id++;
+    if (id < 0 || (uint32_t)id >= MAIA_MAX_TASKS) return MAIA_ERR_NOMEM;
+    maia_task_info_t *info = &g_tasks[id];
+    memset(info, 0, sizeof(*info));
+    info->id = id;
+    info->state = MAIA_TASK_READY;
+    info->priority = priority;
+    info->stack_size = stack_size;
+    if (name != NULL) {
+        size_t length = strlen(name);
+        if (length >= sizeof(info->name)) length = sizeof(info->name) - 1U;
+        memcpy(info->name, name, length);
+    }
+    g_created_entry = entry;
+    g_created_arg = arg;
+    g_created_stack = stack;
+    g_created_stack_size = stack_size;
+    g_created_priority = priority;
+    *out_id = id;
+    return MAIA_OK;
+}
+
+maia_status_t maia_task_get_info(uint32_t index, maia_task_info_t *out_info) {
+    if (index >= MAIA_MAX_TASKS || out_info == NULL) return MAIA_ERR_INVALID;
+    if (g_tasks[index].state == MAIA_TASK_UNUSED) return MAIA_ERR_EMPTY;
+    *out_info = g_tasks[index];
+    return MAIA_OK;
+}
+
+void maia_task_exit_current(void) {
+    longjmp(g_task_exit, 1);
+}
+
+void maia_task_delay_ticks(uint32_t ticks) {
+    g_delay_ticks = ticks;
+}
+
+uint64_t maia_tick_get(void) {
+    return g_ticks;
+}
+
+uint64_t maia_time_us(void) {
+    return g_now_us;
+}
+
+static void run_thread(void *arg) {
+    CHECK(arg == (void *)(uintptr_t)0x1234U);
+    ++g_thread_runs;
+}
+
+int main(void) {
+    CHECK(g_critical_depth == 0U);
+    sys_prot_t outer = sys_arch_protect();
+    sys_prot_t inner = sys_arch_protect();
+    CHECK(g_critical_depth == 2U);
+    sys_arch_unprotect(inner);
+    CHECK(g_critical_depth == 1U);
+    sys_arch_unprotect(outer);
+    CHECK(g_critical_depth == 0U);
+
+    sys_sem_t sem = {0};
+    CHECK(sys_sem_new(&sem, 1U) == ERR_OK);
+    CHECK(sys_arch_sem_wait(&sem, 8U) == 0U);
+    CHECK(g_wait_timeout == 8U);
+    sys_sem_signal(&sem);
+    sys_sem_signal(&sem);
+    CHECK(sys_arch_sem_wait(&sem, 0U) == 0U);
+    CHECK(g_wait_timeout == MAIA_TASK_WAIT_FOREVER);
+    CHECK(sys_arch_sem_wait(&sem, 3U) == SYS_ARCH_TIMEOUT);
+    CHECK(g_wait_timeout == 3U);
+    sys_sem_free(&sem);
+    CHECK(!sys_sem_valid(&sem));
+
+    sys_mutex_t mutex = {0};
+    CHECK(sys_mutex_new(&mutex) == ERR_OK);
+    sys_mutex_lock(&mutex);
+    CHECK(mutex.native.locked == 1U);
+    sys_mutex_unlock(&mutex);
+    CHECK(mutex.native.locked == 0U);
+    sys_mutex_free(&mutex);
+
+    sys_mbox_t mbox = {0};
+    CHECK(sys_mbox_new(&mbox, 2) == ERR_OK);
+    void *first = (void *)(uintptr_t)0x10U;
+    void *second = (void *)(uintptr_t)0x20U;
+    void *received = NULL;
+    CHECK(sys_mbox_trypost(&mbox, first) == ERR_OK);
+    CHECK(sys_mbox_trypost_fromisr(&mbox, second) == ERR_OK);
+    CHECK(sys_mbox_trypost(&mbox, NULL) == ERR_MEM);
+    CHECK(sys_arch_mbox_tryfetch(&mbox, &received) == 0U);
+    CHECK(received == first);
+    CHECK(sys_arch_mbox_fetch(&mbox, &received, 5U) == 0U);
+    CHECK(received == second);
+    CHECK(sys_arch_mbox_tryfetch(&mbox, &received) == SYS_MBOX_EMPTY);
+    CHECK(sys_arch_mbox_fetch(&mbox, &received, 2U) == SYS_ARCH_TIMEOUT);
+    CHECK(g_wait_timeout == 2U);
+    CHECK(sys_mbox_trypost(&mbox, NULL) == ERR_OK);
+    CHECK(sys_arch_mbox_fetch(&mbox, &received, UINT32_MAX) == 0U);
+    CHECK(g_wait_timeout == MAIA_TASK_WAIT_FOREVER - 1U);
+    CHECK(received == NULL);
+    sys_mbox_free(&mbox);
+    CHECK(!sys_mbox_valid(&mbox));
+
+    g_ticks = 42U;
+    CHECK(sys_now() == (u32_t)(g_now_us / 1000U));
+    CHECK(sys_jiffies() == 42U);
+    sys_msleep(7U);
+    CHECK(g_delay_ticks == 7U);
+
+    sys_thread_t thread = sys_thread_new("lwip_tcpip", run_thread,
+                                          (void *)(uintptr_t)0x1234U, 512, 5);
+    CHECK(thread == 0);
+    CHECK(g_created_entry != NULL && g_created_arg != NULL);
+    CHECK(g_created_stack != NULL);
+    CHECK(g_created_stack_size == 1024U);
+    CHECK(g_created_priority == MAIA_PRIO_HIGH);
+    size_t allocations = g_allocations;
+    if (setjmp(g_task_exit) == 0) g_created_entry(g_created_arg);
+    CHECK(g_thread_runs == 1U);
+    g_tasks[thread].state = MAIA_TASK_EXITED;
+    thread = sys_thread_new("lwip_tcpip", run_thread,
+                            (void *)(uintptr_t)0x1234U, 512, 5);
+    CHECK(thread == 1);
+    CHECK(g_allocations == allocations);
+
+    puts("lwip_sys_arch_test: PASS");
+    return 0;
+}

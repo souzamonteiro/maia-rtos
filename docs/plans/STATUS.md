@@ -1,11 +1,302 @@
 # Project status
 
-Date: 2026-11-28
+Date: 2026-12-03
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
-## Gravador WAV nativo — 2026-11-28
+## Beep nativo e chime de boot — 2026-11-29
+
+O DMA TX estacionava com erro de descritor ao voltar a um descritor sem
+ownership. Uma primeira correção com descritores one-shot eliminou o
+travamento, mas o DMA parava ao fim de cada buffer de 10 ms até o software
+reiniciá-lo, gerando tremor audível. A versão final mantém o anel circular,
+que toca continuamente. Após underrun real, o canal é resetado e reiniciado a
+partir do buffer enfileirado mais antigo, na ordem de submissão. Antes de cada
+início, o canal DMA e o FIFO do I2S são resetados, o que eliminou um timeout
+intermitente no beep seguinte a uma parada. O dreno rearma silêncio somente
+enquanto há áudio original pendente.
+
+Testes host e build P4 passaram. Dois ensaios protegidos no Tab5 completaram
+o chime e 5/5 beeps cada, sem fatal e com o app original restaurado e
+verificado. O dono ouviu os sons sem tremor; um leve ruído de "circuito
+ligando" no fim do som é parecido com o da referência e foi aceito.
+
+Uma comparação acústica com o app de fábrica encontrou alturas ascendentes
+correspondentes (aprox. 520/660/780 Hz). O gerador nativo usa onda triangular;
+na nota de 784 Hz, o terceiro harmônico ficou cerca de 22 dB mais forte que na
+gravação de fábrica, e a nota ficou aproximadamente 14 dB mais baixa nesta
+captação (comparação de nível aproximada, assumindo posição estável do
+microfone). O dono considerou o som aceitável; não foi solicitada alteração
+do timbre.
+
+Evidência: [beep e chime](../hardware/EVIDENCE.md#native-tab5-beep-and-boot-chime--2026-11-29).
+
+## Áudio MP3 nativo — 2026-11-29
+
+O decoder Helix foi integrado ao comando `play`; os testes host passaram e a
+imagem P4 foi compilada e empacotada. A fixture estéreo de 1.673 bytes foi
+reproduzida no Tab5 em dois ensaios protegidos, ambos com `Playback finished.`,
+sem fatal e com o app original restaurado e verificado. A captura C920 não
+isolou os tons com clareza suficiente para medir as frequências. Em um ensaio
+controlado posterior, o dono ouviu as três reproduções MP3 e o beep de 700 ms,
+e considerou o volume e o timbre aceitáveis.
+
+Evidências: [reprodução MP3](../hardware/EVIDENCE.md#native-tab5-mp3-playback-with-libhelix--2026-11-29).
+
+## USB host no P4 — sincronização, porta raiz e descritores — 2026-11-29
+
+O porte usará a USB Host Library da Espressif e o componente MSC compatível com
+o ESP32-P4; a configuração auditada não oferece TinyUSB host para esse alvo.
+O código de referência ainda depende diretamente de FreeRTOS/ESP-IDF, portanto
+o porte inclui HCD DWC, PHY/IRQ, VBUS, DMA e MSC — não apenas uma OSAL.
+
+A primeira etapa está implementada localmente: `maia_mutex_lock`,
+`maia_sem_wait`, `maia_queue_send_wait` e `maia_queue_recv_wait` bloqueiam por
+notificação do scheduler e aceitam timeout em ticks ou espera infinita. Os
+testes host exercitam aquisição/sinalização, timeouts, wake espúrio, contexto
+sem tarefa e filas de envio/recepção. Os dez testes direcionados, incluindo
+consumidores existentes de sincronização, passaram; o build nativo P4 de
+`maia_m0.elf` também passou. O build ainda relata warnings existentes em
+shell/assembler/Helix, sem warnings nos arquivos desta etapa. O código ainda
+não foi commitado. O mutex ainda não implementa herança de prioridade; a API
+não é substituta drop-in de FreeRTOS.
+
+A [sonda da porta raiz](../hardware/EVIDENCE.md#native-tab5-usb-a-root-port--2026-11-29)
+inicializou o DWC/UTMI e verificou VBUS, conexão e reset em duas partidas no
+Tab5 rev. v1.3, a High Speed (480 Mb/s de sinalização).
+A [sonda EP0](../hardware/EVIDENCE.md#native-tab5-usb-a-ep0-descriptors--2026-11-29)
+passou em mais dois boots em RAM: atribuiu o endereço 1 e leu os descritores
+do dispositivo e da primeira configuração via DMA em SRAM, sem IRQs. O
+dispositivo `13fe:6000` anuncia SCSI/Bulk-Only com endpoints bulk `0x81`
+(IN) e `0x02` (OUT). A sonda não configurou a interface, não enviou comandos
+MSC e não acessou setores.
+
+A sonda MSC isolada agora completa CBW/CSW para `INQUIRY`, `TEST UNIT READY` e
+`REQUEST SENSE`. O stall inicial foi resolvido ao dimensionar RX/TX FIFOs pela
+profundidade reportada pelo DWC, seguindo as proporções do HCD da ESP-IDF; o
+TX não periódico anterior tinha só 64 palavras, insuficientes para o pacote
+bulk High-Speed de 512 bytes. No primeiro dispositivo, o resultado foi sense
+`02/3A/00` (mídia ausente); depois do reencaixe, a unidade SanDisk `0781:b155`
+respondeu pronta. Uma CDB `READ CAPACITY(10)` ainda continha um byte residual
+do `INQUIRY`; limpar cada CDB corrigiu a recusa.
+
+A última prova RAM-only completou `INQUIRY`, `TEST UNIT READY`,
+`READ CAPACITY(10)` e uma leitura de 512 bytes do LBA 0. A capacidade reportada
+foi 488.914.944 blocos de 512 bytes; CRC32 do bloco lido: `ac2c863e`. Nenhum
+comando de escrita ou formatação foi enviado. O validador do runner também foi
+corrigido para aceitar a ordem `SENSE` antes de `READY` quando não há mídia.
+
+A restauração via hard reset foi confirmada em serial: o shell original voltou
+em `msh>`, e o firmware de referência continuou reportando `02/3A/00`, sem
+montar `/usb`, apesar de a sonda nativa ter lido LBA 0. [Evidência](../hardware/EVIDENCE.md#native-tab5-usb-a-msc-read-only-probe--2026-11-30).
+
+Uma comparação adicional em RAM enviou `TEST UNIT READY` com as duas flags de
+direção do CBW. No `13fe:6000`, IN e OUT retornaram CSW `01` e sense `02/3A/00`.
+Depois de reconectar a SanDisk `0781:b155`, IN e OUT retornaram CSW `00`, e a
+sonda repetiu com sucesso `READ CAPACITY(10)` e a leitura read-only do LBA 0
+(CRC32 `ac2c863e`). Uma sonda subsequente usou CDBs de 12 bytes, como a
+referência, e a SanDisk novamente passou nas duas direções de TUR, capacidade e
+leitura. Após o hard reset, sem remover a unidade, uma captura serial mostrou
+o driver de referência abrindo o endereço 1 e repetindo `02/3A/00` em
+intervalos de ~100 ms, sem montagem observada de `/usb`. Assim, nem a flag nem
+o comprimento do CDB explicam a divergência, que está reproduzida e continua
+pendente de diagnóstico. O dono confirmou que os descritores `13fe:6000` e
+`0781:b155` foram registrados com a mesma SanDisk, que permaneceu conectada
+entre esses testes, salvo quando o reencaixe foi solicitado.
+
+Um teste adicional desligou USB5V por software durante 1 s, religou por 1 s e
+repetiu a leitura MSC. Em três execuções, a enumeração, `TEST UNIT READY` e
+capacidade passaram, mas o primeiro bulk-IN de `READ(10)` parou antes dos dados.
+Leituras sem ciclo antes e depois passaram com CRC32 `ac2c863e`.
+Portanto o ciclo de alimentação ainda não provou recuperar o estado de
+`02/3A/00`; o stall de bulk-IN após ciclo está aberto para diagnóstico.
+[Evidência](../hardware/EVIDENCE.md#native-usb5v-cycle-before-msc-read--2026-11-30).
+
+FatFs e MaiaVFS agora aceitam duas unidades independentes (`/sd` em pdrv 0 e
+`/usb` em pdrv 1), mantendo os wrappers antigos do SD. O host verificou
+montagem simultânea, roteamento separado de diskio e arquivos com mesmo nome
+em imagens distintas; o alvo bare-metal P4 compilou. Essa base ainda não recebe
+um dispositivo USB: enumeração/HCD do produto, MSC nativo e ciclo físico de
+montagem/desmontagem continuam pendentes.
+
+### Link com o C6 via SDIO — 2026-12-01
+
+Primeiro marco da F7. O P4 conversa com o ESP32-C6 pelo slot 1 do controlador
+SDMMC com driver próprio (`sdio_c6.c`), sem FreeRTOS nem ESP-IDF: reset do C6,
+enumeração SDIO, função 1, barramento de 4 bits a 16 MHz e DMA. O slot 0
+(`/sd`) e o slot 1 dividem o controlador por um lock que faz o SD esperar em
+vez de falhar. A tarefa `c6_link` abre o data path do `esp_hosted`, recebe o
+evento INIT (chip `0x0D`, 20 buffers no slave) e responde com o host config; o
+C6 então envia o evento `RPCEvt`. O `/sd` continuou listando com o link ativo.
+[Evidência](../hardware/EVIDENCE.md#c6-sdio-link-and-esp_hosted-handshake--2026-12-01).
+
+### Transporte SDIO do C6 — 2026-12-03
+
+Adicionadas filas RX/TX limitadas a quatro pacotes, com payload de até 1.524 B,
+APIs de cópia para produtores/consumidores, parsing do cabeçalho `esp_hosted`,
+validação condicional de checksum e controle de fluxo START/STOP throttle.
+No hardware, a fila RX recebeu o INIT PRIV e o evento serial `RPCEvt`; o
+handshake continuou ativo e o `/sd` foi listado na mesma inicialização. A fila
+TX genérica ainda não foi exercitada por um cliente Wi-Fi/RPC; somente o pacote
+de host config do handshake foi transmitido. O latch de IRQ do SDMMC é amostrado
+a cada 10 ms, com leitura de status de fallback a cada 100 ms; o roteamento da
+IRQ a um handler do kernel permanece pendente.
+Build bare-metal P4 e CTest 116/116 passaram. No runner protegido:
+`probe_pass=true`, `restore_verified=true`.
+[Evidência](../hardware/EVIDENCE.md#c6-sdio-bounded-transport--2026-12-03).
+
+### IRQ SDIO do C6 — 2026-12-03
+
+A fonte SDIO do ESP32-P4 agora é roteada para uma linha CLIC livre, sem
+interferir na rota dinâmica já usada pelo LCD. O handler mascara a linha,
+limpa o latch e notifica a tarefa do link; ela consulta o estado do slave,
+drena os pacotes e rearma a IRQ. A tarefa bloqueia em notificações, preservando
+resposta rápida da fila TX; uma leitura de status de contingência continua
+ativa a cada 100 ms.
+
+O build bare-metal P4 passou e os testes host novos e de regressão da rota IRQ
+passaram (2/2). Ainda não foi feito boot/flash de validação no Tab5; portanto,
+o caminho físico de IRQ e a eliminação do fallback continuam pendentes.
+[Evidência de implementação](../hardware/EVIDENCE.md#c6-sdio-irq-encaminhada-ao-kernel--2026-12-03).
+
+No RPC, o protocolo versionado do `esp_hosted` foi implementado em
+`boards/m5stack/tab5/c6_rpc.c`: codec TLV/protobuf limitado a init, modo STA,
+scan, configuração/conexão STA e disconnect; respostas são correlacionadas por
+`uid` e o consumidor síncrono serializado trata ESPInit, ScanDone e eventos STA
+conectado/desconectado. Os eventos STA agora são filtrados e aplicados no
+recebimento SDIO, sem depender de chamadas a `wifi status` e sem ocupar a fila
+compartilhada RPC/dados. `wifi scan` e `wifi connect` usam esse caminho no shell
+nativo; `wifi status` mostra connecting/associated/disconnected e informa que
+IPv4 depende de DHCP, ainda não implementado. O teste host verifica os
+parâmetros de init/scan/configuração, respostas fora de ordem, eventos, SSIDs
+não imprimíveis, rejeição de TLV malformado e respostas de sucesso com o campo
+protobuf `resp=0` omitido; passou com ASan/UBSan. O build bare-metal P4 também
+passou. No primeiro teste físico, a
+resposta de init era válida, mas o parser a rejeitava porque exigia esse campo
+padrão. Após a correção, `wifi scan` encontrou 16 redes (12 exibidas) e
+`wifi status` confirmou RPC inicializado. A investigação do `malformed RX stream`
+identificou avanço incorreto de quadros por alinhamento de 4 bytes; o framing
+`esp_hosted` concatena `len + offset` sem padding entre pacotes. O parser também
+preserva fragmentos que atravessam leituras SDIO de 2 KiB. No teste físico após
+essa correção, o scan encontrou 21 redes (12 exibidas), sem warning de framing.
+A imagem não apresentou fatal e o app original foi restaurado/verificado.
+Ainda não houve teste físico de associação/autenticação. O dispatcher assíncrono
+STA roda no caminho RX do serviço SDIO, mas a associação/IP real, DHCP e DNS
+permanecem pendentes.
+Após integrar o callback RX, um smoke test protegido no Tab5 inicializou o link,
+executou `wifi scan` (12 redes) e confirmou em `wifi status` C6 pronto, RPC
+inicializado e STA desconectada, sem fatal. O runner fez backup da região de
+flash de 3 MiB, restaurou-a e confirmou hash idêntico e boot do app original.
+[Relatório](../../../maia-rtos-recovery/native-c6-wifi-event-dispatch-20261203/report.json).
+[Evidência](../hardware/EVIDENCE.md#cliente-rpc-wi-fi-do-c6--2026-12-03).
+
+### Preparação da pilha IP nativa — 2026-12-03
+
+O caminho de dados STA usa o tipo de interface `ESP_STA_IF=1` no componente
+esp-hosted-mcu 1.4.0; `if_type=0` é `ESP_INVALID_IF`. O netif Wi-Fi de referência
+entrega o pacote completo ao lwIP. A fonte e a validação física do primeiro
+quadro STA estão registradas em [OPEN_QUESTIONS.md](../hardware/OPEN_QUESTIONS.md).
+O projeto agora
+contém o core lwIP 2.2.0d fixado no commit
+`fa4dffdfac52587a26c1f29258376df750cf8474`, com a licença BSD-3-Clause retida.
+O adaptador `sys_arch` para MaiaRTOS (`NO_SYS=0`) está **HOST-TESTED**.
+Ele usa os semáforos, mutexes, filas e tarefas Maia e pressupõe o tick de
+1 ms do Tab5. A criação reserva a stack sob proteção, mas chama o scheduler
+com IRQs habilitadas em contexto de tarefa. A stack fica retida para reuso
+após a saída observada; a reciclagem do ID por outra tarefa com o mesmo nome
+e tamanho de stack pode adiar esse reuso até a outra tarefa sair.
+
+macOS arm64, Apple Clang 21: `cmake --build build --target lwip_sys_arch_test
+sync_wait_test pthread_runtime_test tab5_c6_rpc_test`; execução dos quatro
+binários em `build/`: 4/4 passaram. A unidade `sys_arch.c` também compilou
+com GCC Espressif 14.2.0 para RV32/ILP32F, com warnings tratados como erros.
+O teste do adaptador usa mocks; não demonstra funcionamento no scheduler real
+do Tab5. A pilha não está linkada no produto. Aceitação física **NOT RUN**:
+após integrar o netif e DHCP, usar o runner de flash protegido, associar a uma
+rede de teste por credenciais fornecidas em sessão e verificar lease e tráfego
+IPv4 antes de confirmar a restauração do app original.
+
+Separação da fila STA concluída abaixo. A existência do RNG de hardware do
+ESP32-P4 está documentada, mas a habilitação segura de uma fonte física de
+entropia no runtime MaiaRTOS ainda não foi estabelecida (UQ-020); netif, DHCP e
+DNS permanecem pendentes.
+
+### Separação da fila STA Ethernet — 2026-12-03
+
+Quadros `if_type=1` agora são roteados para uma fila STA própria, separada da
+fila consumida pelo cliente RPC. A fila tem quatro slots limitados, copia os
+quadros recebidos até 1524 bytes, preserva a ordem FIFO e descarta quadros
+novos quando cheia; contadores próprios registram enfileirados e descartados.
+A API `maia_tab5_c6_receive_sta_frame` é a interface prevista para
+o futuro netif. Eventos consumidos pelo filtro RPC continuam fora das duas
+filas.
+
+`tab5_c6_sta_rx_test` cobre roteamento STA/RPC/controle, filtro de eventos,
+FIFO, fila cheia, frame máximo, argumentos inválidos e falta de memória. Os
+cinco testes focados (fila STA, RPC C6, sys_arch lwIP, espera do kernel e
+runtime pthread) passaram; `maia_m0.elf` compilou com a nova rota. Os testes
+usam mocks e não exercitam concorrência real nem SDIO no Tab5. A observação
+física anterior de scan/dispatch segue em
+[EVIDENCE.md](../hardware/EVIDENCE.md#c6-wi-fi-scan-físico--2026-12-03);
+esta alteração não foi gravada/testada no dispositivo.
+
+Próximo passo: integrar o core lwIP ao produto, inicializar `tcpip`/netif e
+criar a tarefa consumidora. DHCP, DNS, IPv4 e tráfego STA continuam sem
+validação.
+
+Como pré-requisito do netif, `host_wifi_get_sta_mac` consulta o MAC da interface
+STA real pelo RPC `GetMACAddress` do C6 (request 257/response 513). O parser
+exige exatamente seis bytes, trata o campo `resp=2` (inclusive quando omitido
+com valor zero) e não altera o buffer do chamador em resposta inválida/erro.
+O teste host cobre request `mode=0`, MAC válido e erro remoto; consulta física
+e integração com o netif ainda não foram executadas. A origem do esquema e do
+handler está documentada em [EVIDENCE.md](../hardware/EVIDENCE.md#c6-sta-rx-interface-reference--2026-12-03).
+
+O adaptador da BSP `maia_tab5_c6_lwip_input_one` agora retira um quadro da fila, valida o
+tamanho Ethernet, copia-o para `PBUF_POOL` e chama `netif->input`. Em caso de
+erro, libera o pbuf conforme o contrato lwIP; em `ERR_OK`, transfere a posse
+ao callback. `tab5_c6_lwip_input_test` cobre cópia, timeout, quadro curto,
+falha de alocação/cópia e posse do pbuf. O módulo foi compilado para RV32/P4,
+mas ainda não está linkado ao produto: o core lwIP, `tcpip_init`, criação do
+netif e a tarefa consumidora continuam pendentes. Não houve teste físico STA.
+Em macOS arm64 com Apple Clang, os alvos `tab5_c6_lwip_input_test`,
+`tab5_c6_sta_rx_test`, `lwip_sys_arch_test` e `tab5_c6_rpc_test` passaram
+(`ctest` focado: 4/4); o novo teste também passou com ASan/UBSan. O cross-build
+ESP RISC-V 14.2.0 compilou `maia_tab5_c6_lwip_rx` e o `maia_m0.elf` existente.
+Os testes do adaptador usam mocks de fila/pbuf/netif e não executam o core lwIP.
+
+### RNG do ESP32-P4 — 2026-12-04
+
+A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas
+não permite presumir saída true-random após o bootloader. O guia condiciona essa
+garantia ao bootloader de segundo estágio estar ativo ou à fonte interna SAR ADC
+estar habilitada; não se pode depender da condição do bootloader após a
+transferência de controle ao runtime MaiaRTOS. O uso da fonte SAR também exige
+exclusividade sobre o ADC. MaiaRTOS ainda não tem provedor RNG nativo, e não
+houve leitura de registrador nem teste no Tab5. A implementação e a política de
+entropia estão abertas em UQ-020; não habilitar `LWIP_RAND`, DHCP ou DNS com
+base apenas na existência do periférico.
+[Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
+
+### Pendrive no produto — 2026-12-01
+
+HCD DWC2, camada MSC e serviço `usb_storage` integrados ao produto, sem
+FreeRTOS/ESP-IDF. A SanDisk (`0781:55b1`; as notas antigas tinham `b155`, com
+os bytes invertidos) monta em `/usb` no boot. Comando `usb status|rescan|eject`.
+Gravação, leitura de arquivos grandes, desmontagem, remontagem e persistência
+foram validadas no Tab5: 3.708 comandos MSC, sem falhas. Um timeout curto no CSW
+após WRITE truncava cópias e foi corrigido, com teste de regressão no host
+(116/116). O heap passou para ~252 KB para abrigar o DMA e a pilha do serviço na
+SRAM alta.
+[Evidência](../hardware/EVIDENCE.md#native-usb-mass-storage-service--2026-12-01).
+
+Ficam para o final: remoção física a quente, o estado `13fe:6000` (sem mídia),
+IRQ no lugar do polling e o stall pós-ciclo de VBUS. A falha intermitente do
+chime de boot (1 em 3) também ocorre sem o USB e foi registrada como pendência
+de áudio.
+
+## Áudio WAV nativo — 2026-11-29
 
 A fila de captura foi ampliada de 56 para 128 blocos sem aumentar a SRAM alta
 estática: 72 blocos extras (69.120 bytes) são reservados no heap somente
@@ -13,9 +304,12 @@ durante a gravação. Se não houver memória contígua suficiente, `rec` falha
 explicitamente com `MAIA_TAB5_AUDIO_RECORD_MEMORY_ERROR`, antes de iniciar as
 tarefas. A captura final protegida no Tab5 gravou 768.000 bytes em 4 s, com
 pico de fila 7/128 e maior escrita síncrona de 38.943 µs; sem fatal e com
-restauração do app original verificada. O teste não repetiu o stall de 290 ms
-nem usou som conhecido, portanto qualidade acústica e tolerância máxima
-continuam abertas. Evidências: [registro de áudio](../hardware/EVIDENCE.md#native-wav-queue-headroom--2026-11-28).
+restauração do app original verificada. Em 29/11, a gravação de um tom de
+440 Hz completou 768.000 bytes; a fila chegou a 12/128 blocos e a maior
+escrita foi 55.827 µs. O WAV foi reproduzido no Tab5, e o dono confirmou que
+o tom estava claro e adequado. A reprodução nativa e a qualidade acústica
+foram validadas; a tolerância máxima da fila não foi estressada até o limite.
+Evidências: [registro de áudio](../hardware/EVIDENCE.md#native-tab5-known-tone-wav-recording-and-playback--2026-11-29).
 
 O gravador legado revelou dois lados do mesmo estado duplex: RX retornava
 `ESP_ERR_TIMEOUT` após 1 s, enquanto TX retornava `ESP_ERR_INVALID_STATE`.
@@ -24,8 +318,9 @@ mestre quando RX era fechado. O adaptador agora cancela esse estado pendente
 ao habilitar novamente o canal e registra os retornos I2S originais. A
 captura protegida de referência gravou 384.000 bytes em 2 s sem warmup; a
 imagem original foi restaurada e os setores alterados comparados byte a byte.
-A qualidade com tom conhecido ainda está aberta, assim como a validação
-acústica do gravador MaiaRTOS nativo.
+No boot, o shell pode aparecer antes da tarefa assíncrona de áudio; um comando
+`rec` nesse intervalo retorna `MAIA_TAB5_AUDIO_RECORD_NOT_READY`. Os testes de
+29/11 aguardaram o sinal explícito de áudio pronto antes de gravar.
 
 ## Desenho direto no framebuffer exibido — 2026-11-26
 

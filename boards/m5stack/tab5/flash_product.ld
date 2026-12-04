@@ -183,11 +183,12 @@ SECTIONS
         __maia_high_bss_end = ABSOLUTE(.);
     } > SRAM_HIGH :NONE
 
-    /* Brings the total heap to ~256 KiB after reserving low-SRAM audio DMA. */
+    /* Brings the total heap to ~256 KiB after reserving low-SRAM audio DMA
+     * and the USB host buffers/stack in .maia_high_bss. */
     .maia_high_heap (NOLOAD) : ALIGN(16)
     {
         __maia_high_heap_start = ABSOLUTE(.);
-        . += 0x1B000;
+        . += 0x18800;
         __maia_high_heap_end = ABSOLUTE(.);
     } > SRAM_HIGH :NONE
 

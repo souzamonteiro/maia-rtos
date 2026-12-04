@@ -2,6 +2,7 @@
  * Original MaiaRTOS MIT. No SDK headers/runtime, no generalized IRQ allocator. */
 #include "dw_dma_irq.h"
 #include "psram_internal.h"
+#include <maia/soc/esp32p4_sdio_irq.h>
 enum { FREE,OWNED,FAULTED };
 static unsigned state,claim_stage,selected_line;
 uint32_t maia_dw_irq_stage(void){return claim_stage;}
@@ -54,6 +55,7 @@ int maia_dw_irq_release(void){
     callback=0;state=FREE;return 1;
 }
 int maia_soc_external_irq_dispatch(uint32_t id){
+    if(maia_esp32p4_sdio_irq_dispatch(id))return 1;
     if(id!=selected_line||state!=OWNED||!callback||!psram_context())return 0;
     callback(callback_arg);return 1;
 }

@@ -40,6 +40,9 @@
 #if defined(MAIA_PRODUCT_CORE1) && !defined(ESP_PLATFORM)
 #include <maia/soc/esp32p4_core1.h>
 #endif
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+#include <maia/boards/tab5_usb_storage.h>
+#endif
 #if defined(MAIA_PRODUCT_SMP) && !defined(ESP_PLATFORM)
 #include <maia/arch/irq.h>
 #include <maia/soc/esp32p4_smp.h>
@@ -64,6 +67,7 @@ extern "C" bool host_is_usb_mounted(void);
 extern "C" int32_t host_usb_unmount(void);
 extern "C" int32_t host_play_beep(uint32_t freq_hz, uint32_t duration_ms);
 extern "C" int32_t host_play_wav(const char *path);
+extern "C" int32_t host_play_mp3(const char *path);
 extern "C" int32_t host_record_wav(const char *path, uint32_t duration_sec);
 extern "C" int32_t host_set_volume(uint32_t vol);
 extern "C" int32_t host_get_volume(void);
@@ -84,22 +88,35 @@ extern "C" int32_t host_webserver_start(uint16_t port);
 extern "C" int32_t host_webserver_stop(void);
 extern "C" int32_t host_webserver_status(char *buf, size_t max_len);
 #else
+#if defined(MAIA_PRODUCT_FATFS)
+extern "C" bool host_is_usb_mounted(void);
+extern "C" int32_t host_usb_unmount(void);
+#else
 static inline bool host_is_usb_mounted(void) { return false; }
 static inline int32_t host_usb_unmount(void) { return -1; }
-static inline int32_t host_play_beep(uint32_t freq_hz, uint32_t duration_ms) { return -1; }
-static inline int32_t host_play_wav(const char *path) { return -1; }
+#endif
 #if defined(MAIA_PRODUCT_FATFS)
+extern "C" int32_t host_play_beep(uint32_t freq_hz, uint32_t duration_ms);
+extern "C" int32_t host_play_wav(const char *path);
+extern "C" int32_t host_play_mp3(const char *path);
 extern "C" int32_t host_record_wav(const char *path, uint32_t duration_sec);
 #else
+static inline int32_t host_play_beep(uint32_t freq_hz, uint32_t duration_ms) { return -1; }
+static inline int32_t host_play_wav(const char *path) { return -1; }
+static inline int32_t host_play_mp3(const char *path) { (void)path; return -1; }
 static inline int32_t host_record_wav(const char *path, uint32_t duration_sec) { return -1; }
 #endif
 static inline int32_t host_set_volume(uint32_t vol) { return -1; }
 static inline int32_t host_get_volume(void) { return -1; }
+#if defined(MAIA_PRODUCT_FATFS)
+#include <maia/boards/tab5_wifi_rpc.h>
+#else
 static inline int32_t host_wifi_init(void) { return -1; }
 static inline int32_t host_wifi_scan(char *buf, size_t max_len) { return -1; }
 static inline int32_t host_wifi_connect(const char *ssid, const char *pass) { return -1; }
 static inline int32_t host_wifi_disconnect(void) { return -1; }
 static inline int32_t host_wifi_status(char *buf, size_t max_len) { if (buf && max_len) snprintf(buf, max_len, "Wi-Fi not supported\n"); return -1; }
+#endif
 static inline int32_t host_sntp_sync(const char *server) { return -1; }
 static inline int32_t host_get_datetime(char *buf, size_t max_len) { return -1; }
 static inline int32_t host_camera_init(void) { return -1; }
@@ -1270,6 +1287,9 @@ public:
         else if (strcmp(cmd, "false") == 0)  ret = 1;
         else if (strcmp(cmd, ":") == 0)      ret = 0;
         else if (strcmp(cmd, "uname") == 0)  ret = cmd_uname(argc, argv);
+#if defined(MAIA_PRODUCT_FATFS)
+        else if (strcmp(cmd, "licenses") == 0) ret = cmd_licenses(argc, argv);
+#endif
         else if (strcmp(cmd, "uptime") == 0) ret = cmd_uptime(argc, argv);
         else if (strcmp(cmd, "ticks") == 0)  ret = cmd_ticks(argc, argv);
         else if (strcmp(cmd, "cpuinfo") == 0 || strcmp(cmd, "chip") == 0) ret = cmd_cpuinfo(argc, argv);
@@ -1315,6 +1335,7 @@ public:
         else if (strcmp(cmd, "touch") == 0)    ret = cmd_touch(argc, argv);
         else if (strcmp(cmd, "mount") == 0)    ret = cmd_mount(argc, argv);
         else if (strcmp(cmd, "umount") == 0 || strcmp(cmd, "unmount") == 0) ret = cmd_umount(argc, argv);
+        else if (strcmp(cmd, "usb") == 0) ret = cmd_usb(argc, argv);
         else if (strcmp(cmd, "wallpaper") == 0) ret = cmd_wallpaper(argc, argv);
         else if (strcmp(cmd, "beep") == 0)     ret = cmd_beep(argc, argv);
         else if (strcmp(cmd, "volume") == 0)   ret = cmd_volume(argc, argv);
@@ -1998,6 +2019,9 @@ private:
         println("MaiaShell Native Commands & Features:");
         println("  help              - Show this command summary");
         println("  uname             - Show MaiaRTOS version & hardware platform");
+#if defined(MAIA_PRODUCT_FATFS)
+        println("  licenses          - Show third-party notices and source location");
+#endif
         println("  uptime            - Show RTOS uptime and context switches");
         println("  ticks             - Show CLIC/SYSTIMER interrupt & trap counters");
         println("  ps                - List RTOS tasks (ID, prio, state, stack, ticks)");
@@ -2023,10 +2047,11 @@ private:
         println("  mkdir / rmdir / rm - Create/remove empty directories or files");
         println("  cp <src> <dst>    - Copy files between SD card and USB drive");
         println("  mount / umount    - Inspect and cleanly unmount /usb storage");
+        println("  usb [rescan|eject] - Show USB pendrive status, rescan or eject");
         println("  wallpaper [file]  - Apply 1280x720 RGB565 wallpaper to display");
         println("  beep [hz] [ms]    - Synthesize PCM audio beep through ES8388 speaker");
         println("  volume [0-100]    - Get or set master audio volume percentage");
-        println("  play <file.wav>   - Playback standard PCM WAV audio file");
+        println("  play <file.wav|mp3> - Playback WAV or MP3 audio from storage");
         println("  rec <file> [sec]  - Record stereo audio from ES7210 microphone array");
         println("  wifi [scan|connect|status|disconnect] - Manage Wi-Fi via ESP32-C6 Hosted");
         println("  sntp [server]     - Synchronize system clock with NTP pool");
@@ -2070,6 +2095,18 @@ private:
         println("MaiaRTOS 0.1.0 riscv32-esp32p4 (M5Stack Tab5) [Zero-FreeRTOS/Zero-IDF]");
         return 0;
     }
+
+#if defined(MAIA_PRODUCT_FATFS)
+    int cmd_licenses(int argc, char **argv) {
+        (void)argc;
+        (void)argv;
+        println("Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.");
+        println("Helix MP3 decoder source is included in the MaiaRTOS source tree at:");
+        println("platforms/tab5/managed_components/chmorgan__esp-libhelix-mp3/libhelix-mp3");
+        println("Source is available under RPSL 1.0; see LICENSES/RealNetworks-RPSL-1.0.txt.");
+        return 0;
+    }
+#endif
 
     int cmd_ps(int argc, char **argv) {
         (void)argc; (void)argv;
@@ -3944,8 +3981,14 @@ private:
         }
 
         free(buf);
+        const bool read_failed = ferror(f_in) != 0;
         fclose(f_in);
-        fclose(f_out);
+        /* The last buffered chunk is only written by fclose. */
+        if (fclose(f_out) != 0 || read_failed) {
+            println(read_failed ? "cp: read error during file copy"
+                                : "cp: write error during file copy");
+            return 1;
+        }
 
         char msg[96];
         snprintf(msg, sizeof(msg), "cp: successfully copied %u bytes", (unsigned int)total);
@@ -3970,6 +4013,68 @@ private:
 #else
         println("Command not supported in emulation mode.");
         return 1;
+#endif
+    }
+
+    int cmd_usb(int argc, char **argv) {
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        if (argc >= 2 && strcmp(argv[1], "rescan") == 0) {
+            if (maia_tab5_usb_storage_rescan() != 0) {
+                println("usb: service not running");
+                return 1;
+            }
+            println("usb: rescan requested");
+            return 0;
+        }
+        if (argc >= 2 && strcmp(argv[1], "eject") == 0) {
+            if (maia_tab5_usb_storage_eject() != 0) {
+                println("usb: nothing mounted or volume busy");
+                return 1;
+            }
+            println("usb: /usb ejected; replug or run 'usb rescan'");
+            return 0;
+        }
+        if (argc >= 2 && strcmp(argv[1], "status") != 0) {
+            println("Usage: usb [status|rescan|eject]");
+            return 1;
+        }
+        maia_tab5_usb_status_t st;
+        maia_tab5_usb_storage_get_status(&st);
+        char buf[160];
+        snprintf(buf, sizeof(buf), "usb: %s (last error %d)",
+                 maia_tab5_usb_state_name(st.state), (int)st.last_error);
+        println(buf);
+        if (st.vendor_id != 0U || st.product_id != 0U) {
+            snprintf(buf, sizeof(buf), "device: %04x:%04x %s-speed '%s' '%s' rev '%s'",
+                     (unsigned)st.vendor_id, (unsigned)st.product_id,
+                     st.high_speed ? "high" : "full", st.vendor, st.product,
+                     st.revision);
+            println(buf);
+        }
+        if (st.block_count != 0U) {
+            snprintf(buf, sizeof(buf), "media: %lu blocks (%lu MiB)%s",
+                     (unsigned long)st.block_count,
+                     (unsigned long)(st.block_count / 2048U),
+                     st.write_protected ? " write-protected" : "");
+            println(buf);
+        }
+        snprintf(buf, sizeof(buf), "sense: key=0x%x asc=0x%02x ascq=0x%02x probes=%u attaches=%u",
+                 (unsigned)st.sense_key, (unsigned)st.asc, (unsigned)st.ascq,
+                 (unsigned)st.media_probes, (unsigned)st.attach_count);
+        println(buf);
+        snprintf(buf, sizeof(buf), "msc: commands=%u failures=%u stalls=%u resets=%u",
+                 (unsigned)st.msc_commands, (unsigned)st.msc_failures,
+                 (unsigned)st.msc_stalls_cleared, (unsigned)st.msc_reset_recoveries);
+        println(buf);
+        snprintf(buf, sizeof(buf), "hcd: naks=%u timeouts=%u errors=%u",
+                 (unsigned)st.hcd_naks_retried, (unsigned)st.hcd_timeouts,
+                 (unsigned)st.hcd_errors);
+        println(buf);
+        return 0;
+#else
+        (void)argc; (void)argv;
+        println(host_is_usb_mounted() ? "usb: mounted" : "usb: not mounted");
+        return 0;
 #endif
     }
 
@@ -4039,9 +4144,12 @@ private:
         if (dur == 0) dur = 80;
         int rc = host_play_beep(freq, dur);
         if (rc != 0) {
-            println("beep: audio codec not initialized or failed");
+            char msg[80];
+            snprintf(msg, sizeof(msg), "beep: audio playback failed (code: %d)", rc);
+            println(msg);
             return 1;
         }
+        println("Beep played.");
         return 0;
     }
 
@@ -4064,20 +4172,26 @@ private:
 
     int cmd_play(int argc, char **argv) {
         if (argc < 2) {
-            println("Usage: play <file.wav>");
+            println("Usage: play <file.wav|file.mp3>");
             return 1;
         }
         char target[128];
         resolve_path(argv[1], target, sizeof(target));
         print("Playing audio: ");
         println(target);
-        int rc = host_play_wav(target);
+        const char *extension = strrchr(target, '.');
+        bool mp3 = extension != nullptr &&
+                   strlen(extension) == 4U &&
+                   (extension[1] == 'm' || extension[1] == 'M') &&
+                   (extension[2] == 'p' || extension[2] == 'P') &&
+                   extension[3] == '3';
+        int rc = mp3 ? host_play_mp3(target) : host_play_wav(target);
         if (rc == 0) {
             println("Playback finished.");
             return 0;
         }
         char err[128];
-        snprintf(err, sizeof(err), "play: failed to play WAV (code: %d)", rc);
+        snprintf(err, sizeof(err), "play: failed to play audio (code: %d)", rc);
         println(err);
         return 1;
     }
@@ -4138,7 +4252,8 @@ private:
             println("'...");
             int rc = host_wifi_connect(argv[2], pass);
             if (rc == 0) {
-                println("Wi-Fi connection requested. Use 'wifi status' to check IP.");
+                println("Wi-Fi connection requested. Use 'wifi status' to check "
+                        "association; IPv4 needs DHCP.");
                 return 0;
             }
             println("wifi: failed to initiate connection");
@@ -4146,7 +4261,10 @@ private:
         }
 
         if (strcmp(argv[1], "disconnect") == 0) {
-            host_wifi_disconnect();
+            if (host_wifi_disconnect() != 0) {
+                println("wifi: disconnect failed");
+                return 1;
+            }
             println("Wi-Fi disconnected.");
             return 0;
         }
@@ -4584,7 +4702,10 @@ private:
             if (i < argc - 1) fputc(' ', f);
         }
         fputc('\n', f);
-        fclose(f);
+        if (fclose(f) != 0) {
+            println("write: write error");
+            return 1;
+        }
         return 0;
     }
 

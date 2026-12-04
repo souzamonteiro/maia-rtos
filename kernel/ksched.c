@@ -524,6 +524,10 @@ maia_status_t maia_task_notify(maia_task_id_t id) {
     return result;
 }
 
+void maia_sync_task_wake(maia_task_id_t id) {
+    (void)maia_task_notify(id);
+}
+
 maia_status_t maia_task_wait_notification(uint32_t timeout_ticks) {
     uintptr_t irq = maia_arch_irq_save();
     int32_t cur = g_current[this_core()];

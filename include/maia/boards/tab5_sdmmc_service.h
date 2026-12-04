@@ -23,14 +23,23 @@ extern "C" {
  *
  * The Tab5 pin map has no connected card-detect signal. Initialization errors
  * therefore cannot distinguish absent media from other communication faults.
- * The service uses bounded synchronous requests in task context and returns
- * BUSY for overlapping callers; it is not ISR- or SMP-safe. */
+ * The service uses bounded synchronous requests in task context; overlapping
+ * callers wait for the shared host (see maia_tab5_sdmmc_bus_acquire). It is
+ * not ISR-safe. */
 maia_sdmmc_boot_result_t maia_tab5_sdmmc_service_init(
     void *dma_storage, size_t dma_storage_bytes,
     maia_sdmmc_boot_report_t *report);
 
 /* Returns the stable service device after successful initialization, else NULL. */
 maia_sd_block_device_t *maia_tab5_sdmmc_service_device(void);
+
+/* Shared-host arbitration with the slot-1 SDIO driver (task context only).
+ * Slot-0 requests wait up to 2 s for the bus instead of failing BUSY.
+ * acquire returns 1 when the caller owns the host, 0 on timeout. */
+int maia_tab5_sdmmc_bus_acquire(uint32_t timeout_ms);
+void maia_tab5_sdmmc_bus_release(void);
+/* 1 when slot 0 initialized the shared host (reset, base clock, timeouts). */
+int maia_tab5_sdmmc_slot0_owned(void);
 
 #ifdef __cplusplus
 }

@@ -1,5 +1,253 @@
 # Hardware evidence register
 
+## Native Tab5 USB-A EP0 descriptors — 2026-11-29
+
+The [EP0 profile](../../tests/hardware/native_usb_host_port_probe.c) reuses the
+root-port test for a directly attached High Speed device. It uses DWC channel 0
+with polled descriptor DMA into internal SRAM, accessing the DMA storage through
+the uncached CPU alias. It reads the initial device header at address 0,
+issues `SET_ADDRESS(1)`, then reads the 18-byte device descriptor and all
+32 bytes of configuration descriptor index 0. No `SET_CONFIGURATION`, class
+commands, sector access, or interrupt routing are used.
+
+Build with `-DMAIA_NATIVE_PROBE_USB_HOST_EP0=ON` and target
+`maia_sched_probe_ram`, package with `esptool --chip esp32p4 elf2image`, and run
+the [RAM runner](../../tests/hardware/run_native_scheduler_probe.py) with
+`--usb-host-ep0`. The native dependency gate, SRAM image gate and both focused
+host tests passed. Image SHA-256:
+`9843ec0b91be5fe73ecb58b16ee72c95cef3039230edf089f4ab62924d7160e1`.
+
+[Boot 1](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/probe-boot-1.log)
+and [boot 2](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/probe-boot-2.log)
+on Tab5 rev. v1.3 returned identical descriptors and verified VBUS
+configuration restoration. The device reported VID:PID `13fe:6000`, USB 2.0,
+EP0 max packet size 64, and an interface with class/subclass/protocol
+`08/06/50` (SCSI over Bulk-Only Transport). The bulk endpoints are `0x81`
+(IN) and `0x02` (OUT), each with max packet size 512. These descriptors do not
+demonstrate storage readiness or supported capacity.
+
+The [reference reboot](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/reference-boot.log)
+confirmed SPI flash boot into the original `m5stack_tab5` app and shell. The
+reference still reported SCSI sense `02/3A/00` and did not install the MSC
+device. No flash or media writes were issued by the EP0 probe or runner.
+Full-/Low-Speed devices, hot-plug, and product HCD integration remain untested.
+
+## Native Tab5 USB-A MSC read-only probe — 2026-11-30
+
+An isolated RAM-only MSC probe selects configuration 1 and performs
+Bulk-Only Transport with SCSI `INQUIRY`, `TEST UNIT READY`, and `REQUEST SENSE`;
+it only attempts `READ CAPACITY(10)` and `READ(10)` if the device reports ready
+and a 512-byte block size. It contains no media-write or format command. The
+build, native dependency gate, focused host tests, and `git diff --check` pass.
+
+The initial bulk transfers stalled because the probe configured only 64 words
+for the non-periodic TX FIFO, too little for a 512-byte High-Speed bulk packet.
+Sizing RX/TX FIFOs from the DWC-reported depth using the ESP-IDF HCD ratios
+allowed the first device (`13fe:6000`) to complete `INQUIRY`, `TEST UNIT READY`,
+and `REQUEST SENSE`; it returned `02/3A/00` (medium not present). The probe
+skipped capacity and sector reads. The host-result validator initially
+rejected this valid diagnostic because it expected `READY` before `SENSE`;
+the firmware emits `SENSE` first. The validator and regression fixture now
+match the observed order.
+
+After the user re-seated the drive, it enumerated as SanDisk `0781:b155`.
+[Boot 20](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/msc-read-boot-20.log)
+reported ready but exposed a stale byte in the `READ CAPACITY(10)` CDB. The
+probe now clears each CDB before filling it.
+[Boot 21](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/msc-read-boot-21.log)
+completed `INQUIRY`, `TEST UNIT READY`, `READ CAPACITY(10)`, and `READ(10)` at
+LBA 0. Capacity was 488,914,944 blocks of 512 bytes (last LBA
+`0x1d243fff`); the single 512-byte read returned CRC32 `ac2c863e`. This is a
+read-only transport/media-access probe, not product HCD, VFS, or mount
+integration. No media-write or format command was sent.
+
+On a follow-up RAM boot, the probe sent `TEST UNIT READY` twice to
+`13fe:6000`: first with the CBW direction bit IN, matching the Espressif MSC
+source, then with the bit OUT. Both returned CSW status `01` and sense
+`02/3A/00`, so capacity and sector reads were skipped. This rules out the
+no-data direction-bit difference for that device/run.
+
+After reseating the SanDisk, the probe confirmed VID:PID `0781:b155` and sent
+the same IN-then-OUT comparison. Both TUR commands returned CSW status `00`;
+the probe then read capacity and LBA 0 successfully, again reporting 488,914,944
+512-byte blocks and CRC32 `ac2c863e`. No write command was sent. The CBW
+direction bit therefore does not explain the difference on this SanDisk run.
+
+The reference component sets a 12-byte CDB length for TUR, INQUIRY, and REQUEST
+SENSE through `CBW_CMD_SIZE` in
+[msc_scsi_bot.c](../../platforms/tab5/managed_components/espressif__usb_host_msc/src/msc_scsi_bot.c).
+The RAM probe was repeated with that 12-byte CDB profile and the SanDisk still
+returned CSW status `00` for both TUR directions, with the same capacity and
+LBA 0 CRC32. Thus neither the CBW direction bit nor the CDB length difference
+explains the result on this device/run.
+
+The runner reset to the preserved flash application after the RAM test.
+The [restore capture](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/msc-read-boot-21-restore.log)
+confirmed `msh>`; the reference driver continued reporting `02/3A/00` and did
+not mount `/usb`, even though the native probe had read LBA 0.
+After the latest reseated-SanDisk probe, a serial capture with the drive still
+connected again showed the reference MSC driver opening address 1 and
+repeatedly reporting `02/3A/00` at roughly 100 ms intervals. No successful
+`/usb` mount was observed. This reproduces the reference/native discrepancy
+without changing the media between the RAM probe and flash reboot, including
+after matching the reference's CDB length.
+Earlier logs are in the
+[USB probe evidence directory](../../../maia-rtos-recovery/native-tab5-usb-host-ep0-20261129/).
+
+## Native USB5V cycle before MSC read — 2026-11-30
+
+The owner confirmed that `13fe:6000` and `0781:b155` are the same SanDisk
+pendrive, which stayed connected except when reseating was explicitly requested.
+The optional RAM-probe mode now turns the Tab5 USB5V expander output off for
+1 second, turns it back on for 1 second, then initializes the DWC host and runs
+the existing read-only MSC sequence. It restores the expander configuration
+before returning. No write or format command is present.
+
+The no-cycle baseline identified the drive as SanDisk `0781:b155`, reported
+ready, read its capacity (488,914,944 blocks of 512 bytes), and read LBA 0 with
+CRC32 `ac2c863e` ([log](../../../maia-rtos-recovery/native-tab5-usb-vbus-cycle-20261130/baseline-no-cycle.log)).
+
+In three VBUS-cycle runs, the off/on expander writes and both 1-second waits
+succeeded. The drive still enumerated as `0781:b155`, reported ready, and
+returned the same capacity. Every run then stalled during the first bulk-IN
+data transfer for `READ(10)` on endpoint `0x81`, before any sector bytes were
+received ([run 1](../../../maia-rtos-recovery/native-tab5-usb-vbus-cycle-20261130/vbus-cycle-1.log),
+[run 2](../../../maia-rtos-recovery/native-tab5-usb-vbus-cycle-20261130/vbus-cycle-2.log),
+[validated-order run](../../../maia-rtos-recovery/native-tab5-usb-vbus-cycle-20261130/vbus-cycle-verified-order.log)).
+A no-cycle run after the first attempts and another after the final cycle both
+read LBA 0 successfully with CRC32 `ac2c863e`
+([first](../../../maia-rtos-recovery/native-tab5-usb-vbus-cycle-20261130/retest-no-cycle.log),
+[after final cycle](../../../maia-rtos-recovery/native-tab5-usb-vbus-cycle-20261130/retest-after-final-cycle.log)).
+
+This test therefore does not reproduce the earlier `13fe:6000` recovery-mode
+state, nor prove that VBUS cycling fixes it. It does show that a successful
+power cycle and SCSI readiness are not sufficient for this probe's `READ(10)`
+transfer; the repeatable bulk-IN stall after cycling remains to be diagnosed.
+The RAM image SHA-256 was
+`b7f2762abd620d6bbfe1c97056e4f68d14224352655287760be114c30899e76c`.
+
+## Native Tab5 USB-A root port — 2026-11-29
+
+The [isolated RAM probe](../../tests/hardware/native_usb_host_port_probe.c)
+enables the ESP32-P4 DWC high-speed controller and UTMI PHY. It drives only
+the USB5V_EN bit (expander `0x44`, P3, per the
+[Tab5 pin map](https://docs.m5stack.com/en/core/Tab5)), verifies the bit
+configuration, and restores it before reporting. It debounces attachment for
+100 ms, asserts bus reset for 50 ms, then checks port enable and speed after
+20 ms of recovery. No endpoint requests, DMA, or interrupt routing are used.
+
+Build with `-DMAIA_NATIVE_PROBE_USB_HOST_PORT=ON` and target
+`maia_sched_probe_ram`, package the ELF with `esptool --chip esp32p4 elf2image`,
+then run the [RAM runner](../../tests/hardware/run_native_scheduler_probe.py)
+with `--usb-host-port`. The native dependency gate, SRAM image validation,
+and two host gate tests passed. Image SHA-256:
+`f499ec939688072e13716d2f499b59a02c738a3f2af34ad1afc47fbe4fe03c11`.
+
+Two RAM boots on Tab5 rev. v1.3 with the test device connected reported DWC ID
+`0x4f54400a`, HPRT `0x00021403` before reset and `0x0000100f` after reset:
+attached, powered, enabled and High Speed (480 Mb/s). Both reported verified
+VBUS configuration restoration. The runner used only `load_ram`, and a later
+serial capture confirmed SPI flash boot into the original `m5stack_tab5` app
+and its `msh>` prompt. The reference app enumerated a mass-storage device at
+address 1, but SCSI sense `02/3A/00` (medium not present) prevented MSC install
+and mounting `/usb`. This is not a storage or hot-plug qualification and does
+not identify the cause of the reference app's SCSI response. No media writes
+or formatting were requested by the test.
+
+UART logs: [native-tab5-usb-host-port-20261129](../../../maia-rtos-recovery/native-tab5-usb-host-port-20261129/).
+
+## Native Tab5 MP3 playback with libhelix — 2026-11-29
+
+The host audio tests passed, and the P4 product image was built and packaged.
+The 1,673-byte synthetic stereo MP3 fixture decodes to approximately 183 ms,
+with source peaks near 437 Hz and 662 Hz. Two guarded Tab5 runs transferred the
+fixture to SD and `play` returned `Playback finished.`; neither run reported a
+fatal marker. Both reports have `probe_pass=true` and `restore_verified=true`.
+The original factory app SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+A 35-second local C920 microphone capture was analyzed and then deleted. It
+did not isolate the fixture tones well enough to make a reliable claim about
+their acoustic frequency, so no quantitative frequency claim is made. In a
+later controlled run, three MP3 playbacks and a 700 ms beep control both
+returned successfully; the owner heard both and considered the MP3 volume and
+timbre acceptable.
+
+The tested image SHA-256 was
+`666f2dfcd30078d7db4c882f147a421dce7cfeefce8eefac266135cb6fa0a835`.
+Reports and UART logs are in
+`/Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/native-tab5-mp3-playback-20261129-1515/`
+and
+`/Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/native-tab5-mp3-playback-20261129-1517/`.
+The controlled listening run is in
+`/Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/native-tab5-mp3-control-20261129-1522/`.
+
+## Native Tab5 beep and boot chime — 2026-11-29
+
+An image using one-shot TX descriptors completed the chime and three beeps,
+but the owner heard a tremor: the DMA parked after each 480-frame (10 ms)
+buffer until software restarted it. The circular descriptor ring was restored
+with reset-and-START recovery from the oldest queued buffer after a real
+underrun. One run of that build (`tab5-audio-ring-20261129-1245/`) removed the
+tremor but one of three beeps timed out acquiring a buffer
+(`stage=5`, I2S `4`). Resetting the DMA out channel and the I2S TX FIFO before
+every fresh start fixed this.
+
+The final image (SHA-256
+`5e880aadec5350a09380fc7a9546901e65499ee0bb7ba15a61f118af487082cb`) completed
+the boot chime and 5/5 `beep` commands in two guarded runs
+(`tab5-audio-ring-reset-20261129-1300/` and
+`tab5-audio-ring-reset-20261129-1310/`), with no fatal marker,
+`probe_pass=true` and `restore_verified=true`; the restored factory app
+SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`. The owner
+heard the chime and beeps without tremor; a faint power-on-like noise at the
+end of each sound resembles the reference firmware and was accepted.
+
+A separate C920 stereo capture compared the native chime with the restored
+factory application's boot chime. The factory recording showed three ascending
+notes near 520, 660, and 780 Hz. The native chime is configured for 523, 659,
+and 784 Hz, so its pitch sequence matches. The native samples are generated as
+a triangle wave in `audio.c`; on the captured 784 Hz note, the third harmonic
+was about -20 dBc, versus about -42 dBc in the factory recording. The native
+note was also about 14 dB quieter in these captures, assuming the microphone
+position stayed the same. The first two native notes were close to the room
+noise floor, so their recorded levels are less reliable. This explains the
+audible timbre difference; the owner considered the sound acceptable, and no
+retuning was requested.
+
+The original continuous recording and isolated comparison are retained in
+`tab5-audio-comparison-20261129-1247/` and
+`tab5-audio-chime-comparison-20261129-1247b/` in the session artifacts. The
+isolated run passed with no fatal marker and restored the factory app verified;
+its tested image SHA-256 was
+`5e880aadec5350a09380fc7a9546901e65499ee0bb7ba15a61f118af487082cb`.
+
+## Native Tab5 known-tone WAV recording and playback — 2026-11-29
+
+The host played the 48 kHz stereo source containing a one-second 440 Hz tone
+while the native image recorded
+`/sd/MAIA-WAV-QUALITY-20261129.wav` for 4 s. The first attempt sent `rec` as
+soon as the shell prompt appeared, before asynchronous audio initialization
+finished, and returned `-3` (`MAIA_TAB5_AUDIO_RECORD_NOT_READY`). The guarded
+runner reported no fatal marker and restored the original application.
+
+The successful retry waited for
+`[AUDIO] ES8388 playback and speaker amp ready` before issuing `rec`. It wrote
+768,000 PCM bytes; the capture queue high-water mark was 12/128 blocks and the
+longest synchronous write was 55,827 us. A separate guarded run played the WAV
+on the Tab5 and returned `Playback finished.` The owner confirmed the recorded
+tone was clear and at an acceptable level. Both successful runs had no fatal
+marker and `restore_verified=true`; the restored factory app SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+The tested image SHA-256 was
+`72f612c80ee32b30e172f61152de25eb0703efe22d312e988a1e4584bb7f6b6d`.
+Capture report and UART log:
+`tab5-audio-quality-20261129-capture2/`; playback report and UART log:
+`tab5-audio-quality-20261129-playback/` in the session artifacts. The initial
+not-ready attempt is retained at `tab5-audio-quality-20261129-0956/`.
+
 ## Native Tab5 WAV recording to SD — 2026-11-27
 
 The product records stereo PCM WAV (16-bit, 48 kHz) from I2S1 RX/TDM slots 0
@@ -4609,3 +4857,203 @@ Image built from `build-p4-threads` with `MAIA_PRODUCT_SMP=ON` and shell affinit
   as a driver failure; the native shell host does not expose that legacy input
   API. The corrected probe checks the native ST7121-ready boot marker instead.
 - Host runner test passed; full CTest: 112/112.
+
+## Native USB mass-storage service — 2026-12-01
+
+- Product HCD (`soc/espressif/esp32p4/soc_usb_host.c`, descriptor DMA in high
+  SRAM at `0x4FF66000`), MSC Bulk-Only layer (`drivers/usb/usb_msc.c`) and the
+  Tab5 `usb_storage` task (polling 250 ms, hot-plug, `/usb` on FatFs pdrv 1).
+  No FreeRTOS/ESP-IDF code in the path.
+- Device: SanDisk `0781:55b1` (older notes wrote `0781:b155`, bytes swapped),
+  High Speed, 488,914,944 blocks.
+- `tab5-usb-service-20261201-01`: `/usb` mounted at boot and listed; 67 MSC
+  commands, 0 failures; `probe_pass=true`, `restore_verified=true`.
+- `tab5-usb-service-write-20261201-01` (before fix): `write` could not open,
+  `cp` lost the last 44 bytes yet reported success, `rm` failed; 8 HCD
+  timeouts. Cause: the CSW after WRITE was read with the 1 s command timeout
+  while the stick was still programming flash. Fix: `read_csw` takes the
+  command's own timeout, data timeout 10 s; shell `cp`/`write` check
+  `fclose`/`ferror`. Host regression with delayed CSW fails before / passes
+  after; host CTest 116/116 (ASan).
+- `tab5-usb-service-write-20261201-02` (after fix): `write`+`cat`; `cp` of
+  384,044 B WAV and 1,843,266 B BMP to `/usb`; `umount` → `usb rescan` →
+  remounted with content persisted; BMP copied back to `/sd` with the right
+  size; test files removed. 3,708 MSC commands, 0 failures, 0 timeouts;
+  `restore_verified=true`.
+- `tab5-usb-final-smoke-20261201` (image SHA `dd4e1d24…a8d0`): 2 boots, `/usb`
+  listed in both, chime completed in both, original firmware restored/verified.
+- Boot chime `stage=5, I2S error=4` seen in 1/3 boots of
+  `tab5-usb-chime-boots-20261201`; the control image without the
+  `usb_storage` task (`tab5-nousb-chime-boots-20261201`) also failed 1/3, so
+  the failure predates USB and is tracked under audio pending items.
+- Not tested: physical hot removal/reinsertion; the `13fe:6000` no-media state
+  did not occur in these runs.
+- Source SHA-256: `usb_msc.c` `12aa5937…60b9`, `soc_usb_host.c`
+  `ea47a445…7573`, `usb_storage.c` `c276ead7…73ab90`.
+- Logs: Copilot session `files/` folder (names above).
+
+## C6 SDIO link and esp_hosted handshake — 2026-12-01
+
+- Native slot-1 SDIO host `boards/m5stack/tab5/sdio_c6.c` (GPIO matrix
+  CLK12/CMD13/D0-D3 11..8, C6 reset GPIO15; D3 held high until 4-bit mode),
+  polled IDMAC with a 2,176-byte heap buffer. Slot 0 and slot 1 share the host
+  through `maia_tab5_sdmmc_bus_acquire/release`; slot-0 requests now wait up to
+  2 s instead of returning BUSY (host build keeps the BUSY semantics, CTest
+  116/116 ASan).
+- `tab5-c6-sdio-probe-1`: CMD5 OCR `0xA0FFFF00` (1 function), RCA 1, CCCR rev
+  `0x32`, card cap `0x17`, 4-bit bus, 16 MHz; slave TOKEN `0x00140000`
+  (20 RX buffers). Two packets received, reported as checksum mismatches.
+- `tab5-c6-sdio-probe-2` (hex dump): payloads were intact; the slave leaves
+  the checksum field 0 because its capability byte `0x0D` lacks
+  CHECKSUM_ENABLED (bit 7). Packets: PRIV INIT event (chip `0x0D`, RX queue
+  20) and SERIAL `RPCEvt` (ESPInit).
+- `tab5-c6-sdio-probe-3`: checksum verified only when advertised; INIT parsed,
+  host config (PRIV event `0x22`, 5 TLVs) sent, then SERIAL packet of 20 B
+  received; `ls /sd` listed the card concurrently; `probe_pass=true`,
+  `restore_verified=true`. Image SHA `2beb4099…4a71`.
+- Source SHA-256: `sdio_c6.c` `b4b24a62…c027`, `c6_link.c` `4117a217…f236`.
+- Logs: Copilot session `files/` folder (names above).
+
+## C6 SDIO bounded transport — 2026-12-03
+
+- Added four-entry RX/TX frame queues (payload up to 1,524 B), copy-based
+  `maia_tab5_c6_send`/`maia_tab5_c6_receive` APIs, frame header parsing,
+  conditional checksum validation and START/STOP throttle handling.
+- `tab5-c6-transport-20261203-02`: device received and queued PRIV INIT
+  (`if=5 len=14 type=0x33`) and SERIAL `RPCEvt` (`if=3 len=20`). INIT/host
+  config handshake remained successful; `/sd` listed while the link was active.
+  The generic queued-TX API is implemented and builds, but has not yet been
+  exercised by a Wi-Fi/RPC caller; only the startup host-config packet was sent.
+  The SDMMC SDIO interrupt latch is sampled every 10 ms and slave status is
+  polled every 100 ms as a fallback; CPU interrupt routing/kernel handler is
+  not implemented yet.
+- Product build passed; host CTest 116/116 passed. Protected runner:
+  `probe_pass=true`, `restore_verified=true`.
+- Image SHA-256 `9691ae85…02f2`; source `c6_link.c` SHA-256
+  `1eb187c5…225c7`.
+- Logs: Copilot session `files/` folder (`tab5-c6-transport-20261203-02`).
+
+## C6 SDIO IRQ encaminhada ao kernel — 2026-12-03
+
+- Implementada a rota core-0 da fonte SDIO do ESP32-P4 (fonte 23) para uma
+  linha CLIC disponível; a seleção verifica rotas e linhas já ocupadas, em
+  particular a linha dinâmica do LCD.
+- O handler desabilita temporariamente sua linha CLIC, reconhece o latch
+  SDIO e notifica `c6_link`. A tarefa drena o status/pacotes do slave e rearma
+  a linha. A espera usa notificações do kernel, com polling de status a cada
+  100 ms como contingência.
+- Testes host `tab5_sdio_irq_test` e `dw_dma_irq_test`: passaram (2/2). Build
+  bare-metal `maia_m0.elf`: passou.
+- Não houve gravação nem boot de teste no Tab5 nesta etapa. A IRQ física não
+  está validada; manter o fallback até esse teste.
+
+## Cliente RPC Wi-Fi do C6 — 2026-12-03
+
+- Implementado `c6_rpc.c`, consumidor síncrono serializado do canal RPC de
+  `esp_hosted`: framing TLV `RPCRsp`/`RPCEvt`, protobuf limitado a Wi-Fi init,
+  modo STA, start, scan, configuração/conexão STA e disconnect; respostas
+  exigem ID esperado e UID correspondente. Eventos ESPInit e ScanDone são
+  consumidos durante as chamadas; eventos STA conectado/desconectado são
+  processados no RX SDIO, sem depender de chamadas RPC ou roubar pacotes da
+  fila compartilhada. O status reporta
+  connecting/associated/disconnected e explicita que IPv4 requer DHCP.
+- `wifi connect` codifica a configuração STA exigida pelo firmware remoto,
+  incluindo os subcampos `threshold` e `pmf_cfg`; senha não é exibida no status.
+  A validação host cobre a configuração aninhada, eventos durante conexão e
+  evento STA assíncrono sem enfileiramento.
+  `tab5_c6_rpc_test` passou com ASan/UBSan e o build bare-metal
+  `maia_m0_image` passou.
+- A configuração de init segue os defaults do componente `esp_wifi_remote`
+  versionado em `platforms/tab5/managed_components`; o scan solicita registros
+  ativos e limita a saída a 12 redes para caber no transporte SDIO.
+- `tab5_c6_rpc_test`: passou, cobrindo bytes/valores dos pedidos, rejeição de
+  resposta com UID divergente, evento de scan, sanitização de SSID e rejeição de TLV
+  malformado, resposta sem `resp=0` (valor protobuf padrão) e status remoto não
+  zero. Build bare-metal `maia_m0_image`: passou.
+- No primeiro boot de teste, o C6 respondeu `wifi_init` com `resp=0` omitido,
+  conforme protobuf; o parser o tratava como erro por exigir o campo. A leitura
+  foi corrigida para assumir zero quando o campo escalar não está presente.
+
+## C6 Wi-Fi scan físico — 2026-12-03
+
+- `wifi scan` encontrou 16 redes; 12 foram exibidas pelo limite de saída.
+  `wifi status` confirmou `C6 link: ready`, `Wi-Fi RPC: initialized` e status
+  remoto 0. Sem fatal no boot.
+- O runner protegido confirmou `probe_pass=true` e `restore_verified=true`;
+  imagem original do app salva com 2.093.696 bytes e hash verificado. [Log](../../../maia-rtos-recovery/native-c6-wifi-rpc-fixed-20261203/probe-boot-1.log)
+  · [relatório](../../../maia-rtos-recovery/native-c6-wifi-rpc-fixed-20261203/report.json).
+- Uma mensagem `[C6] malformed RX stream` foi registrada durante o scan, mas
+  os resultados chegaram completos e o estado RPC permaneceu inicializado.
+  Os bytes mostraram que o parser arredondava o tamanho do quadro para 4 bytes,
+  enquanto o `esp_hosted` concatena quadros usando exatamente `len + offset`.
+- O parser agora avança pelo tamanho exato e retém fragmentos incompletos entre
+  leituras SDIO. Em nova execução protegida, o scan encontrou 21 redes (12
+  exibidas), sem warning de framing; `wifi status` confirmou RPC inicializado.
+  [Log final](../../../maia-rtos-recovery/native-c6-wifi-carry-fixed-20261203/probe-boot-1.log)
+  · [relatório](../../../maia-rtos-recovery/native-c6-wifi-carry-fixed-20261203/report.json).
+- Após integrar o callback de eventos STA no RX do C6, novo smoke test protegido
+  inicializou o link, encontrou 12 redes e confirmou `wifi status` com RPC pronto
+  e STA desconectada. Não houve fatal. O runner salvou 3 MiB da região de app,
+  gravou a imagem MaiaRTOS e restaurou a região; o hash lido após a restauração
+  correspondeu ao backup, e o boot original foi confirmado.
+  [Relatório](../../../maia-rtos-recovery/native-c6-wifi-event-dispatch-20261203/report.json).
+- Não houve teste físico de conexão/autenticação nesta etapa. O dispatcher STA
+  é executado pelo callback no serviço RX SDIO. Também não se validou a IRQ
+  SDIO física; o fallback de
+  polling permanece. DHCP e DNS não estão implementados, portanto endereço IPv4
+  e acesso IP ainda não são suportados pelo MaiaRTOS nativo.
+
+## C6 STA RX interface reference — 2026-12-03
+
+This is a source-backed protocol correction, not a new hardware test. The
+configured esp-hosted-mcu component is version 1.4.0, pinned in
+`platforms/tab5/managed_components/espressif__esp_hosted/idf_component.yml`
+to commit `6040085eefe908de68fcd3438bf10b8ecd6de0c6`. At that revision,
+[`esp_hosted_interface.h`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/esp_hosted_interface.h#L14-L22)
+orders `ESP_INVALID_IF` as 0 and `ESP_STA_IF` as 1;
+[`app_main.c`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/app_main.c#L226-L245)
+sets the STA RX callback's interface to `ESP_STA_IF`, and
+[`sdio_slave_api.c`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/sdio_slave_api.c#L449-L456)
+copies that value into `esp_payload_header.if_type`. The host SDIO dispatcher
+routes STA/AP packet types to their interface callback at
+[`sdio_drv.c`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/host/drivers/transport/sdio/sdio_drv.c#L965-L985).
+
+For the packet format, ESP-IDF v5.4.2 commit
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`'s
+[`wlanif_input`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_netif/lwip/netif/wlanif.c#L146-L179)
+wraps the received buffer as a pbuf and passes it to `netif->input` as a full
+packet. This supports routing the STA payload to an Ethernet netif; it does not
+prove that a connected physical Tab5 delivered a frame through this path.
+Existing Tab5 scans ran with STA disconnected. Capturing and validating the
+first real STA RX packet remains open under
+[OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+
+The same esp-hosted-mcu revision defines `GetMACAddress` request/response IDs
+257/513 and the protobuf fields: request `mode` is field 1; response `mac`
+bytes are field 1 and `resp` status is field 2. The
+[pinned RPC schema](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L980-L986)
+and [C6 handler](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/slave_control.c#L253-L264)
+show the request mode passed to `esp_wifi_get_mac` and the response carrying
+the returned MAC. This is source-level protocol evidence; a physical MAC query
+from the Tab5 has not been run.
+
+## ESP32-P4 RNG source research — 2026-12-04
+
+Source research only; no MaiaRTOS register access or hardware test was performed.
+The [ESP-IDF v5.4.2 ESP32-P4 RNG guide](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/system/random.html#random-number-generation)
+documents a hardware RNG and states that true random output is guaranteed while
+the second-stage bootloader is running or while its internal SAR ADC entropy
+source is enabled with `bootloader_random_enable()`. After the bootloader
+disables that source, the application must not assume true random output unless
+it enables a qualifying source again. The same guide warns that the SAR ADC
+entropy source must not overlap another ADC user and must be disabled before
+using ADC features.
+
+The target-specific primary hardware reference is the
+[ESP32-P4 chip revision v1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf),
+Chapter 36, “Random Number Generator (RNG)”. No register address, clock
+sequence, ADC ownership policy, or sampling rate has been adopted from an
+unverified source in this step. The IDF API is not a MaiaRTOS dependency or an
+implementation recommendation. Native source setup, ownership, rate, bounded
+API behavior, and hardware validation remain open under
+[UQ-020](OPEN_QUESTIONS.md).

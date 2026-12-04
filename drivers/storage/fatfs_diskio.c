@@ -9,11 +9,13 @@
 #include <stdint.h>
 
 _Static_assert(sizeof(LBA_t) == sizeof(uint32_t),
-               "FatFs LBA_t must match the SD block-address width");
+               "FatFs LBA_t must match the block-address width");
 _Static_assert(sizeof(UINT) == sizeof(uint32_t),
-               "FatFs UINT must match the SD multi-sector request width");
+               "FatFs UINT must match the multi-sector request width");
+_Static_assert(FF_VOLUMES == MAIA_FATFS_VOLUME_COUNT,
+               "FatFs volume count must match MaiaFatFs volume mapping");
 
-static maia_sd_block_device_t *bound_device;
+static maia_sd_block_device_t *bound_devices[MAIA_FATFS_VOLUME_COUNT];
 
 #if defined(MAIA_FATFS_DIAGNOSTIC_FAULT_INJECTION)
 static volatile uint32_t diag_fail_next;
@@ -39,11 +41,14 @@ static int consume_diag_fault(maia_fatfs_diag_io_t operation) {
 }
 #endif
 
-static int device_ready(void) {
-    return bound_device != NULL && bound_device->initialized == 1U &&
-           bound_device->read != NULL && bound_device->write != NULL &&
-           bound_device->geometry.block_count != 0U &&
-           bound_device->geometry.block_count <= UINT32_MAX;
+static int device_ready(uint8_t pdrv) {
+    maia_sd_block_device_t *device;
+    if (pdrv >= MAIA_FATFS_VOLUME_COUNT) return 0;
+    device = bound_devices[pdrv];
+    return device != NULL && device->initialized == 1U &&
+           device->read != NULL && device->write != NULL &&
+           device->geometry.block_count != 0U &&
+           device->geometry.block_count <= UINT32_MAX;
 }
 
 static DRESULT map_result(maia_sd_result_t result) {
@@ -65,66 +70,72 @@ static DRESULT map_result(maia_sd_result_t result) {
     }
 }
 
-maia_sd_result_t maia_fatfs_disk_bind(maia_sd_block_device_t *device) {
+maia_sd_result_t maia_fatfs_disk_bind(uint8_t pdrv,
+                                      maia_sd_block_device_t *device) {
+    if (pdrv >= MAIA_FATFS_VOLUME_COUNT) return MAIA_SD_INVALID;
     if (device == NULL || device->initialized != 1U ||
         device->read == NULL || device->write == NULL ||
         device->geometry.block_count == 0U ||
         device->geometry.block_count > UINT32_MAX) {
         return MAIA_SD_INVALID;
     }
-    if (bound_device != NULL) return MAIA_SD_BUSY;
-    bound_device = device;
+    if (bound_devices[pdrv] != NULL) return MAIA_SD_BUSY;
+    bound_devices[pdrv] = device;
     return MAIA_SD_OK;
 }
 
-void maia_fatfs_disk_unbind(void) {
-    bound_device = NULL;
+void maia_fatfs_disk_unbind(uint8_t pdrv) {
+    if (pdrv < MAIA_FATFS_VOLUME_COUNT) bound_devices[pdrv] = NULL;
 }
 
 DSTATUS disk_initialize(BYTE pdrv) {
-    if (pdrv != 0U || !device_ready()) return STA_NOINIT;
+    if (!device_ready(pdrv)) return STA_NOINIT;
     return 0U;
 }
 
 DSTATUS disk_status(BYTE pdrv) {
-    if (pdrv != 0U || !device_ready()) return STA_NOINIT;
+    if (!device_ready(pdrv)) return STA_NOINIT;
     return 0U;
 }
 
 DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
-    if (pdrv != 0U || buff == NULL || count == 0U) return RES_PARERR;
-    if (!device_ready()) return RES_NOTRDY;
+    if (pdrv >= MAIA_FATFS_VOLUME_COUNT || buff == NULL || count == 0U)
+        return RES_PARERR;
+    if (!device_ready(pdrv)) return RES_NOTRDY;
 #if defined(MAIA_FATFS_DIAGNOSTIC_FAULT_INJECTION)
     if (consume_diag_fault(MAIA_FATFS_DIAG_READ)) return RES_ERROR;
 #endif
 
     uint32_t completed = 0U;
     return map_result(maia_sd_block_device_read(
-        bound_device, (uint64_t)sector, (uint32_t)count, buff, &completed));
+        bound_devices[pdrv], (uint64_t)sector, (uint32_t)count, buff,
+        &completed));
 }
 
 DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
-    if (pdrv != 0U || buff == NULL || count == 0U) return RES_PARERR;
-    if (!device_ready()) return RES_NOTRDY;
+    if (pdrv >= MAIA_FATFS_VOLUME_COUNT || buff == NULL || count == 0U)
+        return RES_PARERR;
+    if (!device_ready(pdrv)) return RES_NOTRDY;
 #if defined(MAIA_FATFS_DIAGNOSTIC_FAULT_INJECTION)
     if (consume_diag_fault(MAIA_FATFS_DIAG_WRITE)) return RES_ERROR;
 #endif
 
     uint32_t completed = 0U;
     return map_result(maia_sd_block_device_write(
-        bound_device, (uint64_t)sector, (uint32_t)count, buff, &completed));
+        bound_devices[pdrv], (uint64_t)sector, (uint32_t)count, buff,
+        &completed));
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {
-    if (pdrv != 0U) return RES_PARERR;
-    if (!device_ready()) return RES_NOTRDY;
+    if (pdrv >= MAIA_FATFS_VOLUME_COUNT) return RES_PARERR;
+    if (!device_ready(pdrv)) return RES_NOTRDY;
 
     switch (cmd) {
     case CTRL_SYNC:
         return RES_OK;
     case GET_SECTOR_COUNT:
         if (buff == NULL) return RES_PARERR;
-        *(LBA_t *)buff = (LBA_t)bound_device->geometry.block_count;
+        *(LBA_t *)buff = (LBA_t)bound_devices[pdrv]->geometry.block_count;
         return RES_OK;
     case GET_SECTOR_SIZE:
         if (buff == NULL) return RES_PARERR;

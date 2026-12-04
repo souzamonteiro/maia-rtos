@@ -15,6 +15,9 @@
 #ifndef MAIA_SDMMC_RUNTIME
 #define MAIA_SDMMC_RUNTIME 0
 #endif
+#if MAIA_SDMMC_RUNTIME && !defined(MAIA_SDMMC_BOOT_TEST)
+#include <maia/kernel.h>
+#endif
 
 #define HOST_BASE UINT32_C(0x50083000)
 #define HOST_CTRL (HOST_BASE + 0x00U)
@@ -203,6 +206,45 @@ static void irq_restore_local(uintptr_t state_value) {
 
 static uintptr_t dma_storage_address(void) {
     return (uintptr_t)dma_storage;
+}
+
+/* Slot 0 (microSD) and slot 1 (C6 SDIO) share one host, FIFO and IDMAC. */
+#define SD_BUS_WAIT_MS 2000U
+static int bus_try_claim(void) {
+    unsigned expected = 0U;
+    return __atomic_compare_exchange_n(&runtime_busy, &expected, 1U, 0,
+                                       __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+}
+static void bus_release(void) {
+    __atomic_store_n(&runtime_busy, 0U, __ATOMIC_RELEASE);
+}
+#if MAIA_SDMMC_RUNTIME && !defined(MAIA_SDMMC_BOOT_TEST)
+static int bus_claim(uint32_t timeout_ms) {
+    if (bus_try_claim()) return 1;
+    uint64_t start = maia_tick_get();
+    while (maia_tick_get() - start < timeout_ms) {
+        maia_task_delay_ticks(1U);
+        if (bus_try_claim()) return 1;
+    }
+    return 0;
+}
+#else
+static int bus_claim(uint32_t timeout_ms) {
+    (void)timeout_ms;
+    return bus_try_claim();
+}
+#endif
+
+int maia_tab5_sdmmc_bus_acquire(uint32_t timeout_ms) {
+    return bus_claim(timeout_ms);
+}
+
+void maia_tab5_sdmmc_bus_release(void) {
+    bus_release();
+}
+
+int maia_tab5_sdmmc_slot0_owned(void) {
+    return state == OWNED;
 }
 
 static int modify(uintptr_t address, uint32_t mask, uint32_t value);
@@ -1016,17 +1058,12 @@ static maia_sd_result_t runtime_transfer(
         return MAIA_SD_OUT_OF_RANGE;
     }
 
-    uintptr_t irq_state = irq_save_local();
+    if (!bus_claim(SD_BUS_WAIT_MS)) return MAIA_SD_BUSY;
+    uintptr_t irq_state;
     if (state != OWNED || runtime_active == 0U) {
-        irq_restore_local(irq_state);
+        bus_release();
         return MAIA_SD_NOT_READY;
     }
-    if (runtime_busy != 0U) {
-        irq_restore_local(irq_state);
-        return MAIA_SD_BUSY;
-    }
-    runtime_busy = 1U;
-    irq_restore_local(irq_state);
 
     maia_sdmmc_boot_report_t report;
     report_clear(&report);
@@ -1068,9 +1105,9 @@ static maia_sd_result_t runtime_transfer(
     }
 
     irq_state = irq_save_local();
-    runtime_busy = 0U;
     if (result != MAIA_SD_OK) state = FAULTED;
     irq_restore_local(irq_state);
+    bus_release();
     *completed_blocks = transferred;
     return result;
 }

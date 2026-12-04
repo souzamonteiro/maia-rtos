@@ -21,7 +21,9 @@ typedef struct newlib_directory {
     struct dirent entry;
 } newlib_directory_t;
 
-static maia_mutex_t g_adapter_mutex = { 0U, -1, 0U };
+static maia_mutex_t g_adapter_mutex = {
+    .locked = 0U, .owner_task_id = -1, .lock_count = 0U, .waiters = 0U
+};
 static maia_vfs_fd_t g_fds[MAIA_VFS_MAX_OPEN_FILES];
 static newlib_directory_t g_dirs[MAIA_VFS_MAX_OPEN_DIRS];
 

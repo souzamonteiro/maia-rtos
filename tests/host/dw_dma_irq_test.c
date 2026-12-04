@@ -5,6 +5,8 @@ void maia_dw_irq_test_reset(void);
 static uint32_t maps[128],controls[48];
 #define control controls[17]
 static unsigned context,reads,writes,drop,active,posts;
+uintptr_t maia_arch_irq_save(void){return 0U;}
+void maia_arch_irq_restore(uintptr_t previous){(void)previous;}
 int maia_psram_test_context(void){return (int)context;}
 uint32_t maia_psram_test_read(uintptr_t p){
  ++reads;

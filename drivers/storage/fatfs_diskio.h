@@ -3,7 +3,10 @@
 
 #include <maia/drivers/sd_read.h>
 
-maia_sd_result_t maia_fatfs_disk_bind(maia_sd_block_device_t *device);
-void maia_fatfs_disk_unbind(void);
+#include <stdint.h>
+
+maia_sd_result_t maia_fatfs_disk_bind(uint8_t pdrv,
+                                      maia_sd_block_device_t *device);
+void maia_fatfs_disk_unbind(uint8_t pdrv);
 
 #endif

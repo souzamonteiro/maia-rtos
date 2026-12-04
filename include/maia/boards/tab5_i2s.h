@@ -27,6 +27,7 @@ typedef enum {
 
 maia_tab5_i2s_result_t maia_tab5_i2s_tx_init(void);
 maia_tab5_i2s_result_t maia_tab5_i2s_tx_acquire(unsigned *buffer_index, int16_t **samples);
+maia_tab5_i2s_result_t maia_tab5_i2s_tx_release(unsigned buffer_index);
 maia_tab5_i2s_result_t maia_tab5_i2s_tx_submit(unsigned buffer_index, uint32_t frames);
 maia_tab5_i2s_result_t maia_tab5_i2s_tx_stop(void);
 

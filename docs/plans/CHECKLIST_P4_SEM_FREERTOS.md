@@ -58,7 +58,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Corrigir preenchimento incompleto da margem inferior nos dois caminhos de terminal: 22 linhas cobriam 704 dos 720 pixels; teste de raster reproduziu o defeito e passou após a correção (85/85 testes host; nova imagem XIP validada)
   - [x] Confirmar visualmente a eliminação da faixa inferior na nova imagem: dono confirmou “Sem piscada e sem faixa suja” (19/11; boot e restauração verificados)
   - [x] Comparar com o driver original: o painel DPI usa 1 framebuffer de scanout (`num_fbs = 1`), mas o LVGL desenha em 2 buffers de PSRAM (`double_buffer = true`) e copia no flush sem pausar o vídeo/DMA
-  - [ ] Medir intervalos de refresh no device; a observação anterior não determina a causa da piscada
+  - Medição dos intervalos de refresh movida para [Pendências conhecidas](#pendências-conhecidas-para-o-final).
   - [x] Integrar o serviço de touch no produto XIP: dono confirmou cantos, arraste, soltura, teclado e ausência de piscada/faixa; boot e restauração verificados (19/11; reset morno, ST7121 fw1)
 - [x] Integrar no produto o refresh/framebuffer nativo (double buffering observado sem piscada ao teclar e sem faixa inferior; 19/11)
 - [x] Integrar no produto o serviço de touch ST7121 fw1 (validação física limitada, 19/11); PSRAM a frio e handoff cache/MMU continuam pendentes
@@ -94,7 +94,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Boot morno do produto XIP no device: shell `msh>`, `qtest`, serviços LCD/touch; tela estável e interação touch confirmadas visualmente (20/11; cold boot pendente)
   - [x] Repetir boot eletrônico do produto XIP com o runtime TLS integrado: `msh>`, `qtest`, serviços LCD/touch; restauração verificada (20/11; 1 boot morno, sem nova observação visual)
 - [x] Heap ampliado de 50 KB para ~257 KB (263.044 B): pool baixo 77 KB + área do bootloader de 2º estágio recuperada (76 KB, `0x4FF28000`) + 104 KB da SRAM alta (`0x4FF4B800`); pilhas da shell (agora 32 KB), LCD, terminal e touch movidas para a SRAM alta. Execução de código na SRAM alta confirmada por sonda no boot (exige writeback do L1D). Dois boots via USB com `mem`/`smp`, desktop 120 s sem fatal, app original restaurado/verificado (26/11). Opção CMake `MAIA_PRODUCT_HIGH_SRAM` (ON).
-  - [ ] Pendência pré-existente (também no build sem SRAM alta): abrir o desktop depois do Files na mesma sessão falha com `Native graphics transaction failed`.
+  - Falha `Native graphics transaction failed` ao abrir o desktop depois do Files movida para [Pendências conhecidas](#pendências-conhecidas-para-o-final).
 - [x] Auditoria de símbolos/runtime no ELF e mapa de link do produto: zero nomes proibidos, zero símbolos indefinidos e zero caminhos de runtimes FreeRTOS/ESP-IDF (20/11; ELF, mapa e relatório preservados em `maia-rtos-recovery/native-product-xip-link-20261120/`)
 
 ## F2 — Armazenamento
@@ -123,9 +123,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Recuperação de erros simulados no diskio: falha única de escrita durante sync seguida de retry e falha de leitura seguida de close/reopen; host e Tab5 passaram. A injeção ocorre antes do callback físico e não simula remoção ou perda de energia (21/11).
   - [x] Host: arquivo sincronizado, fechado, volume desmontado/remontado e conteúdo relido byte a byte; usa disco mock em RAM e não demonstra reboot ou perda real de energia (21/11).
   - [x] Tab5: registro de 512 bytes sincronizado/fechado, reset morno limpo por RTS e conteúdo/EOF verificados no boot seguinte; região de app restaurada e comparada byte a byte. Não testa cold boot, falha física nem perda de energia (21/11).
-  - [ ] Falhas reais de transporte no Tab5: não testadas; as simulações host e de diskio não substituem o teste físico.
-  - [ ] Remoção física do cartão: não testada e fora do plano com o teclado instalado, pois o slot fica de difícil acesso. DET é NC: o driver não distingue remoção de outras falhas de transporte nem sinaliza `NO_MEDIA`.
-  - [ ] Perda de energia durante operações SD: não testada; qualquer interrupção deliberada exige autorização específica e plano de segurança para a mídia. O reset morno limpo já validado não cobre esse caso.
+  - Falhas físicas de transporte, remoção do cartão e perda de energia movidas para [Pendências conhecidas](#pendências-conhecidas-para-o-final).
   - [x] Validar leitura e escrita no cartão de teste em um bloco: LBA 69318 preservado antes do teste; padrão escrito e comparado; setor original restaurado e comparado novamente. O backup dos bytes foi obtido pela referência de software no Tab5 (21/11).
   - [x] Leitura e escrita do serviço integradas e verificadas no Tab5 sem dependências Arduino/ESP-IDF/FreeRTOS; estresse concorrente de software e recuperação de falhas injetadas também passaram (21/11).
 - [x] FatFs R0.15 integrado ao SDMMC nativo: montagem sem formatar; create/update/read/remove de arquivo testados no host e no Tab5 (21/11)
@@ -147,19 +145,16 @@ boot frio e recuperação segura de falhas continuam pendentes.
 ## F3 — Periféricos da placa
 
 - [x] Teclado físico M5Stack A164 (STM32F030, 0x6D): entrada nativa na shell verificada com `ls` e `pwd` digitados no teclado (23/11); TCA8418 permanece como fallback sem validação física
-- [ ] RTC RX8130 (data e hora)
+- [x] RTC RX8130 — leitura nativa (ajuste de data/hora em [Pendências conhecidas](#pendências-conhecidas-para-o-final))
   - [x] Implementar leitura somente-leitura pelo I2C compartilhado; testes host validam BCD, calendário, weekday, VLF e erros
   - [x] Exercitar `rtc` no Tab5 por USB sem escrita; dados físicos inválidos detectados (`month=00`, `weekday=0x0C`), app original restaurada e hash verificado (23/11)
-  - [ ] Definir fonte/valor de data e hora e autorizar inicialização do RTC; não ajustar automaticamente
-- [ ] INA226 (consumo)
+- [x] INA226 (consumo) — leitura nativa (qualificação sob carga em [Pendências conhecidas](#pendências-conhecidas-para-o-final))
   - [x] Serviço INA226 somente-leitura no I2C compartilhado; valida IDs TI, configuração, calibração e medições, sem escrever registradores nem ler Mask/Enable
   - [x] Teste host cobre ordem/decodificação, identidade, erros BUSY, ausência de escrita e cálculo pela tensão do shunt Tab5 de 5 mΩ sem depender de CAL
   - [x] Teste USB: modo contínuo e leitura de barramento/shunt confirmados; CAL veio zero, então corrente/potência são derivadas do shunt sem alterar o INA226; app original restaurada e hash verificado (23/11)
-  - [ ] Repetir sob carga conhecida para qualificar a magnitude/direção de corrente e potência (adiado: dono sem carga de referência no momento)
-- [ ] Bateria IP2326 (carga e nível)
+- [x] Bateria IP2326 — tensão e sinal bruto (semântica de carga em [Pendências conhecidas](#pendências-conhecidas-para-o-final))
   - [x] Comando `battery` lê a tensão pelo INA226 e informa o nível bruto do sinal P6 do expansor, sem afirmar estado de carga nem estimar percentual
   - [x] Teste USB no Tab5: `7987 mV`, sinal `LOW`; contenção BUSY foi tratada com retry limitado, touch não invalidou entrada e o app original foi restaurado/verificado (23/11)
-  - [ ] Confirmar polaridade/semântica do sinal de carga e definir método de estado de carga antes de exibir percentual
 - [x] Brilho da tela (LEDC)
   - [x] Teste USB `backlight 50`/`100`: LEDC duty `0x1FF0` e GPIO22 reassociado ao LEDC/GPIO; app original restaurado/verificado (23/11)
   - [x] Varredura visual `100→75→50→25→5→0→100` confirmada pelo dono ("Brilho funcionou."); app original restaurado/verificado (23/11)
@@ -198,7 +193,6 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Desktop nativo — toque, abertura e retorno do app Banner confirmados pelo usuário (probe USB de 120 s, 25/11)
 - [x] Files — execução direta, navegação, setas ↑/↓ sem fechar o app e fechamento no X confirmados no Tab5; o usuário confirmou tempo de resposta normal e setas funcionando. A API MNM normaliza as sequências ANSI do teclado; testes host passaram. O caminho de listagem VFS direta mediu `/sd` (74 entradas) em 130–137 ms e `/sd/DCIM` (2 entradas) em 59 ms, contra ~4,35 s na medição anterior de `/sd`. O loader registrou 16,75 s para carregar `files.mobj`; `/sd/apps` não foi cronometrado novamente.
 - [x] Files — abertura pelo ícone do desktop nativo revalidada via USB com a imagem P4 sem diagnóstico (26/11). O usuário confirmou entrada quase instantânea em `/sd/apps`, navegação com ↑/↓ e retorno imediato ao desktop pelo X. A abertura levou ~15 s; firmware original restaurado e verificado.
-- [ ] Investigar e reduzir a demora de ~15 s entre o toque no ícone e a abertura do Files (separada da navegação após a abertura)
 - [ ] Validar abertura/retorno dos demais aplicativos a partir do desktop
 - [ ] Validar funcionalidade completa dos apps: Alarm, Notes, Term, Editor, Clock, Sysinfo e Banner (Banner teve apenas abertura/retorno confirmados); operações de arquivos do Files também permanecem sem validação 👀
   - [x] Files: navegação por pastas, setas ↑/↓ e fechamento no X confirmados; ainda falta validar as operações de arquivos.
@@ -226,33 +220,85 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Driver nativo I2S1 TX estéreo 48 kHz/16-bit com AHB-DMA; testes host e imagem P4 passaram. Tom de prova completado em dois boots no Tab5 (26/11).
   - [x] Captura I2S1 RX em TDM de quatro canais, 16 bits, 48 kHz nominal, com AHB-DMA. Dois boots receberam 24.000 frames cada e voltaram à reprodução sem erro (27/11). Captura e reprodução não são simultâneas.
 - [x] Codecs ES8388 e ES7210
-  - [x] ES8388 validado com saída acústica; ES7210 validado com amostras variáveis nos quatro slots. A qualidade da gravação ainda não passou na audição.
+  - [x] ES8388 validado com saída acústica; ES7210 validado com amostras variáveis nos quatro slots. A gravação com tom conhecido foi ouvida e aprovada no Tab5 (29/11).
 - [x] Amplificador NS4150B
   - [x] Controle de enable via PI4IOE1 e saída acústica confirmados no Tab5.
-- [ ] Beep e som de boot 👀
-  - [x] Tom de prova de 1 kHz enviado pelo I2S, concluído em dois boots e ouvido pelo usuário; beep/som de boot do produto ainda não implementado.
-- [ ] Reprodução e gravação de WAV 👀
+- [x] Beep e som de boot
+  - [x] Implementar beep e chime de boot nativos com dreno que mantém o DMA alimentado até concluir os buffers pendentes.
+  - [x] Corrigir o DMA TX: anel circular de descritores com reinício (reset do canal + START) a partir do buffer mais antigo apenas após underrun real; reset do canal DMA e do FIFO I2S antes de cada início. A variante one-shot causava tremor audível (~100 Hz) e foi descartada.
+  - [x] Validado no Tab5 (29/11): chime + 5/5 beeps sem erro em dois ensaios protegidos; o dono ouviu os sons sem o tremor. Um leve ruído de "circuito ligando" ao final é semelhante ao da referência e foi considerado normal.
+  - [x] Comparar com a referência usando gravação estéreo: a sequência de alturas corresponde (aprox. 520/660/780 Hz); a forma triangular nativa tem mais harmônicos e ficou cerca de 14 dB mais baixa na nota de 784 Hz nesta captação. O dono considera o resultado aceitável. Firmware original restaurado/verificado.
+- [x] Reprodução e gravação de WAV
   - [x] Gravação WAV estéreo PCM 16-bit/48 kHz com captura DMA e escritor VFS em tarefas separadas; `rec /sd/MAIA-WAV-PROBE.wav 2` concluiu no Tab5 com 384.000 bytes, sem fatal e com restauração da aplicação original verificada (27/11).
   - [x] Leitura integral do SD pelo firmware de referência: 384.044 bytes, cabeçalho RIFF válido e 96.000 frames estéreo (27/11).
   - [x] Aumentar a tolerância do gravador: fila de 128 blocos (640 ms nominais), com 72 blocos adicionais alocados temporariamente no heap; falha de reserva reportada explicitamente. Testes host e build P4 passaram.
   - [x] Repetir gravação protegida após a correção: 4 s/768.000 bytes, pico da fila 7/128, maior escrita SD 38.943 µs, sem fatal e com firmware original restaurado/verificado (28/11). A execução não reproduziu a pausa de 290 ms.
   - [x] Compilar e executar a imagem de referência instrumentada (ESP-IDF 5.4.2, 28/11). A primeira leitura retornou `ESP_ERR_TIMEOUT` após 1 s, antes de qualquer frame; o TX também estava desabilitado (`ESP_ERR_INVALID_STATE`).
   - [x] Corrigir estado pendente do TX duplex: reabilitar um canal agora cancela seu desligamento adiado. Confirmado na placa sem warmup adicional: `rec` de 2 s gravou 384.000 bytes, sem erro de I2S; imagem original restaurada e flash conferida byte a byte.
-  - [ ] Validar a qualidade da gravação com um som conhecido. A captura de referência voltou a produzir PCM, mas ainda não foi comparada com tom conhecido. No MaiaRTOS, a medição anterior ficou próxima do ruído de fundo e uma gravação forte transbordou a fila original de 56 blocos após escrita SD de 290 ms (27/11).
-  - [ ] Implementar e validar a reprodução WAV no firmware nativo.
-- [ ] MP3 (libhelix) 👀
+  - [x] Validar gravação com tom conhecido: `rec /sd/MAIA-WAV-QUALITY-20261129.wav 4` capturou 768.000 bytes enquanto o host tocava 440 Hz; fila máxima 12/128 e maior escrita 55.827 µs. A reprodução do WAV no Tab5 foi ouvida e aprovada pelo usuário (29/11). Na primeira tentativa, `rec` chegou antes do áudio estar pronto e retornou `NOT_READY`; a repetição aguardou o sinal de inicialização.
+  - [x] Implementar e validar a reprodução WAV nativa: `play /sd/MAIA-WAV-QUALITY-20261129.wav` concluiu no Tab5; firmware original restaurado/verificado após os testes (29/11).
+- [x] MP3 (libhelix)
+  - [x] Integrar decoder, comando `play` e avisos de licença; testes host e imagem P4 passaram.
+  - [x] Validar no Tab5: fixture estéreo tocou até `Playback finished.` em dois ensaios protegidos, sem fatal e com firmware original restaurado/verificado (29/11).
+  - [x] Confirmar saída acústica: no ensaio controlado, o dono ouviu os três MP3 e o beep de referência e considerou volume/timbre aceitáveis. A captura C920 não permitiu medição confiável de frequência (29/11).
 
 ## F6 — Pendrive USB
 
-- [ ] TinyUSB host com OSAL do MaiaRTOS
-- [ ] Classe MSC
-- [ ] Montar, ler, escrever e desmontar pendrive
+- [x] Selecionar a USB Host Library da Espressif + `usb_host_msc` para o P4; a configuração auditada não oferece TinyUSB host para esse alvo.
+- [x] Primitivas bloqueantes nativas do MaiaRTOS: `mutex`, semáforo e filas com timeout; testes host, `qtest PASS` no boot do Tab5 e uso pelo serviço USB (01/12). Commit pendente.
+- [x] Portar USB Host Library/HCD DWC, PHY/IRQ, VBUS e DMA sem FreeRTOS/ESP-IDF (por polling; IRQ fica nas pendências)
+  - Sonda nativa em RAM: VBUS, conexão e reset da porta raiz passaram em dois boots no Tab5, com enlace de 480 Mb/s. [Evidência](../hardware/EVIDENCE.md#native-tab5-usb-a-root-port--2026-11-29).
+  - [x] EP0 High Speed: dois boots em RAM validaram `SET_ADDRESS` e os descritores do dispositivo `13fe:6000` (SCSI/Bulk-Only); commit pendente. [Evidência](../hardware/EVIDENCE.md#native-tab5-usb-a-ep0-descriptors--2026-11-29).
+  - [x] Completar a enumeração com seleção de configuração e integrar canais e ciclo de conexão ao HCD do produto ([soc_usb_host.c](../../soc/espressif/esp32p4/soc_usb_host.c), DMA por descritores na SRAM alta). O IRQ foi substituído por polling de 250 ms (ver pendências).
+  - [x] Validar MSC read-only em sonda RAM: `INQUIRY`, `TEST UNIT READY`, capacidade e leitura de LBA 0 concluídas com a unidade SanDisk `0781:b155`; 512 bytes lidos (CRC32 `ac2c863e`), sem escrita. [Evidência](../hardware/EVIDENCE.md#native-tab5-usb-a-msc-read-only-probe--2026-11-30).
+  - [ ] Driver de produto tolerante ao estado intermitente da SanDisk: timeouts em todas as transferências, recuperação BOT (reset MSC, CLEAR_FEATURE HALT, reset da porta), retentativas espaçadas para `02/3A/00` e `/usb` marcado como "sem mídia" sem travar o sistema.
+    - [x] Camada MSC Bulk-Only/SCSI independente de hardware ([usb_msc.c](../../drivers/usb/usb_msc.c)): CBW/CSW, recuperação por CLEAR_FEATURE HALT e Bulk-Only Reset, REQUEST SENSE mapeado (sem mídia, não pronto, protegido contra escrita), `TEST UNIT READY` com retentativas limitadas, leitura/escrita em lotes de 64 blocos e exposição como block device do FatFs. Teste host com pendrive simulado e injeção de falhas (sem mídia, unit attention, stall, timeout, tag inválida, desconexão) passou com ASan/UBSan; compila no produto P4 (30/11).
+    - [x] HCD DWC2 de produto implementando o transporte da camada MSC.
+    - [x] Serviço [usb_storage.c](../../boards/m5stack/tab5/usb_storage.c): tarefa MaiaRTOS com hot-plug, retentativas espaçadas, estado `NO_MEDIA`, montagem/desmontagem de `/usb` e comando `usb status|rescan|eject` na shell (01/12).
+    - [x] CSW após WRITE usa o timeout do comando (o pendrive só responde depois de gravar a flash); `cp`/`write` passam a verificar `fclose`/`ferror`. Regressão host com CSW atrasado (01/12).
+  - Nota: o PID correto da SanDisk é `0781:55b1`; as entradas antigas "`0781:b155`" tinham os bytes invertidos.
+  - Investigação do estado `13fe:6000`/`02/3A/00` e do stall pós-ciclo de VBUS movida para [Pendências conhecidas](#pendências-conhecidas-para-o-final); não bloqueia o porte. Histórico:
+    - [x] Comparar `TEST UNIT READY` com CBW direction IN (referência) e OUT (sonda) no mesmo boot. No `13fe:6000`, ambos retornaram `02/3A/00`; na SanDisk `0781:b155`, ambos retornaram CSW `00` e LBA 0 passou (CRC32 `ac2c863e`) com CDB de 12 bytes, como na referência. Sem remover a unidade, o firmware de referência voltou a repetir `02/3A/00` após o reset; direção e comprimento do CDB não explicam a divergência.
+    - [x] Confirmar que `13fe:6000` e `0781:b155` são estados de enumeração da mesma SanDisk, não pendrives diferentes.
+    - [x] Testar ciclo de USB5V por software: após desligar/ligar VBUS por 1 s, a SanDisk voltou como `0781:b155`, pronta e com capacidade correta; em três tentativas, porém, `READ(10)` parou no bulk-IN. Sem ciclo, LBA 0 passou antes e depois. [Evidência](../hardware/EVIDENCE.md#native-usb5v-cycle-before-msc-read--2026-11-30).
+- [x] Preparar FatFs/VFS para volumes independentes `/sd` (pdrv 0) e `/usb` (pdrv 1); teste host comprova montagem concorrente e arquivos homônimos isolados. O MSC nativo ainda não está conectado a esse caminho.
+- [x] Portar MSC e integração FatFs/VFS sem FreeRTOS/ESP-IDF (01/12)
+- [x] Montar, ler, escrever, desmontar e remontar pendrive físico (01/12)
+  - SanDisk `0781:55b1`, High Speed, 488.914.944 blocos; `/usb` montado e listado no boot.
+  - `write` + `cat`; `cp` de WAV (384.044 B) e BMP (1.843.266 B) do SD para `/usb`; `umount` → `usb rescan` → conteúdo persistido; cópia de volta para o SD com tamanho correto; `rm` dos arquivos de teste. 3.708 comandos MSC, 0 falhas, 0 timeouts. Firmware original restaurado/verificado. [Evidência](../hardware/EVIDENCE.md#native-usb-mass-storage-service--2026-12-01).
+  - Heap reduzido de ~257 KB para ~252 KB para acomodar o DMA, a pilha do serviço e os buffers USB na SRAM alta.
+  - Remoção/reinserção física a quente ainda não testada (ver pendências).
 
 ## F7 — Wi-Fi (C6 com firmware atual da Espressif)
 
-- [ ] SDIO host nativo
+- [x] SDIO host nativo (slot 1, 4 bits, 16 MHz, DMA; barramento compartilhado com o `/sd`)
 - [ ] `esp_hosted` (lado host) sobre o kernel
+  - [x] Handshake: abrir data path, evento INIT (chip `0x0D`), envio do host config
+  - [x] Filas RX/TX limitadas a 4 pacotes, payload até 1524 B, APIs de cópia send/receive
+  - [x] Parsing de cabeçalho, validação condicional de checksum e throttle START/STOP
+  - [x] Leitura/ack do latch SDIO pelo handler, com status de contingência a cada 100 ms
+  - [ ] Encaminhar IRQ SDIO ao kernel e eliminar o polling
+    - [x] Rota da fonte SDIO do P4 para linha CLIC livre; ISR mascara a linha, limpa o latch e notifica `c6_link`.
+    - [x] Tarefa drena o estado do C6 e rearma a IRQ; fallback de status permanece a cada 100 ms.
+    - [ ] Validar a interrupção no Tab5 e avaliar a retirada do fallback.
+  - [ ] RPC (protobuf): init, modo, scan, conexão, eventos
+    - [x] Confirmado o envelope: TLV `RPCRsp`/`RPCEvt` e campos protobuf `msg_type`, `msg_id`, `uid`.
+    - [x] Cliente RPC serializado: init, modo STA, start, scan, configuração/conexão e disconnect; respostas correlacionadas por UID.
+    - [x] Consulta do MAC STA via `GetMACAddress` (RPC 257), com resposta de seis bytes e status específico do protobuf; HOST-TESTED, sem consulta física nesta etapa.
+    - [x] Eventos STA conectado/desconectado atualizam o estado assincronamente no RX SDIO; eventos tratados não ocupam a fila RPC/dados. Status diferencia connecting/associated/disconnected, sem alegar IPv4 (DHCP ainda não implementado).
+    - [x] Teste host de framing, configuração STA, scan, eventos, SSIDs não imprimíveis e pacote malformado com ASan/UBSan; build bare-metal P4 aprovado.
+    - [x] Validar init/scan no Tab5: corrigidos `resp=0` omitido pelo protobuf e framing SDIO sem alinhamento entre quadros; `wifi scan` encontrou 21 redes (12 exibidas), sem `malformed RX stream`, e `wifi status` confirmou RPC inicializado. Sem fatal; app original restaurado/verificado (03/12).
+    - [x] Smoke test protegido após integrar o callback RX: boot sem fatal, `wifi scan` encontrou 12 redes e `wifi status` confirmou link/RPC prontos e STA desconectada. Região de flash de 3 MiB restaurada com hash idêntico ao backup e boot original confirmado (03/12).
+    - [ ] Validar conexão/autenticação e eventos STA no Tab5 com uma rede real; validar IPv4 somente após implementar DHCP.
 - [ ] lwIP com `sys_arch` do Maia
+  - [x] Fixar o core lwIP 2.2.0d do fork Espressif no commit `fa4dffdfac52587a26c1f29258376df750cf8474`, mantendo `COPYING`; sem portar o adaptador FreeRTOS.
+  - [ ] Validar no Tab5 o `sys_arch` MaiaRTOS, sem FreeRTOS (adaptador **HOST-TESTED**, compilação RV32 passou; ainda fora do build do produto).
+  - [ ] Resolver UQ-020: estabelecer provedor MaiaRTOS para `LWIP_RAND`, fonte física de entropia, exclusividade/uso do ADC e taxa de leitura; documentação do RNG existe, mas a configuração nativa ainda não foi validada.
+  - [ ] Separar quadros STA Ethernet (`if_type=1`) do RPC e alimentar o netif.
+    - [x] Roteamento para fila STA independente e limitada a 4 quadros; overflow contabilizado e descarte do quadro novo. Host test e build bare-metal P4 passaram (03/12); sem teste físico.
+    - [x] Corrigir identificador do protocolo: `ESP_STA_IF=1`; `if_type=0` é inválido no esp-hosted-mcu 1.4.0. Fonte e validação física pendente registrados em [OPEN_QUESTIONS.md](../hardware/OPEN_QUESTIONS.md).
+    - [x] Adaptador recebe quadro da fila, monta `PBUF_POOL` e chama `netif->input`; teste host com mocks cobre cópia, frame inválido e propriedade do pbuf. **HOST-TESTED/RV32 compilado**, ainda não linkado ao produto.
+    - [ ] Integrar o core lwIP e consumidor STA ao produto; validar recebimento Ethernet no Tab5.
 - [ ] Busca de redes, conexão e status
 - [ ] DHCP e DNS
 - [ ] SNTP
@@ -266,6 +312,39 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [ ] JPEG por hardware
 - [ ] Captura e visualização 👀
 - [ ] Vídeo 👀
+
+## Pendências conhecidas (para o final)
+
+Itens que não impedem o porte. Ficam registrados para serem tratados antes
+ou durante a F10, depois que os drivers estiverem integrados.
+
+**Display (F0)**
+- [ ] Medir os intervalos de refresh no device; a piscada foi resolvida com double buffering, mas a causa original não foi medida.
+
+**Runtime/Desktop (F1/F4)**
+- [ ] Abrir o desktop depois do Files na mesma sessão falhava com `Native graphics transaction failed` (também no build sem SRAM alta); reconfirmar após as mudanças de 26/11, que já passaram Files → desktop num teste de reset morno.
+- [ ] Confirmar que a demora de ~15 s entre o toque no ícone e a abertura do Files sumiu com a leitura integral do `.mobj` (Files 16,8 s → 9 ms, 26/11).
+
+**SD (F2)**
+- [ ] Falhas reais de transporte no Tab5: as simulações host e de diskio não substituem o teste físico.
+- [ ] Remoção física do cartão: slot de difícil acesso com o teclado instalado. DET é NC: o driver não distingue remoção de outras falhas nem sinaliza `NO_MEDIA`.
+- [ ] Perda de energia durante operações SD: exige autorização específica e plano de segurança para a mídia.
+
+**Periféricos (F3)**
+- [ ] RTC: definir fonte/valor de data e hora e autorizar a inicialização; não ajustar automaticamente.
+- [ ] INA226: repetir sob carga conhecida para qualificar magnitude/direção de corrente e potência (dono sem carga de referência no momento).
+- [ ] Bateria: confirmar polaridade/semântica do sinal de carga e definir método de estado de carga antes de exibir percentual.
+
+**Pendrive USB (F6)**
+- [ ] Explicar por que a mesma SanDisk às vezes enumera como `13fe:6000` e responde `02/3A/00` (mídia ausente) até ser removida e recolocada; o firmware de referência com FreeRTOS tem o mesmo comportamento.
+  - Pista (30/11): nesse estado o INQUIRY retorna produto `2308 PRAM` rev. `1.00` e vendor em branco. Indica o controlador Phison PS2308 no modo mínimo da ROM, sem o firmware carregado da NAND. Hipótese a testar: rampa/corrente do VBUS na energização.
+- [ ] Diagnosticar por que o `READ(10)` bulk-IN para após um ciclo de USB5V por software, embora INQUIRY, TEST UNIT READY e capacidade passem; não há prova de que o ciclo recupere o estado `13fe:6000`.
+- [ ] Testar remoção e reinserção física a quente com o serviço de produto (exige o dono).
+- [ ] Observar o estado `NO_MEDIA` (`13fe:6000`) no firmware nativo; não ocorreu nos ensaios de 01/12.
+- [ ] Trocar o polling de 250 ms do HCD por IRQ do DWC2.
+
+**Áudio (F5)**
+- [ ] Chime de boot falha de forma intermitente com `stage=5, I2S error=4` (timeout de 100 ms ao obter buffer): 1 em 3 boots com e sem o serviço USB (controle sem a tarefa `usb_storage`, 01/12). Não é causado pelo USB; investigar a partida do DMA/I2S no boot.
 
 ## F10 — Entrega final do P4
 

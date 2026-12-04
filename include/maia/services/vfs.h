@@ -1,6 +1,8 @@
 #ifndef MAIA_SERVICES_VFS_H
 #define MAIA_SERVICES_VFS_H
 
+#include <maia/services/fatfs.h>
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -50,14 +52,15 @@ typedef enum maia_vfs_result {
 #define MAIA_VFS_OPEN_APPEND     0x0020U
 
 /*
- * The only mounted path is /sd. File calls are thread-context-only, use fixed
- * storage, and fail immediately with BUSY if another task owns the VFS lock.
- * The caller decides whether and when to retry; this API never polls or yields.
- * Mount/unmount require quiescence with no open file or directory handles.
+ * The supported paths are /sd and /usb, each mapped to an independent FatFs
+ * volume. File calls are thread-context-only, use fixed storage, and fail
+ * immediately with BUSY if another task owns the VFS lock. The caller decides
+ * whether and when to retry; this API never polls or yields. Mount/unmount
+ * require quiescence with no open file or directory handles.
  */
 /*
- * Paths must name a file below /sd; empty, dot and parent components are
- * rejected. CREATE preserves an existing file, CREATE_NEW never overwrites,
+ * Paths must name a file below /sd or /usb; empty, dot and parent components
+ * are rejected. CREATE preserves an existing file, CREATE_NEW never overwrites,
  * and TRUNCATE is valid only with CREATE. APPEND positions each write at EOF.
  * Reads at EOF succeed with zero bytes; successful reads/writes may be partial.
  * A failed close leaves the descriptor valid so the caller can retry.
@@ -74,7 +77,8 @@ maia_vfs_result_t maia_vfs_close(maia_vfs_fd_t fd);
 maia_vfs_result_t maia_vfs_unlink(const char *path);
 /*
  * Metadata/directory calls follow the same context and BUSY contract.
- * /sd and /sd/ name the mount root; other paths retain the file path rules.
+ * /sd, /sd/, /usb and /usb/ name their mount roots; other paths retain the
+ * file path rules.
  * Directory EOF is OK with out_has_entry=0. Returned entries are caller-owned.
  * file_info snapshots size and position together; it does not perform I/O.
  */
@@ -89,6 +93,21 @@ maia_vfs_result_t maia_vfs_readdir(maia_vfs_dir_t dir,
                                    maia_vfs_dirent_t *out_entry,
                                    int *out_has_entry);
 maia_vfs_result_t maia_vfs_closedir(maia_vfs_dir_t dir);
+
+/* Removable-volume hot-plug, thread context only. Waits up to timeout_ticks
+ * for in-flight VFS calls (0 = do not wait) and returns BUSY on expiry.
+ * Unmount invalidates every open file and directory handle on the volume;
+ * later calls on them fail like any stale handle. With flush, open files are
+ * closed (pending data written) first; use it for a user eject and pass 0
+ * when the medium is already gone. out_dropped (optional) reports how many
+ * handles were invalidated. Never call while holding the device's own lock. */
+maia_vfs_result_t maia_vfs_mount_volume(maia_fatfs_volume_t volume,
+                                        maia_sd_block_device_t *device,
+                                        uint32_t timeout_ticks);
+maia_vfs_result_t maia_vfs_unmount_volume(maia_fatfs_volume_t volume,
+                                          int flush,
+                                          uint32_t timeout_ticks,
+                                          uint32_t *out_dropped);
 
 #if defined(MAIA_DIAGNOSTIC_VFS_STRESS)
 void maia_vfs_diag_lock_state(uint32_t *out_locked, int32_t *out_owner);

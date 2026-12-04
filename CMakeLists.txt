@@ -4,10 +4,41 @@ project(MaiaRTOS VERSION 0.1.0 LANGUAGES C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+set(MAIA_HELIX_MP3_ROOT
+  platforms/tab5/managed_components/chmorgan__esp-libhelix-mp3/libhelix-mp3)
+set(MAIA_HELIX_MP3_SOURCES
+  ${MAIA_HELIX_MP3_ROOT}/mp3dec.c
+  ${MAIA_HELIX_MP3_ROOT}/mp3tabs.c
+  ${MAIA_HELIX_MP3_ROOT}/real/bitstream.c
+  ${MAIA_HELIX_MP3_ROOT}/real/buffers.c
+  ${MAIA_HELIX_MP3_ROOT}/real/dct32.c
+  ${MAIA_HELIX_MP3_ROOT}/real/dequant.c
+  ${MAIA_HELIX_MP3_ROOT}/real/dqchan.c
+  ${MAIA_HELIX_MP3_ROOT}/real/huffman.c
+  ${MAIA_HELIX_MP3_ROOT}/real/hufftabs.c
+  ${MAIA_HELIX_MP3_ROOT}/real/imdct.c
+  ${MAIA_HELIX_MP3_ROOT}/real/polyphase.c
+  ${MAIA_HELIX_MP3_ROOT}/real/scalfact.c
+  ${MAIA_HELIX_MP3_ROOT}/real/stproc.c
+  ${MAIA_HELIX_MP3_ROOT}/real/subband.c
+  ${MAIA_HELIX_MP3_ROOT}/real/trigtabs.c
+)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  set_source_files_properties(${MAIA_HELIX_MP3_SOURCES}
+    PROPERTIES COMPILE_OPTIONS "-Wno-unused-but-set-variable")
+endif()
+
 add_library(maia_sd_read STATIC drivers/storage/sd_read.c)
 target_include_directories(maia_sd_read PUBLIC include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(maia_sd_read PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_library(maia_usb_msc STATIC drivers/usb/usb_msc.c)
+target_include_directories(maia_usb_msc PUBLIC include)
+target_link_libraries(maia_usb_msc PUBLIC maia_sd_read)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(maia_usb_msc PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 add_library(maia_fatfs STATIC
@@ -43,6 +74,18 @@ add_library(maia_kv STATIC services/kv.c)
 target_include_directories(maia_kv PUBLIC include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(maia_kv PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_library(maia_tab5_c6_lwip_rx STATIC boards/m5stack/tab5/c6_netif_input.c)
+target_include_directories(maia_tab5_c6_lwip_rx PUBLIC
+  include
+  boards/m5stack/tab5
+  network/lwip_port/include
+  third_party/lwip/src/include
+)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(maia_tab5_c6_lwip_rx PRIVATE
+    -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
@@ -117,6 +160,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     drivers/i2c/bitbang.c
     drivers/gpio/pi4ioe5v6408.c
     drivers/storage/sd_read.c
+    drivers/usb/usb_msc.c
     boards/m5stack/tab5/i2s_tx.c
     boards/m5stack/tab5/sdmmc_boot.c
     boards/m5stack/tab5/panel_reset.c
@@ -124,6 +168,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     boards/m5stack/tab5/st7121.c
     kernel/kmem.c
     kernel/ksync.c
+    kernel/ksync_wait.c
     kernel/ksched.c
     runtime/newlib_locks.c
     runtime/newlib_heap.c
@@ -171,6 +216,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       components/exec/legacy_host_compat.c
       boards/m5stack/tab5/product_touch.c
       boards/m5stack/tab5/audio.c
+      ${MAIA_HELIX_MP3_SOURCES}
       boards/m5stack/tab5/battery.c
       boards/m5stack/tab5/bmi270_probe.c
       boards/m5stack/tab5/bmi270_driver.c
@@ -195,8 +241,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     endif()
     target_include_directories(maia_m0.elf PRIVATE
       platforms/tab5/components/sensor_bmi270/include)
+    target_include_directories(maia_m0.elf PRIVATE
+      ${MAIA_HELIX_MP3_ROOT}/pub
+      ${MAIA_HELIX_MP3_ROOT}/real)
     target_sources(maia_m0.elf PRIVATE
       soc/espressif/esp32p4/soc_dw_dma_irq.c
+      soc/espressif/esp32p4/soc_tab5_sdio_irq.c
       soc/espressif/esp32p4/soc_psram_boot.c
       soc/espressif/esp32p4/soc_psram_clock.c
       soc/espressif/esp32p4/soc_psram_supply.c
@@ -239,6 +289,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       boards/m5stack/tab5/kv.c
       boards/m5stack/tab5/maiascript_kv.c
       boards/m5stack/tab5/maiascript_fs.c
+      boards/m5stack/tab5/usb_storage.c
+      soc/espressif/esp32p4/soc_usb_host.c
+      boards/m5stack/tab5/sdio_c6.c
+      boards/m5stack/tab5/c6_link.c
+      network/c6_sta_rx_queue.c
+      boards/m5stack/tab5/c6_rpc.c
     )
     target_link_libraries(maia_m0.elf PRIVATE maia_vfs maia_kv)
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_FATFS=1)
@@ -246,7 +302,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       -march=rv32imafc_zicsr_zifencei
       -mabi=ilp32f
     )
-    foreach(target maia_m0.elf maia_sd_read maia_fatfs maia_vfs maia_kv)
+    foreach(target maia_m0.elf maia_sd_read maia_usb_msc maia_fatfs maia_vfs maia_kv
+                   maia_tab5_c6_lwip_rx)
       target_compile_options(${target} PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
     endforeach()
     target_link_options(maia_m0.elf PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
@@ -358,6 +415,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     arch/riscv/stack.c
     kernel/kmem.c
     kernel/ksync.c
+    kernel/ksync_wait.c
     kernel/ksched.c
     runtime/newlib_locks.c
     runtime/newlib_heap.c
@@ -735,6 +793,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     message(FATAL_ERROR "LDO3 cycle requires MAIA_NATIVE_PROBE_LDO3_ACQUIRE")
   endif()
   option(MAIA_NATIVE_PROBE_LDO3 "Read-only VO3 calibration diagnostic" OFF)
+  option(MAIA_NATIVE_PROBE_USB_HOST_PORT "Boot-only Tab5 USB-A attachment and bus reset diagnostic" OFF)
+  option(MAIA_NATIVE_PROBE_USB_HOST_EP0 "Boot-only Tab5 USB-A high-speed descriptor diagnostic" OFF)
+  option(MAIA_NATIVE_PROBE_USB_MSC_READ "Boot-only read-only Tab5 USB MSC inquiry/read diagnostic" OFF)
+  option(MAIA_NATIVE_PROBE_USB_VBUS_CYCLE "Cycle USB5V before the read-only MSC diagnostic" OFF)
+  if(MAIA_NATIVE_PROBE_USB_VBUS_CYCLE AND NOT MAIA_NATIVE_PROBE_USB_MSC_READ)
+    message(FATAL_ERROR "USB VBUS cycle requires the MSC read diagnostic")
+  endif()
   option(MAIA_NATIVE_PROBE_SDMMC_STATE "Read-only SDMMC/VO4 state diagnostic" OFF)
   option(MAIA_NATIVE_PROBE_SDMMC_CMD8 "Boot-only Tab5 SDMMC CMD0/CMD8 diagnostic" OFF)
   option(MAIA_NATIVE_PROBE_SDMMC_BLOCK0 "Boot-only Tab5 SDHC init and single-block read diagnostic" OFF)
@@ -791,7 +856,29 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_NATIVE_PROBE_EMPTY AND NOT MAIA_NATIVE_PROBE_IDLE)
     message(FATAL_ERROR "Empty probe requires idle profile")
   endif()
-  if(MAIA_NATIVE_PROBE_SDMMC_STATE OR MAIA_NATIVE_PROBE_SDMMC_CMD8 OR
+  if(MAIA_NATIVE_PROBE_USB_HOST_PORT OR MAIA_NATIVE_PROBE_USB_HOST_EP0 OR
+     MAIA_NATIVE_PROBE_USB_MSC_READ)
+    if(MAIA_NATIVE_PROBE_USB_MSC_READ)
+      set(MAIA_USB_SELECTED_PROBE MAIA_NATIVE_PROBE_USB_MSC_READ)
+    elseif(MAIA_NATIVE_PROBE_USB_HOST_EP0)
+      set(MAIA_USB_SELECTED_PROBE MAIA_NATIVE_PROBE_USB_HOST_EP0)
+    else()
+      set(MAIA_USB_SELECTED_PROBE MAIA_NATIVE_PROBE_USB_HOST_PORT)
+    endif()
+    get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
+    foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
+      if(MAIA_PROBE_VARIABLE MATCHES "^MAIA_NATIVE_PROBE_" AND
+         NOT MAIA_PROBE_VARIABLE STREQUAL MAIA_USB_SELECTED_PROBE AND
+         NOT MAIA_PROBE_VARIABLE STREQUAL "MAIA_NATIVE_PROBE_USB_VBUS_CYCLE")
+        if(${MAIA_PROBE_VARIABLE})
+          message(FATAL_ERROR "USB host requires an isolated diagnostic; conflicts with ${MAIA_PROBE_VARIABLE}")
+        endif()
+      endif()
+    endforeach()
+    set(MAIA_PROBE_APP tests/hardware/native_usb_host_port_probe.c
+      drivers/i2c/bitbang.c drivers/gpio/pi4ioe5v6408.c
+      soc/espressif/esp32p4/soc_boot_i2c.c)
+  elseif(MAIA_NATIVE_PROBE_SDMMC_STATE OR MAIA_NATIVE_PROBE_SDMMC_CMD8 OR
      MAIA_NATIVE_PROBE_SDMMC_BLOCK0 OR MAIA_NATIVE_PROBE_SDMMC_WRITE OR
      MAIA_NATIVE_PROBE_SDMMC_RUNTIME)
     if(MAIA_NATIVE_PROBE_SDMMC_STATE)
@@ -928,6 +1015,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     boards/m5stack/tab5/app_desc.c
     ${MAIA_PROBE_APP}
   )
+  if(MAIA_NATIVE_PROBE_USB_HOST_EP0 OR MAIA_NATIVE_PROBE_USB_MSC_READ)
+    target_sources(maia_sched_probe.elf PRIVATE soc/espressif/esp32p4/soc_cache.c)
+    target_compile_definitions(maia_sched_probe.elf PRIVATE MAIA_NATIVE_PROBE_USB_HOST_EP0=1)
+  endif()
+  if(MAIA_NATIVE_PROBE_USB_MSC_READ)
+    target_compile_definitions(maia_sched_probe.elf PRIVATE MAIA_NATIVE_PROBE_USB_MSC_READ=1)
+  endif()
+  if(MAIA_NATIVE_PROBE_USB_VBUS_CYCLE)
+    target_compile_definitions(maia_sched_probe.elf PRIVATE MAIA_NATIVE_PROBE_USB_VBUS_CYCLE=1)
+  endif()
   if(MAIA_NATIVE_PROBE_SDMMC_BLOCK0)
     target_compile_definitions(maia_sched_probe.elf PRIVATE
       MAIA_NATIVE_SDMMC_READ_LBA=${MAIA_NATIVE_SDMMC_READ_LBA})
@@ -1329,6 +1426,13 @@ else()
     endif()
     add_test(NAME sd_read_test COMMAND sd_read_test)
 
+    add_executable(usb_msc_test tests/host/usb_msc_test.c)
+    target_link_libraries(usb_msc_test PRIVATE maia_usb_msc)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(usb_msc_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME usb_msc_test COMMAND usb_msc_test)
+
     add_executable(maia_kv_test tests/host/kv_test.c)
     target_link_libraries(maia_kv_test PRIVATE maia_kv)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -1361,6 +1465,13 @@ else()
       target_compile_options(kernel_mvp_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME kernel_mvp_test COMMAND kernel_mvp_test)
+    add_executable(sync_wait_test tests/host/sync_wait_test.c
+      kernel/ksync.c kernel/ksync_wait.c kernel/ksched.c)
+    target_include_directories(sync_wait_test PRIVATE include)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(sync_wait_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME sync_wait_test COMMAND sync_wait_test)
     add_executable(newlib_locks_test
       tests/host/newlib_locks_test.c
       runtime/newlib_locks.c
@@ -1496,11 +1607,46 @@ else()
     target_compile_definitions(product_touch_test PRIVATE MAIA_PRODUCT_TOUCH=1)
     target_compile_options(product_touch_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME product_touch_test COMMAND product_touch_test)
-    add_executable(dw_dma_irq_test tests/host/dw_dma_irq_test.c soc/espressif/esp32p4/soc_dw_dma_irq.c)
+    add_executable(dw_dma_irq_test tests/host/dw_dma_irq_test.c
+      soc/espressif/esp32p4/soc_dw_dma_irq.c
+      soc/espressif/esp32p4/soc_tab5_sdio_irq.c)
     target_include_directories(dw_dma_irq_test PRIVATE include soc/espressif/esp32p4)
     target_compile_definitions(dw_dma_irq_test PRIVATE MAIA_PSRAM_TEST=1)
     target_compile_options(dw_dma_irq_test PRIVATE -Wall -Wextra -Werror)
     add_test(NAME dw_dma_irq_test COMMAND dw_dma_irq_test)
+    add_executable(tab5_sdio_irq_test tests/host/tab5_sdio_irq_test.c
+      soc/espressif/esp32p4/soc_tab5_sdio_irq.c)
+    target_include_directories(tab5_sdio_irq_test PRIVATE include)
+    target_compile_definitions(tab5_sdio_irq_test PRIVATE MAIA_TAB5_SDIO_IRQ_TEST=1)
+    target_compile_options(tab5_sdio_irq_test PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME tab5_sdio_irq_test COMMAND tab5_sdio_irq_test)
+    add_executable(tab5_c6_rpc_test
+      tests/host/tab5_c6_rpc_test.c
+      boards/m5stack/tab5/c6_rpc.c)
+    target_include_directories(tab5_c6_rpc_test PRIVATE include)
+    target_compile_options(tab5_c6_rpc_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME tab5_c6_rpc_test COMMAND tab5_c6_rpc_test)
+    add_executable(tab5_c6_sta_rx_test
+      tests/host/tab5_c6_sta_rx_test.c
+      network/c6_sta_rx_queue.c)
+    target_include_directories(tab5_c6_sta_rx_test PRIVATE include network)
+    target_compile_options(tab5_c6_sta_rx_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME tab5_c6_sta_rx_test COMMAND tab5_c6_sta_rx_test)
+    add_executable(tab5_c6_lwip_input_test
+      tests/host/tab5_c6_lwip_input_test.c)
+    target_link_libraries(tab5_c6_lwip_input_test PRIVATE maia_tab5_c6_lwip_rx)
+    target_compile_options(tab5_c6_lwip_input_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME tab5_c6_lwip_input_test COMMAND tab5_c6_lwip_input_test)
+    add_executable(lwip_sys_arch_test
+      tests/host/lwip_sys_arch_test.c
+      network/lwip_port/sys_arch.c)
+    target_include_directories(lwip_sys_arch_test PRIVATE
+      include
+      network/lwip_port/include
+      third_party/lwip/src/include)
+    target_compile_options(lwip_sys_arch_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME lwip_sys_arch_test COMMAND lwip_sys_arch_test)
     add_executable(dsi_lcd_async_test tests/host/dsi_dpi_test.c soc/espressif/esp32p4/soc_dsi_access.c
       soc/espressif/esp32p4/soc_ldo3_plan.c soc/espressif/esp32p4/soc_ldo3_snapshot.c)
     target_include_directories(dsi_lcd_async_test PRIVATE include soc/espressif/esp32p4)
@@ -1705,11 +1851,24 @@ else()
     target_compile_definitions(tab5_i2s_tx_test PRIVATE MAIA_TAB5_I2S_TEST=1)
     target_compile_options(tab5_i2s_tx_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME tab5_i2s_tx_test COMMAND tab5_i2s_tx_test)
-    add_executable(tab5_audio_test tests/host/tab5_audio_test.c boards/m5stack/tab5/audio.c)
-    target_include_directories(tab5_audio_test PRIVATE include)
+    add_library(tab5_helix_mp3_host STATIC ${MAIA_HELIX_MP3_SOURCES})
+    target_include_directories(tab5_helix_mp3_host PRIVATE
+      ${MAIA_HELIX_MP3_ROOT}/pub ${MAIA_HELIX_MP3_ROOT}/real)
+    target_compile_options(tab5_helix_mp3_host PRIVATE
+      -Wall -Wextra -Wpedantic -Wno-unused-but-set-variable
+      -Wno-unused-parameter
+      -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/helix_assembly_compat.h)
+    add_executable(tab5_audio_test tests/host/tab5_audio_test.c
+      boards/m5stack/tab5/audio.c)
+    target_include_directories(tab5_audio_test PRIVATE
+      include ${MAIA_HELIX_MP3_ROOT}/pub)
+    target_link_libraries(tab5_audio_test PRIVATE tab5_helix_mp3_host)
     target_compile_definitions(tab5_audio_test PRIVATE
-      MAIA_TAB5_AUDIO_TEST=1 MAIA_PRODUCT_FATFS=1)
-    target_compile_options(tab5_audio_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+      MAIA_TAB5_AUDIO_TEST=1 MAIA_PRODUCT_FATFS=1
+      MAIA_TAB5_AUDIO_MP3_STEREO_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/tab5_audio_stereo.mp3"
+      MAIA_TAB5_AUDIO_MP3_MONO_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/tab5_audio_mono.mp3")
+    target_compile_options(tab5_audio_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror -Wno-unused-but-set-variable)
     add_test(NAME tab5_audio_test COMMAND tab5_audio_test)
     add_executable(ldo3_acquire_test tests/host/ldo3_acquire_test.c
       soc/espressif/esp32p4/soc_ldo3_acquire.c soc/espressif/esp32p4/soc_ldo3_snapshot.c

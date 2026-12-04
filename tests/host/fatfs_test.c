@@ -37,7 +37,9 @@ typedef struct test_disk {
 } test_disk_t;
 
 static test_disk_t disk;
+static test_disk_t usb_disk;
 static maia_sd_block_device_t device;
+static maia_sd_block_device_t usb_device;
 static maia_task_id_t test_task_id = 1;
 static int force_vfs_busy;
 
@@ -59,6 +61,12 @@ maia_status_t maia_mutex_trylock(maia_mutex_t *mutex, int32_t task_id) {
         return MAIA_OK;
     }
     return MAIA_ERR_BUSY;
+}
+
+maia_status_t maia_mutex_lock(maia_mutex_t *mutex, uint32_t timeout_ticks) {
+    maia_status_t status = maia_mutex_trylock(mutex, test_task_id);
+    (void)timeout_ticks;
+    return status == MAIA_ERR_BUSY ? MAIA_ERR_TIMEOUT : status;
 }
 
 maia_status_t maia_mutex_unlock(maia_mutex_t *mutex, int32_t task_id) {
@@ -124,8 +132,8 @@ static maia_sd_result_t test_write(void *context, uint32_t first_block,
     return MAIA_SD_OK;
 }
 
-static void create_fat12_volume(void) {
-    uint8_t *boot = disk.image;
+static void create_fat12_volume(test_disk_t *storage) {
+    uint8_t *boot = storage->image;
     boot[0] = 0xEBU;
     boot[1] = 0x3CU;
     boot[2] = 0x90U;
@@ -150,7 +158,7 @@ static void create_fat12_volume(void) {
     boot[511U] = 0xAAU;
 
     for (uint32_t fat_sector = 1U; fat_sector <= 10U; fat_sector += 9U) {
-        uint8_t *fat = disk.image +
+        uint8_t *fat = storage->image +
             (size_t)fat_sector * MAIA_SD_BLOCK_BYTES;
         fat[0] = 0xF0U;
         fat[1] = 0xFFU;
@@ -164,13 +172,18 @@ static void test_disk_interface(void) {
     WORD sector_size = 0U;
     DWORD block_size = 0U;
     uint32_t reads_before = disk.reads;
-    assert(disk_status(1U) == STA_NOINIT);
-    assert(disk_read(1U, sector, 0U, 1U) == RES_PARERR);
+    uint32_t usb_reads_before = usb_disk.reads;
+    assert(disk_status(2U) == STA_NOINIT);
+    assert(disk_read(2U, sector, 0U, 1U) == RES_PARERR);
     assert(disk_read(0U, sector, TEST_SECTOR_COUNT, 1U) == RES_PARERR);
     assert(disk.reads == reads_before);
 
     assert(disk_status(0U) == 0U);
     assert(disk_initialize(0U) == 0U);
+    assert(disk_status(1U) == 0U);
+    assert(disk_initialize(1U) == 0U);
+    assert(disk_read(1U, sector, 0U, 1U) == RES_OK);
+    assert(sector[0] == 0xEBU && usb_disk.reads == usb_reads_before + 1U);
     assert(disk_ioctl(0U, GET_SECTOR_COUNT, &sector_count) == RES_OK);
     assert(sector_count == TEST_SECTOR_COUNT);
     assert(disk_ioctl(0U, GET_SECTOR_SIZE, &sector_size) == RES_OK);
@@ -257,6 +270,8 @@ static void test_vfs_file_operations(void) {
     memcpy(expected + 700U, suffix, sizeof(suffix));
 
     assert(maia_vfs_open("/sdb/file", MAIA_VFS_OPEN_READ, &fd) ==
+           MAIA_VFS_INVALID);
+    assert(maia_vfs_open("/usbb/file", MAIA_VFS_OPEN_READ, &fd) ==
            MAIA_VFS_INVALID);
     assert(maia_vfs_open("/sd/../file", MAIA_VFS_OPEN_READ, &fd) ==
            MAIA_VFS_INVALID);
@@ -392,6 +407,47 @@ static void test_vfs_directories(void) {
     for (unsigned i = 0U; i < MAIA_VFS_MAX_OPEN_DIRS; ++i)
         assert(maia_vfs_closedir(dirs[i]) == MAIA_VFS_OK);
     assert(maia_vfs_rmdir("/sd/Native directory") == MAIA_VFS_OK);
+}
+
+static void test_usb_volume_isolation(void) {
+    static const char sd_path[] = "/sd/volume-map.bin";
+    static const char usb_path[] = "/usb/volume-map.bin";
+    const uint8_t sd_expected[] = { 0x53U, 0x44U, 0x31U };
+    const uint8_t usb_expected[] = { 0x55U, 0x53U, 0x42U };
+    uint8_t actual[sizeof(sd_expected)];
+    uint32_t transferred;
+    maia_vfs_fd_t sd_fd;
+    maia_vfs_fd_t usb_fd;
+    maia_vfs_info_t info;
+
+    assert(maia_vfs_stat("/usb", &info) == MAIA_VFS_OK);
+    assert(info.is_directory != 0U);
+    assert(maia_vfs_stat("/usb/", &info) == MAIA_VFS_OK);
+    assert(info.is_directory != 0U);
+    assert(maia_vfs_open(sd_path, MAIA_VFS_OPEN_READ | MAIA_VFS_OPEN_WRITE |
+                         MAIA_VFS_OPEN_CREATE_NEW, &sd_fd) == MAIA_VFS_OK);
+    assert(maia_vfs_write(sd_fd, sd_expected, sizeof(sd_expected), &transferred) ==
+           MAIA_VFS_OK && transferred == sizeof(sd_expected));
+    assert(maia_vfs_close(sd_fd) == MAIA_VFS_OK);
+    assert(maia_vfs_open(usb_path, MAIA_VFS_OPEN_READ | MAIA_VFS_OPEN_WRITE |
+                         MAIA_VFS_OPEN_CREATE_NEW, &usb_fd) == MAIA_VFS_OK);
+    assert(maia_vfs_write(usb_fd, usb_expected, sizeof(usb_expected), &transferred) ==
+           MAIA_VFS_OK && transferred == sizeof(usb_expected));
+    assert(maia_vfs_close(usb_fd) == MAIA_VFS_OK);
+
+    assert(maia_vfs_open(sd_path, MAIA_VFS_OPEN_READ, &sd_fd) == MAIA_VFS_OK);
+    assert(maia_vfs_open(usb_path, MAIA_VFS_OPEN_READ, &usb_fd) == MAIA_VFS_OK);
+    assert(maia_vfs_read(sd_fd, actual, sizeof(actual), &transferred) ==
+           MAIA_VFS_OK && transferred == sizeof(sd_expected));
+    assert(memcmp(actual, sd_expected, sizeof(sd_expected)) == 0);
+    assert(maia_vfs_read(usb_fd, actual, sizeof(actual), &transferred) ==
+           MAIA_VFS_OK && transferred == sizeof(usb_expected));
+    assert(memcmp(actual, usb_expected, sizeof(usb_expected)) == 0);
+    assert(maia_vfs_close(sd_fd) == MAIA_VFS_OK);
+    assert(maia_vfs_close(usb_fd) == MAIA_VFS_OK);
+
+    assert(maia_vfs_unlink(sd_path) == MAIA_VFS_OK);
+    assert(maia_vfs_unlink(usb_path) == MAIA_VFS_OK);
 }
 
 typedef struct registered_symbol {
@@ -684,6 +740,7 @@ static void test_remount_persistence(void) {
     static const char path[] = "/sd/remount-persistence.bin";
     uint8_t expected[MAIA_SD_BLOCK_BYTES];
     uint8_t actual[MAIA_SD_BLOCK_BYTES];
+    maia_vfs_info_t info;
     maia_vfs_fd_t fd;
     uint32_t transferred;
 
@@ -699,6 +756,8 @@ static void test_remount_persistence(void) {
     assert(maia_fatfs_unmount() == MAIA_FATFS_OK);
     assert(maia_fatfs_is_mounted() == 0);
     assert(disk_status(0U) == STA_NOINIT);
+    assert(maia_vfs_stat("/sd", &info) == MAIA_VFS_NOT_MOUNTED);
+    assert(maia_vfs_stat("/usb", &info) == MAIA_VFS_OK);
     assert(maia_fatfs_mount(&device) == MAIA_FATFS_OK);
     assert(maia_fatfs_is_mounted() == 1);
     assert(maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd) == MAIA_VFS_OK);
@@ -709,43 +768,128 @@ static void test_remount_persistence(void) {
     assert(maia_vfs_unlink(path) == MAIA_VFS_OK);
 }
 
+static void test_usb_hotplug(void) {
+    static const char path[] = "/usb/hotplug.bin";
+    static const uint8_t expected[] = { 0x48U, 0x50U, 0x4CU, 0x47U };
+    uint8_t actual[sizeof(expected)];
+    maia_vfs_info_t info;
+    maia_vfs_fd_t fd;
+    maia_vfs_dir_t dir;
+    uint32_t transferred;
+    uint32_t dropped = 99U;
+
+    assert(maia_vfs_open(path, MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW,
+                         &fd) == MAIA_VFS_OK);
+    assert(maia_vfs_write(fd, expected, sizeof(expected), &transferred) ==
+           MAIA_VFS_OK && transferred == sizeof(expected));
+
+    force_vfs_busy = 1;
+    assert(maia_vfs_unmount_volume(MAIA_FATFS_VOLUME_USB, 1, 0U, &dropped) ==
+           MAIA_VFS_BUSY && dropped == 0U);
+    assert(maia_vfs_unmount_volume(MAIA_FATFS_VOLUME_USB, 1, 50U, NULL) ==
+           MAIA_VFS_BUSY);
+    force_vfs_busy = 0;
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_USB) == 1);
+
+    /* Eject: the unclosed file is flushed before the volume goes away. */
+    assert(maia_vfs_unmount_volume(MAIA_FATFS_VOLUME_USB, 1, 50U, &dropped) ==
+           MAIA_VFS_OK && dropped == 1U);
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_USB) == 0);
+    assert(maia_vfs_write(fd, expected, sizeof(expected), &transferred) ==
+           MAIA_VFS_INVALID);
+    assert(maia_vfs_close(fd) == MAIA_VFS_INVALID);
+    assert(maia_vfs_stat(path, &info) == MAIA_VFS_NOT_MOUNTED);
+    assert(maia_vfs_unmount_volume(MAIA_FATFS_VOLUME_USB, 1, 50U, NULL) ==
+           MAIA_VFS_NOT_MOUNTED);
+    assert(maia_vfs_mount_volume(MAIA_FATFS_VOLUME_USB, &usb_device, 50U) ==
+           MAIA_VFS_OK);
+    assert(maia_vfs_mount_volume(MAIA_FATFS_VOLUME_USB, &usb_device, 50U) ==
+           MAIA_VFS_BUSY);
+    assert(maia_vfs_stat(path, &info) == MAIA_VFS_OK &&
+           info.size == sizeof(expected));
+
+    /* Surprise removal: handles are dropped without touching the medium. */
+    assert(maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd) == MAIA_VFS_OK);
+    assert(maia_vfs_opendir("/usb", &dir) == MAIA_VFS_OK);
+    uint32_t writes_before = usb_disk.writes;
+    uint32_t reads_before = usb_disk.reads;
+    assert(maia_vfs_unmount_volume(MAIA_FATFS_VOLUME_USB, 0, 50U, &dropped) ==
+           MAIA_VFS_OK && dropped == 2U);
+    assert(usb_disk.writes == writes_before && usb_disk.reads == reads_before);
+    assert(maia_vfs_read(fd, actual, sizeof(actual), &transferred) ==
+           MAIA_VFS_INVALID);
+    assert(maia_vfs_closedir(dir) == MAIA_VFS_INVALID);
+
+    assert(maia_vfs_mount_volume(MAIA_FATFS_VOLUME_USB, &usb_device, 50U) ==
+           MAIA_VFS_OK);
+    assert(maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd) == MAIA_VFS_OK);
+    assert(maia_vfs_read(fd, actual, sizeof(actual), &transferred) ==
+           MAIA_VFS_OK && transferred == sizeof(expected));
+    assert(memcmp(actual, expected, sizeof(expected)) == 0);
+    assert(maia_vfs_close(fd) == MAIA_VFS_OK);
+    assert(maia_vfs_unlink(path) == MAIA_VFS_OK);
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_SD) == 1);
+}
+
 int main(void) {
     static const maia_sd_geometry_t geometry = { TEST_SECTOR_COUNT };
     memset(&disk, 0, sizeof(disk));
+    memset(&usb_disk, 0, sizeof(usb_disk));
     assert(maia_sd_block_device_init(
                &device, &geometry, test_read, test_write, &disk) == MAIA_SD_OK);
+    assert(maia_sd_block_device_init(
+               &usb_device, &geometry, test_read, test_write, &usb_disk) ==
+           MAIA_SD_OK);
 
     uint32_t writes_before = disk.writes;
     assert(maia_fatfs_mount(&device) == MAIA_FATFS_NO_FILESYSTEM);
     assert(maia_fatfs_is_mounted() == 0);
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_USB) == 0);
     assert(disk.writes == writes_before);
     assert(disk_status(0U) == STA_NOINIT);
     maia_vfs_fd_t fd = 99U;
     assert(maia_vfs_open("/sd/not-mounted", MAIA_VFS_OPEN_READ, &fd) ==
            MAIA_VFS_NOT_MOUNTED);
     assert(fd == 0U);
+    assert(maia_vfs_open("/usb/not-mounted", MAIA_VFS_OPEN_READ, &fd) ==
+           MAIA_VFS_NOT_MOUNTED);
+    assert(fd == 0U);
 
-    create_fat12_volume();
+    create_fat12_volume(&disk);
+    create_fat12_volume(&usb_disk);
     writes_before = disk.writes;
     assert(maia_fatfs_mount(&device) == MAIA_FATFS_OK);
     assert(maia_fatfs_is_mounted() == 1);
+    assert(maia_fatfs_mount_volume(MAIA_FATFS_VOLUME_USB, &usb_device) ==
+           MAIA_FATFS_OK);
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_USB) == 1);
     assert(disk.writes == writes_before);
     assert(maia_fatfs_mount(&device) == MAIA_FATFS_BUSY);
+    assert(maia_fatfs_mount_volume(MAIA_FATFS_VOLUME_USB, &usb_device) ==
+           MAIA_FATFS_BUSY);
+    assert(maia_fatfs_mount_volume(MAIA_FATFS_VOLUME_COUNT, &usb_device) ==
+           MAIA_FATFS_INVALID);
     assert(disk.writes == writes_before);
 
     test_disk_interface();
     test_file_operations();
     test_vfs_file_operations();
     test_vfs_directories();
+    test_usb_volume_isolation();
     test_newlib_adapter();
     test_maiascript_fs_imports();
     test_diskio_fault_recovery();
     test_vfs_transport_faults();
     test_remount_persistence();
+    test_usb_hotplug();
 
     assert(maia_fatfs_unmount() == MAIA_FATFS_OK);
     assert(maia_fatfs_is_mounted() == 0);
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_USB) == 1);
     assert(disk_status(0U) == STA_NOINIT);
+    assert(disk_status(1U) == 0U);
+    assert(maia_fatfs_unmount_volume(MAIA_FATFS_VOLUME_USB) == MAIA_FATFS_OK);
+    assert(maia_fatfs_is_volume_mounted(MAIA_FATFS_VOLUME_USB) == 0);
     assert(_open("/sd/file", O_RDONLY, 0) == -1 && errno == ENODEV);
     puts("FatFs, MaiaVFS files/directories and Newlib adapter: PASS");
     return 0;

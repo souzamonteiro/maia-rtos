@@ -3,6 +3,9 @@
 #include <maia/boards/tab5_sdmmc_service.h>
 #ifdef MAIA_PRODUCT_FATFS
 #include <maia/boards/tab5_kv.h>
+#include <maia/boards/tab5_usb_storage.h>
+#include <maia/boards/tab5_c6_link.h>
+#include <maia/boards/tab5_wifi_rpc.h>
 #include <maia/boards/tab5_maiascript_kv.h>
 #include <maia/boards/tab5_maiascript_fs.h>
 #endif
@@ -1011,6 +1014,14 @@ void maia_boot_main(void) {
                            g_stack_telem, sizeof(g_stack_telem), &tid_telem);
     (void)maia_task_create("maia_shell", task_shell_entry, NULL, MAIA_PRIO_NORMAL,
                            g_stack_shell, sizeof(g_stack_shell), &tid_shell);
+#ifdef MAIA_PRODUCT_FATFS
+    if (maia_tab5_wifi_rpc_init() != 0)
+        maia_console_puts("[Wi-Fi] RPC service not initialized\n");
+    if (maia_tab5_usb_storage_start() != 0)
+        maia_console_puts("[USB] storage service not started\n");
+    if (maia_tab5_c6_link_start() != 0)
+        maia_console_puts("[C6] link service not started\n");
+#endif
 
     maia_console_puts("[M2] Created 3 RTOS tasks (idle=");
     print_u32((uint32_t)tid_idle);

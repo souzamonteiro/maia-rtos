@@ -22,6 +22,8 @@ extern const unsigned char maia_arch_exit_ecall[];
 #endif
 /* SMP port hook (weak no-op): ask `core` to reschedule; kernel lock held. */
 void maia_arch_sched_kick(uint32_t core);
+/* Wakeup bridge used by synchronization primitives; called outside their lock. */
+void maia_sync_task_wake(maia_task_id_t id);
 #ifdef MAIA_SCHED_TEST
 void maia_sched_test_set_tick(uint64_t tick);
 #if !defined(__riscv)

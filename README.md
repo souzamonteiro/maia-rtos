@@ -53,4 +53,8 @@ The diagram expresses responsibilities, **not** a strict linear call hierarchy. 
 
 ## License
 
-MIT for original project files. Third-party code must not be imported without explicit review, attribution and license compatibility. Vendor technical documentation is reference material, not a license to copy code.
+MIT for original project files. Third-party code must not be imported without
+explicit review, attribution and license compatibility. The Helix MP3 decoder
+is an explicitly approved exception under RPSL 1.0; its license and required
+notices are in [LICENSES/](LICENSES/). Vendor technical documentation is
+reference material, not a license to copy code.

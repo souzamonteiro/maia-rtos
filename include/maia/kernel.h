@@ -90,11 +90,13 @@ typedef struct maia_mutex {
     uint32_t locked;
     int32_t  owner_task_id;
     uint32_t lock_count;
+    uint32_t waiters;
 } maia_mutex_t;
 
 typedef struct maia_sem {
     uint32_t count;
     uint32_t max_count;
+    uint32_t waiters;
 } maia_sem_t;
 
 typedef struct maia_queue {
@@ -104,14 +106,23 @@ typedef struct maia_queue {
     size_t   head;
     size_t   tail;
     size_t   count;
+    uint32_t send_waiters;
+    uint32_t recv_waiters;
 } maia_queue_t;
 
+/* Blocking calls require task context and use task notifications as wake events.
+ * timeout_ticks is in scheduler ticks; MAIA_TASK_WAIT_FOREVER has no deadline.
+ * Serialize these calls with direct waits on the same task's notification.
+ * Mutex locking does not provide priority inheritance.
+ */
 maia_status_t maia_mutex_init(maia_mutex_t *mtx);
 maia_status_t maia_mutex_trylock(maia_mutex_t *mtx, int32_t task_id);
+maia_status_t maia_mutex_lock(maia_mutex_t *mtx, uint32_t timeout_ticks);
 maia_status_t maia_mutex_unlock(maia_mutex_t *mtx, int32_t task_id);
 
 maia_status_t maia_sem_init(maia_sem_t *sem, uint32_t initial_count, uint32_t max_count);
 maia_status_t maia_sem_trywait(maia_sem_t *sem);
+maia_status_t maia_sem_wait(maia_sem_t *sem, uint32_t timeout_ticks);
 maia_status_t maia_sem_post(maia_sem_t *sem);
 uint32_t      maia_sem_getvalue(const maia_sem_t *sem);
 
@@ -134,7 +145,9 @@ uint32_t      maia_sem_getvalue(const maia_sem_t *sem);
 #define MAIA_QUEUE_MAX_ITEM_BYTES 256U
 maia_status_t maia_queue_init(maia_queue_t *q, void *storage, size_t item_size, size_t capacity);
 maia_status_t maia_queue_send(maia_queue_t *q, const void *item);
+maia_status_t maia_queue_send_wait(maia_queue_t *q, const void *item, uint32_t timeout_ticks);
 maia_status_t maia_queue_recv(maia_queue_t *q, void *out_item);
+maia_status_t maia_queue_recv_wait(maia_queue_t *q, void *out_item, uint32_t timeout_ticks);
 size_t        maia_queue_count(const maia_queue_t *q);
 
 /* ==========================================================================

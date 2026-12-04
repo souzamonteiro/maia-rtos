@@ -55,6 +55,8 @@ _Static_assert((RX_DMA_BUFFER_BYTES % DMA_STORAGE_ALIGNMENT) == 0U,
 static dma_storage_t s_dma_storage __attribute__((aligned(DMA_STORAGE_ALIGNMENT)));
 static rx_dma_storage_t s_rx_storage MAIA_SRAM_HIGH_BSS __attribute__((aligned(DMA_STORAGE_ALIGNMENT)));
 static uint8_t s_buffer_state[MAIA_TAB5_I2S_TX_BUFFER_COUNT];
+static uint32_t s_buffer_sequence[MAIA_TAB5_I2S_TX_BUFFER_COUNT];
+static uint32_t s_submit_sequence;
 static unsigned s_initialized;
 static unsigned s_dma_started;
 static unsigned s_tx_started;
@@ -109,6 +111,72 @@ static uint32_t physical_address(const void *pointer) {
 
 static volatile dma_descriptor_t *dma_descriptor_cpu(unsigned index) {
     return &dma_storage_cpu()->descriptors[index];
+}
+
+static void reset_out_channel(void) {
+    uintptr_t conf0 = MAIA_ESP32P4_AHB_DMA_OUT_CONF0_CH0_REG;
+    write32(conf0, read32(conf0) | MAIA_ESP32P4_AHB_DMA_OUT_RST_CH0);
+    write32(conf0, read32(conf0) & ~MAIA_ESP32P4_AHB_DMA_OUT_RST_CH0);
+    update_bits(conf0, MAIA_ESP32P4_AHB_DMA_OUT_AUTO_WRBACK_CH0,
+                MAIA_ESP32P4_AHB_DMA_OUT_AUTO_WRBACK_CH0);
+    update_bits(MAIA_ESP32P4_AHB_DMA_OUT_CONF1_CH0_REG,
+                MAIA_ESP32P4_AHB_DMA_OUT_CHECK_OWNER_CH0,
+                MAIA_ESP32P4_AHB_DMA_OUT_CHECK_OWNER_CH0);
+    update_bits(MAIA_ESP32P4_AHB_DMA_OUT_PERI_SEL_CH0_REG,
+                MAIA_ESP32P4_AHB_DMA_PERI_OUT_SEL_CH0_MASK,
+                MAIA_ESP32P4_AHB_DMA_PERI_OUT_SEL_I2S1);
+    write32(MAIA_ESP32P4_AHB_DMA_OUT_INT_CLR_CH0_REG,
+            MAIA_ESP32P4_AHB_DMA_OUT_DSCR_ERR_CH0_INT_RAW);
+}
+
+static void reset_i2s_tx_fifo(void) {
+    uintptr_t conf_reg = MAIA_ESP32P4_I2S1_TX_CONF_REG;
+    write32(conf_reg, read32(conf_reg) | MAIA_ESP32P4_I2S1_TX_RESET);
+    write32(conf_reg, read32(conf_reg) & ~MAIA_ESP32P4_I2S1_TX_RESET);
+    write32(conf_reg, read32(conf_reg) | MAIA_ESP32P4_I2S1_TX_FIFO_RESET);
+    write32(conf_reg, read32(conf_reg) & ~MAIA_ESP32P4_I2S1_TX_FIFO_RESET);
+}
+
+/* Restart after a real underrun from the oldest buffer still owned by DMA. */
+static unsigned start_oldest_queued(void) {
+    unsigned oldest = MAIA_TAB5_I2S_TX_BUFFER_COUNT;
+    for (unsigned i = 0U; i < MAIA_TAB5_I2S_TX_BUFFER_COUNT; ++i) {
+        if (s_buffer_state[i] == BUFFER_QUEUED &&
+            (dma_descriptor_cpu(i)->control & DMA_DESC_OWNER) &&
+            (oldest == MAIA_TAB5_I2S_TX_BUFFER_COUNT ||
+             (int32_t)(s_buffer_sequence[i] - s_buffer_sequence[oldest]) < 0)) {
+            oldest = i;
+        }
+    }
+    if (oldest == MAIA_TAB5_I2S_TX_BUFFER_COUNT) {
+        return 0U;
+    }
+    write32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_ADDR_CH0_REG,
+            physical_address(&s_dma_storage.descriptors[oldest]));
+    write32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_CH0_REG,
+            MAIA_ESP32P4_AHB_DMA_OUTLINK_START_CH0);
+    return 1U;
+}
+
+static int restart_dma_if_parked(void) {
+    uint32_t interrupt_raw =
+        read32(MAIA_ESP32P4_AHB_DMA_OUT_INT_RAW_CH0_REG);
+    if (interrupt_raw & MAIA_ESP32P4_AHB_DMA_OUT_DSCR_ERR_CH0_INT_RAW) {
+        reset_out_channel();
+
+        s_dma_started = 0U;
+        s_dma_started = start_oldest_queued();
+        return 1;
+    }
+
+    if (!s_dma_started) {
+        return 0;
+    }
+    uint32_t out_link = read32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_CH0_REG);
+    if (!(out_link & MAIA_ESP32P4_AHB_DMA_OUTLINK_PARK_CH0)) {
+        return 0;
+    }
+    return start_oldest_queued();
 }
 
 static void enable_bus_clock(void) {
@@ -258,11 +326,11 @@ static void configure_dma(void) {
 
     volatile dma_storage_t *storage = dma_storage_cpu();
     for (unsigned i = 0U; i < MAIA_TAB5_I2S_TX_BUFFER_COUNT; ++i) {
-        unsigned next = (i + 1U) % MAIA_TAB5_I2S_TX_BUFFER_COUNT;
         volatile dma_descriptor_t *descriptor = &storage->descriptors[i];
         descriptor->control = DMA_BUFFER_BYTES;
         descriptor->buffer = physical_address(s_dma_storage.samples[i]);
-        descriptor->next = physical_address(&s_dma_storage.descriptors[next]);
+        descriptor->next = physical_address(
+            &s_dma_storage.descriptors[(i + 1U) % MAIA_TAB5_I2S_TX_BUFFER_COUNT]);
         s_buffer_state[i] = BUFFER_FREE;
     }
     dma_memory_fence();
@@ -309,11 +377,30 @@ maia_tab5_i2s_result_t maia_tab5_i2s_tx_acquire(unsigned *buffer_index, int16_t 
         return MAIA_TAB5_I2S_BUSY;
     }
 
+    unsigned completed_index = MAIA_TAB5_I2S_TX_BUFFER_COUNT;
     for (unsigned i = 0U; i < MAIA_TAB5_I2S_TX_BUFFER_COUNT; ++i) {
         volatile dma_descriptor_t *descriptor = dma_descriptor_cpu(i);
-        if (s_buffer_state[i] == BUFFER_QUEUED && !(descriptor->control & DMA_DESC_OWNER)) {
+        if (s_buffer_state[i] == BUFFER_QUEUED &&
+            !(descriptor->control & DMA_DESC_OWNER)) {
             s_buffer_state[i] = BUFFER_FREE;
+            if (completed_index == MAIA_TAB5_I2S_TX_BUFFER_COUNT) {
+                completed_index = i;
+            }
         }
+    }
+
+    (void)restart_dma_if_parked();
+
+    if (completed_index < MAIA_TAB5_I2S_TX_BUFFER_COUNT) {
+        s_buffer_state[completed_index] = BUFFER_LEASED;
+        *buffer_index = completed_index;
+        *samples = (int16_t *)(uintptr_t)
+            dma_storage_cpu()->samples[completed_index];
+        maia_arch_irq_restore(irq);
+        return MAIA_TAB5_I2S_OK;
+    }
+
+    for (unsigned i = 0U; i < MAIA_TAB5_I2S_TX_BUFFER_COUNT; ++i) {
         if (s_buffer_state[i] == BUFFER_FREE) {
             s_buffer_state[i] = BUFFER_LEASED;
             *buffer_index = i;
@@ -324,6 +411,32 @@ maia_tab5_i2s_result_t maia_tab5_i2s_tx_acquire(unsigned *buffer_index, int16_t 
     }
     maia_arch_irq_restore(irq);
     return MAIA_TAB5_I2S_BUSY;
+}
+
+maia_tab5_i2s_result_t maia_tab5_i2s_tx_release(unsigned buffer_index) {
+    if (buffer_index >= MAIA_TAB5_I2S_TX_BUFFER_COUNT) {
+        return MAIA_TAB5_I2S_INVALID;
+    }
+    uintptr_t irq = maia_arch_irq_save();
+    if (!s_initialized) {
+        maia_arch_irq_restore(irq);
+        return MAIA_TAB5_I2S_NOT_INITIALIZED;
+    }
+    if (s_stopping || s_rx_state != RX_IDLE) {
+        maia_arch_irq_restore(irq);
+        return MAIA_TAB5_I2S_BUSY;
+    }
+    if (s_buffer_state[buffer_index] != BUFFER_LEASED) {
+        maia_arch_irq_restore(irq);
+        return MAIA_TAB5_I2S_INVALID;
+    }
+    if (dma_descriptor_cpu(buffer_index)->control & DMA_DESC_OWNER) {
+        maia_arch_irq_restore(irq);
+        return MAIA_TAB5_I2S_BUSY;
+    }
+    s_buffer_state[buffer_index] = BUFFER_FREE;
+    maia_arch_irq_restore(irq);
+    return MAIA_TAB5_I2S_OK;
 }
 
 maia_tab5_i2s_result_t maia_tab5_i2s_tx_submit(unsigned buffer_index, uint32_t frames) {
@@ -358,17 +471,19 @@ maia_tab5_i2s_result_t maia_tab5_i2s_tx_submit(unsigned buffer_index, uint32_t f
     dma_memory_fence();
     descriptor->control = control;
     s_buffer_state[buffer_index] = BUFFER_QUEUED;
+    s_buffer_sequence[buffer_index] = s_submit_sequence++;
 
     if (!s_dma_started) {
+        /* A stopped channel may hold a partial descriptor; start cleanly. */
+        if (!s_tx_started) reset_i2s_tx_fifo();
+        reset_out_channel();
         write32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_ADDR_CH0_REG,
                 physical_address(&s_dma_storage.descriptors[buffer_index]));
         write32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_CH0_REG,
                 MAIA_ESP32P4_AHB_DMA_OUTLINK_START_CH0);
         s_dma_started = 1U;
-    } else if (read32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_CH0_REG) &
-               MAIA_ESP32P4_AHB_DMA_OUTLINK_PARK_CH0) {
-        write32(MAIA_ESP32P4_AHB_DMA_OUT_LINK_CH0_REG,
-                MAIA_ESP32P4_AHB_DMA_OUTLINK_RESTART_CH0);
+    } else {
+        (void)restart_dma_if_parked();
     }
     if (!s_tx_started) {
         write32(MAIA_ESP32P4_I2S1_TX_CONF_REG,

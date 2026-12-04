@@ -79,6 +79,7 @@
   alone proves that the preserved application resumed.
 - [x] **UQ-009 (Toolchain Installation & Verification — RESOLVED):** Verified `riscv32-esp-elf-gcc` (`esp-14.2.0_20241119`, `14.2.0`, SHA-256 `2bc6b93e97fbe3b5662655bafab65377a84c2850fff1f2abda97abeb91f5690b`) and `esptool.py` (`v4.12.0`, SHA-256 `8ec1e4d5736e97248bc0eac713d94fba5a002b725d74d9d4c850d570e50ded5a`) in `/Users/roberto/.espressif` and configured `cmake/toolchains/riscv32-esp32p4-elf.cmake`.
 - [x] **UQ-010 (Hardware Recovery Path — RESOLVED):** Verified non-destructive RAM execution (`esptool.py load_ram`) and automatic USB-Serial/JTAG reset (`default_reset`) on `/dev/cu.usbmodem1301`, plus early watchdog disarm (`TIMG0_WDT`, `TIMG1_WDT`, `LP_WDT`, `SWD`) in `soc/espressif/esp32p4/soc_early_init.c`.
+- [ ] **C6 STA RX data-path verification:** The configured esp-hosted-mcu 1.4.0 component pins commit `6040085eefe908de68fcd3438bf10b8ecd6de0c6`; its interface enum has `ESP_INVALID_IF=0` and `ESP_STA_IF=1`, and the slave copies that value into the SDIO packet header. The previous scan/event smoke tests left STA disconnected and did not capture a data frame. After a real STA association, capture one RX frame and verify `if_type=1` and the complete L2 packet format before feeding the lwIP netif. See [EVIDENCE.md](EVIDENCE.md#c6-sta-rx-interface-reference--2026-12-03).
 
 - [ ] **UQ-011 (Native display parity):** Legacy boot selects ST7121 from touch firmware1; safe reset-release rule and active requested timings are documented in `../audits/display-baseline-audit.md`. Independently verify native bounded I2C identification/timebase, LDO/calibration, reset stages, cold PSRAM initialization, DMA-visible allocation/reservations, cache publication, refresh ownership and initialization failures. Native display remains NOT RUN in this audit; do not reuse fixed bands overlapping the diagnostic ROM-reserved interval.
 
@@ -544,3 +545,17 @@ pipeline. Keep the entry guards unchanged.
   invalid; VLF is clear. Decide an authoritative time source/value before
   adding or invoking any RTC write path. No RTC registers were changed during
   the read probe; the original app was restored and hash-verified.
+
+- [ ] **UQ-020 (Native ESP32-P4 RNG entropy source):** Espressif's ESP-IDF
+  v5.4.2 guide documents a P4 hardware RNG, but guarantees true random output
+  only while the second-stage bootloader is active or while its SAR ADC entropy
+  source is enabled. MaiaRTOS has no native RNG provider, and
+  `network/lwip_port/include/lwipopts.h` does not define `LWIP_RAND`; do not
+  infer continuous entropy from the hardware RNG's existence or use the
+  ESP-IDF API/runtime. Before enabling network protocols, verify the exact
+  chip-revision-v1.3 TRM v0.4 RNG and ADC procedures, compare the pinned
+  ESP-IDF v5.4.2 source as reference, define exclusive ADC/entropy ownership,
+  source enable/disable, maximum read rate and a bounded MaiaRTOS API, then add
+  host tests and a protected Tab5 validation. Statistical tests alone do not
+  establish a true-random source. See the source-backed notes in
+  [EVIDENCE.md](EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).

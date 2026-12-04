@@ -218,6 +218,166 @@ def evaluate_sdmmc_state(output):
     return True
 
 
+def evaluate_usb_host_port(output, *, ep0=False):
+    lines = output.replace('\r', '').splitlines()
+    if any(flag in output for flag in ('MAIA_USB_HOST_PORT_FAIL', 'MAIA_USB_HOST_EP0_FAIL',
+                                      'MAIA_NATIVE_FATAL', 'MAIA_STACK_FAULT')):
+        return False
+    records = [line for line in lines if line.startswith('USB_HOST_PORT ')]
+    marker = 'MAIA_USB_HOST_EP0_PASS' if ep0 else 'MAIA_USB_HOST_PORT_PASS'
+    if len(records) != 1 or lines.count(marker) != 1 or lines.index(records[0]) >= lines.index(marker):
+        return False
+    row = re.fullmatch(r'USB_HOST_PORT id=4f54400a attach=([0-9a-f]{8})'
+                       r' enabled=([0-9a-f]{8}) vbus=00000000 restore=00000000', records[0])
+    if row is None:
+        return False
+    attached, enabled = (int(value, 16) for value in row.groups())
+    speed = (enabled >> 17) & 3
+    return (attached & 0x1115 == 0x1001 and enabled & 0x1115 == 0x1005 and
+            (speed == 0 if ep0 else speed != 3))
+
+
+def evaluate_usb_host_ep0(output):
+    """Return (VID, PID, SCSI/BOT interface present) only for complete EP0 evidence."""
+    if not evaluate_usb_host_port(output, ep0=True):
+        return None
+    lines = output.replace('\r', '').splitlines()
+    records = [line for line in lines if line.startswith('USB_EP0_')]
+    if len(records) != 3 or records[0] != 'USB_EP0_ADDRESS 1':
+        return None
+    device = re.fullmatch(r'USB_EP0_DEVICE ([0-9a-f]{36})', records[1])
+    config = re.fullmatch(r'USB_EP0_CONFIG ((?:[0-9a-f]{2}){9,512})', records[2])
+    port_index = next(i for i, line in enumerate(lines) if line.startswith('USB_HOST_PORT '))
+    if not device or not config or lines.index(records[2]) >= port_index:
+        return None
+    device = bytes.fromhex(device[1])
+    config = bytes.fromhex(config[1])
+    vid = int.from_bytes(device[8:10], 'little')
+    pid = int.from_bytes(device[10:12], 'little')
+    if (device[:2] != b'\x12\x01' or device[7] != 64 or not vid or not device[17] or
+            config[:2] != b'\x09\x02' or int.from_bytes(config[2:4], 'little') != len(config) or
+            not config[4] or not config[5]):
+        return None
+
+    alt_zero = set()
+    scsi_bot = False
+    pos = 9
+    while pos < len(config):
+        size = config[pos]
+        if size < 2 or pos + size > len(config):
+            return None
+        if config[pos + 1] == 4:
+            if size < 9:
+                return None
+            if config[pos + 3] == 0:
+                interface = config[pos + 2]
+                if interface in alt_zero:
+                    return None
+                alt_zero.add(interface)
+                scsi_bot |= config[pos + 5:pos + 8] == b'\x08\x06\x50'
+        pos += size
+    if len(alt_zero) != config[4]:
+        return None
+    return vid, pid, scsi_bot
+
+
+def evaluate_usb_msc_read(output, require_vbus_cycle=False):
+    """Validate BOT readiness and, only when ready, capacity and a single read-only sector."""
+    lines = output.replace('\r', '').splitlines()
+    if (any(flag in output for flag in ('MAIA_USB_MSC_FAIL', 'MAIA_NATIVE_FATAL',
+                                        'MAIA_STACK_FAULT')) or
+            lines.count('MAIA_USB_MSC_PASS') != 1):
+        return None
+    records = [line for line in lines if line.startswith('USB_MSC_')]
+    vbus_cycles = [line for line in lines if line.startswith('USB_VBUS_CYCLE ')]
+    if require_vbus_cycle:
+        if len(vbus_cycles) != 1 or not re.fullmatch(
+                r'USB_VBUS_CYCLE off=00000000 off_wait=00000001 '
+                r'on=00000000 on_wait=00000001', vbus_cycles[0]):
+            return None
+    elif vbus_cycles:
+        return None
+    if (len(records) < 3 or
+            not records[0].startswith('USB_MSC_CONFIG ') or
+            not records[1].startswith('USB_MSC_INQUIRY ')):
+        return None
+    config = re.fullmatch(
+        r'USB_MSC_CONFIG configuration=([0-9a-f]{2}) interface=([0-9a-f]{2}) '
+        r'in=([0-9a-f]{2}) out=([0-9a-f]{2}) mps=([0-9a-f]{4})', records[0])
+    inquiry = re.fullmatch(r'USB_MSC_INQUIRY ([0-9a-f]{72})', records[1])
+    compare_records = [line for line in lines
+                       if line.startswith('USB_TUR_COMPARE ')]
+    ready_records = [line for line in records if line.startswith('USB_MSC_READY ')]
+    cdb_profile = 'USB_CDB_PROFILE bytes=0000000c'
+    if (not config or not inquiry or lines.count(cdb_profile) != 1 or
+            len(compare_records) != 1 or len(ready_records) != 1):
+        return None
+    if require_vbus_cycle and lines.index(vbus_cycles[0]) >= lines.index(records[0]):
+        return None
+    if not lines.index(records[0]) < lines.index(cdb_profile) < lines.index(records[1]):
+        return None
+    compare = re.fullmatch(
+        r'USB_TUR_COMPARE in_status=([0-9a-f]{8}) '
+        r'in_sense=([0-9a-f]{8}) out_status=([0-9a-f]{8})',
+        compare_records[0])
+    ready = re.fullmatch(r'USB_MSC_READY status=(00|01)', ready_records[0])
+    if not compare or not ready:
+        return None
+    in_status, in_sense, out_status = (
+        int(value, 16) for value in compare.groups())
+    if (in_status > 2 or out_status > 2 or
+            (in_status == 0) != (in_sense == 0xffffffff)):
+        return None
+    if (lines.index(compare_records[0]) <= lines.index(records[1]) or
+            lines.index(compare_records[0]) >= lines.index(ready_records[0])):
+        return None
+    cfg = tuple(int(value, 16) for value in config.groups())
+    inquiry_bytes = bytes.fromhex(inquiry[1])
+    if (cfg[0] == 0 or cfg[2] & 0x80 == 0 or cfg[3] & 0x80 or cfg[4] != 512 or
+            inquiry_bytes[0] & 0x1f != 0 or inquiry_bytes[4] < 31):
+        return None
+    result = {'configuration': cfg[0], 'interface': cfg[1], 'in': cfg[2],
+              'out': cfg[3], 'mps': cfg[4], 'ready': ready[1] == '00',
+              'tur_direction': (in_status, in_sense, out_status),
+              'sense': None, 'last_lba': None, 'block_size': None, 'crc32': None}
+    root = [line for line in lines if line.startswith('USB_HOST_PORT ')]
+    if len(root) != 1 or lines.index(records[-1]) >= lines.index(root[0]):
+        return None
+    marker = lines.index('MAIA_USB_MSC_PASS')
+    if lines.index(root[0]) >= marker:
+        return None
+    if not result['ready']:
+        if (out_status == 0 or len(records) != 4 or
+                not records[2].startswith('USB_MSC_SENSE ') or records[3] != ready[0]):
+            return None
+        sense_match = re.fullmatch(r'USB_MSC_SENSE ([0-9a-f]{36})', records[2])
+        if not sense_match:
+            return None
+        sense = bytes.fromhex(sense_match[1])
+        if sense[0] & 0x7f != 0x70 or sense[7] < 10:
+            return None
+        result['sense'] = (sense[2] & 0x0f, sense[12], sense[13])
+        if result['sense'] != (0x02, 0x3a, 0x00):
+            return None
+        return result
+
+    if out_status != 0 or len(records) != 5 or records[2] != ready[0]:
+        return None
+    capacity = re.fullmatch(
+        r'USB_MSC_CAPACITY last_lba=([0-9a-f]{8}) block_size=([0-9a-f]{8})', records[3])
+    sector = re.fullmatch(
+        r'USB_MSC_READ lba=([0-9a-f]{8}) bytes=([0-9a-f]{8}) crc32=([0-9a-f]{8})',
+        records[4])
+    if not capacity or not sector:
+        return None
+    last_lba, block_size = (int(value, 16) for value in capacity.groups())
+    lba, byte_count, crc = (int(value, 16) for value in sector.groups())
+    if last_lba == 0xffffffff or block_size != 512 or lba != 0 or byte_count != block_size:
+        return None
+    result.update(last_lba=last_lba, block_size=block_size, crc32=crc)
+    return result
+
+
 def evaluate_capture(output, expected_fatal=None, expected_pc=None, expected_stack=None,
                      expected_guard=None, expected_sp=None):
     if expected_fatal is None:
@@ -1815,6 +1975,10 @@ def main():
     parser.add_argument('--vdma-arm-empty', action='store_true', help='arm empty VDMA and verify native global stop; no transfers')
     parser.add_argument('--mipi-state', action='store_true', help='verify read-only inherited MIPI/DW-GDMA state')
     parser.add_argument('--sdmmc-state', action='store_true', help='observe SDMMC clocks, VO4, pins and gated host registers without SD commands')
+    parser.add_argument('--usb-host-port', action='store_true', help='verify Tab5 USB-A attachment and root port reset without endpoint or storage requests')
+    parser.add_argument('--usb-host-ep0', action='store_true', help='verify high-speed USB-A EP0 addressing and descriptor reads without storage requests')
+    parser.add_argument('--usb-msc-read', action='store_true', help='configure high-speed USB MSC and test readiness/capacity/read LBA 0 without writes')
+    parser.add_argument('--usb-vbus-cycle', action='store_true', help='power-cycle USB5V for one second before the read-only MSC probe')
     parser.add_argument('--sdmmc-cmd8', action='store_true', help='verify boot-only Tab5 CMD0/CMD8 without sector access')
     parser.add_argument('--sdmmc-block0', '--sdmmc-read', dest='sdmmc_block0',
                         action='store_true', help='initialize SDHC and read one LBA through internal DMA')
@@ -2000,6 +2164,16 @@ def main():
     if (args.expected_sd_block_count is not None and args.sdmmc_second_lba is not None and
             args.sdmmc_second_lba >= args.expected_sd_block_count):
         parser.error('--sdmmc-second-lba must be below the expected SD capacity')
+    if args.usb_vbus_cycle and not args.usb_msc_read:
+        parser.error('--usb-vbus-cycle requires --usb-msc-read')
+    if args.usb_host_port or args.usb_host_ep0 or args.usb_msc_read:
+        selected = ('usb_msc_read' if args.usb_msc_read else
+                    'usb_host_ep0' if args.usb_host_ep0 else 'usb_host_port')
+        for name, value in vars(args).items():
+            if name not in (selected, 'usb_vbus_cycle', 'validate_only') and isinstance(value, bool) and value:
+                parser.error('USB host requires an isolated profile')
+        if args.expect_fatal_cause is not None or args.psram_fast is not None:
+            parser.error('USB host requires an isolated profile')
     if args.sdmmc_state or args.sdmmc_cmd8 or args.sdmmc_block0:
         selected = ('sdmmc_state' if args.sdmmc_state else
                     'sdmmc_cmd8' if args.sdmmc_cmd8 else 'sdmmc_block0')
@@ -2061,6 +2235,10 @@ def main():
             if args.mipi_park:
                 if port.write(b'P') != 1:
                     raise RuntimeError('short MIPI park host-ready write')
+                port.flush()
+            if args.usb_host_port or args.usb_host_ep0 or args.usb_msc_read:
+                if port.write(b'U') != 1:
+                    raise RuntimeError('short USB host probe trigger write')
                 port.flush()
             if args.sdmmc_cmd8:
                 if port.write(b'S') != 1:
@@ -2159,6 +2337,33 @@ def main():
             passed = evaluate_mipi(output)
         if args.psram_state:
             passed = evaluate_psram_fast(output,args.psram_fast) if args.psram_fast else evaluate_psram_dma(output) if args.psram_dma else evaluate_psram_window(output) if args.psram_window else evaluate_psram_array(output) if args.psram_array else evaluate_psram_clock(output) if args.psram_clock else evaluate_psram_identity(output) if args.psram_id else evaluate_psram_state(output)
+        if args.usb_host_port:
+            passed = evaluate_usb_host_port(output)
+            print('[HOST] USB-A attachment and root port reset (not enumeration):',
+                  'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
+            return 0 if passed else 1
+        if args.usb_host_ep0:
+            identity = evaluate_usb_host_ep0(output)
+            if identity is None:
+                print('[HOST] USB EP0 addressing and descriptors: FAIL / NOT DEMONSTRATED')
+                return 1
+            vid, pid, scsi_bot = identity
+            print(f'[HOST] USB EP0 addressing and descriptors: PASS; VID:PID={vid:04x}:{pid:04x}, '
+                  f'SCSI/BOT interface={"yes" if scsi_bot else "no"}')
+            return 0
+        if args.usb_msc_read:
+            msc = evaluate_usb_msc_read(output, require_vbus_cycle=args.usb_vbus_cycle)
+            if msc is None:
+                print('[HOST] USB MSC read-only probe: FAIL / NOT DEMONSTRATED')
+                return 1
+            if not msc['ready']:
+                print('[HOST] USB MSC BOT/REQUEST SENSE: PASS; medium absent (key/ASC/ASCQ '
+                      f'{msc["sense"][0]:02x}/{msc["sense"][1]:02x}/{msc["sense"][2]:02x}); '
+                      'capacity and sector read were safely skipped')
+                return 0
+            print(f'[HOST] USB MSC read-only probe: PASS; capacity={msc["last_lba"] + 1} '
+                  f'blocks of {msc["block_size"]}, LBA 0 CRC32={msc["crc32"]:08x}')
+            return 0
         if args.sdmmc_state:
             passed = evaluate_sdmmc_state(output)
         if args.sdmmc_cmd8:

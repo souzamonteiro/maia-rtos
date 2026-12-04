@@ -127,6 +127,104 @@ assert not runner.evaluate_sdmmc_state(sd_skipped.replace('ctrl=00000000', 'ctrl
 assert not runner.evaluate_sdmmc_state(sd_reset.replace('valid=00000000', 'valid=00000001', 1))
 print('PASS: SDMMC observations require eight ordered stable samples and guarded host access')
 
+usb_row = 'USB_HOST_PORT id=4f54400a attach=00021001 enabled=00001005 vbus=00000000 restore=00000000'
+usb_pass = 'MAIA_USB_HOST_PORT_PASS'
+usb_capture = f'{usb_row}\r\n{usb_pass}\r\n'
+assert runner.evaluate_usb_host_port(usb_capture)
+assert not runner.evaluate_usb_host_port(f'{usb_pass}\n{usb_row}\n')
+assert not runner.evaluate_usb_host_port(usb_capture + 'MAIA_NATIVE_FATAL\n')
+for old, new in [('4f54400a', '00000000'), ('00021001', '00021000'),
+                 ('enabled=00001005', 'enabled=00001001'),
+                 ('enabled=00001005', 'enabled=00061005'),
+                 ('restore=00000000', 'restore=00000001')]:
+    assert not runner.evaluate_usb_host_port(usb_capture.replace(old, new))
+print('PASS: USB root-port gate requires attachment, enabled port, valid speed and VBUS restoration')
+
+usb_device = 'USB_EP0_DEVICE 120100020000004034127856000101020301'
+usb_config = 'USB_EP0_CONFIG 0902200001010080320904000002080650000705810200020007050202000200'
+usb_ep0 = (f'USB_EP0_ADDRESS 1\n{usb_device}\n{usb_config}\n'
+           f'{usb_row.replace("attach=00021001 enabled=00001005", "attach=00021403 enabled=0000100f")}\n'
+           'MAIA_USB_HOST_EP0_PASS\n')
+assert runner.evaluate_usb_host_ep0(usb_ep0) == (0x1234, 0x5678, True)
+assert runner.evaluate_usb_host_ep0(usb_ep0.replace('080650', 'ff0000')) == (0x1234, 0x5678, False)
+assert not runner.evaluate_usb_host_port(usb_ep0)
+for old, new in [('ADDRESS 1', 'ADDRESS 0'), ('02000200\n', '020002\n'),
+                 ('09022000', '09022100'), ('070581', '000581'),
+                 ('enabled=0000100f', 'enabled=0002100f'),
+                 ('MAIA_USB_HOST_EP0_PASS', 'MAIA_USB_HOST_EP0_FAIL')]:
+    assert runner.evaluate_usb_host_ep0(usb_ep0.replace(old, new)) is None
+print('PASS: USB EP0 evidence requires successful addressing and bounded, complete descriptors')
+
+msc_config = 'USB_MSC_CONFIG configuration=01 interface=00 in=81 out=02 mps=0200'
+msc_cdb_profile = 'USB_CDB_PROFILE bytes=0000000c'
+msc_inquiry = 'USB_MSC_INQUIRY 000080021f0000004d41494155534220464c415348204449534b20202020202030303130'
+msc_root = usb_row.replace('attach=00021001 enabled=00001005',
+                           'attach=00021403 enabled=0000100f')
+msc_tur_compare = ('USB_TUR_COMPARE in_status=00000001 in_sense=00023a00 '
+                   'out_status=00000001')
+msc_no_medium = ('USB_MSC_SENSE 700002000000000a000000003a0000000000\n'
+                 'USB_MSC_READY status=01\n')
+msc_capture = (f'{msc_config}\n{msc_cdb_profile}\n{msc_inquiry}\n{msc_tur_compare}\n'
+               f'{msc_no_medium}{msc_root}\nMAIA_USB_MSC_PASS\n')
+msc_result = runner.evaluate_usb_msc_read(msc_capture)
+assert msc_result is not None and not msc_result['ready']
+assert msc_result['sense'] == (2, 0x3a, 0)
+assert msc_result['tur_direction'] == (1, 0x23a00, 1)
+assert msc_result['block_size'] is None and msc_result['crc32'] is None
+
+msc_tur_ready = ('USB_TUR_COMPARE in_status=00000000 in_sense=ffffffff '
+                 'out_status=00000000')
+msc_ready = (f'{msc_config}\n{msc_cdb_profile}\n{msc_inquiry}\n{msc_tur_ready}\n'
+             'USB_MSC_READY status=00\n'
+             'USB_MSC_CAPACITY last_lba=00001234 block_size=00000200\n'
+             'USB_MSC_READ lba=00000000 bytes=00000200 crc32=1234abcd\n'
+             f'{msc_root}\nMAIA_USB_MSC_PASS\n')
+msc_result = runner.evaluate_usb_msc_read(msc_ready)
+assert msc_result is not None and msc_result['ready']
+assert msc_result['last_lba'] == 0x1234 and msc_result['block_size'] == 512
+assert msc_result['crc32'] == 0x1234abcd
+assert msc_result['tur_direction'] == (0, 0xffffffff, 0)
+msc_vbus_cycle = ('USB_VBUS_CYCLE off=00000000 off_wait=00000001 '
+                  'on=00000000 on_wait=00000001')
+msc_cycle_capture = msc_capture.replace(
+    f'{msc_config}\n', f'{msc_vbus_cycle}\n{msc_config}\n')
+assert runner.evaluate_usb_msc_read(msc_capture, require_vbus_cycle=True) is None
+assert runner.evaluate_usb_msc_read(msc_cycle_capture, require_vbus_cycle=True) is not None
+for bad in [
+    msc_cycle_capture.replace('off_wait=00000001', 'off_wait=00000000'),
+    msc_cycle_capture.replace('on=00000000', 'on=00000001'),
+    msc_cycle_capture.replace(f'{msc_vbus_cycle}\n', ''),
+    msc_cycle_capture.replace(msc_vbus_cycle, f'{msc_vbus_cycle}\n{msc_vbus_cycle}'),
+    msc_cycle_capture.replace(f'{msc_vbus_cycle}\n{msc_config}\n',
+                              f'{msc_config}\n{msc_vbus_cycle}\n'),
+]:
+    assert runner.evaluate_usb_msc_read(bad, require_vbus_cycle=True) is None
+assert runner.evaluate_usb_msc_read(msc_cycle_capture) is None
+for bad in [
+    msc_capture.replace('USB_MSC_SENSE 700002', 'USB_MSC_SENSE 700003'),
+    msc_capture.replace('000000003a00', '000000002000'),
+    msc_capture.replace(msc_no_medium, msc_no_medium.splitlines()[1] + '\n' +
+                         msc_no_medium.splitlines()[0] + '\n'),
+    msc_capture.replace('mps=0200', 'mps=0040'),
+    msc_ready.replace('block_size=00000200', 'block_size=00000400'),
+    msc_ready.replace('lba=00000000', 'lba=00000001'),
+    msc_ready.replace('bytes=00000200', 'bytes=000001ff'),
+    msc_capture.replace(msc_tur_compare + '\n', ''),
+    msc_capture.replace(msc_tur_compare, msc_tur_compare + '\n' + msc_tur_compare),
+    msc_capture.replace(msc_cdb_profile + '\n', ''),
+    msc_capture.replace(msc_cdb_profile,
+                        msc_cdb_profile + '\n' + msc_cdb_profile),
+    msc_capture.replace('bytes=0000000c', 'bytes=00000006'),
+    msc_capture.replace(f'{msc_config}\n{msc_cdb_profile}\n',
+                        f'{msc_cdb_profile}\n{msc_config}\n'),
+    msc_ready.replace(msc_tur_ready, msc_tur_ready.replace(
+        'out_status=00000000', 'out_status=00000001')),
+    msc_ready.replace('in_sense=ffffffff', 'in_sense=00023a00'),
+    msc_ready + 'MAIA_NATIVE_FATAL\n',
+]:
+    assert runner.evaluate_usb_msc_read(bad) is None
+print('PASS: read-only MSC gate distinguishes valid no-medium sense from verified capacity/sector reads')
+
 
 class FakePort:
     def __init__(self):

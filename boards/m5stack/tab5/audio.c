@@ -4,8 +4,10 @@
 #include <maia/soc/esp32p4_sram.h>
 #if defined(MAIA_PRODUCT_FATFS)
 #include <maia/services/vfs.h>
+#include <mp3dec.h>
 #endif
 
+#include <stddef.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -60,8 +62,15 @@
 #define AUDIO_I2C_BUSY_RETRY_LIMIT 16U
 #define AUDIO_PROBE_CYCLES 30U
 #define AUDIO_ACQUIRE_TIMEOUT_TICKS 1000U
+#define AUDIO_ACQUIRE_TIMEOUT_US UINT64_C(1000000)
 #define AUDIO_TONE_PERIOD_FRAMES 48U
 #define AUDIO_TONE_PEAK 8192
+#define AUDIO_BEEP_MIN_HZ 100U
+#define AUDIO_BEEP_MAX_HZ 12000U
+#define AUDIO_BEEP_MAX_DURATION_MS 5000U
+#define AUDIO_BEEP_ACQUIRE_TIMEOUT_US UINT64_C(100000)
+#define AUDIO_BEEP_FADE_FRAMES 240U
+#define AUDIO_BOOT_CHIME_TONES 3U
 #define AUDIO_RECORD_STATIC_RING_BLOCKS 56U
 #define AUDIO_RECORD_RING_BLOCKS 128U
 #define AUDIO_RECORD_SPILL_BLOCKS \
@@ -72,6 +81,16 @@
 #define AUDIO_RECORD_WRITE_BYTES \
     (AUDIO_RECORD_WRITE_BLOCKS * AUDIO_RECORD_BLOCK_BYTES)
 #define AUDIO_RECORD_VFS_RETRY_TICKS 2000U
+#if defined(MAIA_PRODUCT_FATFS)
+#define AUDIO_MP3_INPUT_BUFFER_BYTES (2U * MAINBUF_SIZE)
+#define AUDIO_MP3_DECODED_SAMPLES (MAX_NGRAN * MAX_NSAMP * MAX_NCHAN)
+#define AUDIO_MP3_OUTPUT_SAMPLES \
+    (MAIA_TAB5_I2S_TX_BUFFER_FRAMES * 2U)
+#define AUDIO_MP3_WORKSPACE_BYTES \
+    (AUDIO_MP3_INPUT_BUFFER_BYTES + \
+     AUDIO_MP3_DECODED_SAMPLES * sizeof(int16_t) + \
+     AUDIO_MP3_OUTPUT_SAMPLES * sizeof(int16_t))
+#endif
 
 _Static_assert(AUDIO_RECORD_RING_BLOCKS > AUDIO_RECORD_WRITE_BLOCKS,
                "audio record ring must hold more than one write batch");
@@ -114,6 +133,9 @@ static uint8_t s_audio_record_write_buffer[AUDIO_RECORD_WRITE_BYTES]
 static atomic_uint s_audio_record_head;
 static atomic_uint s_audio_record_tail;
 static maia_i2c_bus_t *s_initialized_bus;
+#if defined(MAIA_PRODUCT_FATFS)
+static atomic_uint s_audio_file_active;
+#endif
 static unsigned s_capture_powered;
 static unsigned s_capture_running;
 
@@ -203,6 +225,9 @@ static uint32_t pop_record_blocks(uint8_t *output, uint32_t max_blocks) {
 #ifdef MAIA_TAB5_AUDIO_TEST
 void maia_tab5_audio_test_reset(void) {
     s_initialized_bus = NULL;
+#if defined(MAIA_PRODUCT_FATFS)
+    atomic_store_explicit(&s_audio_file_active, 0U, memory_order_relaxed);
+#endif
     s_capture_powered = 0U;
     s_capture_running = 0U;
     s_audio_record_spill_ring = NULL;
@@ -445,9 +470,10 @@ maia_tab5_audio_result_t maia_tab5_audio_init(
     return MAIA_TAB5_AUDIO_OK;
 }
 
-static maia_tab5_audio_result_t acquire_buffer(unsigned *index, int16_t **samples,
-                                                maia_tab5_i2s_result_t *i2s_error) {
-    for (unsigned tick = 0U; tick < AUDIO_ACQUIRE_TIMEOUT_TICKS; ++tick) {
+static maia_tab5_audio_result_t acquire_buffer_timeout(
+    unsigned *index, int16_t **samples, maia_tab5_i2s_result_t *i2s_error,
+    unsigned timeout_ticks) {
+    for (unsigned tick = 0U; tick < timeout_ticks; ++tick) {
         maia_tab5_i2s_result_t result = maia_tab5_i2s_tx_acquire(index, samples);
         if (result == MAIA_TAB5_I2S_OK) return MAIA_TAB5_AUDIO_OK;
         if (result != MAIA_TAB5_I2S_BUSY) {
@@ -458,6 +484,84 @@ static maia_tab5_audio_result_t acquire_buffer(unsigned *index, int16_t **sample
     }
     if (i2s_error != NULL) *i2s_error = MAIA_TAB5_I2S_TIMEOUT;
     return MAIA_TAB5_AUDIO_TIMEOUT;
+}
+
+static maia_tab5_audio_result_t acquire_buffer(
+    unsigned *index, int16_t **samples,
+    maia_tab5_i2s_result_t *i2s_error) {
+    return acquire_buffer_timeout(index, samples, i2s_error,
+                                  AUDIO_ACQUIRE_TIMEOUT_TICKS);
+}
+
+static maia_tab5_audio_result_t acquire_buffer_us(
+    unsigned *index, int16_t **samples, maia_tab5_i2s_result_t *i2s_error,
+    uint64_t timeout_us) {
+    uint64_t start_us = maia_time_us();
+    for (;;) {
+        maia_tab5_i2s_result_t result = maia_tab5_i2s_tx_acquire(index, samples);
+        if (result == MAIA_TAB5_I2S_OK) return MAIA_TAB5_AUDIO_OK;
+        if (result != MAIA_TAB5_I2S_BUSY) {
+            if (i2s_error != NULL) *i2s_error = result;
+            return MAIA_TAB5_AUDIO_I2S_ERROR;
+        }
+        if (maia_time_us() - start_us >= timeout_us) break;
+        maia_task_yield();
+    }
+    if (i2s_error != NULL) *i2s_error = MAIA_TAB5_I2S_TIMEOUT;
+    return MAIA_TAB5_AUDIO_TIMEOUT;
+}
+
+static maia_tab5_audio_result_t audio_drain_buffers(
+    uint32_t pending_mask, uint64_t timeout_us,
+    maia_tab5_i2s_result_t *i2s_error) {
+    uint64_t start_us = maia_time_us();
+    while (pending_mask != 0U) {
+        unsigned index;
+        int16_t *samples;
+        maia_tab5_i2s_result_t tx_result =
+            maia_tab5_i2s_tx_acquire(&index, &samples);
+        if (tx_result == MAIA_TAB5_I2S_BUSY) {
+            if (maia_time_us() - start_us >= timeout_us) {
+                if (i2s_error != NULL) *i2s_error = MAIA_TAB5_I2S_TIMEOUT;
+                return MAIA_TAB5_AUDIO_TIMEOUT;
+            }
+            maia_task_yield();
+            continue;
+        }
+        if (tx_result != MAIA_TAB5_I2S_OK) {
+            if (i2s_error != NULL) *i2s_error = tx_result;
+            return MAIA_TAB5_AUDIO_I2S_ERROR;
+        }
+        uint32_t bit = 1UL << index;
+        int completed_pending = (pending_mask & bit) != 0U;
+        if (completed_pending) {
+            pending_mask &= ~bit;
+        }
+        if (pending_mask == 0U) {
+            tx_result = maia_tab5_i2s_tx_release(index);
+            if (tx_result != MAIA_TAB5_I2S_OK) {
+                if (i2s_error != NULL) *i2s_error = tx_result;
+                return MAIA_TAB5_AUDIO_I2S_ERROR;
+            }
+            continue;
+        }
+
+        memset(samples, 0, MAIA_TAB5_I2S_TX_BUFFER_FRAMES * 2U *
+                           sizeof(int16_t));
+        tx_result = maia_tab5_i2s_tx_submit(
+            index, MAIA_TAB5_I2S_TX_BUFFER_FRAMES);
+        if (tx_result != MAIA_TAB5_I2S_OK) {
+            if (i2s_error != NULL) *i2s_error = tx_result;
+            return MAIA_TAB5_AUDIO_I2S_ERROR;
+        }
+        if (completed_pending) start_us = maia_time_us();
+        if (maia_time_us() - start_us >= timeout_us) {
+            if (i2s_error != NULL) *i2s_error = MAIA_TAB5_I2S_TIMEOUT;
+            return MAIA_TAB5_AUDIO_TIMEOUT;
+        }
+        maia_task_yield();
+    }
+    return MAIA_TAB5_AUDIO_OK;
 }
 
 static int16_t tone_sample(uint32_t frame) {
@@ -531,6 +635,213 @@ maia_tab5_audio_result_t maia_tab5_audio_probe_tone(
     }
     return MAIA_TAB5_AUDIO_OK;
 }
+
+#if defined(MAIA_PRODUCT_FATFS)
+static int16_t beep_sample(uint32_t frame, uint32_t phase,
+                           uint32_t period_frames, uint32_t total_frames) {
+    uint32_t rising_frames = period_frames / 2U;
+    uint32_t falling_frames = period_frames - rising_frames;
+    int32_t sample;
+    if (phase < rising_frames) {
+        sample = -AUDIO_TONE_PEAK +
+                 (2 * AUDIO_TONE_PEAK * (int32_t)phase) /
+                     (int32_t)rising_frames;
+    } else {
+        sample = AUDIO_TONE_PEAK -
+                 (2 * AUDIO_TONE_PEAK *
+                  (int32_t)(phase - rising_frames)) /
+                     (int32_t)falling_frames;
+    }
+
+    uint32_t fade_frames = AUDIO_BEEP_FADE_FRAMES;
+    if (fade_frames > total_frames / 2U) fade_frames = total_frames / 2U;
+    int32_t envelope = AUDIO_TONE_PEAK;
+    if (frame < fade_frames) {
+        envelope = (int32_t)(AUDIO_TONE_PEAK * frame / fade_frames);
+    } else if (frame >= total_frames - fade_frames) {
+        envelope = (int32_t)(AUDIO_TONE_PEAK *
+                             (total_frames - frame - 1U) / fade_frames);
+    }
+    return (int16_t)(sample * envelope / AUDIO_TONE_PEAK);
+}
+
+static maia_tab5_audio_result_t audio_play_tone_core0(
+    uint32_t frequency_hz, uint32_t duration_ms,
+    maia_tab5_i2s_result_t *i2s_error) {
+    if (s_capture_powered || s_capture_running) {
+        return MAIA_TAB5_AUDIO_BUSY;
+    }
+
+    uint32_t total_frames =
+        MAIA_TAB5_I2S_TX_SAMPLE_RATE_HZ * duration_ms / 1000U;
+    uint32_t period_frames =
+        (MAIA_TAB5_I2S_TX_SAMPLE_RATE_HZ + frequency_hz / 2U) / frequency_hz;
+    uint32_t phase = 0U;
+    uint32_t pending_mask = 0U;
+    int tx_touched = 0;
+    maia_tab5_audio_result_t result = MAIA_TAB5_AUDIO_OK;
+    for (uint32_t offset = 0U; offset < total_frames;
+         offset += MAIA_TAB5_I2S_TX_BUFFER_FRAMES) {
+        unsigned index;
+        int16_t *samples;
+        result = acquire_buffer_us(
+            &index, &samples, i2s_error, AUDIO_BEEP_ACQUIRE_TIMEOUT_US);
+        if (result != MAIA_TAB5_AUDIO_OK) {
+            break;
+        }
+
+        tx_touched = 1;
+        uint32_t bit = 1UL << index;
+        pending_mask &= ~bit;
+        uint32_t frames = total_frames - offset;
+        if (frames > MAIA_TAB5_I2S_TX_BUFFER_FRAMES) {
+            frames = MAIA_TAB5_I2S_TX_BUFFER_FRAMES;
+        }
+        for (uint32_t frame = 0U; frame < frames; ++frame) {
+            int16_t sample =
+                beep_sample(offset + frame, phase, period_frames, total_frames);
+            samples[frame * 2U] = sample;
+            samples[frame * 2U + 1U] = sample;
+            phase = phase + 1U == period_frames ? 0U : phase + 1U;
+        }
+        maia_tab5_i2s_result_t tx_result =
+            maia_tab5_i2s_tx_submit(index, frames);
+        if (tx_result != MAIA_TAB5_I2S_OK) {
+            if (i2s_error != NULL) *i2s_error = tx_result;
+            result = MAIA_TAB5_AUDIO_I2S_ERROR;
+            break;
+        }
+        pending_mask |= bit;
+    }
+
+    if (result == MAIA_TAB5_AUDIO_OK && pending_mask != 0U) {
+        result = audio_drain_buffers(
+            pending_mask, AUDIO_BEEP_ACQUIRE_TIMEOUT_US, i2s_error);
+        if (result != MAIA_TAB5_AUDIO_OK) {
+            print_error_code("[AUDIO] Beep drain pending=", pending_mask);
+        }
+    }
+
+    if (tx_touched || result != MAIA_TAB5_AUDIO_OK) {
+        maia_tab5_i2s_result_t stop_result = maia_tab5_i2s_tx_stop();
+        if (stop_result != MAIA_TAB5_I2S_OK) {
+            print_error_code("[AUDIO] Beep stop I2S=", stop_result);
+            if (i2s_error != NULL) *i2s_error = stop_result;
+            if (result == MAIA_TAB5_AUDIO_OK) {
+                result = MAIA_TAB5_AUDIO_I2S_ERROR;
+            }
+        }
+    }
+    return result;
+}
+
+maia_tab5_audio_result_t maia_tab5_audio_beep(
+    uint32_t frequency_hz, uint32_t duration_ms,
+    maia_tab5_i2s_result_t *i2s_error) {
+    if (i2s_error != NULL) *i2s_error = MAIA_TAB5_I2S_OK;
+    if (s_initialized_bus == NULL) return MAIA_TAB5_AUDIO_NOT_INITIALIZED;
+    if (frequency_hz == 0U) frequency_hz = 800U;
+    if (duration_ms == 0U) duration_ms = 60U;
+    if (frequency_hz < AUDIO_BEEP_MIN_HZ ||
+        frequency_hz > AUDIO_BEEP_MAX_HZ) {
+        return MAIA_TAB5_AUDIO_INVALID;
+    }
+    if (duration_ms > AUDIO_BEEP_MAX_DURATION_MS) {
+        duration_ms = AUDIO_BEEP_MAX_DURATION_MS;
+    }
+
+    maia_task_id_t caller_id = maia_task_current_id();
+    if (caller_id < 0 || caller_id >= (maia_task_id_t)MAIA_MAX_TASKS) {
+        return MAIA_TAB5_AUDIO_TASK_ERROR;
+    }
+    maia_task_info_t caller_info;
+    int found_caller = 0;
+    for (uint32_t i = 0U; i < MAIA_MAX_TASKS; ++i) {
+        if (maia_task_get_info(i, &caller_info) == MAIA_OK &&
+            caller_info.id == caller_id) {
+            found_caller = 1;
+            break;
+        }
+    }
+    if (!found_caller) return MAIA_TAB5_AUDIO_TASK_ERROR;
+
+    unsigned expected = 0U;
+    if (!atomic_compare_exchange_strong_explicit(
+            &s_audio_file_active, &expected, 1U,
+            memory_order_acq_rel, memory_order_acquire)) {
+        return MAIA_TAB5_AUDIO_BUSY;
+    }
+    if (maia_task_set_affinity(caller_id, (uint8_t)(1U << 0U)) != MAIA_OK) {
+        atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
+        return MAIA_TAB5_AUDIO_TASK_ERROR;
+    }
+
+    maia_tab5_audio_result_t result =
+        audio_play_tone_core0(frequency_hz, duration_ms, i2s_error);
+    maia_status_t affinity_result =
+        maia_task_set_affinity(caller_id, caller_info.affinity);
+    if (affinity_result != MAIA_OK) {
+        print_error_code("[AUDIO] Beep affinity restore=", affinity_result);
+        if (result == MAIA_TAB5_AUDIO_OK) {
+            result = MAIA_TAB5_AUDIO_TASK_ERROR;
+        }
+    }
+    atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
+    return result;
+}
+
+static maia_tab5_audio_result_t audio_play_boot_chime(
+    maia_tab5_i2s_result_t *i2s_error) {
+    static const uint32_t frequencies[AUDIO_BOOT_CHIME_TONES] = {
+        523U, 659U, 784U
+    };
+    static const uint32_t durations[AUDIO_BOOT_CHIME_TONES] = {
+        70U, 70U, 140U
+    };
+    unsigned expected = 0U;
+    if (!atomic_compare_exchange_strong_explicit(
+            &s_audio_file_active, &expected, 1U,
+            memory_order_acq_rel, memory_order_acquire)) {
+        return MAIA_TAB5_AUDIO_BUSY;
+    }
+
+    maia_tab5_audio_result_t result = MAIA_TAB5_AUDIO_OK;
+    for (unsigned tone = 0U; tone < AUDIO_BOOT_CHIME_TONES; ++tone) {
+        result = audio_play_tone_core0(frequencies[tone], durations[tone],
+                                       i2s_error);
+        if (result != MAIA_TAB5_AUDIO_OK) break;
+    }
+    atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
+    return result;
+}
+
+int32_t host_play_beep(uint32_t frequency_hz, uint32_t duration_ms) {
+    maia_tab5_i2s_result_t i2s_error = MAIA_TAB5_I2S_OK;
+    maia_tab5_audio_result_t result =
+        maia_tab5_audio_beep(frequency_hz, duration_ms, &i2s_error);
+    if (result != MAIA_TAB5_AUDIO_OK) {
+        print_error_code("[AUDIO] Beep failed, stage=", result);
+        if (i2s_error != MAIA_TAB5_I2S_OK) {
+            print_error_code("[AUDIO] Beep I2S error=", i2s_error);
+        }
+        return -(int32_t)result;
+    }
+    return 0;
+}
+
+static void audio_report_boot_chime(void) {
+    maia_tab5_i2s_result_t i2s_error = MAIA_TAB5_I2S_OK;
+    maia_tab5_audio_result_t result = audio_play_boot_chime(&i2s_error);
+    if (result == MAIA_TAB5_AUDIO_OK) {
+        maia_console_puts("[AUDIO] Boot chime completed\n");
+        return;
+    }
+    print_error_code("[AUDIO] Boot chime failed, stage=", result);
+    if (i2s_error != MAIA_TAB5_I2S_OK) {
+        print_error_code("[AUDIO] Boot chime I2S error=", i2s_error);
+    }
+}
+#endif
 
 static void print_unsigned(uint32_t value) {
     char digits[10];
@@ -672,6 +983,11 @@ static void audio_init_task(void *arg) {
         }
     }
 #endif
+#if defined(MAIA_PRODUCT_FATFS) && \
+    !defined(MAIA_DIAGNOSTIC_AUDIO_CAPTURE) && \
+    !defined(MAIA_DIAGNOSTIC_AUDIO_PROBE)
+    audio_report_boot_chime();
+#endif
 }
 
 #if defined(MAIA_PRODUCT_FATFS)
@@ -682,7 +998,6 @@ static uint8_t s_audio_record_capture_stack[4096U]
 static uint8_t s_audio_record_writer_stack[8192U]
     MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
 static char s_audio_record_path[MAIA_VFS_PATH_MAX + 1U];
-static atomic_uint s_audio_record_active;
 static atomic_uint s_audio_record_start;
 static atomic_uint s_audio_record_setup_failed;
 static atomic_uint s_audio_record_writer_ready;
@@ -711,12 +1026,13 @@ static maia_status_t audio_record_release_spill(void) {
     return result;
 }
 
-typedef maia_vfs_result_t (*audio_record_vfs_fn)(void *argument);
+typedef maia_vfs_result_t (*audio_vfs_fn)(void *argument);
 
-typedef struct audio_record_open_args {
+typedef struct audio_vfs_open_args {
     const char *path;
+    uint32_t flags;
     maia_vfs_fd_t *fd;
-} audio_record_open_args_t;
+} audio_vfs_open_args_t;
 
 typedef struct audio_record_write_args {
     maia_vfs_fd_t fd;
@@ -725,17 +1041,27 @@ typedef struct audio_record_write_args {
     uint32_t written;
 } audio_record_write_args_t;
 
-typedef struct audio_record_seek_args {
+typedef struct audio_vfs_seek_args {
     maia_vfs_fd_t fd;
     uint32_t offset;
-} audio_record_seek_args_t;
+} audio_vfs_seek_args_t;
 
-static maia_vfs_result_t audio_record_open_call(void *argument) {
-    audio_record_open_args_t *args = argument;
-    return maia_vfs_open(args->path,
-                         MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE |
-                             MAIA_VFS_OPEN_TRUNCATE,
-                         args->fd);
+typedef struct audio_vfs_read_args {
+    maia_vfs_fd_t fd;
+    void *buffer;
+    uint32_t count;
+    uint32_t read;
+} audio_vfs_read_args_t;
+
+typedef struct audio_vfs_info_args {
+    maia_vfs_fd_t fd;
+    maia_vfs_info_t info;
+    uint32_t position;
+} audio_vfs_info_args_t;
+
+static maia_vfs_result_t audio_vfs_open_call(void *argument) {
+    audio_vfs_open_args_t *args = argument;
+    return maia_vfs_open(args->path, args->flags, args->fd);
 }
 
 static maia_vfs_result_t audio_record_write_call(void *argument) {
@@ -744,9 +1070,20 @@ static maia_vfs_result_t audio_record_write_call(void *argument) {
     return maia_vfs_write(args->fd, args->buffer, args->count, &args->written);
 }
 
-static maia_vfs_result_t audio_record_seek_call(void *argument) {
-    audio_record_seek_args_t *args = argument;
+static maia_vfs_result_t audio_vfs_seek_call(void *argument) {
+    audio_vfs_seek_args_t *args = argument;
     return maia_vfs_seek(args->fd, args->offset);
+}
+
+static maia_vfs_result_t audio_vfs_read_call(void *argument) {
+    audio_vfs_read_args_t *args = argument;
+    args->read = 0U;
+    return maia_vfs_read(args->fd, args->buffer, args->count, &args->read);
+}
+
+static maia_vfs_result_t audio_vfs_info_call(void *argument) {
+    audio_vfs_info_args_t *args = argument;
+    return maia_vfs_file_info(args->fd, &args->info, &args->position);
 }
 
 static maia_vfs_result_t audio_record_sync_call(void *argument) {
@@ -757,8 +1094,8 @@ static maia_vfs_result_t audio_record_close_call(void *argument) {
     return maia_vfs_close(*(maia_vfs_fd_t *)argument);
 }
 
-static maia_vfs_result_t audio_record_retry(audio_record_vfs_fn operation,
-                                            void *argument) {
+static maia_vfs_result_t audio_vfs_retry(audio_vfs_fn operation,
+                                         void *argument) {
     for (uint32_t attempt = 0U;; ++attempt) {
         maia_vfs_result_t result = operation(argument);
         if (result != MAIA_VFS_BUSY || attempt == AUDIO_RECORD_VFS_RETRY_TICKS) {
@@ -766,6 +1103,23 @@ static maia_vfs_result_t audio_record_retry(audio_record_vfs_fn operation,
         }
         maia_task_delay_ticks(1U);
     }
+}
+
+static maia_vfs_result_t audio_vfs_read_exact(maia_vfs_fd_t fd, void *buffer,
+                                              uint32_t count) {
+    uint32_t offset = 0U;
+    while (offset < count) {
+        audio_vfs_read_args_t args = {
+            fd, (uint8_t *)buffer + offset, count - offset, 0U
+        };
+        maia_vfs_result_t result = audio_vfs_retry(audio_vfs_read_call, &args);
+        if (result != MAIA_VFS_OK) return result;
+        if (args.read == 0U || args.read > count - offset) {
+            return MAIA_VFS_IO_ERROR;
+        }
+        offset += args.read;
+    }
+    return MAIA_VFS_OK;
 }
 
 static maia_vfs_result_t audio_record_write_all(maia_vfs_fd_t fd,
@@ -779,7 +1133,7 @@ static maia_vfs_result_t audio_record_write_all(maia_vfs_fd_t fd,
             fd, (const uint8_t *)buffer + offset, count - offset, 0U
         };
         maia_vfs_result_t result =
-            audio_record_retry(audio_record_write_call, &args);
+            audio_vfs_retry(audio_record_write_call, &args);
         if (result != MAIA_VFS_OK) {
             if (out_written != NULL) *out_written = offset;
             return result;
@@ -792,6 +1146,753 @@ static maia_vfs_result_t audio_record_write_all(maia_vfs_fd_t fd,
     }
     if (out_written != NULL) *out_written = offset;
     return MAIA_VFS_OK;
+}
+
+static uint16_t audio_load_le16(const uint8_t *data) {
+    return (uint16_t)data[0] | (uint16_t)((uint16_t)data[1] << 8U);
+}
+
+static uint32_t audio_load_le32(const uint8_t *data) {
+    return (uint32_t)data[0] | ((uint32_t)data[1] << 8U) |
+           ((uint32_t)data[2] << 16U) | ((uint32_t)data[3] << 24U);
+}
+
+typedef struct audio_wav_info {
+    uint16_t channels;
+    uint16_t block_align;
+    uint32_t data_offset;
+    uint32_t data_bytes;
+} audio_wav_info_t;
+
+static maia_tab5_audio_play_result_t audio_parse_wav(
+    maia_vfs_fd_t fd, audio_wav_info_t *wav) {
+    audio_vfs_info_args_t file_info = {fd, {0U, 0U}, 0U};
+    maia_vfs_result_t vfs_result =
+        audio_vfs_retry(audio_vfs_info_call, &file_info);
+    if (vfs_result != MAIA_VFS_OK || file_info.info.is_directory != 0U) {
+        return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+    }
+
+    uint8_t header[12];
+    if (file_info.info.size < sizeof(header) ||
+        audio_vfs_read_exact(fd, header, sizeof(header)) != MAIA_VFS_OK ||
+        memcmp(header, "RIFF", 4U) != 0 ||
+        memcmp(header + 8U, "WAVE", 4U) != 0) {
+        return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+    uint64_t riff_end = (uint64_t)audio_load_le32(header + 4U) + 8U;
+    if (riff_end < sizeof(header) || riff_end > file_info.info.size) {
+        return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+
+    uint32_t cursor = sizeof(header);
+    int have_format = 0;
+    int have_data = 0;
+    uint32_t data_offset = 0U;
+    uint32_t data_bytes = 0U;
+    uint16_t channels = 0U;
+    uint16_t block_align = 0U;
+    while ((uint64_t)cursor < riff_end) {
+        if (riff_end - cursor < 8U) return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+        audio_vfs_seek_args_t seek_args = {fd, cursor};
+        vfs_result = audio_vfs_retry(audio_vfs_seek_call, &seek_args);
+        if (vfs_result != MAIA_VFS_OK) {
+            return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+        }
+
+        uint8_t chunk_header[8];
+        if (audio_vfs_read_exact(fd, chunk_header, sizeof(chunk_header)) !=
+            MAIA_VFS_OK) {
+            return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+        }
+        uint32_t chunk_bytes = audio_load_le32(chunk_header + 4U);
+        uint64_t chunk_data = (uint64_t)cursor + sizeof(chunk_header);
+        uint64_t chunk_end = chunk_data + chunk_bytes;
+        uint64_t next_chunk = chunk_end + (chunk_bytes & 1U);
+        if (chunk_end > riff_end || next_chunk > riff_end) {
+            return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+        }
+
+        if (memcmp(chunk_header, "fmt ", 4U) == 0 && !have_format) {
+            if (chunk_bytes < 16U) return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+            uint8_t format[16];
+            if (audio_vfs_read_exact(fd, format, sizeof(format)) != MAIA_VFS_OK) {
+                return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+            }
+            uint16_t encoding = audio_load_le16(format);
+            channels = audio_load_le16(format + 2U);
+            uint32_t sample_rate = audio_load_le32(format + 4U);
+            uint32_t byte_rate = audio_load_le32(format + 8U);
+            block_align = audio_load_le16(format + 12U);
+            uint16_t bits_per_sample = audio_load_le16(format + 14U);
+            if (encoding != 1U || (channels != 1U && channels != 2U) ||
+                sample_rate != MAIA_TAB5_I2S_TX_SAMPLE_RATE_HZ ||
+                bits_per_sample != 16U ||
+                block_align != channels * sizeof(int16_t) ||
+                byte_rate != sample_rate * block_align) {
+                return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+            }
+            have_format = 1;
+        } else if (memcmp(chunk_header, "data", 4U) == 0 && !have_data) {
+            data_offset = (uint32_t)chunk_data;
+            data_bytes = chunk_bytes;
+            have_data = 1;
+        }
+        cursor = (uint32_t)next_chunk;
+        if (have_format && have_data) break;
+    }
+
+    if (!have_format || !have_data || data_bytes % block_align != 0U) {
+        return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+    audio_vfs_seek_args_t seek_args = {fd, data_offset};
+    vfs_result = audio_vfs_retry(audio_vfs_seek_call, &seek_args);
+    if (vfs_result != MAIA_VFS_OK) {
+        return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+    }
+    wav->channels = channels;
+    wav->block_align = block_align;
+    wav->data_offset = data_offset;
+    wav->data_bytes = data_bytes;
+    return MAIA_TAB5_AUDIO_PLAY_OK;
+}
+
+static maia_tab5_audio_play_result_t audio_play_wait_buffer(
+    unsigned *index, int16_t **samples) {
+    maia_tab5_i2s_result_t i2s_error = MAIA_TAB5_I2S_OK;
+    maia_tab5_audio_result_t result = acquire_buffer(index, samples, &i2s_error);
+    if (result == MAIA_TAB5_AUDIO_OK) return MAIA_TAB5_AUDIO_PLAY_OK;
+    return result == MAIA_TAB5_AUDIO_TIMEOUT ?
+        MAIA_TAB5_AUDIO_PLAY_TIMEOUT : MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+}
+
+static maia_tab5_audio_play_result_t audio_play_drain(uint32_t pending_mask) {
+    maia_tab5_i2s_result_t i2s_error = MAIA_TAB5_I2S_OK;
+    maia_tab5_audio_result_t result = audio_drain_buffers(
+        pending_mask, AUDIO_ACQUIRE_TIMEOUT_US, &i2s_error);
+    if (result == MAIA_TAB5_AUDIO_OK) return MAIA_TAB5_AUDIO_PLAY_OK;
+    return result == MAIA_TAB5_AUDIO_TIMEOUT ?
+        MAIA_TAB5_AUDIO_PLAY_TIMEOUT : MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+}
+
+#if defined(MAIA_PRODUCT_FATFS)
+typedef struct audio_mp3_output {
+    unsigned buffer_index;
+    int16_t *buffer;
+    uint32_t buffered_frames;
+    uint32_t pending_mask;
+    uint32_t rate_remainder;
+    uint32_t sample_rate;
+    int tx_touched;
+} audio_mp3_output_t;
+
+static maia_tab5_audio_play_result_t audio_mp3_skip_id3(
+    maia_vfs_fd_t fd, uint32_t file_size, uint32_t *out_offset) {
+    *out_offset = 0U;
+    if (file_size < 10U) return MAIA_TAB5_AUDIO_PLAY_OK;
+
+    uint8_t header[10];
+    if (audio_vfs_read_exact(fd, header, sizeof(header)) != MAIA_VFS_OK) {
+        return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+    }
+    if (memcmp(header, "ID3", 3U) != 0) {
+        audio_vfs_seek_args_t seek_args = {fd, 0U};
+        return audio_vfs_retry(audio_vfs_seek_call, &seek_args) == MAIA_VFS_OK ?
+            MAIA_TAB5_AUDIO_PLAY_OK : MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+    }
+
+    if (header[3] < 2U || header[3] > 4U || header[4] == 0xFFU ||
+        (header[3] == 4U && (header[5] & 0x0FU) != 0U) ||
+        (header[3] != 4U && (header[5] & 0x1FU) != 0U)) {
+        return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+    uint32_t tag_size = 0U;
+    for (uint32_t i = 6U; i < 10U; ++i) {
+        if ((header[i] & 0x80U) != 0U) {
+            return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+        }
+        tag_size = (tag_size << 7U) | header[i];
+    }
+    uint64_t tag_end = 10U + (uint64_t)tag_size;
+    if (tag_end > file_size ||
+        ((header[5] & 0x10U) != 0U &&
+         (header[3] != 4U || tag_size < 10U))) {
+        return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+    *out_offset = (uint32_t)tag_end;
+    audio_vfs_seek_args_t seek_args = {fd, *out_offset};
+    return audio_vfs_retry(audio_vfs_seek_call, &seek_args) == MAIA_VFS_OK ?
+        MAIA_TAB5_AUDIO_PLAY_OK : MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+}
+
+static maia_tab5_audio_play_result_t audio_mp3_read_to(
+    maia_vfs_fd_t fd, uint8_t *input, uint32_t capacity,
+    uint32_t *input_bytes, uint32_t target_bytes, int *eof) {
+    while (*input_bytes < target_bytes && *eof == 0) {
+        if (target_bytes > capacity || *input_bytes > capacity) {
+            return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+        }
+        uint32_t request = target_bytes - *input_bytes;
+        if (request > capacity - *input_bytes) {
+            request = capacity - *input_bytes;
+        }
+        audio_vfs_read_args_t args = {
+            fd, input + *input_bytes, request, 0U
+        };
+        maia_vfs_result_t result = audio_vfs_retry(audio_vfs_read_call, &args);
+        if (result != MAIA_VFS_OK) {
+            return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+        }
+        if (args.read == 0U) {
+            *eof = 1;
+            break;
+        }
+        if (args.read > request) {
+            return MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+        }
+        *input_bytes += args.read;
+    }
+    return MAIA_TAB5_AUDIO_PLAY_OK;
+}
+
+static int audio_mp3_frame_size(HMP3Decoder decoder, const uint8_t *input,
+                                MP3FrameInfo *frame_info,
+                                uint32_t *out_frame_bytes) {
+    if (MP3GetNextFrameInfo(decoder, frame_info, (unsigned char *)input) !=
+        ERR_MP3_NONE) {
+        return 0;
+    }
+    if (frame_info->layer != 3 || frame_info->bitrate <= 0 ||
+        frame_info->samprate <= 0 ||
+        (frame_info->version != MPEG1 && frame_info->version != MPEG2 &&
+         frame_info->version != MPEG25)) {
+        return -1;
+    }
+
+    uint32_t coefficient = frame_info->version == MPEG1 ? 144U : 72U;
+    uint32_t padding = (input[2] >> 1U) & 1U;
+    uint64_t frame_bytes =
+        (uint64_t)coefficient * (uint32_t)frame_info->bitrate /
+        (uint32_t)frame_info->samprate + padding;
+    if (frame_bytes < 4U || frame_bytes > AUDIO_MP3_INPUT_BUFFER_BYTES) {
+        return -1;
+    }
+    *out_frame_bytes = (uint32_t)frame_bytes;
+    return 1;
+}
+
+static void audio_mp3_drop_input(uint8_t *input, uint32_t *input_bytes,
+                                 uint32_t bytes) {
+    if (bytes >= *input_bytes) {
+        *input_bytes = 0U;
+        return;
+    }
+    memmove(input, input + bytes, *input_bytes - bytes);
+    *input_bytes -= bytes;
+}
+
+static maia_tab5_audio_play_result_t audio_mp3_submit_buffer(
+    audio_mp3_output_t *output) {
+    if (output->buffer == NULL || output->buffered_frames == 0U) {
+        return MAIA_TAB5_AUDIO_PLAY_OK;
+    }
+    if (maia_tab5_i2s_tx_submit(output->buffer_index,
+                                output->buffered_frames) != MAIA_TAB5_I2S_OK) {
+        return MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+    }
+    output->pending_mask |= 1UL << output->buffer_index;
+    output->buffer = NULL;
+    output->buffered_frames = 0U;
+    return MAIA_TAB5_AUDIO_PLAY_OK;
+}
+
+static maia_tab5_audio_play_result_t audio_mp3_emit_frame(
+    audio_mp3_output_t *output, const MP3FrameInfo *frame_info,
+    const int16_t *decoded) {
+    if (frame_info->samprate < 8000 ||
+        frame_info->samprate > (int)MAIA_TAB5_I2S_TX_SAMPLE_RATE_HZ ||
+        (frame_info->nChans != 1 && frame_info->nChans != 2) ||
+        frame_info->bitsPerSample != 16 || frame_info->outputSamps <= 0 ||
+        frame_info->outputSamps > AUDIO_MP3_DECODED_SAMPLES ||
+        frame_info->outputSamps % frame_info->nChans != 0) {
+        return MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+
+    uint32_t source_frames =
+        (uint32_t)frame_info->outputSamps / (uint32_t)frame_info->nChans;
+    uint32_t sample_rate = (uint32_t)frame_info->samprate;
+    if (output->sample_rate != sample_rate) {
+        output->sample_rate = sample_rate;
+        output->rate_remainder = 0U;
+    }
+    uint64_t output_numerator =
+        (uint64_t)source_frames * MAIA_TAB5_I2S_TX_SAMPLE_RATE_HZ +
+        output->rate_remainder;
+    uint32_t output_frames = (uint32_t)(output_numerator / sample_rate);
+    output->rate_remainder = (uint32_t)(output_numerator % sample_rate);
+
+    for (uint32_t out_frame = 0U; out_frame < output_frames; ++out_frame) {
+        uint64_t position = (uint64_t)out_frame * source_frames;
+        uint32_t source_index = (uint32_t)(position / output_frames);
+        uint32_t fraction = (uint32_t)(position % output_frames);
+        uint32_t next_index = source_index + 1U < source_frames ?
+            source_index + 1U : source_index;
+
+        if (output->buffer == NULL) {
+            maia_tab5_audio_play_result_t result =
+                audio_play_wait_buffer(&output->buffer_index, &output->buffer);
+            if (result != MAIA_TAB5_AUDIO_PLAY_OK) return result;
+            output->tx_touched = 1;
+            output->pending_mask &= ~(1UL << output->buffer_index);
+        }
+
+        for (uint32_t channel = 0U; channel < 2U; ++channel) {
+            uint32_t source_channel =
+                frame_info->nChans == 1 ? 0U : channel;
+            int32_t first = decoded[source_index *
+                (uint32_t)frame_info->nChans + source_channel];
+            int32_t second = decoded[next_index *
+                (uint32_t)frame_info->nChans + source_channel];
+            int32_t interpolated = first + (int32_t)(
+                (int64_t)(second - first) * fraction / output_frames);
+            output->buffer[output->buffered_frames * 2U + channel] =
+                (int16_t)interpolated;
+        }
+        ++output->buffered_frames;
+        if (output->buffered_frames == MAIA_TAB5_I2S_TX_BUFFER_FRAMES) {
+            maia_tab5_audio_play_result_t result =
+                audio_mp3_submit_buffer(output);
+            if (result != MAIA_TAB5_AUDIO_PLAY_OK) return result;
+        }
+    }
+    return MAIA_TAB5_AUDIO_PLAY_OK;
+}
+
+static maia_tab5_audio_play_result_t audio_mp3_decode_file(
+    maia_vfs_fd_t fd, uint32_t file_size, uint8_t *workspace,
+    HMP3Decoder decoder, audio_mp3_output_t *output) {
+    uint8_t *input = workspace;
+    int16_t *decoded = (int16_t *)(void *)(workspace +
+        AUDIO_MP3_INPUT_BUFFER_BYTES);
+    uint32_t input_bytes = 0U;
+    uint32_t offset = 0U;
+    int eof = 0;
+    int decoded_frame = 0;
+
+    maia_tab5_audio_play_result_t result =
+        audio_mp3_skip_id3(fd, file_size, &offset);
+    if (result != MAIA_TAB5_AUDIO_PLAY_OK) return result;
+
+    while (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        if (input_bytes < 4U && eof == 0) {
+            result = audio_mp3_read_to(fd, input, AUDIO_MP3_INPUT_BUFFER_BYTES,
+                                       &input_bytes, 4U, &eof);
+            if (result != MAIA_TAB5_AUDIO_PLAY_OK) break;
+        }
+        if (eof != 0 && decoded_frame != 0 && input_bytes >= 128U &&
+            memcmp(input + input_bytes - 128U, "TAG", 3U) == 0) {
+            input_bytes -= 128U;
+        }
+        if (eof != 0 && decoded_frame != 0 && input_bytes == 128U &&
+            memcmp(input, "TAG", 3U) == 0) {
+            input_bytes = 0U;
+        }
+        if (input_bytes == 0U && eof != 0) break;
+
+        int sync_offset = MP3FindSyncWord(input, (int)input_bytes);
+        if (sync_offset < 0) {
+            if (eof != 0) {
+                result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+                break;
+            }
+            if (input_bytes >= 3U && input_bytes < 129U &&
+                memcmp(input, "TAG", 3U) == 0) {
+                result = audio_mp3_read_to(
+                    fd, input, AUDIO_MP3_INPUT_BUFFER_BYTES, &input_bytes,
+                    129U, &eof);
+                continue;
+            }
+            if (input_bytes > 3U) {
+                audio_mp3_drop_input(input, &input_bytes, input_bytes - 3U);
+            }
+            uint32_t target = input_bytes + 512U;
+            if (target > AUDIO_MP3_INPUT_BUFFER_BYTES) {
+                target = AUDIO_MP3_INPUT_BUFFER_BYTES;
+            }
+            result = audio_mp3_read_to(fd, input, AUDIO_MP3_INPUT_BUFFER_BYTES,
+                                       &input_bytes, target, &eof);
+            continue;
+        }
+        if (sync_offset > 0) {
+            audio_mp3_drop_input(input, &input_bytes, (uint32_t)sync_offset);
+        }
+        if (input_bytes < 4U) {
+            if (eof != 0) {
+                result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+            }
+            continue;
+        }
+
+        MP3FrameInfo frame_info;
+        uint32_t frame_bytes = 0U;
+        int frame_status = audio_mp3_frame_size(
+            decoder, input, &frame_info, &frame_bytes);
+        if (frame_status == 0) {
+            audio_mp3_drop_input(input, &input_bytes, 1U);
+            continue;
+        }
+        if (frame_status < 0) {
+            result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+            break;
+        }
+        if (input_bytes < frame_bytes) {
+            if (eof != 0) {
+                result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+                break;
+            }
+            result = audio_mp3_read_to(
+                fd, input, AUDIO_MP3_INPUT_BUFFER_BYTES, &input_bytes,
+                frame_bytes, &eof);
+            continue;
+        }
+
+        unsigned char *read_ptr = input;
+        int bytes_left = (int)input_bytes;
+        int decode_status = MP3Decode(
+            decoder, &read_ptr, &bytes_left, decoded, 0);
+        if (decode_status == ERR_MP3_MAINDATA_UNDERFLOW) {
+            uint32_t consumed = (uint32_t)(read_ptr - input);
+            if (consumed == 0U || consumed > input_bytes) {
+                result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+                break;
+            }
+            audio_mp3_drop_input(input, &input_bytes, consumed);
+            continue;
+        }
+        if (decode_status == ERR_MP3_OUT_OF_MEMORY) {
+            result = MAIA_TAB5_AUDIO_PLAY_MEMORY_ERROR;
+            break;
+        }
+        if (decode_status != ERR_MP3_NONE) {
+            if (decode_status == ERR_MP3_INDATA_UNDERFLOW) {
+                result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+                break;
+            }
+            audio_mp3_drop_input(input, &input_bytes, 1U);
+            continue;
+        }
+
+        MP3GetLastFrameInfo(decoder, &frame_info);
+        result = audio_mp3_emit_frame(output, &frame_info, decoded);
+        if (result != MAIA_TAB5_AUDIO_PLAY_OK) break;
+        uint32_t consumed = (uint32_t)(read_ptr - input);
+        if (consumed == 0U || consumed > input_bytes) {
+            result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+            break;
+        }
+        audio_mp3_drop_input(input, &input_bytes, consumed);
+        decoded_frame = 1;
+    }
+
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK && decoded_frame == 0) {
+        result = MAIA_TAB5_AUDIO_PLAY_FORMAT_ERROR;
+    }
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        result = audio_mp3_submit_buffer(output);
+    }
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        result = audio_play_drain(output->pending_mask);
+    }
+    return result;
+}
+
+maia_tab5_audio_play_result_t maia_tab5_audio_play_mp3(const char *path) {
+    uint32_t path_length = 0U;
+    unsigned expected = 0U;
+    maia_task_info_t caller_info;
+    maia_task_id_t caller_id = maia_task_current_id();
+    int found_caller = 0;
+    int affinity_changed = 0;
+    if (path == NULL || s_initialized_bus == NULL) {
+        return path == NULL ? MAIA_TAB5_AUDIO_PLAY_INVALID :
+                              MAIA_TAB5_AUDIO_PLAY_NOT_READY;
+    }
+    if (caller_id < 0 || caller_id >= (maia_task_id_t)MAIA_MAX_TASKS) {
+        return MAIA_TAB5_AUDIO_PLAY_TASK_ERROR;
+    }
+    while (path_length <= MAIA_VFS_PATH_MAX && path[path_length] != '\0') {
+        ++path_length;
+    }
+    if (path_length == 0U || path_length > MAIA_VFS_PATH_MAX) {
+        return MAIA_TAB5_AUDIO_PLAY_INVALID;
+    }
+    if (!atomic_compare_exchange_strong_explicit(
+            &s_audio_file_active, &expected, 1U,
+            memory_order_acq_rel, memory_order_acquire)) {
+        return MAIA_TAB5_AUDIO_PLAY_BUSY;
+    }
+    for (uint32_t i = 0U; i < MAIA_MAX_TASKS; ++i) {
+        if (maia_task_get_info(i, &caller_info) == MAIA_OK &&
+            caller_info.id == caller_id) {
+            found_caller = 1;
+            break;
+        }
+    }
+    maia_tab5_audio_play_result_t result = MAIA_TAB5_AUDIO_PLAY_OK;
+    if (!found_caller ||
+        maia_task_set_affinity(caller_id, (uint8_t)(1U << 0U)) != MAIA_OK) {
+        result = MAIA_TAB5_AUDIO_PLAY_TASK_ERROR;
+    } else {
+        affinity_changed = 1;
+    }
+
+    maia_vfs_fd_t fd = 0U;
+    int opened = 0;
+    HMP3Decoder decoder = NULL;
+    uint8_t *workspace = NULL;
+    audio_mp3_output_t output = {0U, NULL, 0U, 0U, 0U, 0U, 0};
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        audio_vfs_open_args_t open_args = {
+            path, MAIA_VFS_OPEN_READ, &fd
+        };
+        maia_vfs_result_t vfs_result =
+            audio_vfs_retry(audio_vfs_open_call, &open_args);
+        if (vfs_result != MAIA_VFS_OK) {
+            result = MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+        } else {
+            opened = 1;
+        }
+    }
+
+    uint32_t file_size = 0U;
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        audio_vfs_info_args_t file_info = {fd, {0U, 0U}, 0U};
+        if (audio_vfs_retry(audio_vfs_info_call, &file_info) != MAIA_VFS_OK ||
+            file_info.info.is_directory != 0U) {
+            result = MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+        } else {
+            file_size = file_info.info.size;
+        }
+    }
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        decoder = MP3InitDecoder();
+        if (decoder == NULL) result = MAIA_TAB5_AUDIO_PLAY_MEMORY_ERROR;
+    }
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        workspace = maia_mem_alloc_aligned(AUDIO_MP3_WORKSPACE_BYTES, 16U);
+        if (workspace == NULL) result = MAIA_TAB5_AUDIO_PLAY_MEMORY_ERROR;
+    }
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        result = audio_mp3_decode_file(fd, file_size, workspace, decoder,
+                                       &output);
+    }
+
+    if (output.buffer != NULL) {
+        maia_tab5_i2s_result_t release_result =
+            maia_tab5_i2s_tx_release(output.buffer_index);
+        if (release_result != MAIA_TAB5_I2S_OK) {
+            print_error_code("[AUDIO] MP3 playback buffer release I2S=",
+                             release_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+            }
+        }
+    }
+    if (output.tx_touched != 0 || output.pending_mask != 0U) {
+        maia_tab5_i2s_result_t stop_result = maia_tab5_i2s_tx_stop();
+        if (stop_result != MAIA_TAB5_I2S_OK) {
+            print_error_code("[AUDIO] MP3 playback stop I2S=", stop_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+            }
+        }
+    }
+    if (decoder != NULL) MP3FreeDecoder(decoder);
+    if (workspace != NULL) {
+        maia_status_t free_result = maia_mem_free(workspace);
+        if (free_result != MAIA_OK) {
+            print_error_code("[AUDIO] MP3 workspace free error=", free_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_MEMORY_ERROR;
+            }
+        }
+    }
+    if (opened) {
+        maia_vfs_result_t close_result = MAIA_VFS_FAILURE;
+        for (unsigned attempt = 0U; attempt < 3U; ++attempt) {
+            close_result = audio_vfs_retry(audio_record_close_call, &fd);
+            if (close_result == MAIA_VFS_OK) break;
+            if (close_result != MAIA_VFS_BUSY && attempt < 2U) {
+                maia_task_delay_ticks(1U);
+            }
+        }
+        if (close_result != MAIA_VFS_OK) {
+            print_error_code("[AUDIO] MP3 playback close error=", close_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+            }
+        }
+    }
+    if (result != MAIA_TAB5_AUDIO_PLAY_OK) {
+        print_error_code("[AUDIO] MP3 playback error=", result);
+    }
+    if (affinity_changed != 0) {
+        maia_status_t affinity_result =
+            maia_task_set_affinity(caller_id, caller_info.affinity);
+        if (affinity_result != MAIA_OK) {
+            print_error_code("[AUDIO] MP3 playback affinity restore=",
+                             affinity_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_TASK_ERROR;
+            }
+        }
+    }
+    atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
+    return result;
+}
+#endif
+
+maia_tab5_audio_play_result_t maia_tab5_audio_play_wav(const char *path) {
+    uint32_t path_length = 0U;
+    unsigned expected = 0U;
+    maia_task_info_t caller_info;
+    maia_task_id_t caller_id = maia_task_current_id();
+    int found_caller = 0;
+    if (path == NULL || s_initialized_bus == NULL) {
+        return path == NULL ? MAIA_TAB5_AUDIO_PLAY_INVALID :
+                              MAIA_TAB5_AUDIO_PLAY_NOT_READY;
+    }
+    if (caller_id < 0 || caller_id >= (maia_task_id_t)MAIA_MAX_TASKS) {
+        return MAIA_TAB5_AUDIO_PLAY_TASK_ERROR;
+    }
+    while (path_length <= MAIA_VFS_PATH_MAX && path[path_length] != '\0') {
+        ++path_length;
+    }
+    if (path_length == 0U || path_length > MAIA_VFS_PATH_MAX) {
+        return MAIA_TAB5_AUDIO_PLAY_INVALID;
+    }
+    if (!atomic_compare_exchange_strong_explicit(
+            &s_audio_file_active, &expected, 1U,
+            memory_order_acq_rel, memory_order_acquire)) {
+        return MAIA_TAB5_AUDIO_PLAY_BUSY;
+    }
+    for (uint32_t i = 0U; i < MAIA_MAX_TASKS; ++i) {
+        if (maia_task_get_info(i, &caller_info) == MAIA_OK &&
+            caller_info.id == caller_id) {
+            found_caller = 1;
+            break;
+        }
+    }
+    if (!found_caller ||
+        maia_task_set_affinity(caller_id, (uint8_t)(1U << 0U)) != MAIA_OK) {
+        atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
+        return MAIA_TAB5_AUDIO_PLAY_TASK_ERROR;
+    }
+
+    maia_vfs_fd_t fd = 0U;
+    audio_vfs_open_args_t open_args = {
+        path, MAIA_VFS_OPEN_READ, &fd
+    };
+    maia_vfs_result_t vfs_result =
+        audio_vfs_retry(audio_vfs_open_call, &open_args);
+    maia_tab5_audio_play_result_t result =
+        vfs_result == MAIA_VFS_OK ? MAIA_TAB5_AUDIO_PLAY_OK :
+                                    MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+    int opened = vfs_result == MAIA_VFS_OK;
+    audio_wav_info_t wav = {0U, 0U, 0U, 0U};
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        result = audio_parse_wav(fd, &wav);
+    }
+
+    uint32_t pending_mask = 0U;
+    int tx_touched = 0;
+    uint32_t remaining = wav.data_bytes;
+    uint8_t pcm[MAIA_TAB5_I2S_TX_BUFFER_FRAMES * 2U * sizeof(int16_t)];
+    while (result == MAIA_TAB5_AUDIO_PLAY_OK && remaining != 0U) {
+        uint32_t frames = remaining / wav.block_align;
+        if (frames > MAIA_TAB5_I2S_TX_BUFFER_FRAMES) {
+            frames = MAIA_TAB5_I2S_TX_BUFFER_FRAMES;
+        }
+        uint32_t read_bytes = frames * wav.block_align;
+        vfs_result = audio_vfs_read_exact(fd, pcm, read_bytes);
+        if (vfs_result != MAIA_VFS_OK) {
+            result = MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+            break;
+        }
+
+        unsigned index;
+        int16_t *samples;
+        result = audio_play_wait_buffer(&index, &samples);
+        if (result != MAIA_TAB5_AUDIO_PLAY_OK) break;
+        tx_touched = 1;
+        uint32_t bit = 1UL << index;
+        pending_mask &= ~bit;
+        for (uint32_t frame = 0U; frame < frames; ++frame) {
+            const uint8_t *sample = pcm + frame * wav.block_align;
+            int16_t left = (int16_t)audio_load_le16(sample);
+            int16_t right = wav.channels == 1U ?
+                left : (int16_t)audio_load_le16(sample + sizeof(int16_t));
+            samples[frame * 2U] = left;
+            samples[frame * 2U + 1U] = right;
+        }
+        if (maia_tab5_i2s_tx_submit(index, frames) != MAIA_TAB5_I2S_OK) {
+            result = MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+            break;
+        }
+        pending_mask |= bit;
+        remaining -= read_bytes;
+    }
+
+    if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+        result = audio_play_drain(pending_mask);
+    }
+    if (tx_touched || pending_mask != 0U) {
+        maia_tab5_i2s_result_t stop_result = maia_tab5_i2s_tx_stop();
+        if (stop_result != MAIA_TAB5_I2S_OK) {
+            print_error_code("[AUDIO] WAV playback stop I2S=", stop_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_I2S_ERROR;
+            }
+        }
+    }
+
+    if (opened) {
+        maia_vfs_result_t close_result = MAIA_VFS_FAILURE;
+        for (unsigned attempt = 0U; attempt < 3U; ++attempt) {
+            close_result = audio_vfs_retry(audio_record_close_call, &fd);
+            if (close_result == MAIA_VFS_OK) break;
+            if (close_result != MAIA_VFS_BUSY && attempt < 2U) {
+                maia_task_delay_ticks(1U);
+            }
+        }
+        if (close_result != MAIA_VFS_OK) {
+            print_error_code("[AUDIO] WAV playback close error=", close_result);
+            if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+                result = MAIA_TAB5_AUDIO_PLAY_STORAGE_ERROR;
+            }
+        }
+    }
+    if (result != MAIA_TAB5_AUDIO_PLAY_OK) {
+        print_error_code("[AUDIO] WAV playback error=", result);
+    }
+    maia_status_t affinity_result =
+        maia_task_set_affinity(caller_id, caller_info.affinity);
+    if (affinity_result != MAIA_OK) {
+        print_error_code("[AUDIO] WAV playback affinity restore=", affinity_result);
+        if (result == MAIA_TAB5_AUDIO_PLAY_OK) {
+            result = MAIA_TAB5_AUDIO_PLAY_TASK_ERROR;
+        }
+    }
+    atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
+    return result;
+}
+
+int32_t host_play_wav(const char *path) {
+    return (int32_t)maia_tab5_audio_play_wav(path);
+}
+
+int32_t host_play_mp3(const char *path) {
+    return (int32_t)maia_tab5_audio_play_mp3(path);
 }
 
 static void audio_record_capture_exit(maia_tab5_audio_record_result_t result) {
@@ -892,9 +1993,13 @@ static void audio_record_writer_task(void *argument) {
 
     maia_vfs_fd_t fd = 0U;
     int opened = 0;
-    audio_record_open_args_t open_args = {s_audio_record_path, &fd};
+    audio_vfs_open_args_t open_args = {
+        s_audio_record_path,
+        MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE | MAIA_VFS_OPEN_TRUNCATE,
+        &fd
+    };
     maia_vfs_result_t result =
-        audio_record_retry(audio_record_open_call, &open_args);
+        audio_vfs_retry(audio_vfs_open_call, &open_args);
     if (result == MAIA_VFS_OK) {
         opened = 1;
         uint8_t header[44];
@@ -945,14 +2050,14 @@ static void audio_record_writer_task(void *argument) {
 
     if (result == MAIA_VFS_OK) {
         uint8_t header[44];
-        audio_record_seek_args_t seek_args = {fd, 0U};
+        audio_vfs_seek_args_t seek_args = {fd, 0U};
         build_wav_header(header, s_audio_record_data_bytes);
-        result = audio_record_retry(audio_record_seek_call, &seek_args);
+        result = audio_vfs_retry(audio_vfs_seek_call, &seek_args);
         if (result == MAIA_VFS_OK) {
             result = audio_record_write_all(fd, header, sizeof(header), NULL);
         }
         if (result == MAIA_VFS_OK) {
-            result = audio_record_retry(audio_record_sync_call, &fd);
+            result = audio_vfs_retry(audio_record_sync_call, &fd);
         }
         if (result != MAIA_VFS_OK) {
             atomic_store_explicit(&s_audio_record_writer_status, result,
@@ -963,7 +2068,7 @@ static void audio_record_writer_task(void *argument) {
     if (opened) {
         maia_vfs_result_t close_result = MAIA_VFS_FAILURE;
         for (unsigned attempt = 0U; attempt < 3U; ++attempt) {
-            close_result = audio_record_retry(audio_record_close_call, &fd);
+            close_result = audio_vfs_retry(audio_record_close_call, &fd);
             if (close_result == MAIA_VFS_OK) break;
             if (close_result != MAIA_VFS_BUSY && attempt < 2U) {
                 maia_task_delay_ticks(1U);
@@ -1000,7 +2105,7 @@ maia_tab5_audio_record_result_t maia_tab5_audio_record_wav(
     }
     if (s_initialized_bus == NULL) return MAIA_TAB5_AUDIO_RECORD_NOT_READY;
     if (!atomic_compare_exchange_strong_explicit(
-            &s_audio_record_active, &expected, 1U,
+            &s_audio_file_active, &expected, 1U,
             memory_order_acq_rel, memory_order_acquire)) {
         return MAIA_TAB5_AUDIO_RECORD_BUSY;
     }
@@ -1013,14 +2118,14 @@ maia_tab5_audio_record_result_t maia_tab5_audio_record_wav(
         }
     }
     if (!found_caller) {
-        atomic_store_explicit(&s_audio_record_active, 0U, memory_order_release);
+        atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
         return MAIA_TAB5_AUDIO_RECORD_TASK_ERROR;
     }
     if (audio_record_reserve_spill() != MAIA_OK) {
         print_error_code("[AUDIO] WAV ring allocation failed bytes=",
                          (int32_t)(AUDIO_RECORD_SPILL_BLOCKS *
                                    AUDIO_RECORD_BLOCK_BYTES));
-        atomic_store_explicit(&s_audio_record_active, 0U, memory_order_release);
+        atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
         return MAIA_TAB5_AUDIO_RECORD_MEMORY_ERROR;
     }
     if (maia_task_set_affinity(caller_id, (uint8_t)(1U << 0U)) != MAIA_OK) {
@@ -1028,7 +2133,7 @@ maia_tab5_audio_record_result_t maia_tab5_audio_record_wav(
         if (release_result != MAIA_OK) {
             print_error_code("[AUDIO] WAV ring cleanup failed=", release_result);
         }
-        atomic_store_explicit(&s_audio_record_active, 0U, memory_order_release);
+        atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
         return MAIA_TAB5_AUDIO_RECORD_TASK_ERROR;
     }
 
@@ -1111,7 +2216,7 @@ maia_tab5_audio_record_result_t maia_tab5_audio_record_wav(
                      (int32_t)s_audio_record_queue_high_water);
     print_error_code("[AUDIO] WAV max write time us=",
                      (int32_t)s_audio_record_max_write_us);
-    atomic_store_explicit(&s_audio_record_active, 0U, memory_order_release);
+    atomic_store_explicit(&s_audio_file_active, 0U, memory_order_release);
     return record_result;
 }
 

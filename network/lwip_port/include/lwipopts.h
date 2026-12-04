@@ -1,0 +1,8 @@
+#ifndef MAIA_LWIPOPTS_H
+#define MAIA_LWIPOPTS_H
+
+#define NO_SYS 0
+#define SYS_LIGHTWEIGHT_PROT 1
+#define LWIP_TCPIP_CORE_LOCKING 0
+
+#endif

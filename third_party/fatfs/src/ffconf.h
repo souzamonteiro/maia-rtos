@@ -21,7 +21,7 @@
 #define FF_SFN_BUF 12
 #define FF_FS_RPATH 0
 
-#define FF_VOLUMES 1
+#define FF_VOLUMES 2
 #define FF_STR_VOLUME_ID 0
 #define FF_MULTI_PARTITION 0
 #define FF_MIN_SS 512
