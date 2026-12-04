@@ -5035,7 +5035,45 @@ bytes are field 1 and `resp` status is field 2. The
 and [C6 handler](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/slave_control.c#L253-L264)
 show the request mode passed to `esp_wifi_get_mac` and the response carrying
 the returned MAC. This is source-level protocol evidence; a physical MAC query
-from the Tab5 has not been run.
+is recorded separately below.
+
+## Tab5 native STA MAC query — 2026-12-04
+
+The native shell's `wifi mac` queries the ESP32-C6 STA address through the
+`GetMACAddress` RPC on SDIO, using the pinned schema and handler above. It
+does not associate with a network. There was no change to C6 firmware, the
+RNG/ADC configuration, or the IP stack.
+
+On the Tab5 with the P4 v1.3, the protected flash runner observed `wifi mac
+extra` return `Usage: wifi mac` and two `wifi mac` calls return the same
+nonzero, unicast six-byte address. `wifi status` reported link ready, RPC
+initialized, STA disconnected and remote status 0. No native fatal marker
+was captured. The runner verified the hash of the restored factory app and
+captured its boot to `m5stack_tab5` and `msh>`. The capture does not validate
+association, physical STA frame delivery or IP. The device address is omitted
+from this ledger.
+[Recovery report](../../../maia-rtos-recovery/native-c6-sta-mac-20261204/report.json).
+
+Reproduce on macOS with ESP RISC-V GCC 14.2.0 and esptool 4.12.0:
+
+```sh
+toolenv="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin"
+cmake -S . -B /tmp/maia-c6-sta-mac-p4 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_ESPTOOL_EXECUTABLE="$toolenv/esptool.py"
+cmake --build /tmp/maia-c6-sta-mac-p4 --target maia_m0_image -j8
+"$toolenv/python" -B tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 --image /tmp/maia-c6-sta-mac-p4/maia_m0.bin \
+  --out ../maia-rtos-recovery/native-c6-sta-mac-repro --backup-size 0x300000 \
+  --capture-seconds 35 --marker 'STA MAC:' --input-marker 'msh>' \
+  --input-hex "$(printf 'wifi mac extra\nwifi mac\nwifi mac\nwifi status\n' | xxd -p -c 256)" \
+  --input-line-delay 2 --observe-seconds 8
+```
+
+In addition to `probe_pass` and `restore_verified`, check the ordered serial
+results above (the runner's success marker alone checks only the first MAC
+reply) and confirm that `restore-boot.log` reaches the original shell.
 
 ## ESP32-P4 RNG source research — 2026-12-04
 

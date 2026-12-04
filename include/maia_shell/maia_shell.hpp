@@ -2053,7 +2053,11 @@ private:
         println("  volume [0-100]    - Get or set master audio volume percentage");
         println("  play <file.wav|mp3> - Playback WAV or MP3 audio from storage");
         println("  rec <file> [sec]  - Record stereo audio from ES7210 microphone array");
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        println("  wifi [scan|connect|status|disconnect|mac] - Manage Wi-Fi via ESP32-C6 Hosted");
+#else
         println("  wifi [scan|connect|status|disconnect] - Manage Wi-Fi via ESP32-C6 Hosted");
+#endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
         println("  date              - Print current system date and time");
 #if defined(MAIA_PRODUCT_FATFS)
@@ -4229,6 +4233,26 @@ private:
             return 0;
         }
 
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        if (strcmp(argv[1], "mac") == 0) {
+            if (argc != 2) {
+                println("Usage: wifi mac");
+                return 1;
+            }
+            uint8_t mac[6];
+            if (host_wifi_get_sta_mac(mac) != 0) {
+                println("wifi: failed to read STA MAC");
+                return 1;
+            }
+            char msg[sizeof("STA MAC: 00:00:00:00:00:00")];
+            snprintf(msg, sizeof(msg), "STA MAC: %02x:%02x:%02x:%02x:%02x:%02x",
+                     (unsigned)mac[0], (unsigned)mac[1], (unsigned)mac[2],
+                     (unsigned)mac[3], (unsigned)mac[4], (unsigned)mac[5]);
+            println(msg);
+            return 0;
+        }
+#endif
+
         if (strcmp(argv[1], "scan") == 0) {
             println("Scanning 2.4GHz Wi-Fi channels (ESP32-C6 Hosted)...");
             char scan_buf[1536];
@@ -4269,7 +4293,11 @@ private:
             return 0;
         }
 
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        println("Usage: wifi [scan | connect <ssid> [pwd] | status | disconnect | mac]");
+#else
         println("Usage: wifi [scan | connect <ssid> [pwd] | status | disconnect]");
+#endif
         return 1;
     }
 

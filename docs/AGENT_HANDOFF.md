@@ -2030,3 +2030,14 @@ module was added in v3.x; the v1.3 datasheet v1.2 (2026-06-10) confirms TRNG
 existence without documenting setup. Do not assume the newer general TRM
 applies to the Tab5's v1.3 silicon. No explicit v1.3 route clarification was
 found; keep UQ-020 open and do not write the entropy route.
+
+## Native Wi-Fi STA MAC — 2026-12-04
+
+The boot capture already identifies P4 v1.3; its separate bootloader entropy
+message does not qualify the RNG for runtime use. The F7 MAC prerequisite
+was verified independently: native `wifi mac` got two matching unicast STA
+addresses over the existing C6 firmware and rejected an extra argument.
+STA remained disconnected and the protected runner verified the original app
+restore and boot. See [the capture results and commands](hardware/EVIDENCE.md#tab5-native-sta-mac-query--2026-12-04).
+The next independent F7 step is an isolated lwIP core/`sys_arch` smoke test;
+do not enable `LWIP_RAND`, DHCP or DNS, or claim physical STA traffic.

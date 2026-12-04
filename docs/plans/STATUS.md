@@ -250,8 +250,14 @@ STA real pelo RPC `GetMACAddress` do C6 (request 257/response 513). O parser
 exige exatamente seis bytes, trata o campo `resp=2` (inclusive quando omitido
 com valor zero) e não altera o buffer do chamador em resposta inválida/erro.
 O teste host cobre request `mode=0`, MAC válido e erro remoto; consulta física
-e integração com o netif ainda não foram executadas. A origem do esquema e do
-handler está documentada em [EVIDENCE.md](../hardware/EVIDENCE.md#c6-sta-rx-interface-reference--2026-12-03).
+validada no Tab5 em 04/12 com o novo `wifi mac` do shell nativo. O comando
+rejeitou argumento extra e retornou o mesmo endereço unicast não nulo em duas
+consultas; `wifi status` confirmou STA desconectada e status remoto 0. O
+runner restaurou a aplicação original com hash verificado e boot até `msh>`.
+No macOS arm64, `tab5_c6_rpc_test` e `native_shell_display_test` passaram
+(2/2; ASan/UBSan no RPC); a imagem nativa `maia_m0_image` passou no build e na
+validação estrutural. A integração com o netif permanece pendente.
+[Evidência e procedimento](../hardware/EVIDENCE.md#tab5-native-sta-mac-query--2026-12-04).
 
 O adaptador da BSP `maia_tab5_c6_lwip_input_one` agora retira um quadro da fila, valida o
 tamanho Ethernet, copia-o para `PBUF_POOL` e chama `netif->input`. Em caso de

@@ -285,6 +285,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Confirmado o envelope: TLV `RPCRsp`/`RPCEvt` e campos protobuf `msg_type`, `msg_id`, `uid`.
     - [x] Cliente RPC serializado: init, modo STA, start, scan, configuração/conexão e disconnect; respostas correlacionadas por UID.
     - [x] Consulta do MAC STA via `GetMACAddress` (RPC 257), com resposta de seis bytes e status específico do protobuf; HOST-TESTED, sem consulta física nesta etapa.
+    - [x] Confirmar no Tab5 o MAC STA com `wifi mac` (04/12): duas respostas iguais e válidas, argumento extra rejeitado, STA desconectada e app original restaurado. [Evidência](../hardware/EVIDENCE.md#tab5-native-sta-mac-query--2026-12-04).
     - [x] Eventos STA conectado/desconectado atualizam o estado assincronamente no RX SDIO; eventos tratados não ocupam a fila RPC/dados. Status diferencia connecting/associated/disconnected, sem alegar IPv4 (DHCP ainda não implementado).
     - [x] Teste host de framing, configuração STA, scan, eventos, SSIDs não imprimíveis e pacote malformado com ASan/UBSan; build bare-metal P4 aprovado.
     - [x] Validar init/scan no Tab5: corrigidos `resp=0` omitido pelo protobuf e framing SDIO sem alinhamento entre quadros; `wifi scan` encontrou 21 redes (12 exibidas), sem `malformed RX stream`, e `wifi status` confirmou RPC inicializado. Sem fatal; app original restaurado/verificado (03/12).
