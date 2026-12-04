@@ -582,6 +582,12 @@ pipeline. Keep the entry guards unchanged.
   target run was performed. Treat this as a guide/source inconsistency, not
   proof of the chip's runtime state; keep UQ-020 open pending revision-specific
   clarification and target evidence.
+  The current general ESP32-P4 TRM v1.0 (2026-11-16) documents `RSTB` and
+  `ADC_APB_ADC_EOF_NUM`, but not the ESP-IDF entropy-route fields. The v3.x
+  User Guide v1.1 says a separate RNG module was added in v3.x; the v1.3
+  datasheet v1.2 confirms TRNG presence without documenting its setup. Do not
+  assume the later general-TRM procedures apply to v1.3; obtain explicit
+  vendor clarification for v1.3 before changing or testing the route.
   Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
   establish analog routing, ADC ownership, entropy, or product/cold-boot state.
   Before implementation, define shared analog-bus and exclusive ADC ownership,

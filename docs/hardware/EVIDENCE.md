@@ -5080,6 +5080,25 @@ lists chip revisions v1.0 and v1.3 as supported since v5.3. The guide and
 source therefore conflict within a release that supports v1.3. No v6.1.1
 hardware run was performed; do not infer the entropy state from the guide alone.
 
+Espressif's current general [ESP32-P4 TRM revision history](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3761)
+identifies revision v1.0 dated 2026-11-16. Its [RNG chapter](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2051)
+(Chapter 36, §§36.3–36.4) describes SAR ADC noise, `RC_FAST_CLK`, and
+`BUF_CHAIN` as entropy sources, recommends a maximum RNG-register read rate
+of 1 MHz, and says either SAR ADC or `RC_FAST_CLK` must be enabled to avoid
+pseudo-random output. Its [ADC procedure](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3718)
+(Chapter 67, §67.8.1) specifies `PMU_PERIF_I2C_RSTB` and termination at
+`ADC_APB_ADC_EOF_NUM`. It still does not document the entropy-route fields
+`ENT_VDD_GRP1`/`DTEST_VDD_GRP1` used by ESP-IDF.
+
+Applicability to the Tab5's v1.3 silicon is not established by those general
+TRM excerpts. The [ESP32-P4 chip revision v3.x User Guide v1.1](https://documentation.espressif.com/esp32-p4-chip-revision-v3.x_user_guide_en.pdf#page=8)
+(2026-08, §1.18) explicitly lists a separate RNG module as added in v3.x,
+which the guide describes as wafer-level changes based on earlier v1.x
+revisions. The [v1.3-specific datasheet v1.2](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_datasheet_en.pdf#page=54)
+(2026-06-10, §4.1.5.9) confirms a TRNG exists but does not specify its ADC
+entropy setup. These documents therefore do not resolve whether the newer
+generic TRM procedures apply to v1.3 or explain the v1.3 analog route.
+
 The pinned `bootloader_random_enable()` source changes these states: ADC APB
 and functional clock gates; `RTCADC_SAR1_DIG_FORCE`; `PMU_XPD_PERIF_I2C`; SAR1
 initial-code analog registers (2166); pattern table 0 (four channel-10,

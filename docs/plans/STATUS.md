@@ -314,6 +314,14 @@ v6.1.1 chama o disable e grava `ENT=0`. Como não houve teste do v6.1.1 no Tab5,
 não inferir o estado da fonte dessa frase; o log observado só confirma a
 desativação pelo bootloader testado.
 
+A TRM geral do P4 v1.0 (16/11/2026) atualiza o procedimento de ADC com
+`PMU_PERIF_I2C_RSTB` e término por `ADC_APB_ADC_EOF_NUM`, mas não descreve a
+rota `ENT_VDD_GRP1`/`DTEST_VDD_GRP1`. O guia de revisão v3.x informa que um
+módulo RNG separado foi adicionado nessa revisão; a datasheet específica v1.3
+confirma apenas a existência do TRNG, sem sua configuração. A aplicabilidade
+da TRM mais nova ao Tab5 v1.3 permanece sem confirmação; nenhuma aquisição foi
+feita e a UQ-020 segue aberta.
+
 ### Pendrive no produto — 2026-12-01
 
 HCD DWC2, camada MSC e serviço `usb_storage` integrados ao produto, sem

@@ -2021,3 +2021,12 @@ v6.1.1 guide says SAR entropy remains enabled by default, but v6.1.1 bootloader
 source still calls `bootloader_random_disable()` and deinitializes `ENT=0`.
 Treat that as a guide/source inconsistency. The v6.1.1 release supports P4
 v1.3, but no target run was performed; do not infer live entropy from the guide.
+
+Follow-up source research (2026-12-04): the official general P4 TRM v1.0,
+dated 2026-11-16, updates the ADC procedure to `PMU_PERIF_I2C_RSTB` and
+`ADC_APB_ADC_EOF_NUM`, but does not explain `ENT_VDD_GRP1` /
+`DTEST_VDD_GRP1`. The P4 v3.x User Guide v1.1 (2026-08) says a separate RNG
+module was added in v3.x; the v1.3 datasheet v1.2 (2026-06-10) confirms TRNG
+existence without documenting setup. Do not assume the newer general TRM
+applies to the Tab5's v1.3 silicon. No explicit v1.3 route clarification was
+found; keep UQ-020 open and do not write the entropy route.
