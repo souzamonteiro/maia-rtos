@@ -272,6 +272,26 @@ Em macOS arm64 com Apple Clang, os alvos `tab5_c6_lwip_input_test`,
 ESP RISC-V 14.2.0 compilou `maia_tab5_c6_lwip_rx` e o `maia_m0.elf` existente.
 Os testes do adaptador usam mocks de fila/pbuf/netif e não executam o core lwIP.
 
+### Smoke do core lwIP com `sys_arch` — 2026-12-04
+
+`lwip_sys_arch_test` agora também compila o `tcpip.c`, o core/IPv4 e o driver
+Ethernet do lwIP 2.2.0d fixado, junto ao `sys_arch.c` real. Com
+`TCPIP_THREAD_TEST`, o teste inicializa o core e processa callbacks e pacotes
+`pbuf` por polling determinístico; cobre callback normal/estático e a liberação
+do `pbuf` quando a função de entrada rejeita o pacote. `lwipopts.h` mantém
+`LWIP_DHCP=0` e `LWIP_DNS=0`; o teste também falha a compilação se houver
+`LWIP_RAND` ou recursos fora do escopo (IPv6, netconn/socket).
+
+macOS arm64 / Apple Clang: `cmake -S . -B build`,
+`cmake --build build --target lwip_sys_arch_test -j4` e
+`ctest --test-dir build --output-on-failure -R '^lwip_sys_arch_test$'`;
+build passou e CTest passou (1/1). A API Maia é simulada: a tarefa TCP/IP é
+registrada, mas o escalonador não a executa; portanto isto é **HOST-TESTED**,
+não valida o kernel real, concorrência, firmware nem RX STA no Tab5. A
+integração ao produto e a aceitação física continuam pendentes. As regressões
+`tab5_c6_lwip_input_test`, `tab5_c6_sta_rx_test` e `tab5_c6_rpc_test` também
+passaram junto com este teste (4/4).
+
 ### RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas

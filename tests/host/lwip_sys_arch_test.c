@@ -1,4 +1,6 @@
 #include "lwip/sys.h"
+#include "lwip/tcpip.h"
+#include "lwip/pbuf.h"
 
 #include <maia/arch/irq.h>
 #include <maia/kernel.h>
@@ -7,6 +9,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if NO_SYS != 0 || LWIP_DHCP != 0 || LWIP_DNS != 0 || LWIP_IPV4 != 1 || \
+    LWIP_IPV6 != 0 || \
+    LWIP_NETCONN != 0 || LWIP_SOCKET != 0 || LWIP_TCPIP_CORE_LOCKING != 0
+#error "The host smoke test requires the isolated Maia lwIP configuration"
+#endif
+#ifdef LWIP_RAND
+#error "The host smoke test must not configure an RNG provider"
+#endif
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -29,7 +40,13 @@ static void *g_created_stack;
 static size_t g_created_stack_size;
 static uint8_t g_created_priority;
 static unsigned g_thread_runs;
+static unsigned g_task_create_count;
 static jmp_buf g_task_exit;
+static uintptr_t g_tcpip_callback_values[4];
+static size_t g_tcpip_callback_count;
+static struct netif *g_expected_input_netif;
+static unsigned g_tcpip_input_accept_count;
+static unsigned g_tcpip_input_reject_count;
 
 uintptr_t maia_arch_irq_save(void) {
     uintptr_t previous = g_critical_depth;
@@ -191,6 +208,7 @@ maia_status_t maia_task_create(const char *name, maia_task_entry_fn entry,
     g_created_stack = stack;
     g_created_stack_size = stack_size;
     g_created_priority = priority;
+    ++g_task_create_count;
     *out_id = id;
     return MAIA_OK;
 }
@@ -221,6 +239,88 @@ uint64_t maia_time_us(void) {
 static void run_thread(void *arg) {
     CHECK(arg == (void *)(uintptr_t)0x1234U);
     ++g_thread_runs;
+}
+
+static void record_tcpip_callback(void *arg) {
+    CHECK(g_tcpip_callback_count <
+          sizeof(g_tcpip_callback_values) / sizeof(g_tcpip_callback_values[0]));
+    g_tcpip_callback_values[g_tcpip_callback_count++] = (uintptr_t)arg;
+}
+
+static void record_static_tcpip_callback(void *arg) {
+    record_tcpip_callback(arg);
+}
+
+static err_t accept_tcpip_packet(struct pbuf *packet, struct netif *netif) {
+    CHECK(packet != NULL);
+    CHECK(netif == g_expected_input_netif);
+    CHECK(packet->tot_len == 4U);
+    ++g_tcpip_input_accept_count;
+    (void)pbuf_free(packet);
+    return ERR_OK;
+}
+
+static err_t reject_tcpip_packet(struct pbuf *packet, struct netif *netif) {
+    CHECK(packet != NULL);
+    CHECK(netif == g_expected_input_netif);
+    CHECK(packet->tot_len == 4U);
+    ++g_tcpip_input_reject_count;
+    return ERR_IF;
+}
+
+static void test_tcpip_core_sys_arch(void) {
+    unsigned tasks_before = g_task_create_count;
+    tcpip_init(NULL, NULL);
+    CHECK(g_task_create_count == tasks_before + 1U);
+    CHECK(g_created_entry != NULL);
+    CHECK(g_created_stack != NULL);
+    CHECK(g_created_priority == MAIA_PRIO_LOW);
+
+    CHECK(tcpip_callback(record_tcpip_callback,
+                        (void *)(uintptr_t)0x1234U) == ERR_OK);
+    CHECK(tcpip_try_callback(record_tcpip_callback,
+                             (void *)(uintptr_t)0x5678U) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+    CHECK(tcpip_thread_poll_one() == 1);
+    CHECK(tcpip_thread_poll_one() == 0);
+    CHECK(g_tcpip_callback_count == 2U);
+    CHECK(g_tcpip_callback_values[0] == (uintptr_t)0x1234U);
+    CHECK(g_tcpip_callback_values[1] == (uintptr_t)0x5678U);
+
+    struct netif test_netif;
+    memset(&test_netif, 0, sizeof(test_netif));
+    g_expected_input_netif = &test_netif;
+    const uint8_t payload[4] = {0x45U, 0x00U, 0x00U, 0x04U};
+
+    struct pbuf *accepted = pbuf_alloc(PBUF_RAW, sizeof(payload), PBUF_RAM);
+    CHECK(accepted != NULL);
+    CHECK(pbuf_take(accepted, payload, sizeof(payload)) == ERR_OK);
+    pbuf_ref(accepted);
+    CHECK(tcpip_inpkt(accepted, &test_netif, accept_tcpip_packet) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+    CHECK(g_tcpip_input_accept_count == 1U);
+    CHECK(accepted->ref == 1U);
+    CHECK(pbuf_free(accepted) == 1U);
+
+    struct pbuf *rejected = pbuf_alloc(PBUF_RAW, sizeof(payload), PBUF_RAM);
+    CHECK(rejected != NULL);
+    CHECK(pbuf_take(rejected, payload, sizeof(payload)) == ERR_OK);
+    pbuf_ref(rejected);
+    CHECK(tcpip_inpkt(rejected, &test_netif, reject_tcpip_packet) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+    CHECK(g_tcpip_input_reject_count == 1U);
+    CHECK(rejected->ref == 1U);
+    CHECK(pbuf_free(rejected) == 1U);
+
+    struct tcpip_callback_msg *static_message =
+        tcpip_callbackmsg_new(record_static_tcpip_callback,
+                              (void *)(uintptr_t)0x9abcU);
+    CHECK(static_message != NULL);
+    CHECK(tcpip_callbackmsg_trycallback(static_message) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+    CHECK(g_tcpip_callback_count == 3U);
+    CHECK(g_tcpip_callback_values[2] == (uintptr_t)0x9abcU);
+    tcpip_callbackmsg_delete(static_message);
 }
 
 int main(void) {
@@ -297,6 +397,8 @@ int main(void) {
                             (void *)(uintptr_t)0x1234U, 512, 5);
     CHECK(thread == 1);
     CHECK(g_allocations == allocations);
+
+    test_tcpip_core_sys_arch();
 
     puts("lwip_sys_arch_test: PASS");
     return 0;

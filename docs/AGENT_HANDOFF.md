@@ -2039,5 +2039,26 @@ was verified independently: native `wifi mac` got two matching unicast STA
 addresses over the existing C6 firmware and rejected an extra argument.
 STA remained disconnected and the protected runner verified the original app
 restore and boot. See [the capture results and commands](hardware/EVIDENCE.md#tab5-native-sta-mac-query--2026-12-04).
-The next independent F7 step is an isolated lwIP core/`sys_arch` smoke test;
-do not enable `LWIP_RAND`, DHCP or DNS, or claim physical STA traffic.
+The next independent F7 step, the isolated lwIP core/`sys_arch` host smoke,
+has been completed; see the checkpoint below. Do not enable `LWIP_RAND`, DHCP
+or DNS, or claim physical STA traffic.
+
+## lwIP core/`sys_arch` host smoke — 2026-12-04
+
+The isolated host smoke is now implemented in `lwip_sys_arch_test`. It builds
+the pinned lwIP `tcpip.c`, core/IPv4 and Ethernet sources with the real
+`network/lwip_port/sys_arch.c`. `TCPIP_THREAD_TEST` drives actual lwIP queue
+messages deterministically; the test covers regular/static callbacks and
+`tcpip_inpkt` pbuf ownership on accepted and rejected input. The Maia kernel
+APIs remain test doubles: `tcpip_init` registers a task, but no scheduler or
+concurrent task runs. CMake build and focused CTest passed on macOS arm64
+(core test 1/1; core plus three C6 regressions 4/4). This is HOST-TESTED only,
+not product integration or Tab5 validation.
+
+The project lwIP options now explicitly disable DHCP and DNS, and define the
+Espressif-fork timer/ARP configuration required to compile its pool sizing
+expression. `LWIP_RAND` remains undefined; the test enforces that and disables
+IPv6, netconn and sockets. Keep UQ-020 open. Next small step: evaluate the real
+Maia semaphore/queue/thread and timebase contracts needed before linking this
+core into the P4 product. Do not claim networking or physical STA RX from this
+host test.

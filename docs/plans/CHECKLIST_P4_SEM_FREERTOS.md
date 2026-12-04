@@ -293,6 +293,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [ ] Validar conexão/autenticação e eventos STA no Tab5 com uma rede real; validar IPv4 somente após implementar DHCP.
 - [ ] lwIP com `sys_arch` do Maia
   - [x] Fixar o core lwIP 2.2.0d do fork Espressif no commit `fa4dffdfac52587a26c1f29258376df750cf8474`, mantendo `COPYING`; sem portar o adaptador FreeRTOS.
+  - [x] Smoke host com `tcpip.c`, core/IPv4/Ethernet reais e `sys_arch.c`: callbacks, `pbuf` aceito/rejeitado e ownership; build + CTest `lwip_sys_arch_test` passaram (1/1, 04/12). Usa APIs Maia simuladas e `TCPIP_THREAD_TEST`; não testa escalonador, concorrência real nem hardware.
   - [ ] Validar no Tab5 o `sys_arch` MaiaRTOS, sem FreeRTOS (adaptador **HOST-TESTED**, compilação RV32 passou; ainda fora do build do produto).
   - [ ] Resolver UQ-020: estabelecer provedor MaiaRTOS para `LWIP_RAND`, fonte física de entropia, exclusividade/uso do ADC e taxa de leitura.
     - [x] Conferir mapa da revisão v1.3 e observar os gates de RNG/ADC em dois boots mornos em RAM; não comprova entropia. [Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).

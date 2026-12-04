@@ -1653,6 +1653,50 @@ else()
     add_executable(lwip_sys_arch_test
       tests/host/lwip_sys_arch_test.c
       network/lwip_port/sys_arch.c)
+    add_library(maia_lwip_core_host STATIC
+      third_party/lwip/src/api/tcpip.c
+      third_party/lwip/src/core/altcp.c
+      third_party/lwip/src/core/altcp_alloc.c
+      third_party/lwip/src/core/altcp_tcp.c
+      third_party/lwip/src/core/def.c
+      third_party/lwip/src/core/dns.c
+      third_party/lwip/src/core/inet_chksum.c
+      third_party/lwip/src/core/init.c
+      third_party/lwip/src/core/ip.c
+      third_party/lwip/src/core/mem.c
+      third_party/lwip/src/core/memp.c
+      third_party/lwip/src/core/netif.c
+      third_party/lwip/src/core/pbuf.c
+      third_party/lwip/src/core/raw.c
+      third_party/lwip/src/core/stats.c
+      third_party/lwip/src/core/sys.c
+      third_party/lwip/src/core/tcp.c
+      third_party/lwip/src/core/tcp_in.c
+      third_party/lwip/src/core/tcp_out.c
+      third_party/lwip/src/core/timeouts.c
+      third_party/lwip/src/core/udp.c
+      third_party/lwip/src/core/ipv4/acd.c
+      third_party/lwip/src/core/ipv4/autoip.c
+      third_party/lwip/src/core/ipv4/dhcp.c
+      third_party/lwip/src/core/ipv4/etharp.c
+      third_party/lwip/src/core/ipv4/icmp.c
+      third_party/lwip/src/core/ipv4/igmp.c
+      third_party/lwip/src/core/ipv4/ip4.c
+      third_party/lwip/src/core/ipv4/ip4_addr.c
+      third_party/lwip/src/core/ipv4/ip4_frag.c
+      third_party/lwip/src/core/ipv4/ip4_napt.c
+      third_party/lwip/src/netif/ethernet.c)
+    target_include_directories(maia_lwip_core_host PUBLIC
+      include
+      network/lwip_port/include
+      third_party/lwip/src/include)
+    target_compile_definitions(maia_lwip_core_host PUBLIC
+      TCPIP_THREAD_TEST=1
+      LWIP_IPV4=1
+      LWIP_IPV6=0
+      LWIP_NETCONN=0
+      LWIP_SOCKET=0)
+    target_link_libraries(lwip_sys_arch_test PRIVATE maia_lwip_core_host)
     target_include_directories(lwip_sys_arch_test PRIVATE
       include
       network/lwip_port/include
