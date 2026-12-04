@@ -546,7 +546,14 @@ pipeline. Keep the entry guards unchanged.
   adding or invoking any RTC write path. No RTC registers were changed during
   the read probe; the original app was restored and hash-verified.
 
-- [ ] **UQ-020 (Native ESP32-P4 RNG entropy source):** Espressif's ESP-IDF
+- [x] **UQ-020 — resolved by owner decision (2026-12-04):** follow ESP-IDF
+  v5.4.2 application behavior: `LWIP_RAND` source is the ported `esp_random()`
+  read path (`WDEV_RND_REG` + LP timer, no SAR ADC), classified
+  pseudo-random and not for cryptographic keys. See
+  [EVIDENCE.md](EVIDENCE.md#rng-nativo-portado-do-esp_random--2026-12-04).
+  SAR-backed true entropy remains unqualified; the history below is retained.
+  Original text:
+  **UQ-020 (Native ESP32-P4 RNG entropy source):** Espressif's ESP-IDF
   v5.4.2 guide documents a P4 hardware RNG, but guarantees true random output
   only while the second-stage bootloader is active or while its SAR ADC entropy
   source is enabled. MaiaRTOS has no native RNG provider, and

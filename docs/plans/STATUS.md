@@ -379,6 +379,24 @@ produto; estado pós-reset da aplicação não verificado. Detalhes:
 Próximo passo pequeno: injetar um quadro sintético por `tcpip_input` numa netif
 stub no mesmo perfil RAM-only. UQ-020 permanece aberta.
 
+### RNG nativo portado do `esp_random` — 2026-12-04
+
+**HARDWARE-TESTED, LIMITED.** Decisão do owner: seguir o ESP-IDF em vez de
+qualificar a rota SAR. No ESP-IDF v5.4.2 fixado, `LWIP_RAND` é `esp_random()`,
+que no P4 lê `WDEV_RND_REG` com espera mínima entre leituras e mistura o byte
+baixo do LP timer; o bootloader desliga a fonte SAR antes do app. O port
+[`soc_random.c`](../../soc/espressif/esp32p4/soc_random.c) (Apache-2.0,
+atribuição preservada) faz o mesmo, sem ESP-IDF/FreeRTOS, lendo a razão
+CPU/APB dos divisores HP_SYS_CLKRST e guardando o timestamp por hart.
+
+Tab5 v1.3, perfil `MAIA_NATIVE_PROBE_RNG_STATE` (RAM-only, gate só libgcc),
+2 execuções: 256 palavras, `repeats=0`, `ones=4093` e `4051` de 8192,
+`cpu_apb_ratio=2` e `1` (estado herdado variou), ciclos acima do mínimo,
+LP timer avançando, `fill_ok=1`, `MAIA_RNG_READ_PASS`. Saída
+**pseudoaleatória** (mesma classificação do ESP-IDF sem SAR); testes simples
+não estabelecem entropia nem uso criptográfico. `LWIP_RAND` ainda não foi
+ligado. [Evidência](../hardware/EVIDENCE.md#rng-nativo-portado-do-esp_random--2026-12-04).
+
 ### RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas

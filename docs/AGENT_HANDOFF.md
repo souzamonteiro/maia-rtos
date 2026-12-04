@@ -2105,3 +2105,14 @@ integration. See [the audit](audits/native-lwip-sys-arch-probe-2026-12-04.md).
 Next small unit: in the same RAM-only profile, add a stub netif and inject a
 synthetic Ethernet/IPv4 frame through `tcpip_input`; keep Wi-Fi, DHCP/DNS/RNG
 and product integration separate.
+
+## Checkpoint: native RNG ported from ESP-IDF `esp_random` — 2026-12-04
+
+Owner decision: do what ESP-IDF does instead of qualifying the SAR route.
+`soc/espressif/esp32p4/soc_random.c` ports v5.4.2 `esp_random()` (Apache-2.0):
+rate-limited `WDEV_RND_REG` reads XORed with the LP timer, no SAR ADC, ratio
+from HP_SYS_CLKRST dividers, per-hart timestamp. Two Tab5 RAM runs passed
+sanity checks (`MAIA_RNG_READ_PASS`). Output is pseudo-random, as in ESP-IDF
+apps; UQ-020 closed by that decision. Next small unit: define `LWIP_RAND` via
+this provider (update the `#error` guards in the lwIP probe/host test) and
+rerun the lwIP RAM probe; DHCP/DNS still separate.

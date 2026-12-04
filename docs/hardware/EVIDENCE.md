@@ -5299,6 +5299,46 @@ e [auditoria do probe](../audits/native-smp-sync-probe-2026-12-04.md). UQ-020
 permanece aberta; a próxima validação deverá executar o core lwIP e `sys_arch`
 reais sem DHCP, DNS, RNG ou tráfego externo.
 
+## RNG nativo portado do `esp_random` — 2026-12-04
+
+Fonte primária: ESP-IDF v5.4.2 (`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`):
+- `components/lwip/port/include/lwipopts.h:86`: `#define LWIP_RAND esp_random`;
+- `components/esp_hw_support/hw_random.c`: no P4 (`SOC_LP_TIMER_SUPPORTED`,
+  sem `SOC_RNG_CLOCK_IS_INDEPENDENT`) lê `WDEV_RND_REG` até passar
+  `cpu/apb * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ(360) * 14` ciclos desde a última
+  palavra e faz XOR de cada byte com o byte baixo de `lp_timer_hal_get_cycle_count()`;
+- `components/soc/esp32p4/include/soc/wdev_reg.h:13`: `WDEV_RND_REG 0x501101a4`;
+- `components/soc/esp32p4/register/soc/reg_base.h:11,119,130` e
+  `lp_timer_reg.h:79-119`: LP_TIMER `0x50112000`, `UPDATE` +0x10 bit 28,
+  `MAIN_BUF0_LOW` +0x14;
+- `hp_sys_clkrst_reg.h:69-130`: `ROOT_CLK_CTRL1` +0x8 (`MEM_CLK_DIV_NUM`
+  [7:0], `SYS_CLK_DIV_NUM` [31:24]), `ROOT_CLK_CTRL2` +0xC
+  (`APB_CLK_DIV_NUM` [23:16]); `rtc_clk.c:454-484` deriva APB = CPU/(mem*sys*apb);
+- `bootloader_utility.c:733`: `bootloader_random_disable()` antes do app;
+  `riscv/rv_utils.h:87-92`: contador de ciclos = `mcycle` no P4.
+
+Tab5 ESP32-P4 rev v1.3, RAM-only, sem gravação de flash. Capturas reais:
+
+```text
+MAIA_RNG_READ words=256 ones=4093 repeats=0 cpu_apb_ratio=2 cycles=3468345 min_cycles=2570400 lp_delta=1144 fill_ok=1
+MAIA_RNG_READ sample=e066a66f 5b8ae04d 97b0020c d249b31d
+MAIA_RNG_READ_PASS entropy=UNVERIFIED
+MAIA_RNG_READ words=256 ones=4051 repeats=0 cpu_apb_ratio=1 cycles=1525064 min_cycles=1285200 lp_delta=2012 fill_ok=1
+MAIA_RNG_READ sample=717d5c48 0f2f6ab9 6f36b246 3c40e0e9
+MAIA_RNG_READ_PASS entropy=UNVERIFIED
+```
+
+Artefatos em `../../../maia-rtos-recovery/native-rng-read-20261204/`
+(SHA-256): `maia_sched_probe_ram.bin`
+`a600ebf36a50418a26e5318dc8e460bef74e52b86dae5a50708626300bc34e0e`,
+`maia_sched_probe_ram.elf`
+`62c7add54a84504e6893419405bffa6ca0ef956ed0afcac13cb8893ec9332a76`,
+`rng-read-1.log` `88818233e8a6d53f019b02b932db02334fb8d57c5cd9ec1397ca1d9546b84fc3`,
+`rng-read-2.log` `3193fc66bacf304202edfa441fde6967883191f1390d4f66e02f467f5e670b38`.
+Limites: saída pseudoaleatória como no app ESP-IDF sem SAR; checagens de
+sanidade não medem entropia; razão CPU/APB herdada variou entre execuções
+(1 e 2), e a espera é recalculada a cada chamada.
+
 ## Core lwIP real com `sys_arch` Maia no Tab5 — 2026-12-04
 
 ESP32-P4 rev v1.3 (esptool 4.12.0), ESP RISC-V GCC `esp-14.2.0_20241119`.

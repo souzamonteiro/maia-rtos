@@ -944,7 +944,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
       endif()
     endforeach()
-    set(MAIA_PROBE_APP tests/hardware/native_rng_state_probe.c)
+    set(MAIA_PROBE_APP tests/hardware/native_rng_state_probe.c
+      soc/espressif/esp32p4/soc_random.c)
   elseif(MAIA_NATIVE_PROBE_USB_HOST_PORT OR MAIA_NATIVE_PROBE_USB_HOST_EP0 OR
      MAIA_NATIVE_PROBE_USB_MSC_READ)
     if(MAIA_NATIVE_PROBE_USB_MSC_READ)
