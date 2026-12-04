@@ -273,10 +273,14 @@ não permite presumir saída true-random após o bootloader. O guia condiciona e
 garantia ao bootloader de segundo estágio estar ativo ou à fonte interna SAR ADC
 estar habilitada; não se pode depender da condição do bootloader após a
 transferência de controle ao runtime MaiaRTOS. O uso da fonte SAR também exige
-exclusividade sobre o ADC. MaiaRTOS ainda não tem provedor RNG nativo, e não
-houve leitura de registrador nem teste no Tab5. A implementação e a política de
-entropia estão abertas em UQ-020; não habilitar `LWIP_RAND`, DHCP ou DNS com
-base apenas na existência do periférico.
+exclusividade sobre o ADC. Duas execuções mornas da sonda isolada em RAM no
+Tab5 v1.3 encontraram abertos os gates de RNG, ADC APB e ADC funcional. O
+firmware original voltou a `msh>` sem gravação de flash pela sonda. O build RV32
+passou a verificação de dependências nativas e a configuração combinada com
+a sonda de toque foi rejeitada. O resultado não qualifica a rota analógica,
+a entropia nem o estado após boot a frio. O próximo passo da UQ-020 é definir
+aquisição exclusiva e restauração do SAR; `LWIP_RAND`, DHCP e DNS permanecem
+desabilitados.
 [Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
 
 ### Pendrive no produto — 2026-12-01

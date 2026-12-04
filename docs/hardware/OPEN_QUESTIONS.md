@@ -553,9 +553,11 @@ pipeline. Keep the entry guards unchanged.
   `network/lwip_port/include/lwipopts.h` does not define `LWIP_RAND`; do not
   infer continuous entropy from the hardware RNG's existence or use the
   ESP-IDF API/runtime. Before enabling network protocols, verify the exact
-  chip-revision-v1.3 TRM v0.4 RNG and ADC procedures, compare the pinned
-  ESP-IDF v5.4.2 source as reference, define exclusive ADC/entropy ownership,
-  source enable/disable, maximum read rate and a bounded MaiaRTOS API, then add
-  host tests and a protected Tab5 validation. Statistical tests alone do not
+  chip-revision-v1.3 TRM v0.4 ADC procedure against the pinned ESP-IDF implementation.
+  The RNG chapter and clock gate map are confirmed; two RAM-only Tab5 snapshots
+  found all three gates open, but do not establish analog routing or ownership.
+  Next, map the analog and digital changes and define exclusive ADC acquisition,
+  bounded conversion wait, state restoration on both success and failure, and
+  read-rate policy before testing a seed capture. Statistical tests alone do not
   establish a true-random source. See the source-backed notes in
   [EVIDENCE.md](EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).

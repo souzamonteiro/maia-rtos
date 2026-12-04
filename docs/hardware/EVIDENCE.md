@@ -5039,7 +5039,6 @@ from the Tab5 has not been run.
 
 ## ESP32-P4 RNG source research — 2026-12-04
 
-Source research only; no MaiaRTOS register access or hardware test was performed.
 The [ESP-IDF v5.4.2 ESP32-P4 RNG guide](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/system/random.html#random-number-generation)
 documents a hardware RNG and states that true random output is guaranteed while
 the second-stage bootloader is running or while its internal SAR ADC entropy
@@ -5049,11 +5048,50 @@ it enables a qualifying source again. The same guide warns that the SAR ADC
 entropy source must not overlap another ADC user and must be disabled before
 using ADC features.
 
-The target-specific primary hardware reference is the
-[ESP32-P4 chip revision v1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf),
-Chapter 36, “Random Number Generator (RNG)”. No register address, clock
-sequence, ADC ownership policy, or sampling rate has been adopted from an
-unverified source in this step. The IDF API is not a MaiaRTOS dependency or an
-implementation recommendation. Native source setup, ownership, rate, bounded
-API behavior, and hardware validation remain open under
+The [ESP32-P4 chip revision v1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1513)
+chapter **32**, §§32.3–32.5 (pp. 1513–1515), describes SAR noise, the asynchronous
+clock and `LPPERI_CK_EN_RNG`. Register fields were cross-checked against ESP-IDF
+commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`:
+[`reg_base.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/reg_base.h)
+and [`lpperi_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/lpperi_reg.h)
+give `LPPERI_CLK_EN_REG` at `0x50120000`, RNG gate bit 16;
+[`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h)
+gives `SOC_CLK_CTRL2` at `0x500E601C`, ADC APB gate bit 5, and
+`PERI_CLK_CTRL23` at `0x500E60A0`, ADC functional gate bit 0.
+The [reference SAR setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_random_esp32p4.c)
+also configures the analog noise route and starts ADC conversions. Its enable
+wait is unbounded, and disable does not restore all changed state. It was
+consulted, not imported or linked.
+
+The [RAM probe](../../tests/hardware/native_rng_state_probe.c) reports just
+these three gates. Two warm ROM `load_ram` runs on the Tab5 v1.3 reported
+`lp_rng_clock=1 adc_apb_clock=1 adc_clock=1` and `entropy=UNVERIFIED`.
+The probe did not access the RNG data register, read the analog route, or
+write RNG/ADC configuration. There was no flash write command. An RTS reset
+returned to `m5stack_tab5` and `msh>`; its boot log reported disabling early RNG
+entropy before handing off to the app. No flash readback was performed.
+Capture: `tab5-rng-state-20261204/run.log` (session artifacts). RAM image SHA-256:
+`8de5d2c0ef91000d74a6ae8adc3f6e2382609715d57b80ddf45c7b89c655d0bc`.
+
+Reproduce on macOS with ESP RISC-V GCC 14.2.0 and esptool 4.12.0:
+
+```sh
+cmake -S . -B /tmp/maia-rng-state-p4 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_NATIVE_PROBE_RNG_STATE=ON
+cmake --build /tmp/maia-rng-state-p4 --target maia_sched_probe_ram -j4
+esptool.py --chip esp32p4 elf2image --output /tmp/maia-rng-state-p4/rng-state.bin \
+  /tmp/maia-rng-state-p4/maia_sched_probe_ram.elf
+```
+
+Keep the USB-Serial/JTAG connection open at 115200 after ROM connect and
+issue `--chip esp32p4 --no-stub load_ram /tmp/maia-rng-state-p4/rng-state.bin`
+on that connection. Require the three gate values and the
+`MAIA_RNG_STATE_DONE entropy=UNVERIFIED` marker. Repeat after a warm ROM reset,
+then hard-reset to flash and check for the original app and `msh>`. Adding
+`-DMAIA_NATIVE_PROBE_TOUCH=ON` to configure was rejected as expected; the
+isolated build passed the native dependency gate.
+
+Gate state is not proof of entropy, ADC availability, or product/cold-boot
+state. Native acquisition, routing, sampling and rate policy remain open under
 [UQ-020](OPEN_QUESTIONS.md).
