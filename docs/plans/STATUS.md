@@ -301,6 +301,11 @@ prévios nem documenta o significado elétrico da rota. O TRM v0.7 posterior usa
 aplicabilidade desses procedimentos ao chip v1.3 do Tab5. A implementação
 nativa continua bloqueada por essa lacuna.
 
+Busca delimitada em fontes oficiais e no issue tracker público do ESP-IDF não
+localizou errata ou esclarecimento específico para v1.3 (04/12). A ausência de
+resultado não fecha a UQ-020; segue necessária documentação revisionada ou
+confirmação da Espressif.
+
 ### Pendrive no produto — 2026-12-01
 
 HCD DWC2, camada MSC e serviço `usb_storage` integrados ao produto, sem

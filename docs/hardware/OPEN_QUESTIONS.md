@@ -570,7 +570,11 @@ pipeline. Keep the entry guards unchanged.
   Tab5 v1.3 audit, and applicability to that silicon is unverified. Obtain
   revision-specific clarification for the route, reset, and timer behavior;
   do not apply the later manual or choose plausible values without confirming
-  compatibility.
+  compatibility. A bounded search of official documents, pinned/current
+  ESP-IDF sources, later TRM v0.7, and public ESP-IDF issues found no
+  v1.3-specific erratum or clarification as of 2026-12-04. This does not prove
+  none exists; the item remains open pending revision-specific documentation
+  or vendor confirmation.
   Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
   establish analog routing, ADC ownership, entropy, or product/cold-boot state.
   Before implementation, define shared analog-bus and exclusive ADC ownership,

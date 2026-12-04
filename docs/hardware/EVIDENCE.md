@@ -5120,6 +5120,15 @@ chip-revision-v1.3 audit; no source found establishes that its changed
 procedures apply unchanged to that silicon. It therefore does not close the
 v1.3 reset, entropy-route, or timer questions.
 
+On 2026-12-04, the official v1.3 TRM v0.4, pinned ESP-IDF v5.4.2 source,
+current upstream P4 source/TRM v0.7, and public `espressif/esp-idf` issue
+tracker were checked for a v1.3-specific erratum or clarification of the
+entropy route, reset name, and timer termination. The targeted issue searches
+for `ENT_VDD_GRP1`/`DTEST_VDD_GRP1`, `ESP32-P4` revision v1.3 with ADC/RNG,
+and `PMU_PERIF_I2C_RST`/`ADC_APB_ADC_EOF_NUM` returned no matching issues.
+This is a bounded negative search result, not evidence that no private erratum
+or vendor clarification exists; the hardware questions remain open.
+
 The TRM RNG procedure (Chapter 32, §§32.3–32.4, pp. 1513–1514) says to enable
 at least SAR ADC or `RC_FAST_CLK`, warns that output is pseudo-random if neither
 is enabled, and limits RNG data-register reads to at most 1 MHz for maximum

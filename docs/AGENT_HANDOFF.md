@@ -2008,3 +2008,8 @@ and route cleanup, but does not restore prior snapshots or explain the route
 electrically. TRM v0.7 uses `RSTB` and documents `ADC_APB_ADC_EOF_NUM`; it is a
 later manual and its applicability to the Tab5 v1.3 silicon is unverified.
 See the version comparison in `hardware/EVIDENCE.md`.
+
+A bounded official-documentation and public ESP-IDF issue search found no
+v1.3-specific erratum or clarification as of 2026-12-04. Treat this only as a
+search result, not proof of absence; keep UQ-020 open and do not write the
+entropy route until revision-specific behavior is established.
