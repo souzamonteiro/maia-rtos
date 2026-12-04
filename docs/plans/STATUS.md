@@ -285,12 +285,14 @@ desabilitados.
 
 Addendum da auditoria das fontes: o TRM v1.3, Capítulo 60, não descreve a rota
 de entropia analógica usada pelo `bootloader_random_esp32p4.c` fixado no ESP-IDF
-v5.4.2. Também há divergência no nome do bit de reset I2C (`RST`/`RSTB`) e o
-TRM não esclarece o valor `3` aplicado aos campos `ADC_XPD_SARx_FORCE`. O
-`disable` de referência não restaura o timer ADC nem os demais estados
-alterados. Nenhuma rotina nativa foi implementada: falta confirmação
-autoritativa desses pontos e do ownership compartilhado do ADC/barramento
-analógico. `LWIP_RAND`, DHCP e DNS continuam desativados.
+v5.4.2. O TRM lista apenas 0 e 1 para `ADC_XPD_SARx_FORCE`, embora o campo no
+header fixado tenha dois bits; o ESP-IDF P4 atual define 3 como `force power
+up` e o usa para `ADC_LL_POWER_SW_ON`. Isso esclarece a intenção do código
+Espressif, sem validar hardware nem substituir o baseline v5.4.2. Permanecem
+sem resolução a rota analógica, o nome do reset I2C (`RST`/`RSTB`), a
+terminação do timer e a restauração dos estados alterados pelo `disable`.
+Nenhuma rotina nativa foi implementada; `LWIP_RAND`, DHCP e DNS continuam
+desativados.
 
 ### Pendrive no produto — 2026-12-01
 

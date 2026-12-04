@@ -5082,9 +5082,19 @@ generic HP ADC sampling; §60.8.1 describes timer-triggered sampling and an
 setup used by the pinned bootloader. The TRM also names
 `PMU_PERIF_I2C_RST` in its HP procedure, while its LP procedure and reset/clock
 chapter use `PMU_PERIF_I2C_RSTB`; the pinned v5.4.2 `pmu_reg.h` defines only
-`PMU_PERIF_I2C_RSTB` at bit 26. The TRM's `ADC_XPD_SARx_FORCE` description does
-not explain the value 3 written by the bootloader. These are unresolved source
-differences, not values to infer or silently normalize.
+`PMU_PERIF_I2C_RSTB` at bit 26 ([pinned header](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/pmu_reg.h#L2578-L2584)).
+For `ADC_XPD_SARx_FORCE`, the pinned v5.4.2 register header defines a two-bit
+field ([pinned header](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/adc_reg.h#L103-L116)),
+while the TRM description lists only 0 ("No effect") and 1 ("Power on
+forcefully"), leaving values 2 and 3 undocumented. The pinned bootloader writes
+3. A later upstream ESP-IDF P4
+helper explicitly defines `LP_ADC_FORCE_XPD_SAR_PU` as 3 ("Force power up")
+and assigns it for `ADC_LL_POWER_SW_ON`
+([header at commit `c5e77756710dae3ffa794b3c55698470e3c7d686`](https://github.com/espressif/esp-idf/blob/c5e77756710dae3ffa794b3c55698470e3c7d686/components/esp_hal_ana_conv/esp32p4/include/hal/adc_ll.h#L37-L39),
+[P4 power helper](https://github.com/espressif/esp-idf/blob/c5e77756710dae3ffa794b3c55698470e3c7d686/components/esp_hal_ana_conv/esp32p4/include/hal/adc_ll.h#L590-L611)).
+This clarifies Espressif's software intent for value 3, but does not amend the
+TRM or validate the v5.4.2 sequence on Tab5 hardware. The reset-name mismatch
+remains unresolved.
 
 The TRM RNG procedure (Chapter 32, §§32.3–32.4, pp. 1513–1514) says to enable
 at least SAR ADC or `RC_FAST_CLK`, warns that output is pseudo-random if neither

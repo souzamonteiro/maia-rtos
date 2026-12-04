@@ -1994,9 +1994,11 @@ Read [RNG evidence](hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-0
 [UQ-020](hardware/OPEN_QUESTIONS.md), and the RNG section of
 [project status](plans/STATUS.md). The v1.3 TRM Chapter 60 does not document the
 analog entropy route used by the pinned ESP-IDF v5.4.2 bootloader source.
-Unresolved differences include `PMU_PERIF_I2C_RST` vs `RSTB`,
-`ADC_XPD_SARx_FORCE=3`, timer/termination behavior, and incomplete state
-restoration by the reference disable function. No native RNG code or new
+The current upstream P4 HAL maps `ADC_XPD_SARx_FORCE=3` to force power-up, but
+the v1.3 TRM still omits values 2/3 and this is not hardware validation or a
+replacement for the pinned v5.4.2 baseline. Remaining gaps include
+`PMU_PERIF_I2C_RST` vs `RSTB`, analog routing, timer termination, and incomplete
+state restoration by the reference disable function. No native RNG code or new
 hardware writes were made. Keep `LWIP_RAND`, DHCP and DNS disabled until
 revision-specific behavior, shared ADC/analog-bus ownership, bounded waits and
 full success/failure restoration are verified.

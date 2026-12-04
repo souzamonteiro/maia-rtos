@@ -555,13 +555,16 @@ pipeline. Keep the entry guards unchanged.
   ESP-IDF API/runtime. The v1.3 TRM RNG chapter refers ADC setup to Chapter 60,
   but Chapter 60 does not document the entropy route used by the pinned
   v5.4.2 `bootloader_random_esp32p4.c`. The source writes
-  `ADC_XPD_SARx_FORCE=3`, whose meaning is not specified by the TRM, and
+  `ADC_XPD_SARx_FORCE=3`; the TRM lists only field values 0 and 1, but a later
+  upstream ESP-IDF P4 helper explicitly maps 3 to "force power up" for
+  `ADC_LL_POWER_SW_ON`. This clarifies Espressif's source intent, not the TRM's
+  incomplete field description or hardware behavior on Tab5. The pinned source
   enables the ADC timer without a documented entropy-specific termination
   procedure; its `disable` function does not restore the timer or other changed
   state. The TRM also uses `PMU_PERIF_I2C_RST` in one HP procedure but
   `PMU_PERIF_I2C_RSTB` elsewhere, while the pinned register header defines
-  `RSTB`. Verify these differences with an authoritative revision-specific
-  source or Espressif clarification; do not choose plausible values.
+  `RSTB`. Obtain revision-specific clarification for the remaining route,
+  reset, and timer/termination differences; do not choose plausible values.
   Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
   establish analog routing, ADC ownership, entropy, or product/cold-boot state.
   Before implementation, define shared analog-bus and exclusive ADC ownership,
