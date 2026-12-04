@@ -307,6 +307,13 @@ não do REGI2C analógico. As buscas no issue tracker público também não
 retornaram esclarecimento correspondente. Isso não define a operação do ADC:
 a UQ-020 segue aberta para confirmação específica da rota e do timer.
 
+Há também divergência documental entre versões: o guia v5.4.2 diz que, após o
+boot, só há saída pseudoaleatória se a entropia SAR estiver desativada; o guia
+v6.1.1 afirma que a fonte fica habilitada por padrão no app, mas o código
+v6.1.1 chama o disable e grava `ENT=0`. Como não houve teste do v6.1.1 no Tab5,
+não inferir o estado da fonte dessa frase; o log observado só confirma a
+desativação pelo bootloader testado.
+
 ### Pendrive no produto — 2026-12-01
 
 HCD DWC2, camada MSC e serviço `usb_storage` integrados ao produto, sem

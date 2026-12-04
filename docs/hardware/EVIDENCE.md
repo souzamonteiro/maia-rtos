@@ -5063,6 +5063,23 @@ also configures the analog noise route and starts ADC conversions. Its enable
 wait is unbounded, and disable does not restore all changed state. It was
 consulted, not imported or linked.
 
+The versioned [ESP-IDF v5.4.2 RNG guide](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/system/random.html#startup)
+identifies the temporary startup source as SAR ADC noise from the internal
+reference voltage and says the application normally has only pseudo-random
+output after the source is disabled. The [ESP-IDF v6.1.1 guide](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32p4/api-reference/system/random.html#startup)
+instead says the SAR entropy source remains enabled by default at application
+startup because the high-speed ADC is unavailable. However, the same v6.1.1
+source calls `bootloader_random_disable()` before application execution
+([bootloader utility](https://github.com/espressif/esp-idf/blob/v6.1.1/components/bootloader_support/src/bootloader_utility.c#L787-L788));
+the P4 disable routine stops the ADC trigger and calls its analog deinitializer
+([P4 source](https://github.com/espressif/esp-idf/blob/v6.1.1/components/bootloader_support/src/bootloader_random_esp32p4.c#L73-L95)),
+which writes `DTEST=0` and `ENT=0`
+([P4 helper](https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_hal_ana_conv/esp32p4/include/hal/adc_ll.h#L811-L829)).
+The v6.1.1 [compatibility table](https://github.com/espressif/esp-idf/blob/v6.1.1/COMPATIBILITY.md#L151-L155)
+lists chip revisions v1.0 and v1.3 as supported since v5.3. The guide and
+source therefore conflict within a release that supports v1.3. No v6.1.1
+hardware run was performed; do not infer the entropy state from the guide alone.
+
 The pinned `bootloader_random_enable()` source changes these states: ADC APB
 and functional clock gates; `RTCADC_SAR1_DIG_FORCE`; `PMU_XPD_PERIF_I2C`; SAR1
 initial-code analog registers (2166); pattern table 0 (four channel-10,
@@ -5132,6 +5149,12 @@ and reset/timer names returned no matching issue. This confirms only that no
 matching item appears in this published errata edition or those searches; it
 does not document the entropy route or prove its safe use. The v1.3 hardware
 questions remain open.
+
+The version conflict above is separate from the errata result: the v5.4.2
+guide agrees with the pinned v5.4.2 bootloader's disable path, while the v6.1.1
+guide's startup statement conflicts with its same-release source. The observed
+Tab5 boot log reports early entropy being disabled, but it does not establish
+the behavior of v6.1.1 or prove entropy quality.
 
 The TRM RNG procedure (Chapter 32, §§32.3–32.4, pp. 1513–1514) says to enable
 at least SAR ADC or `RC_FAST_CLK`, warns that output is pseudo-random if neither

@@ -299,6 +299,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Esclarecer a intenção do valor `ADC_XPD_SARx_FORCE=3` pelo helper P4 atual do ESP-IDF (`force power up`); o TRM ainda omite 2/3 e isso não valida o hardware.
     - [x] Comparar o helper ESP-IDF atual e o TRM v0.7: registram valores de rota/cleanup e `RSTB`/`EOF_NUM`, mas não provam aplicabilidade ao chip v1.3 do Tab5.
     - [x] Revisar ESP32-P4 Errata v1.5: v1.3 está na tabela, sem errata ADC/RNG; I2C-308 trata de slave non-FIFO, não do REGI2C analógico. Issue search sem esclarecimento; UQ permanece aberta.
+    - [x] Comparar guias v5.4.2/v6.1.1 com as fontes do bootloader; a afirmação de v6.1.1 sobre manter a entropia ativa conflita com seu código de disable. Sem teste v6.1.1 no Tab5.
     - [ ] Obter confirmação autoritativa da rota analógica, reset I2C e terminação do timer; definir ownership compartilhado, espera limitada e restauração integral antes de qualquer amostragem.
   - [ ] Separar quadros STA Ethernet (`if_type=1`) do RPC e alimentar o netif.
     - [x] Roteamento para fila STA independente e limitada a 4 quadros; overflow contabilizado e descarte do quadro novo. Host test e build bare-metal P4 passaram (03/12); sem teste físico.

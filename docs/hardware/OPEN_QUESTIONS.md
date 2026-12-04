@@ -574,8 +574,14 @@ pipeline. Keep the entry guards unchanged.
   includes v1.3 in its affected-revision table but lists no ADC/RNG erratum;
   its I2C-308 item is about I2C slave non-FIFO reads, not analog REGI2C.
   Public ESP-IDF issue searches also returned no matching clarification. This
-  does not specify the hardware procedure: keep the item open pending
-  revision-specific documentation or vendor confirmation.
+  does not specify the hardware procedure. Also, the v5.4.2 RNG guide says
+  application startup normally has only pseudo-random output after disabling
+  SAR entropy, while the v6.1.1 guide says the source is kept enabled by
+  default; v6.1.1's own bootloader code calls `bootloader_random_disable()`
+  and writes `ENT=0`. The v6.1.1 release lists v1.3 as supported, but no v6.1.1
+  target run was performed. Treat this as a guide/source inconsistency, not
+  proof of the chip's runtime state; keep UQ-020 open pending revision-specific
+  clarification and target evidence.
   Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
   establish analog routing, ADC ownership, entropy, or product/cold-boot state.
   Before implementation, define shared analog-bus and exclusive ADC ownership,

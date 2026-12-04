@@ -2015,3 +2015,9 @@ not the analog REGI2C route. Public ESP-IDF issue searches found no matching
 clarification. This errata result does not specify the operating procedure;
 keep UQ-020 open and do not write the entropy route until revision-specific
 behavior is established.
+
+The v5.4.2 RNG guide says entropy is disabled before application startup; the
+v6.1.1 guide says SAR entropy remains enabled by default, but v6.1.1 bootloader
+source still calls `bootloader_random_disable()` and deinitializes `ENT=0`.
+Treat that as a guide/source inconsistency. The v6.1.1 release supports P4
+v1.3, but no target run was performed; do not infer live entropy from the guide.
