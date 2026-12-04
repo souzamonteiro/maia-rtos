@@ -5394,3 +5394,48 @@ Artefatos em `../../../maia-rtos-recovery/native-lwip-rand-20261204/`
 | `lwip-rand.log` | `9820e0a8472347dbe4ef60003e909af3b697b1613b5e75f0a801be0d0c0c4317` |
 
 Detalhes e reprodução: [adendo da auditoria lwIP/sys_arch](../audits/native-lwip-sys-arch-probe-2026-12-04.md#addendum-lwip_rand-nativo--2026-12-04).
+
+## Quadro sintético Ethernet/IPv4 no core lwIP Tab5 — 2026-12-04
+
+**HARDWARE-TESTED, LIMITED.** No Tab5 identificado pelo esptool como ESP32-P4
+rev v1.3, o perfil `MAIA_NATIVE_PROBE_LWIP_SYS_ARCH` iniciou o core lwIP real
+com `sys_arch` Maia e registrou uma netif stub. Um quadro Ethernet/IPv4/UDP
+sintético entrou pela função `netif->input` (`tcpip_input`); o callback UDP
+recebeu o payload esperado, executou no core 1 e liberou sua referência do
+pacote. O cliente observou uma referência retida no `pbuf` e a liberou após a
+conclusão:
+
+```text
+LWIP_SYS_ARCH init=1 tcpip_core=1 callback_wait=1 callbacks=2 lwip_rand=3754080147 ipv4_udp=1 payload_ok=1 pbuf_ref=1 errors=0
+MAIA_NATIVE_LWIP_SYS_ARCH_PASS
+```
+
+Host macOS arm64 / Apple Clang: `lwip_sys_arch_test` passou (1/1). Build RV32
+com ESP RISC-V GCC `esp-14.2.0_20241119`; gate pós-link PASS, sem símbolos
+não resolvidos/estrangeiros. esptool 4.12.0 carregou 2 segmentos em RAM e
+transferiu a execução; não houve gravação de flash. O teste não envia tráfego
+pela netif (seu `linkoutput` descarta quadros) e não valida Wi-Fi/STA, RX/TX
+físico, DHCP, DNS, conectividade externa ou integração ao produto. Estado da
+aplicação após o reset final não verificado. O quadro usa `192.0.2.0/24`,
+bloco reservado para documentação pelo RFC 5737 §3
+(https://datatracker.ietf.org/doc/html/rfc5737#section-3); são dados
+sintéticos, não configuração ou evidência de uma interface física.
+
+O setup da netif, core 1 e SYSTIMER não introduz novos endereços/protocolos de
+hardware; evidências primárias dos mecanismos de partida e timer usados pelo
+perfil estão em [partida do core 1](#hp-core-1-startup-reference--2026-11-26)
+e [SYSTIMER](#native-systimer-base-address-verification). A origem e revisão
+do core lwIP estão registradas na [auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md).
+
+Artefatos e SHA-256 em
+`../../../maia-rtos-recovery/native-lwip-frame-20261204/`:
+
+| Arquivo | SHA-256 |
+|---|---|
+| `maia_sched_probe.elf` | `a866a80f913ea945898ff8ddfbfb1ab09cf9de0601ed8a6bf657983b81c3788b` |
+| `maia_sched_probe_ram.elf` | `d26a977bc854b26a058cb28ba3f41960e2f0948e0473cfeec4557db7831a918b` |
+| `maia_sched_probe_ram.bin` | `ffb5286f3ca9606bfab8e6392da32b0189bc1e773cd39f5e7e97c9e5b5f7ad86` |
+| `maia_sched_probe.map` | `369b5ec5576cb0da60aa5d44f046d4ee6fe1978d35c35604f181537a141ae22a` |
+| `lwip-frame.log` | `0001009fac93cf5a82f121d3c9cd74d146ad5f5e21bc41385fbd3928cbc8de7d` |
+
+Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).

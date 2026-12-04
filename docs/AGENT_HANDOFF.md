@@ -2084,9 +2084,9 @@ after reset is **NOT VERIFIED** in this unit. Full results, build commands and
 limitations are in [the audit](audits/native-smp-sync-probe-2026-12-04.md) and
 [hardware evidence](hardware/EVIDENCE.md#maia-primitivas-de-sincronizacao-smp-no-tab5--2026-12-04).
 
-Next small unit: run the actual lwIP core with Maia `sys_arch` in a RAM-only
-Tab5 profile, with DHCP/DNS/RNG and external traffic still disabled; then
-evaluate product integration separately.
+Follow-up completed in the checkpoint below: the real lwIP core and Maia
+`sys_arch` were exercised on the Tab5 in RAM, with DHCP/DNS/RNG and external
+traffic still disabled. Product integration remains separate.
 
 ## Checkpoint: real lwIP core + Maia `sys_arch` on Tab5 — 2026-12-04
 
@@ -2102,9 +2102,9 @@ fixes: `noreturn` lwIP assertion hook in `arch/cc.h`; `sys_msleep` macro in
 application state NOT VERIFIED. No netif, Wi-Fi, DHCP/DNS/RNG or product
 integration. See [the audit](audits/native-lwip-sys-arch-probe-2026-12-04.md).
 
-Next small unit: in the same RAM-only profile, add a stub netif and inject a
-synthetic Ethernet/IPv4 frame through `tcpip_input`; keep Wi-Fi, DHCP/DNS/RNG
-and product integration separate.
+Follow-up completed in the checkpoint below: the same RAM-only profile now
+injects a synthetic Ethernet/IPv4 frame through a stub netif; Wi-Fi, DHCP/DNS
+and product integration remain separate.
 
 ## Checkpoint: native RNG ported from ESP-IDF `esp_random` — 2026-12-04
 
@@ -2127,5 +2127,21 @@ DHCP/DNS, netif, traffic and product integration remain untested. The output
 is pseudo-random, as in the ESP-IDF app without SAR; no entropy/crypto claim.
 Checklist updated. Evidence: [audit](audits/native-lwip-sys-arch-probe-2026-12-04.md#addendum-lwip_rand-nativo--2026-12-04).
 
-Next small unit: add a stub netif and inject a synthetic Ethernet/IPv4 frame
-through `tcpip_input`, still RAM-only and without Wi-Fi/DHCP/DNS.
+## Checkpoint: quadro sintético IPv4/UDP pelo lwIP no Tab5 — 2026-12-04
+
+O perfil RAM-only `MAIA_NATIVE_PROBE_LWIP_SYS_ARCH` agora registra uma netif
+stub e injeta um quadro Ethernet/IPv4/UDP por `netif->input` (`tcpip_input`).
+O teste host `lwip_sys_arch_test` passou (1/1); no Tab5 ESP32-P4 v1.3, o
+callback do core real recebeu `MAIA`, confirmou a execução no core 1 e liberou
+sua referência do pacote; o cliente observou `ipv4_udp=1 payload_ok=1
+pbuf_ref=1 errors=0` e `MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Build RV32 e gate
+pós-link passaram. A captura e os binários estão em
+`../../../maia-rtos-recovery/native-lwip-frame-20261204/`; detalhes e hashes
+em [EVIDENCE.md](hardware/EVIDENCE.md#quadro-sintetico-ethernetipv4-no-core-lwip-tab5--2026-12-04)
+e [auditoria](audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
+
+A execução carregou somente segmentos em RAM, sem gravação de flash. Continua
+sem testar Wi-Fi/STA físico, DHCP, DNS, tráfego externo, conectividade ou
+integração do produto; estado da aplicação após reset não verificado.
+Próxima unidade pequena: validar conexão/autenticação e eventos STA no Tab5
+com uma rede real; tratar IPv4 somente após o caminho DHCP estar implementado.

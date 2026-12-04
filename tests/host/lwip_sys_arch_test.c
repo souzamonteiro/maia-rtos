@@ -1,6 +1,8 @@
 #include "lwip/sys.h"
 #include "lwip/tcpip.h"
 #include "lwip/pbuf.h"
+#include "lwip/ip4_addr.h"
+#include "lwip/udp.h"
 
 #include <maia/arch/irq.h>
 #include <maia/kernel.h>
@@ -55,6 +57,58 @@ static size_t g_tcpip_callback_count;
 static struct netif *g_expected_input_netif;
 static unsigned g_tcpip_input_accept_count;
 static unsigned g_tcpip_input_reject_count;
+static struct netif g_ipv4_test_netif;
+static struct udp_pcb *g_ipv4_test_udp;
+static unsigned g_ipv4_udp_received;
+static int g_ipv4_payload_valid;
+
+#define IPV4_UDP_TEST_PORT 12345U
+#define IPV4_UDP_TEST_SOURCE_PORT 40000U
+#define IPV4_UDP_TEST_FRAME_BYTES 60U
+#define IPV4_UDP_TEST_PAYLOAD_BYTES 4U
+
+static uint16_t ipv4_header_checksum(const uint8_t *header) {
+    uint32_t sum = 0U;
+    for (size_t i = 0U; i < 20U; i += 2U)
+        sum += ((uint32_t)header[i] << 8U) | header[i + 1U];
+    while ((sum >> 16U) != 0U) sum = (sum & 0xFFFFU) + (sum >> 16U);
+    return (uint16_t)~sum;
+}
+
+static void build_ipv4_udp_frame(uint8_t frame[IPV4_UDP_TEST_FRAME_BYTES],
+                                 const uint8_t destination_mac[6]) {
+    static const uint8_t source_mac[6] = {0x02U, 0x00U, 0x00U, 0x00U, 0x00U, 0x02U};
+    static const uint8_t payload[IPV4_UDP_TEST_PAYLOAD_BYTES] = {'M', 'A', 'I', 'A'};
+    memset(frame, 0, IPV4_UDP_TEST_FRAME_BYTES);
+    memcpy(frame, destination_mac, 6U);
+    memcpy(frame + 6U, source_mac, 6U);
+    frame[12] = 0x08U;
+    frame[13] = 0x00U;
+    frame[14] = 0x45U;
+    frame[16] = 0x00U;
+    frame[17] = 0x20U;
+    frame[19] = 0x01U;
+    frame[22] = 64U;
+    frame[23] = 17U;
+    frame[26] = 192U;
+    frame[27] = 0U;
+    frame[28] = 2U;
+    frame[29] = 2U;
+    frame[30] = 192U;
+    frame[31] = 0U;
+    frame[32] = 2U;
+    frame[33] = 1U;
+    uint16_t checksum = ipv4_header_checksum(frame + 14U);
+    frame[24] = (uint8_t)(checksum >> 8U);
+    frame[25] = (uint8_t)checksum;
+    frame[34] = (uint8_t)(IPV4_UDP_TEST_SOURCE_PORT >> 8U);
+    frame[35] = (uint8_t)IPV4_UDP_TEST_SOURCE_PORT;
+    frame[36] = (uint8_t)(IPV4_UDP_TEST_PORT >> 8U);
+    frame[37] = (uint8_t)IPV4_UDP_TEST_PORT;
+    frame[38] = 0U;
+    frame[39] = 12U;
+    memcpy(frame + 42U, payload, sizeof(payload));
+}
 
 /* Deterministic host stand-in; never used by target builds. */
 uint32_t maia_esp32p4_random(void) {
@@ -285,6 +339,89 @@ static err_t reject_tcpip_packet(struct pbuf *packet, struct netif *netif) {
     return ERR_IF;
 }
 
+static err_t discard_test_netif_output(struct netif *netif, struct pbuf *packet);
+
+static err_t init_ipv4_test_netif(struct netif *netif) {
+    static const uint8_t mac[6] = {0x02U, 0x00U, 0x00U, 0x00U, 0x00U, 0x01U};
+    netif->name[0] = 'm';
+    netif->name[1] = 't';
+    netif->mtu = 1500U;
+    netif->hwaddr_len = 6U;
+    memcpy(netif->hwaddr, mac, sizeof(mac));
+    netif->linkoutput = discard_test_netif_output;
+    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
+    return ERR_OK;
+}
+
+static err_t discard_test_netif_output(struct netif *netif, struct pbuf *packet) {
+    (void)netif;
+    (void)packet;
+    return ERR_OK;
+}
+
+static void receive_ipv4_udp_test(void *arg, struct udp_pcb *pcb,
+                                  struct pbuf *packet, const ip_addr_t *source,
+                                  u16_t source_port) {
+    static const uint8_t expected[IPV4_UDP_TEST_PAYLOAD_BYTES] = {'M', 'A', 'I', 'A'};
+    uint8_t actual[IPV4_UDP_TEST_PAYLOAD_BYTES];
+    (void)arg;
+    CHECK(pcb == g_ipv4_test_udp);
+    CHECK(source != NULL);
+    g_ipv4_payload_valid =
+        packet != NULL && packet->tot_len == sizeof(expected) &&
+        source_port == IPV4_UDP_TEST_SOURCE_PORT &&
+        pbuf_copy_partial(packet, actual, sizeof(actual), 0U) == sizeof(actual) &&
+        memcmp(actual, expected, sizeof(expected)) == 0;
+    if (packet != NULL) (void)pbuf_free(packet);
+    ++g_ipv4_udp_received;
+}
+
+static void setup_ipv4_test_netif(void *arg) {
+    ip4_addr_t address;
+    ip4_addr_t netmask;
+    ip4_addr_t gateway;
+    (void)arg;
+    IP4_ADDR(&address, 192U, 0U, 2U, 1U);
+    IP4_ADDR(&netmask, 255U, 255U, 255U, 0U);
+    IP4_ADDR(&gateway, 192U, 0U, 2U, 254U);
+    CHECK(netif_add(&g_ipv4_test_netif, &address, &netmask, &gateway, NULL,
+                    init_ipv4_test_netif, tcpip_input) == &g_ipv4_test_netif);
+    netif_set_default(&g_ipv4_test_netif);
+    netif_set_up(&g_ipv4_test_netif);
+    netif_set_link_up(&g_ipv4_test_netif);
+    g_ipv4_test_udp = udp_new();
+    CHECK(g_ipv4_test_udp != NULL);
+    CHECK(udp_bind(g_ipv4_test_udp, IP_ADDR_ANY, IPV4_UDP_TEST_PORT) == ERR_OK);
+    udp_recv(g_ipv4_test_udp, receive_ipv4_udp_test, NULL);
+}
+
+static void cleanup_ipv4_test_netif(void *arg) {
+    (void)arg;
+    udp_remove(g_ipv4_test_udp);
+    g_ipv4_test_udp = NULL;
+    netif_remove(&g_ipv4_test_netif);
+}
+
+static void test_tcpip_ethernet_ipv4_input(void) {
+    uint8_t frame[IPV4_UDP_TEST_FRAME_BYTES];
+    struct pbuf *packet;
+    CHECK(tcpip_callback(setup_ipv4_test_netif, NULL) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+    build_ipv4_udp_frame(frame, g_ipv4_test_netif.hwaddr);
+    packet = pbuf_alloc(PBUF_RAW, sizeof(frame), PBUF_RAM);
+    CHECK(packet != NULL);
+    CHECK(pbuf_take(packet, frame, sizeof(frame)) == ERR_OK);
+    pbuf_ref(packet);
+    CHECK(g_ipv4_test_netif.input(packet, &g_ipv4_test_netif) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+    CHECK(g_ipv4_udp_received == 1U);
+    CHECK(g_ipv4_payload_valid != 0);
+    CHECK(packet->ref == 1U);
+    CHECK(pbuf_free(packet) == 1U);
+    CHECK(tcpip_callback(cleanup_ipv4_test_netif, NULL) == ERR_OK);
+    CHECK(tcpip_thread_poll_one() == 1);
+}
+
 static void test_tcpip_core_sys_arch(void) {
     unsigned tasks_before = g_task_create_count;
     uint32_t random_calls_before = g_random_calls;
@@ -340,6 +477,8 @@ static void test_tcpip_core_sys_arch(void) {
     CHECK(g_tcpip_callback_count == 3U);
     CHECK(g_tcpip_callback_values[2] == (uintptr_t)0x9abcU);
     tcpip_callbackmsg_delete(static_message);
+
+    test_tcpip_ethernet_ipv4_input();
 }
 
 int main(void) {

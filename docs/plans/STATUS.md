@@ -414,6 +414,20 @@ pós-link passou com objetos Maia + `libc.a` permitido só neste perfil +
 `libgcc.a`. RAM-only, sem gravação de flash. DHCP/DNS, netif, tráfego e
 integração ao produto permanecem fora deste teste. [Evidência](../hardware/EVIDENCE.md#lwip_rand-nativo-no-core-real-no-tab5--2026-12-04).
 
+### Quadro sintético Ethernet/IPv4 no core lwIP do Tab5 — 2026-12-04
+
+**HARDWARE-TESTED, LIMITED.** O host `lwip_sys_arch_test` passou (1/1) com
+quadro Ethernet/IPv4/UDP entregue pelo `netif->input` (`tcpip_input`) à netif
+stub; o callback recebeu o payload `MAIA` e confirmou a referência retida do
+`pbuf`. O mesmo cenário passou no Tab5 ESP32-P4 v1.3 em execução RAM-only:
+`ipv4_udp=1 payload_ok=1 pbuf_ref=1 errors=0`, com
+`MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Build RV32 e gate pós-link passaram; nenhuma
+gravação de flash. Isso exercita o caminho de entrada do lwIP real e a posse do
+pacote, não valida Wi-Fi/STA, RX/TX físico, DHCP, DNS, conectividade externa ou
+integração ao produto; o estado do app após reset não foi verificado.
+[Evidência](../hardware/EVIDENCE.md#quadro-sintetico-ethernetipv4-no-core-lwip-tab5--2026-12-04) e
+[auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
+
 ### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas
