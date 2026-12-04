@@ -552,12 +552,21 @@ pipeline. Keep the entry guards unchanged.
   source is enabled. MaiaRTOS has no native RNG provider, and
   `network/lwip_port/include/lwipopts.h` does not define `LWIP_RAND`; do not
   infer continuous entropy from the hardware RNG's existence or use the
-  ESP-IDF API/runtime. Before enabling network protocols, verify the exact
-  chip-revision-v1.3 TRM v0.4 ADC procedure against the pinned ESP-IDF implementation.
-  The RNG chapter and clock gate map are confirmed; two RAM-only Tab5 snapshots
-  found all three gates open, but do not establish analog routing or ownership.
-  Next, map the analog and digital changes and define exclusive ADC acquisition,
-  bounded conversion wait, state restoration on both success and failure, and
-  read-rate policy before testing a seed capture. Statistical tests alone do not
-  establish a true-random source. See the source-backed notes in
+  ESP-IDF API/runtime. The v1.3 TRM RNG chapter refers ADC setup to Chapter 60,
+  but Chapter 60 does not document the entropy route used by the pinned
+  v5.4.2 `bootloader_random_esp32p4.c`. The source writes
+  `ADC_XPD_SARx_FORCE=3`, whose meaning is not specified by the TRM, and
+  enables the ADC timer without a documented entropy-specific termination
+  procedure; its `disable` function does not restore the timer or other changed
+  state. The TRM also uses `PMU_PERIF_I2C_RST` in one HP procedure but
+  `PMU_PERIF_I2C_RSTB` elsewhere, while the pinned register header defines
+  `RSTB`. Verify these differences with an authoritative revision-specific
+  source or Espressif clarification; do not choose plausible values.
+  Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
+  establish analog routing, ADC ownership, entropy, or product/cold-boot state.
+  Before implementation, define shared analog-bus and exclusive ADC ownership,
+  bounded conversion waits, snapshots/restoration of every changed state on
+  both success and failure, and the RNG data-read rate. Statistical tests alone
+  do not establish a true-random source. Keep `LWIP_RAND`, DHCP, and DNS
+  disabled until this is resolved. See the source-backed notes in
   [EVIDENCE.md](EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).

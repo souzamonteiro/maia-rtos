@@ -283,6 +283,15 @@ aquisição exclusiva e restauração do SAR; `LWIP_RAND`, DHCP e DNS permanecem
 desabilitados.
 [Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
 
+Addendum da auditoria das fontes: o TRM v1.3, Capítulo 60, não descreve a rota
+de entropia analógica usada pelo `bootloader_random_esp32p4.c` fixado no ESP-IDF
+v5.4.2. Também há divergência no nome do bit de reset I2C (`RST`/`RSTB`) e o
+TRM não esclarece o valor `3` aplicado aos campos `ADC_XPD_SARx_FORCE`. O
+`disable` de referência não restaura o timer ADC nem os demais estados
+alterados. Nenhuma rotina nativa foi implementada: falta confirmação
+autoritativa desses pontos e do ownership compartilhado do ADC/barramento
+analógico. `LWIP_RAND`, DHCP e DNS continuam desativados.
+
 ### Pendrive no produto — 2026-12-01
 
 HCD DWC2, camada MSC e serviço `usb_storage` integrados ao produto, sem

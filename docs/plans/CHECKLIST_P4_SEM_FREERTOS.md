@@ -295,6 +295,8 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [ ] Validar no Tab5 o `sys_arch` MaiaRTOS, sem FreeRTOS (adaptador **HOST-TESTED**, compilação RV32 passou; ainda fora do build do produto).
   - [ ] Resolver UQ-020: estabelecer provedor MaiaRTOS para `LWIP_RAND`, fonte física de entropia, exclusividade/uso do ADC e taxa de leitura.
     - [x] Conferir mapa da revisão v1.3 e observar os gates de RNG/ADC em dois boots mornos em RAM; não comprova entropia. [Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
+    - [x] Auditar os estados alterados pelo bootloader ESP-IDF fixado e comparar com o TRM v1.3; registrar divergências de rota analógica, timer, `ADC_XPD_SARx_FORCE` e reset I2C. Nenhum driver ou teste de entropia implementado.
+    - [ ] Obter confirmação autoritativa das divergências; definir ownership compartilhado, espera limitada e restauração integral antes de qualquer amostragem.
   - [ ] Separar quadros STA Ethernet (`if_type=1`) do RPC e alimentar o netif.
     - [x] Roteamento para fila STA independente e limitada a 4 quadros; overflow contabilizado e descarte do quadro novo. Host test e build bare-metal P4 passaram (03/12); sem teste físico.
     - [x] Corrigir identificador do protocolo: `ESP_STA_IF=1`; `if_type=0` é inválido no esp-hosted-mcu 1.4.0. Fonte e validação física pendente registrados em [OPEN_QUESTIONS.md](../hardware/OPEN_QUESTIONS.md).

@@ -5063,6 +5063,36 @@ also configures the analog noise route and starts ADC conversions. Its enable
 wait is unbounded, and disable does not restore all changed state. It was
 consulted, not imported or linked.
 
+The pinned `bootloader_random_enable()` source changes these states: ADC APB
+and functional clock gates; `RTCADC_SAR1_DIG_FORCE`; `PMU_XPD_PERIF_I2C`; SAR1
+initial-code analog registers (2166); pattern table 0 (four channel-10,
+attenuation-3 entries) and SAR1 pattern length (0); both `ADC_XPD_SARx_FORCE`
+fields (written as 3); `ENT_VDD_GRP1` and `DTEST_VDD_GRP1`; `ADC_START_FORCE`;
+and the ADC timer enable/target (`SAR1 divider * 25`). It then waits without a
+bound for `SAR1_DONE` and clears that W1C status. The paired
+`bootloader_random_disable()` only writes zero to the two initial-code fields
+and the two analog route fields. It does not restore the prior values or undo
+the clock, mux, PMU, pattern, force, timer, or interrupt state.
+
+The [v1.3 TRM ADC chapter](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2923)
+does not document an RNG entropy route or the `ENT_VDD_GRP1`/`DTEST_VDD_GRP1`
+fields. Sections 60.5.1 and 60.8.1 (pp. 2923, 2931) describe SAR power-up and
+generic HP ADC sampling; §60.8.1 describes timer-triggered sampling and an
+`ADC_APB_ADC_EOF_NUM` termination limit. It does not describe the entropy
+setup used by the pinned bootloader. The TRM also names
+`PMU_PERIF_I2C_RST` in its HP procedure, while its LP procedure and reset/clock
+chapter use `PMU_PERIF_I2C_RSTB`; the pinned v5.4.2 `pmu_reg.h` defines only
+`PMU_PERIF_I2C_RSTB` at bit 26. The TRM's `ADC_XPD_SARx_FORCE` description does
+not explain the value 3 written by the bootloader. These are unresolved source
+differences, not values to infer or silently normalize.
+
+The TRM RNG procedure (Chapter 32, §§32.3–32.4, pp. 1513–1514) says to enable
+at least SAR ADC or `RC_FAST_CLK`, warns that output is pseudo-random if neither
+is enabled, and limits RNG data-register reads to at most 1 MHz for maximum
+entropy. It refers ADC setup to Chapter 60, which contains no entropy-specific
+procedure. Therefore the exact analog routing, ADC termination/ownership, and
+safe cleanup for this chip revision still need authoritative verification.
+
 The [RAM probe](../../tests/hardware/native_rng_state_probe.c) reports just
 these three gates. Two warm ROM `load_ram` runs on the Tab5 v1.3 reported
 `lp_rng_clock=1 adc_apb_clock=1 adc_clock=1` and `entropy=UNVERIFIED`.
@@ -5093,5 +5123,7 @@ then hard-reset to flash and check for the original app and `msh>`. Adding
 isolated build passed the native dependency gate.
 
 Gate state is not proof of entropy, ADC availability, or product/cold-boot
-state. Native acquisition, routing, sampling and rate policy remain open under
-[UQ-020](OPEN_QUESTIONS.md).
+state. No native RNG source was implemented or activated in this audit.
+Resolve the source differences, shared analog/ADC ownership, bounded wait,
+full state restoration on both success and failure, and read-rate policy under
+[UQ-020](OPEN_QUESTIONS.md) before sampling or enabling network protocols.
