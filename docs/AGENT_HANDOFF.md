@@ -2002,3 +2002,9 @@ state restoration by the reference disable function. No native RNG code or new
 hardware writes were made. Keep `LWIP_RAND`, DHCP and DNS disabled until
 revision-specific behavior, shared ADC/analog-bus ownership, bounded waits and
 full success/failure restoration are verified.
+
+A later ESP-IDF P4 helper keeps `DTEST=0`/`ENT=1` and performs explicit trigger
+and route cleanup, but does not restore prior snapshots or explain the route
+electrically. TRM v0.7 uses `RSTB` and documents `ADC_APB_ADC_EOF_NUM`; it is a
+later manual and its applicability to the Tab5 v1.3 silicon is unverified.
+See the version comparison in `hardware/EVIDENCE.md`.

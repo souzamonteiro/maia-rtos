@@ -563,8 +563,14 @@ pipeline. Keep the entry guards unchanged.
   procedure; its `disable` function does not restore the timer or other changed
   state. The TRM also uses `PMU_PERIF_I2C_RST` in one HP procedure but
   `PMU_PERIF_I2C_RSTB` elsewhere, while the pinned register header defines
-  `RSTB`. Obtain revision-specific clarification for the remaining route,
-  reset, and timer/termination differences; do not choose plausible values.
+  `RSTB`. A later ESP-IDF P4 helper uses the same analog values and performs
+  explicit cleanup, but does not explain the route electrically or restore a
+  captured prior configuration. The later TRM v0.7 uses `RSTB` and documents
+  `ADC_APB_ADC_EOF_NUM` termination, but it is not the v0.4 TRM used for the
+  Tab5 v1.3 audit, and applicability to that silicon is unverified. Obtain
+  revision-specific clarification for the route, reset, and timer behavior;
+  do not apply the later manual or choose plausible values without confirming
+  compatibility.
   Two RAM-only Tab5 snapshots found all three RNG/ADC gates open, but do not
   establish analog routing, ADC ownership, entropy, or product/cold-boot state.
   Before implementation, define shared analog-bus and exclusive ADC ownership,

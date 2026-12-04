@@ -294,6 +294,13 @@ terminação do timer e a restauração dos estados alterados pelo `disable`.
 Nenhuma rotina nativa foi implementada; `LWIP_RAND`, DHCP e DNS continuam
 desativados.
 
+Comparação de versões: o ESP-IDF P4 atual conserva `ENT=1`/`DTEST=0` e possui
+cleanup explícito do trigger e da rota analógica, mas não restaura snapshots
+prévios nem documenta o significado elétrico da rota. O TRM v0.7 posterior usa
+`RSTB` e descreve a terminação por `ADC_APB_ADC_EOF_NUM`; não há confirmação de
+aplicabilidade desses procedimentos ao chip v1.3 do Tab5. A implementação
+nativa continua bloqueada por essa lacuna.
+
 ### Pendrive no produto — 2026-12-01
 
 HCD DWC2, camada MSC e serviço `usb_storage` integrados ao produto, sem

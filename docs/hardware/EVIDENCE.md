@@ -5096,6 +5096,30 @@ This clarifies Espressif's software intent for value 3, but does not amend the
 TRM or validate the v5.4.2 sequence on Tab5 hardware. The reset-name mismatch
 remains unresolved.
 
+For version comparison only, upstream ESP-IDF commit
+`c5e77756710dae3ffa794b3c55698470e3c7d686` keeps the same analog setup intent:
+its P4 `adc_ll_regi2c_init()` writes `DTEST=0` and `ENT=1`, and
+`adc_ll_regi2c_adc_deinit()` writes both fields to zero
+([P4 helper](https://github.com/espressif/esp-idf/blob/c5e77756710dae3ffa794b3c55698470e3c7d686/components/esp_hal_ana_conv/esp32p4/include/hal/adc_ll.h#L803-L842)).
+Its `bootloader_random_disable()` also disables RNG and ADC triggering, resets
+the pattern table, clears calibration values, deinitializes those analog
+fields, and disables the analog clock
+([source](https://github.com/espressif/esp-idf/blob/c5e77756710dae3ffa794b3c55698470e3c7d686/components/bootloader_support/src/bootloader_random_esp32p4.c#L67-L85)).
+These writes are explicit cleanup, not restoration of a captured prior
+configuration; neither helper explains the electrical meaning of the entropy
+route.
+
+The later official ESP32-P4 TRM v0.7 §67.8.1 (p. 3718) uses
+`PMU_PERIF_I2C_RSTB` in the HP ADC procedure and says timer-triggered sampling
+terminates at `ADC_APB_ADC_EOF_NUM`
+([TRM](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3718)).
+Its revision history identifies v0.7 as dated 2026-08-20 (p. 3763)
+([revision history](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3763)).
+This is a later manual, not the pre-release v0.4 document used for the Tab5
+chip-revision-v1.3 audit; no source found establishes that its changed
+procedures apply unchanged to that silicon. It therefore does not close the
+v1.3 reset, entropy-route, or timer questions.
+
 The TRM RNG procedure (Chapter 32, §§32.3–32.4, pp. 1513–1514) says to enable
 at least SAR ADC or `RC_FAST_CLK`, warns that output is pseudo-random if neither
 is enabled, and limits RNG data-register reads to at most 1 MHz for maximum

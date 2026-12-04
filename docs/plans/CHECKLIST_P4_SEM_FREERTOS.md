@@ -297,6 +297,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Conferir mapa da revisão v1.3 e observar os gates de RNG/ADC em dois boots mornos em RAM; não comprova entropia. [Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
     - [x] Auditar os estados alterados pelo bootloader ESP-IDF fixado e comparar com o TRM v1.3; registrar divergências de rota analógica, timer, `ADC_XPD_SARx_FORCE` e reset I2C. Nenhum driver ou teste de entropia implementado.
     - [x] Esclarecer a intenção do valor `ADC_XPD_SARx_FORCE=3` pelo helper P4 atual do ESP-IDF (`force power up`); o TRM ainda omite 2/3 e isso não valida o hardware.
+    - [x] Comparar o helper ESP-IDF atual e o TRM v0.7: registram valores de rota/cleanup e `RSTB`/`EOF_NUM`, mas não provam aplicabilidade ao chip v1.3 do Tab5.
     - [ ] Obter confirmação autoritativa da rota analógica, reset I2C e terminação do timer; definir ownership compartilhado, espera limitada e restauração integral antes de qualquer amostragem.
   - [ ] Separar quadros STA Ethernet (`if_type=1`) do RPC e alimentar o netif.
     - [x] Roteamento para fila STA independente e limitada a 4 quadros; overflow contabilizado e descarte do quadro novo. Host test e build bare-metal P4 passaram (03/12); sem teste físico.
