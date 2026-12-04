@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "maia-host",
+      "displayName": "MaiaRTOS host contracts",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "maia-host",
+      "configurePreset": "maia-host"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "maia-host",
+      "configurePreset": "maia-host",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

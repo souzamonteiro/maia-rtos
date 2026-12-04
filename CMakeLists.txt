@@ -88,6 +88,52 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     -Wall -Wextra -Wpedantic -Werror)
 endif()
 
+set(MAIA_LWIP_CORE_SOURCES
+  third_party/lwip/src/api/tcpip.c
+  third_party/lwip/src/core/altcp.c
+  third_party/lwip/src/core/altcp_alloc.c
+  third_party/lwip/src/core/altcp_tcp.c
+  third_party/lwip/src/core/def.c
+  third_party/lwip/src/core/dns.c
+  third_party/lwip/src/core/inet_chksum.c
+  third_party/lwip/src/core/init.c
+  third_party/lwip/src/core/ip.c
+  third_party/lwip/src/core/mem.c
+  third_party/lwip/src/core/memp.c
+  third_party/lwip/src/core/netif.c
+  third_party/lwip/src/core/pbuf.c
+  third_party/lwip/src/core/raw.c
+  third_party/lwip/src/core/stats.c
+  third_party/lwip/src/core/sys.c
+  third_party/lwip/src/core/tcp.c
+  third_party/lwip/src/core/tcp_in.c
+  third_party/lwip/src/core/tcp_out.c
+  third_party/lwip/src/core/timeouts.c
+  third_party/lwip/src/core/udp.c
+  third_party/lwip/src/core/ipv4/acd.c
+  third_party/lwip/src/core/ipv4/autoip.c
+  third_party/lwip/src/core/ipv4/dhcp.c
+  third_party/lwip/src/core/ipv4/etharp.c
+  third_party/lwip/src/core/ipv4/icmp.c
+  third_party/lwip/src/core/ipv4/igmp.c
+  third_party/lwip/src/core/ipv4/ip4.c
+  third_party/lwip/src/core/ipv4/ip4_addr.c
+  third_party/lwip/src/core/ipv4/ip4_frag.c
+  third_party/lwip/src/core/ipv4/ip4_napt.c
+  third_party/lwip/src/netif/ethernet.c
+)
+set(MAIA_LWIP_INCLUDE_DIRS
+  include
+  network/lwip_port/include
+  third_party/lwip/src/include
+)
+set(MAIA_LWIP_FEATURE_DEFINITIONS
+  LWIP_IPV4=1
+  LWIP_IPV6=0
+  LWIP_NETCONN=0
+  LWIP_SOCKET=0
+)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   set(MAIA_LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/boards/m5stack/tab5/linker.ld")
   set(MAIA_F0_FLASH_LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/boards/m5stack/tab5/flash_boot_probe.ld")
@@ -846,6 +892,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   option(MAIA_NATIVE_PROBE_SERIAL_TX_EVENT "Exercise TX worker notifications and quiet waits" OFF)
   option(MAIA_NATIVE_PROBE_NOTIFY "Exercise native notification waits and IRQ wakeups" OFF)
   option(MAIA_NATIVE_PROBE_SMP_SYNC "Exercise cross-core queue, wakeup, and timebase contracts" OFF)
+  option(MAIA_NATIVE_PROBE_LWIP_SYS_ARCH
+    "Run the actual lwIP tcpip thread on the Maia SMP scheduler in RAM" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL_TX "Exercise queued TX from multiple tasks" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL "Exercise managed serial RX with real host input" OFF)
   option(MAIA_NATIVE_PROBE_QUEUE "Exercise native queue task/IRQ concurrency" OFF)
@@ -858,17 +906,34 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_NATIVE_PROBE_EMPTY AND NOT MAIA_NATIVE_PROBE_IDLE)
     message(FATAL_ERROR "Empty probe requires idle profile")
   endif()
-  if(MAIA_NATIVE_PROBE_SMP_SYNC)
+  if(MAIA_NATIVE_PROBE_SMP_SYNC OR MAIA_NATIVE_PROBE_LWIP_SYS_ARCH)
+    if(MAIA_NATIVE_PROBE_SMP_SYNC)
+      set(MAIA_SELECTED_ISOLATED_PROBE MAIA_NATIVE_PROBE_SMP_SYNC)
+    else()
+      set(MAIA_SELECTED_ISOLATED_PROBE MAIA_NATIVE_PROBE_LWIP_SYS_ARCH)
+    endif()
     get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
     foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
       if(MAIA_PROBE_VARIABLE MATCHES "^MAIA_NATIVE_PROBE_" AND
-         NOT MAIA_PROBE_VARIABLE STREQUAL "MAIA_NATIVE_PROBE_SMP_SYNC")
+         NOT MAIA_PROBE_VARIABLE STREQUAL "${MAIA_SELECTED_ISOLATED_PROBE}")
         if(${MAIA_PROBE_VARIABLE})
-          message(FATAL_ERROR "SMP synchronization probe requires an isolated diagnostic; conflicts with ${MAIA_PROBE_VARIABLE}")
+          message(FATAL_ERROR "The isolated SMP/lwIP probe conflicts with ${MAIA_PROBE_VARIABLE}")
         endif()
       endif()
     endforeach()
-    set(MAIA_PROBE_APP tests/hardware/native_smp_sync_probe.c kernel/ksync.c kernel/ksync_wait.c)
+    if(MAIA_NATIVE_PROBE_SMP_SYNC)
+      set(MAIA_PROBE_APP
+        tests/hardware/native_smp_sync_probe.c
+        kernel/ksync.c
+        kernel/ksync_wait.c)
+    else()
+      set(MAIA_PROBE_APP
+        tests/hardware/native_lwip_sys_arch_probe.c
+        network/lwip_port/sys_arch.c
+        kernel/kmem.c
+        kernel/ksync.c
+        kernel/ksync_wait.c)
+    endif()
   elseif(MAIA_NATIVE_PROBE_RNG_STATE)
     get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
     foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
@@ -1039,13 +1104,33 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     boards/m5stack/tab5/app_desc.c
     ${MAIA_PROBE_APP}
   )
-  if(MAIA_NATIVE_PROBE_SMP_SYNC)
+  if(MAIA_NATIVE_PROBE_SMP_SYNC OR MAIA_NATIVE_PROBE_LWIP_SYS_ARCH)
     target_sources(maia_sched_probe.elf PRIVATE
       arch/riscv/core1_probe.S
       soc/espressif/esp32p4/soc_core1.c
       soc/espressif/esp32p4/soc_smp.c
     )
-    target_compile_definitions(maia_sched_probe.elf PRIVATE MAIA_NATIVE_PROBE_SMP_SYNC=1)
+    if(MAIA_NATIVE_PROBE_SMP_SYNC)
+      target_compile_definitions(maia_sched_probe.elf PRIVATE
+        MAIA_NATIVE_PROBE_SMP_SYNC=1)
+    else()
+      add_library(maia_lwip_core_probe OBJECT ${MAIA_LWIP_CORE_SOURCES})
+      target_include_directories(maia_lwip_core_probe PRIVATE
+        ${MAIA_LWIP_INCLUDE_DIRS})
+      target_compile_definitions(maia_lwip_core_probe PRIVATE
+        ${MAIA_LWIP_FEATURE_DEFINITIONS})
+      target_compile_options(maia_lwip_core_probe PRIVATE
+        -Wall -Wextra -Wpedantic -O2)
+      target_sources(maia_sched_probe.elf PRIVATE
+        $<TARGET_OBJECTS:maia_lwip_core_probe>)
+      target_include_directories(maia_sched_probe.elf PRIVATE
+        ${MAIA_LWIP_INCLUDE_DIRS})
+      target_compile_definitions(maia_sched_probe.elf PRIVATE
+        MAIA_NATIVE_PROBE_LWIP_SYS_ARCH=1
+        ${MAIA_LWIP_FEATURE_DEFINITIONS})
+      target_link_libraries(maia_sched_probe.elf PRIVATE c)
+      list(APPEND MAIA_PROBE_ALLOWED_ARCHIVE_ARGS --allow-archive libc.a)
+    endif()
   endif()
   if(MAIA_NATIVE_PROBE_USB_HOST_EP0 OR MAIA_NATIVE_PROBE_USB_MSC_READ)
     target_sources(maia_sched_probe.elf PRIVATE soc/espressif/esp32p4/soc_cache.c)
@@ -1348,6 +1433,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_probe.py
       --elf $<TARGET_FILE:maia_sched_probe.elf>
       --map ${CMAKE_CURRENT_BINARY_DIR}/maia_sched_probe.map --nm ${CMAKE_NM}
+      ${MAIA_PROBE_ALLOWED_ARCHIVE_ARGS}
     VERBATIM)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/maia_sched_probe_ram.elf
     COMMAND ${CMAKE_OBJCOPY} --remove-section=.flash.rodata --remove-section=.flash.text
@@ -1673,49 +1759,12 @@ else()
     add_executable(lwip_sys_arch_test
       tests/host/lwip_sys_arch_test.c
       network/lwip_port/sys_arch.c)
-    add_library(maia_lwip_core_host STATIC
-      third_party/lwip/src/api/tcpip.c
-      third_party/lwip/src/core/altcp.c
-      third_party/lwip/src/core/altcp_alloc.c
-      third_party/lwip/src/core/altcp_tcp.c
-      third_party/lwip/src/core/def.c
-      third_party/lwip/src/core/dns.c
-      third_party/lwip/src/core/inet_chksum.c
-      third_party/lwip/src/core/init.c
-      third_party/lwip/src/core/ip.c
-      third_party/lwip/src/core/mem.c
-      third_party/lwip/src/core/memp.c
-      third_party/lwip/src/core/netif.c
-      third_party/lwip/src/core/pbuf.c
-      third_party/lwip/src/core/raw.c
-      third_party/lwip/src/core/stats.c
-      third_party/lwip/src/core/sys.c
-      third_party/lwip/src/core/tcp.c
-      third_party/lwip/src/core/tcp_in.c
-      third_party/lwip/src/core/tcp_out.c
-      third_party/lwip/src/core/timeouts.c
-      third_party/lwip/src/core/udp.c
-      third_party/lwip/src/core/ipv4/acd.c
-      third_party/lwip/src/core/ipv4/autoip.c
-      third_party/lwip/src/core/ipv4/dhcp.c
-      third_party/lwip/src/core/ipv4/etharp.c
-      third_party/lwip/src/core/ipv4/icmp.c
-      third_party/lwip/src/core/ipv4/igmp.c
-      third_party/lwip/src/core/ipv4/ip4.c
-      third_party/lwip/src/core/ipv4/ip4_addr.c
-      third_party/lwip/src/core/ipv4/ip4_frag.c
-      third_party/lwip/src/core/ipv4/ip4_napt.c
-      third_party/lwip/src/netif/ethernet.c)
+    add_library(maia_lwip_core_host STATIC ${MAIA_LWIP_CORE_SOURCES})
     target_include_directories(maia_lwip_core_host PUBLIC
-      include
-      network/lwip_port/include
-      third_party/lwip/src/include)
+      ${MAIA_LWIP_INCLUDE_DIRS})
     target_compile_definitions(maia_lwip_core_host PUBLIC
       TCPIP_THREAD_TEST=1
-      LWIP_IPV4=1
-      LWIP_IPV6=0
-      LWIP_NETCONN=0
-      LWIP_SOCKET=0)
+      ${MAIA_LWIP_FEATURE_DEFINITIONS})
     target_link_libraries(lwip_sys_arch_test PRIVATE maia_lwip_core_host)
     target_include_directories(lwip_sys_arch_test PRIVATE
       include

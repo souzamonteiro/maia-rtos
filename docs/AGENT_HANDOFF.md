@@ -42,6 +42,7 @@ Do not claim that the current functional desktop is already an independent RTOS.
 6. [CST ownership fix and successful device reproducer](audits/maiascript-cst-ownership-2026-11-10.md).
 7. [Host contract build repair](audits/shell-host-contracts.md).
 8. [Cross-core synchronization probe for lwIP prerequisites](audits/native-smp-sync-probe-2026-12-04.md).
+8a. [Real lwIP core with Maia `sys_arch` on Tab5](audits/native-lwip-sys-arch-probe-2026-12-04.md).
 9. Temporary checkout's `docs/AGENT_HANDOFF.md`, recovery audits and raw logs
    only as historical evidence of the experimental native console.
 
@@ -2086,3 +2087,21 @@ limitations are in [the audit](audits/native-smp-sync-probe-2026-12-04.md) and
 Next small unit: run the actual lwIP core with Maia `sys_arch` in a RAM-only
 Tab5 profile, with DHCP/DNS/RNG and external traffic still disabled; then
 evaluate product integration separately.
+
+## Checkpoint: real lwIP core + Maia `sys_arch` on Tab5 — 2026-12-04
+
+The isolated RAM-only profile `MAIA_NATIVE_PROBE_LWIP_SYS_ARCH` ran the real
+lwIP 2.2.0d `tcpip_thread` (`NO_SYS=0`, no `TCPIP_THREAD_TEST`) with
+`network/lwip_port/sys_arch.c` on the P4 SMP scheduler: thread on core 1,
+client on core 0, `tcpip_callback_wait`/`tcpip_callback`/`tcpip_try_callback`
+all delivered, `errors=0`, `MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Only this profile
+allows `libc.a` in the post-link gate (pure string/conversion members). Port
+fixes: `noreturn` lwIP assertion hook in `arch/cc.h`; `sys_msleep` macro in
+`arch/sys_arch.h` to keep the Maia implementation. Host workflow now uses the
+`maia-host` CMake preset (121/121 passed). No flash write; post-reset
+application state NOT VERIFIED. No netif, Wi-Fi, DHCP/DNS/RNG or product
+integration. See [the audit](audits/native-lwip-sys-arch-probe-2026-12-04.md).
+
+Next small unit: in the same RAM-only profile, add a stub netif and inject a
+synthetic Ethernet/IPv4 frame through `tcpip_input`; keep Wi-Fi, DHCP/DNS/RNG
+and product integration separate.

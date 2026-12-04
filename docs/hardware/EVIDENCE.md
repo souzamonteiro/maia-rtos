@@ -5298,3 +5298,24 @@ Artefatos, captura e hashes: [diretório de recovery](../../../maia-rtos-recover
 e [auditoria do probe](../audits/native-smp-sync-probe-2026-12-04.md). UQ-020
 permanece aberta; a próxima validação deverá executar o core lwIP e `sys_arch`
 reais sem DHCP, DNS, RNG ou tráfego externo.
+
+## Core lwIP real com `sys_arch` Maia no Tab5 — 2026-12-04
+
+ESP32-P4 rev v1.3 (esptool 4.12.0), ESP RISC-V GCC `esp-14.2.0_20241119`.
+Perfil `MAIA_NATIVE_PROBE_LWIP_SYS_ARCH`, carregado somente em RAM. Reutiliza
+os mesmos fatos de hardware já citados para
+[partida do core 1](#hp-core-1-startup-reference--2026-11-26) e
+[SYSTIMER](#native-systimer-base-address-verification); não introduz MMIO,
+rotas ou protocolos novos. O core lwIP vem do fork Espressif 2.2.0d fixado em
+`fa4dffdfac52587a26c1f29258376df750cf8474`. Captura real:
+
+```text
+LWIP_SYS_ARCH init=1 tcpip_core=1 callback_wait=1 callbacks=2 errors=0
+MAIA_NATIVE_LWIP_SYS_ARCH_PASS
+```
+
+Gate pós-link PASS (projeto + `libc.a` puro + `libgcc.a`). Reset RTS ao final,
+sem gravação de flash; aplicação pós-reset não consultada. Artefatos e hashes:
+[recovery](../../../maia-rtos-recovery/native-lwip-sys-arch-20261204/) e
+[auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md). Não valida
+netif, Wi-Fi, DHCP/DNS/RNG ou integração do produto; UQ-020 permanece aberta.

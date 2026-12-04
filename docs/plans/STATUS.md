@@ -359,6 +359,26 @@ lwIP e o adaptador num probe RAM-only sem DHCP, DNS, RNG ou tráfego externo;
 manter a aceitação física do `sys_arch` e a integração do produto pendentes.
 UQ-020 permanece aberta.
 
+### Core lwIP real com `sys_arch` Maia no Tab5 — 2026-12-04
+
+**HARDWARE-TESTED, LIMITED.** O perfil RAM-only isolado
+`MAIA_NATIVE_PROBE_LWIP_SYS_ARCH` executou o core lwIP 2.2.0d real
+(`NO_SYS=0`, sem `TCPIP_THREAD_TEST`) com `sys_arch.c` sobre o scheduler SMP
+Maia no Tab5 v1.3. O `tcpip_thread` rodou no core 1 e um cliente no core 0
+usou `tcpip_callback_wait`, `tcpip_callback` e `tcpip_try_callback`:
+`init=1 tcpip_core=1 callback_wait=1 callbacks=2 errors=0`, com
+`MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Gate pós-link: objetos do projeto + `libc.a`
+(somente rotinas puras de string/conversão, permitido apenas neste perfil) +
+`libgcc.a`, sem símbolos estrangeiros/não resolvidos. Sem gravação de flash.
+Host: 121/121 testes (`ctest --preset maia-host`).
+
+Sem netif, RX/TX STA, DHCP, DNS, RNG, tráfego externo nem integração ao
+produto; estado pós-reset da aplicação não verificado. Detalhes:
+[auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md) e
+[evidência](../hardware/EVIDENCE.md#core-lwip-real-com-sys_arch-maia-no-tab5--2026-12-04).
+Próximo passo pequeno: injetar um quadro sintético por `tcpip_input` numa netif
+stub no mesmo perfil RAM-only. UQ-020 permanece aberta.
+
 ### RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas

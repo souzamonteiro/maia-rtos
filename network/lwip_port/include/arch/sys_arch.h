@@ -46,4 +46,8 @@ typedef uintptr_t sys_prot_t;
 sys_prot_t sys_arch_protect(void);
 void sys_arch_unprotect(sys_prot_t protection);
 
+/* The port sleeps through the Maia scheduler; suppress lwIP's semaphore fallback. */
+#define sys_msleep sys_msleep
+void sys_msleep(uint32_t milliseconds);
+
 #endif

@@ -30,10 +30,12 @@ def symbol_errors(artifact, nm):
     return errors
 
 
-def archive_errors(map_text):
+def archive_errors(map_text, allowed_archives=()):
+    allowed = {'libgcc.a'}
+    allowed.update(Path(name).name for name in allowed_archives)
     return ['unexpected linked archive: ' + archive
             for archive in sorted(set(re.findall(r'^LOAD\s+(.+?\.a)\s*$', map_text, re.M)))
-            if Path(archive).name != 'libgcc.a']
+            if Path(archive).name not in allowed]
 
 
 def main():
@@ -41,12 +43,18 @@ def main():
     parser.add_argument('--elf', type=Path, required=True)
     parser.add_argument('--map', type=Path, required=True)
     parser.add_argument('--nm', required=True)
+    parser.add_argument('--allow-archive', action='append', default=[])
     args = parser.parse_args()
-    errors = symbol_errors(args.elf, args.nm) + archive_errors(args.map.read_text())
+    allowed_archives = {'libgcc.a'}
+    allowed_archives.update(Path(name).name for name in args.allow_archive)
+    errors = (symbol_errors(args.elf, args.nm) +
+              archive_errors(args.map.read_text(), args.allow_archive))
     for error in errors:
         print(error)
     if not errors:
-        print('Native probe runtime gate: PASS (project objects + libgcc; no unresolved/foreign symbols)')
+        print('Native probe runtime gate: PASS (project objects + ' +
+              ', '.join(sorted(allowed_archives)) +
+              '; no unresolved/foreign symbols)')
     return bool(errors)
 
 

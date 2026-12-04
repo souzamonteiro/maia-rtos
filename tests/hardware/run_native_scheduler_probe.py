@@ -379,10 +379,12 @@ def evaluate_usb_msc_read(output, require_vbus_cycle=False):
 
 
 def evaluate_capture(output, expected_fatal=None, expected_pc=None, expected_stack=None,
-                     expected_guard=None, expected_sp=None):
+                     expected_guard=None, expected_sp=None,
+                     success_marker='MAIA_NATIVE_PREEMPT_PASS',
+                     failure_marker='MAIA_NATIVE_PREEMPT_FAIL'):
     if expected_fatal is None:
-        return ('MAIA_NATIVE_PREEMPT_PASS' in output and
-                'MAIA_NATIVE_PREEMPT_FAIL' not in output and 'MAIA_NATIVE_FATAL' not in output and
+        return (success_marker in output and
+                failure_marker not in output and 'MAIA_NATIVE_FATAL' not in output and
                 'MAIA_STACK_FAULT' not in output and expected_stack is None)
     armed = re.findall(r'FAULT_ARMED pc=([0-9a-f]{8})', output)
     fatal = re.findall(r'MAIA_NATIVE_FATAL cause=([0-9a-f]{8}) pc=([0-9a-f]{8}) value=([0-9a-f]{8}) sp=([0-9a-f]{8})', output)
@@ -1925,6 +1927,10 @@ def main():
     parser.add_argument('--expect-fatal-pc', type=lambda value: int(value, 0))
     parser.add_argument('--expect-fatal-cause', type=lambda value: int(value, 0), choices=(2, 3, 11))
     parser.add_argument('--validate-only', action='store_true')
+    parser.add_argument('--success-marker', default='MAIA_NATIVE_PREEMPT_PASS',
+                        help='required success marker for a generic RAM diagnostic')
+    parser.add_argument('--failure-marker', default='MAIA_NATIVE_PREEMPT_FAIL',
+                        help='failure marker paired with --success-marker')
     parser.add_argument('--psram-fast', type=int, choices=(100,200), help='qualify operational PSRAM clock and bytes')
     parser.add_argument('--psram-dma', action='store_true', help='qualify mapped PSRAM source DMA burst bytes')
     parser.add_argument('--psram-window', action='store_true', help='qualify native CPU2MiB PSRAM mapped memory')
@@ -2004,6 +2010,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.capture_seconds <= 30:
         parser.error('capture-seconds must be between 1 and 30')
+    if not args.success_marker or not args.failure_marker or args.success_marker == args.failure_marker:
+        parser.error('success and failure markers must be nonempty and different')
 
     if (args.expect_fatal_cause is None) != (args.expect_fatal_pc is None):
         parser.error('fatal tests require both expected cause and PC from the test ELF symbol')
@@ -2265,7 +2273,9 @@ def main():
             finally:
                 esp._port.close()
         passed = evaluate_capture(output, args.expect_fatal_cause, args.expect_fatal_pc,
-                                  args.expect_stack_reason, args.expect_stack_guard, args.expect_stack_sp)
+                                  args.expect_stack_reason, args.expect_stack_guard, args.expect_stack_sp,
+                                  success_marker=args.success_marker,
+                                  failure_marker=args.failure_marker)
         if args.touch_identify:
             passed = evaluate_touch_identity(output.replace("\r", ""))
         if args.expander:
@@ -2393,6 +2403,10 @@ def main():
             label = (f'LBA {args.sdmmc_lba} then {args.sdmmc_second_lba}'
                      if args.sdmmc_repeat_read else f'LBA {args.sdmmc_lba}')
             print(f'[HOST] SDHC identification and read-only {label}:',
+                  'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
+            return 0 if passed else 1
+        if args.success_marker != 'MAIA_NATIVE_PREEMPT_PASS':
+            print('[HOST] RAM native diagnostic:',
                   'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
             return 0 if passed else 1
         print('[HOST] Native LCD task/IRQ service:' if args.lcd_stream else '[HOST] Full PSRAM framebuffer transfer/recovery:' if args.dpi_framebuffer else '[HOST] Operational PSRAM clock/window/DMA:' if args.psram_fast else '[HOST] PSRAM source DMA burst bytes:' if args.psram_dma else '[HOST] Native CPU2MiB PSRAM window/data/restore:' if args.psram_window else '[HOST] Ported HEX PSRAM array patterns/restore:' if args.psram_array else '[HOST] Native XTAL20 PSRAM clock/identity/restore:' if args.psram_clock else '[HOST] Inherited HEX PSRAM identity and restore:' if args.psram_id else '[HOST] PSRAM state observation (not memory readiness):' if args.psram_state else '[HOST] Central32-row native DMA pixels:' if args.dpi_dma_center else '[HOST] Finite five-block spatial DMA pixels:' if args.dpi_dma_spatial else '[HOST] Bounded solid DMA refresh and recovery:' if args.dpi_dma_refresh else '[HOST] Single solid DMA frame and recovery:' if args.dpi_dma_frame else '[HOST] Inactive DMA channel/DSI flow stage:' if args.dpi_dma_stage else '[HOST] Owned SRAM tile/descriptors, DMA inactive:' if args.dpi_dma_tile else '[HOST] Native inactive bridge and update publication:' if args.dpi_bridge else '[HOST] Native host color bars and command recovery:' if args.dpi_pattern else '[HOST] RGB565 and inactive native DPI clock:' if args.dpi_clock else '[HOST] Inactive native DPI configuration:' if args.dpi_stage else '[HOST] Native panel power transition:' if args.panel_power else '[HOST] Native ST7121 program:' if args.st7121 else '[HOST] Quiet panel reset and DSI response:' if args.dsi_reset else '[HOST] DSI RDDID response:' if args.dsi_read else '[HOST] DSI LP long framing:' if args.dsi_long else '[HOST] DSI LP short packets:' if args.dsi_short else '[HOST] DSI command config:' if args.dsi_command else '[HOST] DSI PHY:' if args.dsi_phy else '[HOST] DSI reference:' if args.dsi_reference else '[HOST] DSI config access:' if args.dsi_access else '[HOST] Guarded VO3 cycle:' if args.vo3_cycle else '[HOST] MIPI clock gating:' if args.mipi_gate else '[HOST] MIPI reset parking:' if args.mipi_park else '[HOST] Finite two-block SRAM list copy:' if args.vdma_list else '[HOST] SRAM completion counter qualification:' if args.vdma_count else '[HOST] Active VDMA transfer:' if args.vdma_transfer else '[HOST] VDMA stop:' if args.vdma_stop else '[HOST] MIPI observation:' if args.mipi_state else '[HOST] LDO3 planning:' if args.ldo3 else '[HOST] Touch identity:' if args.touch_identify else '[HOST] Expected fatal trap:' if args.expect_fatal_cause is not None else '[HOST] Native preemption:', 'PASS' if passed else 'FAIL / NOT DEMONSTRATED')

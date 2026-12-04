@@ -15,6 +15,8 @@ spec.loader.exec_module(gate)
 assert not gate.archive_errors('LOAD /compiler/libgcc.a\n')
 for name in ('libfreertos.a', 'libc.a', 'libpthread.a'):
     assert gate.archive_errors('LOAD /vendor path/' + name + '\n'), name
+assert not gate.archive_errors('LOAD /toolchain/libc.a\n', ('libc.a',))
+assert gate.archive_errors('LOAD /toolchain/libpthread.a\n', ('libc.a',))
 
 cc, nm = shutil.which('cc'), shutil.which('nm')
 assert cc and nm

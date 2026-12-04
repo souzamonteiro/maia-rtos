@@ -45,7 +45,9 @@ The diagram expresses responsibilities, **not** a strict linear call hierarchy. 
 
 ## Build status
 
-`cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure` builds a **host-side architecture-contract test only**. It does **not** produce ESP32-P4 firmware.
+The `maia-host` CMake preset runs the host-side architecture-contract tests:
+`cmake --preset maia-host && cmake --build --preset maia-host && ctest --preset maia-host`.
+This does **not** produce ESP32-P4 firmware.
 
 ## Repository structure
 

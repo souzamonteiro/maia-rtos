@@ -26,6 +26,12 @@
     } \
 } while (0)
 
+void maia_lwip_platform_assert(const char *message) {
+    fprintf(stderr, "lwIP platform assertion: %s\n",
+            message != NULL ? message : "(null)");
+    exit(EXIT_FAILURE);
+}
+
 static uint64_t g_now_us = 1000000U;
 static uint64_t g_ticks;
 static uint32_t g_wait_timeout;
