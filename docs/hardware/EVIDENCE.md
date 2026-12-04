@@ -5254,3 +5254,47 @@ state. No native RNG source was implemented or activated in this audit.
 Resolve the source differences, shared analog/ADC ownership, bounded wait,
 full state restoration on both success and failure, and read-rate policy under
 [UQ-020](OPEN_QUESTIONS.md) before sampling or enabling network protocols.
+
+## Maia primitivas de sincronização SMP no Tab5 — 2026-12-04
+
+ESP32-P4 rev v1.3, confirmado pela saída do esptool 4.12.0. O perfil
+`MAIA_NATIVE_PROBE_SMP_SYNC` compilou um probe bare-metal RV32 com ESP RISC-V
+GCC `esp-14.2.0_20241119`, iniciou os dois HP harts e executou tarefas Maia
+fixadas em cores distintos. Não carregou `sys_arch.c` nem o core lwIP. O
+protocolo de partida do core 1 e as fontes primárias ESP-IDF v5.4.2
+(`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`) estão registrados em
+[HP core 1 startup reference](#hp-core-1-startup-reference--2026-11-26);
+as fontes do SYSTIMER estão em
+[base](#native-systimer-base-address-verification) e
+[roteamento](#native-systimer-routing-verification). Não foram introduzidos
+novos endereços MMIO, rotas ou protocolos.
+
+O probe verificou filas de uma posição nos dois sentidos, conteúdo e
+sequência, envio bloqueado com fila cheia, consumidor bloqueado em fila vazia,
+semáforo, mutex e leituras simultâneas de `maia_time_us`/`maia_tick_get`.
+Resultado real:
+
+```text
+SMP_SYNC rounds=64 clock_reads=8192 tick_reads=8192 send_blocks=1 recv_blocks=62 sem_blocks=1 mutex_blocks=1 errors=0
+MAIA_NATIVE_SMP_SYNC_PASS
+MAIA_NATIVE_PREEMPT_PASS
+```
+
+As leituras de tempo e tick permaneceram não decrescentes em cada core durante
+as amostras; isso não estabelece ordenação de snapshots simultâneos para
+`maia_time_us`, precisão ou WCET. A execução valida primitivas usadas pelo
+`sys_arch`, não o adaptador real, tráfego STA, DHCP/DNS/RNG ou integração do
+produto. `scheduler_smp_test` também passou no host (1/1) e agora verifica o
+kick remoto ao notificar uma tarefa bloqueada no core 1.
+
+Build limpo e gate pós-link passaram: somente objetos Maia + libgcc, sem
+símbolos estrangeiros/não resolvidos. Permanecem avisos de segmento LOAD RWX
+e segmentos loadable vazios. O runner carregou a imagem apenas em RAM e
+finalizou com reset RTS; não houve comando de gravação de flash. A tentativa
+de `uname` após reset expirou, portanto a shell/desktop da aplicação flash não
+foram confirmados nesta unidade.
+
+Artefatos, captura e hashes: [diretório de recovery](../../../maia-rtos-recovery/native-smp-sync-20261204/)
+e [auditoria do probe](../audits/native-smp-sync-probe-2026-12-04.md). UQ-020
+permanece aberta; a próxima validação deverá executar o core lwIP e `sys_arch`
+reais sem DHCP, DNS, RNG ou tráfego externo.

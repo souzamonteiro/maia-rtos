@@ -41,7 +41,8 @@ Do not claim that the current functional desktop is already an independent RTOS.
 5. [First migration experiment, failures and restoration](audits/tab5-singlecore-stage-1-2026-11-10.md).
 6. [CST ownership fix and successful device reproducer](audits/maiascript-cst-ownership-2026-11-10.md).
 7. [Host contract build repair](audits/shell-host-contracts.md).
-8. Temporary checkout's `docs/AGENT_HANDOFF.md`, recovery audits and raw logs
+8. [Cross-core synchronization probe for lwIP prerequisites](audits/native-smp-sync-probe-2026-12-04.md).
+9. Temporary checkout's `docs/AGENT_HANDOFF.md`, recovery audits and raw logs
    only as historical evidence of the experimental native console.
 
 The temporary handoff describes the old failing flash image and the native
@@ -2061,27 +2062,27 @@ expression. `LWIP_RAND` remains undefined; the test enforces that and disables
 IPv6, netconn and sockets. Keep UQ-020 open. Do not claim networking or
 physical STA RX from this host test.
 
-## Maia synchronization contract gate for lwIP SMP — 2026-12-04
+## Cross-core synchronization probe for lwIP prerequisites — 2026-12-04
 
-The kernel/API audit found a blocker before product integration. The default
-product configuration enables `MAIA_PRODUCT_SMP`; after a successful core 1
-launch the boot path keeps drivers on core 0 and assigns shell/apps to core 1.
-The lwIP `sys_arch` mailbox is
-shared between its TCP/IP task and API callers, while the public queue and
-task-notification contracts are single-core/no-SMP. `sys_thread_new` does not
-set affinity, and runtime task creation inherits the creator's mask. The
-adapter also calls `maia_time_us` for wait durations, but that API explicitly
-does not promise SMP serialization.
+The cross-core kernel-primitives gate was exercised on the Tab5 v1.3 using an
+isolated RAM-only profile. Result: 64 rounds; 8,192 concurrent `maia_time_us`
+reads and 8,192 `maia_tick_get` reads; one blocked queue send, 62 blocked
+receives, one semaphore wait and one mutex wait; zero errors. The host
+`scheduler_smp_test` now also checks the remote IPI kick for notifying a blocked
+task on core 1 from core 0.
 
-`sync_wait_test` and `scheduler_smp_test` both pass (2/2 on macOS arm64 /
-Apple Clang 21). The former checks wait/timeout/spurious notification behavior
-with a deterministic scheduler harness; the latter checks core selection,
-affinity, tick accounting and scheduler kicks. They do not test queue/wakeup
-cross-core. The existing RAM queue probe covers task/IRQ concurrency on one
-core only; cross-core hardware validation is **NOT RUN**. See
-`docs/audits/native-driver-queues.md`.
+This validates only the Maia primitives used by `sys_arch`; it does not link
+lwIP or `sys_arch.c`, test Wi-Fi frames, or authorize DHCP/DNS/RNG. `maia_tick_get`
+is read under the P4 SMP global kernel lock. `maia_time_us` remains an
+unserialized SoC-timebase read: the probe observed nondecreasing reads per core
+but does not prove simultaneous snapshot ordering, precision or WCET.
 
-Next small unit: establish and validate an SMP-safe mailbox/wakeup/timebase
-contract for the port, or route all lwIP calls—including shell/app callers—to
-one owning core. Do not link the current port into the default SMP product
-until that gate passes. Keep DHCP, DNS and RNG disabled.
+The RAM runner did not write flash and reset the device via RTS. A subsequent
+CLI `uname` attempt timed out, so the flash application's shell/desktop state
+after reset is **NOT VERIFIED** in this unit. Full results, build commands and
+limitations are in [the audit](audits/native-smp-sync-probe-2026-12-04.md) and
+[hardware evidence](hardware/EVIDENCE.md#maia-primitivas-de-sincronizacao-smp-no-tab5--2026-12-04).
+
+Next small unit: run the actual lwIP core with Maia `sys_arch` in a RAM-only
+Tab5 profile, with DHCP/DNS/RNG and external traffic still disabled; then
+evaluate product integration separately.

@@ -845,6 +845,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   option(MAIA_NATIVE_PROBE_RNG_STATE "Read inherited ESP32-P4 RNG and ADC clock gates in RAM" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL_TX_EVENT "Exercise TX worker notifications and quiet waits" OFF)
   option(MAIA_NATIVE_PROBE_NOTIFY "Exercise native notification waits and IRQ wakeups" OFF)
+  option(MAIA_NATIVE_PROBE_SMP_SYNC "Exercise cross-core queue, wakeup, and timebase contracts" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL_TX "Exercise queued TX from multiple tasks" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL "Exercise managed serial RX with real host input" OFF)
   option(MAIA_NATIVE_PROBE_QUEUE "Exercise native queue task/IRQ concurrency" OFF)
@@ -857,7 +858,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_NATIVE_PROBE_EMPTY AND NOT MAIA_NATIVE_PROBE_IDLE)
     message(FATAL_ERROR "Empty probe requires idle profile")
   endif()
-  if(MAIA_NATIVE_PROBE_RNG_STATE)
+  if(MAIA_NATIVE_PROBE_SMP_SYNC)
+    get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
+    foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
+      if(MAIA_PROBE_VARIABLE MATCHES "^MAIA_NATIVE_PROBE_" AND
+         NOT MAIA_PROBE_VARIABLE STREQUAL "MAIA_NATIVE_PROBE_SMP_SYNC")
+        if(${MAIA_PROBE_VARIABLE})
+          message(FATAL_ERROR "SMP synchronization probe requires an isolated diagnostic; conflicts with ${MAIA_PROBE_VARIABLE}")
+        endif()
+      endif()
+    endforeach()
+    set(MAIA_PROBE_APP tests/hardware/native_smp_sync_probe.c kernel/ksync.c kernel/ksync_wait.c)
+  elseif(MAIA_NATIVE_PROBE_RNG_STATE)
     get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
     foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
       if(MAIA_PROBE_VARIABLE MATCHES "^MAIA_NATIVE_PROBE_" AND
@@ -1027,6 +1039,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     boards/m5stack/tab5/app_desc.c
     ${MAIA_PROBE_APP}
   )
+  if(MAIA_NATIVE_PROBE_SMP_SYNC)
+    target_sources(maia_sched_probe.elf PRIVATE
+      arch/riscv/core1_probe.S
+      soc/espressif/esp32p4/soc_core1.c
+      soc/espressif/esp32p4/soc_smp.c
+    )
+    target_compile_definitions(maia_sched_probe.elf PRIVATE MAIA_NATIVE_PROBE_SMP_SYNC=1)
+  endif()
   if(MAIA_NATIVE_PROBE_USB_HOST_EP0 OR MAIA_NATIVE_PROBE_USB_MSC_READ)
     target_sources(maia_sched_probe.elf PRIVATE soc/espressif/esp32p4/soc_cache.c)
     target_compile_definitions(maia_sched_probe.elf PRIVATE MAIA_NATIVE_PROBE_USB_HOST_EP0=1)

@@ -67,6 +67,14 @@ int main(void) {
     CHECK(maia_task_set_affinity(e,MAIA_CORE_MASK_ALL) == MAIA_OK && kicks[1] == before+1U);
     maia_sched_test_set_core(1U);
     CHECK(maia_sched_select_next_sp(0U) && maia_task_current_id() == e && core_of(e) == 1);
+    /* A remote notify must kick the core that owns the blocked waiter. */
+    CHECK(maia_sched_wait_notification_isr(MAIA_TASK_WAIT_FOREVER) == MAIA_OK);
+    CHECK(maia_task_get_info((uint32_t)e,&info) == MAIA_OK && info.state == MAIA_TASK_BLOCKED);
+    maia_sched_test_set_core(0U);
+    before = kicks[1];
+    CHECK(maia_task_notify(e) == MAIA_OK && kicks[1] == before+1U);
+    maia_sched_test_set_core(1U);
+    CHECK(maia_sched_select_next_sp(0U) && maia_task_current_id() == e && core_of(e) == 1);
     /* Re-pinning a task running on core 1 from core 0 kicks core 1. */
     maia_sched_test_set_core(0U);
     before = kicks[1];

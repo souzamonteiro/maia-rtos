@@ -292,12 +292,15 @@ integração ao produto e a aceitação física continuam pendentes. As regress�
 `tab5_c6_lwip_input_test`, `tab5_c6_sta_rx_test` e `tab5_c6_rpc_test` também
 passaram junto com este teste (4/4).
 
-### Gate SMP para o `sys_arch` do lwIP — 2026-12-04
+### Gate SMP inicial para o `sys_arch` do lwIP — 2026-12-04 (pré-probe)
 
-A auditoria dos contratos Maia impede integrar o adaptador à configuração SMP
-por enquanto. [`MAIA_PRODUCT_SMP`](../../CMakeLists.txt) é ON por padrão; após
-o launch bem-sucedido do core 1, o boot mantém drivers no core 0 e shell/apps
-no core 1
+Este é o diagnóstico anterior ao probe cross-core; seu estado NOT RUN foi
+superado pela validação limitada registrada na seção seguinte.
+
+Naquele diagnóstico, a auditoria dos contratos Maia impedia integrar o
+adaptador à configuração SMP. [`MAIA_PRODUCT_SMP`](../../CMakeLists.txt) é ON
+por padrão; após o launch bem-sucedido do core 1, o boot mantém drivers no
+core 0 e shell/apps no core 1
 ([`boot_main.c`](../../boards/m5stack/tab5/boot_main.c)). O
 [`sys_arch.c`](../../network/lwip_port/sys_arch.c) compartilha a mailbox do
 lwIP entre quem chama a API e a tarefa TCP/IP, mas
@@ -318,11 +321,43 @@ Nenhum combina fila e wakeup entre núcleos. O probe físico da fila existente
 ([auditoria](../audits/native-driver-queues.md)); teste físico de queue/wait
 cross-core: **NOT RUN**.
 
-Antes do link ao produto, é necessário fornecer um contrato comprovado para
-mailbox/wakeup/timebase cross-core ou encaminhar todas as chamadas do lwIP a um
-dono único que também receba chamadas da shell/apps. Próxima unidade: projetar
-e validar a sincronização cross-core para `sys_arch`; não habilitar DHCP/DNS nem
-alegar tráfego de rede com base nos testes host.
+Naquele momento, antes do link ao produto, era necessário fornecer um contrato
+comprovado para mailbox/wakeup/timebase cross-core ou encaminhar todas as
+chamadas do lwIP a um dono único que também recebesse chamadas da shell/apps.
+A unidade seguinte foi projetar e validar a sincronização cross-core para
+`sys_arch`; DHCP/DNS deveriam permanecer desabilitados, sem alegar tráfego de
+rede com base nos testes host.
+
+### Validação limitada do contrato SMP para `sys_arch` — 2026-12-04
+
+O gate das primitivas cross-core requeridas pelo adaptador foi exercitado no
+Tab5 v1.3 por um perfil RAM-only isolado, sem carregar o core lwIP ou
+`sys_arch.c`. No ESP32-P4 SMP, `maia_arch_irq_save/restore` usa o lock recursivo
+global do kernel; notificações despertam o scheduler remoto por IPI. O teste
+host `scheduler_smp_test` também verifica que notificar do core 0 uma tarefa
+bloqueada no core 1 gera o kick remoto.
+
+Resultado físico: 64 rodadas, 8.192 leituras de `maia_time_us` e de
+`maia_tick_get`, `send_blocks=1`, `recv_blocks=62`, `sem_blocks=1`,
+`mutex_blocks=1`, `errors=0`, com `MAIA_NATIVE_SMP_SYNC_PASS`. As filas
+bidirecionais, bloqueios/wakeups, semáforo, mutex e leituras monotônicas em
+ambos os núcleos passaram. A evidência confirma apenas este perfil e hardware:
+leituras simultâneas de `maia_time_us` não são serializadas pelo contrato
+público, não há limite de precisão/WCET, e nenhum tráfego Wi-Fi foi exercitado.
+Detalhes, comandos e limitações: [auditoria do probe SMP](../audits/native-smp-sync-probe-2026-12-04.md)
+e [captura no Tab5](../hardware/EVIDENCE.md#maia-primitivas-de-sincronizacao-smp-no-tab5--2026-12-04).
+
+Build RV32 limpo com ESP RISC-V GCC 14.2.0 passou; gate pós-link: objetos do
+projeto + libgcc, sem símbolos não resolvidos/estrangeiros. O runner carregou
+somente segmentos em RAM e emitiu reset RTS no fim; não houve comando de
+gravação de flash. A tentativa de confirmar a aplicação restaurada via `uname`
+expirou, portanto shell/desktop pós-reset **não verificados nesta unidade**.
+
+Este resultado remove o bloqueio de primitivas cross-core, não valida o
+adaptador `sys_arch` no kernel real. Próximo passo pequeno: integrar o core
+lwIP e o adaptador num probe RAM-only sem DHCP, DNS, RNG ou tráfego externo;
+manter a aceitação física do `sys_arch` e a integração do produto pendentes.
+UQ-020 permanece aberta.
 
 ### RNG do ESP32-P4 — 2026-12-04
 

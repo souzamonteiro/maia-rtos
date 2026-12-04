@@ -46,8 +46,11 @@ typedef struct maia_trap_stats {
     uint32_t last_mtval;
 } maia_trap_stats_t;
 
-/* Coherent single-core snapshots; IRQ state is preserved, including ISR callers.
- * No SMP synchronization or driver-time read serialization is implied. */
+/* maia_tick_get preserves IRQ state and, on ESP32-P4 SMP, reads the shared tick
+ * counter under the global kernel lock. maia_time_us reads the SoC timebase
+ * without that lock; simultaneous snapshots are not serialized. Other ports
+ * define their own guarantees. Neither API implies precision or WCET bounds.
+ */
 uint64_t maia_tick_get(void);
 uint64_t maia_time_us(void);
 void     maia_trap_get_stats(maia_trap_stats_t *out_stats);
@@ -111,6 +114,8 @@ typedef struct maia_queue {
 } maia_queue_t;
 
 /* Blocking calls require task context and use task notifications as wake events.
+ * The ESP32-P4 SMP backend serializes task-context object state across cores;
+ * this is not portable to other ports. Cross-core ISR contention is unqualified.
  * timeout_ticks is in scheduler ticks; MAIA_TASK_WAIT_FOREVER has no deadline.
  * Serialize these calls with direct waits on the same task's notification.
  * Mutex locking does not provide priority inheritance.
@@ -126,9 +131,11 @@ maia_status_t maia_sem_wait(maia_sem_t *sem, uint32_t timeout_ticks);
 maia_status_t maia_sem_post(maia_sem_t *sem);
 uint32_t      maia_sem_getvalue(const maia_sem_t *sem);
 
-/* Nonblocking copying FIFO, single-core boot/thread/ISR use; send/recv/count
- * preserve local IRQ state and serialize the complete copy + index transaction.
- * This is not an SMP lock, blocking wait, ownership transfer or DMA barrier.
+/* Nonblocking copying FIFO, boot/thread/ISR use on single-core paths. On
+ * ESP32-P4 SMP, task-context API operations are cross-core serialized by the
+ * shared kernel lock; cross-core ISR contention is unqualified. Other ports may
+ * provide only local IRQ exclusion. This does not make direct field/storage
+ * access safe or provide a blocking wait, ownership transfer or DMA barrier.
  * At most 256 payload bytes are copied per critical section; no latency bound
  * is claimed. Use descriptors for larger payloads and manage their lifetime.
  * Init/reinit requires a quiescent object, not concurrent users. Caller supplies
@@ -139,8 +146,7 @@ uint32_t      maia_sem_getvalue(const maia_sem_t *sem);
  * Init INVALID: null, zero dimensions, oversized item or size/address overflow;
  * failure leaves q untouched. send/recv: INVALID for null arguments/buffer,
  * FULL/EMPTY without modifying queue/payload respectively; otherwise OK.
- * count(NULL) returns zero. Mutex/semaphore contracts are separate and are not
- * made concurrency-safe by these queue guarantees.
+ * count(NULL) returns zero. Mutex/semaphore contracts are separate.
  */
 #define MAIA_QUEUE_MAX_ITEM_BYTES 256U
 maia_status_t maia_queue_init(maia_queue_t *q, void *storage, size_t item_size, size_t capacity);
@@ -225,14 +231,19 @@ void           maia_task_yield(void);
 void           maia_task_delay_ticks(uint32_t ticks);
 /* Clean up the current task's runtime state and terminate it. Never returns. */
 void           maia_task_exit_current(void) __attribute__((noreturn));
-/* Single-core sticky, coalescing notification per task; no payload/count/heap.
- * notify: boot/thread/ISR-safe, preserves IRQ state. OK for a live task, INVALID
- * for negative/out-of-range/UNUSED/EXITED id. ID slots are reusable: caller must
- * retain a live task identity; no generation handle or cancellation is provided.
+/* Sticky, coalescing notification per task; no payload/count/heap. The
+ * ESP32-P4 SMP backend serializes task-context notification/state updates across
+ * cores and kicks a remote owning core; task-to-task wakeups are hardware-tested.
+ * Cross-core ISR contention is unqualified. Other ports define their own SMP
+ * behavior.
+ * notify: boot/thread/ISR-safe on single-core paths, preserves IRQ state. OK for
+ * a live task, INVALID for negative/out-of-range/UNUSED/EXITED id. ID slots are
+ * reusable: caller must retain a live task identity; no generation handle or
+ * cancellation is provided.
  * A notification wakes a notification-BLOCKED task to READY; it does not abort
  * sleep/other waits. Otherwise one pending notification is retained (coalesced).
  * A second notify after wake is pending for the next wait. No implicit yield;
- * reschedule occurs at the next trap/IRQ scheduling point. No SMP guarantee.
+ * reschedule occurs at the next trap/IRQ scheduling point.
  * wait: thread-only, IRQs enabled, PERM otherwise. Returns OK after consuming a
  * notification, EMPTY for timeout=0 with none pending, TIMEOUT on finite expiry.
  * FOREVER never expires. Check/consume/block commit after context save via ECALL;
