@@ -5358,4 +5358,39 @@ Gate pós-link PASS (projeto + `libc.a` puro + `libgcc.a`). Reset RTS ao final,
 sem gravação de flash; aplicação pós-reset não consultada. Artefatos e hashes:
 [recovery](../../../maia-rtos-recovery/native-lwip-sys-arch-20261204/) e
 [auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md). Não valida
-netif, Wi-Fi, DHCP/DNS/RNG ou integração do produto; UQ-020 permanece aberta.
+netif, Wi-Fi, DHCP/DNS/RNG ou integração do produto. Esta primeira execução
+precedeu o fechamento de UQ-020 por decisão do owner; o adendo abaixo registra
+o `LWIP_RAND` ativo.
+
+## `LWIP_RAND` nativo no core real no Tab5 — 2026-12-04
+
+O perfil foi atualizado para mapear `LWIP_RAND` a
+`maia_esp32p4_random`, port de `esp_random()` descrito acima. O teste host
+substitui o acesso MMIO por um stub determinístico e confirma que
+`tcpip_init()` chama o provedor. No Tab5 ESP32-P4 rev v1.3, ESP RISC-V GCC
+`esp-14.2.0_20241119` e esptool 4.12.0, o mesmo core real e `sys_arch` foram
+executados com RNG ativo, somente em RAM:
+
+```text
+LWIP_SYS_ARCH init=1 tcpip_core=1 callback_wait=1 callbacks=2 lwip_rand=2269761558 errors=0
+MAIA_NATIVE_LWIP_SYS_ARCH_PASS
+```
+
+Build host + `ctest --preset maia-host`: 121/121. Gate pós-link PASS
+(objetos do projeto + `libc.a` e `libgcc.a`; sem símbolos não resolvidos ou
+estrangeiros). Nenhuma gravação de flash. Isso valida o callback RNG no core
+lwIP isolado, não a rede do produto. DHCP/DNS permanecem desligados; não há
+netif, tráfego ou integração ao firmware do produto nesta unidade.
+
+Artefatos em `../../../maia-rtos-recovery/native-lwip-rand-20261204/`
+(SHA-256):
+
+| Arquivo | SHA-256 |
+|---|---|
+| `maia_sched_probe.elf` | `258cc805625cde67465cdb1d5d07f59679947e1c06b65ce9a192379a0a3ad4a6` |
+| `maia_sched_probe_ram.elf` | `abfae26609199c49346ea1a8766af3f4a7eb184d1ece0b4c49f75711c6c4184a` |
+| `maia_sched_probe_ram.bin` | `5c7efa4b2aa6e28a15d935957b508c521549d4cbd6c7d6dc0179d6789ea00428` |
+| `maia_sched_probe.map` | `4fef6e55aada11db07042acd17223fb8a2a87e8a58aecb2f4231369eb2de7935` |
+| `lwip-rand.log` | `9820e0a8472347dbe4ef60003e909af3b697b1613b5e75f0a801be0d0c0c4317` |
+
+Detalhes e reprodução: [adendo da auditoria lwIP/sys_arch](../audits/native-lwip-sys-arch-probe-2026-12-04.md#addendum-lwip_rand-nativo--2026-12-04).

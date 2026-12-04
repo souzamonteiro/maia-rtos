@@ -1,10 +1,11 @@
 # Core lwIP real com `sys_arch` Maia no Tab5 — 2026-12-04
 
-Estado: **HARDWARE-TESTED, LIMITED**. Um perfil RAM-only executou o core lwIP
-2.2.0d real (`NO_SYS=0`) e o adaptador
+Estado: **HARDWARE-TESTED, LIMITED**. A primeira execução documentada aqui
+executou o core lwIP 2.2.0d real (`NO_SYS=0`) e o adaptador
 [`sys_arch.c`](../../network/lwip_port/sys_arch.c) sobre o scheduler SMP Maia
 no ESP32-P4 rev v1.3. Não há netif, Wi-Fi, DHCP, DNS, `LWIP_RAND`, tráfego
-externo nem integração ao produto.
+externo nem integração ao produto. O provedor `LWIP_RAND` foi ligado depois;
+seus resultados estão no [adendo](#addendum-lwip_rand-nativo--2026-12-04).
 
 ## Escopo
 
@@ -21,8 +22,10 @@ lwIP como objetos ([CMakeLists.txt](../../CMakeLists.txt)) e o
 - verifica em cada callback que a execução ocorre no core 1 e que o token
   passado pela mailbox cross-core é o esperado.
 
-O probe exige por `#error` `NO_SYS=0`, IPv4, sem IPv6/netconn/socket, sem
-DHCP/DNS, sem core locking, sem `LWIP_RAND` e sem `TCPIP_THREAD_TEST`.
+Na execução inicial, o probe exigia por `#error` `NO_SYS=0`, IPv4, sem
+IPv6/netconn/socket, sem DHCP/DNS, sem core locking, sem `LWIP_RAND` e sem
+`TCPIP_THREAD_TEST`. O adendo documenta a alteração para exigir o provedor
+Maia em vez de rejeitá-lo.
 
 Correções necessárias para compilar o core real no alvo:
 
@@ -91,14 +94,41 @@ PYTHONDONTWRITEBYTECODE=1 $PY tests/hardware/run_native_scheduler_probe.py \
   --failure-marker MAIA_NATIVE_LWIP_SYS_ARCH_FAIL
 ```
 
+## Addendum: `LWIP_RAND` nativo — 2026-12-04
+
+`network/lwip_port/include/lwipopts.h` agora define
+`LWIP_RAND maia_esp32p4_random`; o perfil RAM-only compila
+[`soc_random.c`](../../soc/espressif/esp32p4/soc_random.c). O teste host usa
+um stub determinístico no lugar de MMIO e confirma chamada do provedor durante
+`tcpip_init()`. No alvo, o probe também chamou o macro configurado e imprimiu
+um valor antes do sucesso.
+
+Host: build + `ctest --preset maia-host`, 121/121. Tab5 v1.3, ESP RISC-V GCC
+`esp-14.2.0_20241119`, esptool 4.12.0:
+
+```text
+LWIP_SYS_ARCH init=1 tcpip_core=1 callback_wait=1 callbacks=2 lwip_rand=2269761558 errors=0
+MAIA_NATIVE_LWIP_SYS_ARCH_PASS
+```
+
+Gate pós-link PASS: objetos Maia + `libc.a` permitido neste perfil +
+`libgcc.a`, sem símbolos estranhos/não resolvidos. Imagem carregada somente
+em RAM, sem gravação de flash. A saída do provedor é pseudoaleatória, como no
+app ESP-IDF v5.4.2 sem SAR; esta execução não qualifica entropia. DHCP/DNS,
+netif, tráfego e integração de produto não foram exercitados. Artefatos e
+hashes: [EVIDENCE.md](../hardware/EVIDENCE.md#lwip_rand-nativo-no-core-real-no-tab5--2026-12-04)
+e `../../../maia-rtos-recovery/native-lwip-rand-20261204/`.
+
 ## Limites e próxima unidade
 
 Não testados: netif/`ethernet_input` no alvo, timeouts do `tcpip_thread` sob
 carga, mailbox cheia, `sys_arch_mbox_fetch` com timeout no hardware, várias
-threads lwIP, chamadas de ISR, RX/TX STA, DHCP, DNS, RNG, contenção prolongada,
-WCET e boot frio. Apenas uma execução foi capturada. O heap e as pilhas de
-4 KiB bastaram para este fluxo, sem medição de pico. UQ-020 permanece aberta.
+threads lwIP, chamadas de ISR, RX/TX STA, DHCP, DNS, contenção prolongada,
+WCET e boot frio. O heap e as pilhas de 4 KiB bastaram para este fluxo, sem
+medição de pico. A UQ-020 foi fechada por decisão do owner de usar o
+pseudoaleatório do app ESP-IDF; a rota SAR de true entropy permanece não
+qualificada.
 
-Próxima unidade: no mesmo perfil RAM-only, registrar uma netif de loopback ou
-stub e injetar um quadro Ethernet/IPv4 sintético por `tcpip_input`, ainda sem
-Wi-Fi, DHCP/DNS/RNG; a integração ao produto permanece separada.
+Próxima unidade: no mesmo perfil RAM-only, registrar uma netif stub e injetar
+um quadro Ethernet/IPv4 sintético por `tcpip_input`, ainda sem Wi-Fi ou
+DHCP/DNS; a integração ao produto permanece separada.

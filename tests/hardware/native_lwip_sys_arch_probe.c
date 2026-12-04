@@ -11,8 +11,8 @@
     LWIP_TCPIP_CORE_LOCKING != 0
 #error "The RAM probe requires the isolated Maia lwIP configuration"
 #endif
-#ifdef LWIP_RAND
-#error "The RAM probe must not configure an RNG provider"
+#ifndef LWIP_RAND
+#error "The RAM probe must use the native Maia RNG provider"
 #endif
 #ifdef TCPIP_THREAD_TEST
 #error "The RAM probe must run the real tcpip_thread"
@@ -125,6 +125,8 @@ static void lwip_client(void *arg) {
         __atomic_load_n(&g_tcpip_core_verified, __ATOMIC_ACQUIRE) != 1U)
         record_error();
 
+    uint32_t rand_sample = LWIP_RAND();
+
     __atomic_store_n(&g_expected_token, UINT32_C(0x51a7), __ATOMIC_RELEASE);
     if (tcpip_callback_wait(callback_wait_probe,
                             (void *)(uintptr_t)UINT32_C(0x51a7)) != ERR_OK)
@@ -155,6 +157,8 @@ static void lwip_client(void *arg) {
     print_u32(callback_wait_seen);
     maia_console_puts(" callbacks=");
     print_u32(async_callbacks);
+    maia_console_puts(" lwip_rand=");
+    print_u32(rand_sample);
     maia_console_puts(" errors=");
     print_u32(errors);
     maia_console_puts("\n");

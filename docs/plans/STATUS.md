@@ -357,7 +357,8 @@ Este resultado remove o bloqueio de primitivas cross-core, não valida o
 adaptador `sys_arch` no kernel real. Próximo passo pequeno: integrar o core
 lwIP e o adaptador num probe RAM-only sem DHCP, DNS, RNG ou tráfego externo;
 manter a aceitação física do `sys_arch` e a integração do produto pendentes.
-UQ-020 permanece aberta.
+Naquele checkpoint, UQ-020 permanecia aberta; foi depois fechada por decisão
+do owner de seguir o comportamento pseudoaleatório do app ESP-IDF.
 
 ### Core lwIP real com `sys_arch` Maia no Tab5 — 2026-12-04
 
@@ -372,12 +373,14 @@ usou `tcpip_callback_wait`, `tcpip_callback` e `tcpip_try_callback`:
 `libgcc.a`, sem símbolos estrangeiros/não resolvidos. Sem gravação de flash.
 Host: 121/121 testes (`ctest --preset maia-host`).
 
-Sem netif, RX/TX STA, DHCP, DNS, RNG, tráfego externo nem integração ao
-produto; estado pós-reset da aplicação não verificado. Detalhes:
+Essa execução inicial não tinha netif, RX/TX STA, DHCP, DNS nem RNG; a
+integração `LWIP_RAND` foi validada no adendo abaixo. Sem tráfego externo ou
+integração ao produto; estado pós-reset da aplicação não verificado. Detalhes:
 [auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md) e
 [evidência](../hardware/EVIDENCE.md#core-lwip-real-com-sys_arch-maia-no-tab5--2026-12-04).
 Próximo passo pequeno: injetar um quadro sintético por `tcpip_input` numa netif
-stub no mesmo perfil RAM-only. UQ-020 permanece aberta.
+stub no mesmo perfil RAM-only. UQ-020 foi fechada por decisão do owner, sem
+qualificar a rota SAR de true entropy.
 
 ### RNG nativo portado do `esp_random` — 2026-12-04
 
@@ -394,10 +397,24 @@ Tab5 v1.3, perfil `MAIA_NATIVE_PROBE_RNG_STATE` (RAM-only, gate só libgcc),
 `cpu_apb_ratio=2` e `1` (estado herdado variou), ciclos acima do mínimo,
 LP timer avançando, `fill_ok=1`, `MAIA_RNG_READ_PASS`. Saída
 **pseudoaleatória** (mesma classificação do ESP-IDF sem SAR); testes simples
-não estabelecem entropia nem uso criptográfico. `LWIP_RAND` ainda não foi
-ligado. [Evidência](../hardware/EVIDENCE.md#rng-nativo-portado-do-esp_random--2026-12-04).
+não estabelecem entropia nem uso criptográfico. O `LWIP_RAND` foi ligado e
+validado em separado no core lwIP real; veja a próxima seção.
+[Evidência](../hardware/EVIDENCE.md#rng-nativo-portado-do-esp_random--2026-12-04).
 
-### RNG do ESP32-P4 — 2026-12-04
+### `LWIP_RAND` nativo no core real no Tab5 — 2026-12-04
+
+**HARDWARE-TESTED, LIMITED.** `lwipopts.h` agora define
+`LWIP_RAND=maia_esp32p4_random`; o perfil RAM-only inclui `soc_random.c`.
+O teste host usa um stub determinístico e confirma que `tcpip_init()` chama
+`LWIP_RAND`. No Tab5 v1.3, o `tcpip_thread` inicializou e executou as
+operações de callback anteriores com o provedor ativo; uma chamada adicional
+no probe imprimiu `lwip_rand=2269761558`, com `errors=0` e
+`MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Build host + 121 testes passaram; gate
+pós-link passou com objetos Maia + `libc.a` permitido só neste perfil +
+`libgcc.a`. RAM-only, sem gravação de flash. DHCP/DNS, netif, tráfego e
+integração ao produto permanecem fora deste teste. [Evidência](../hardware/EVIDENCE.md#lwip_rand-nativo-no-core-real-no-tab5--2026-12-04).
+
+### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas
 não permite presumir saída true-random após o bootloader. O guia condiciona essa
@@ -409,9 +426,9 @@ Tab5 v1.3 encontraram abertos os gates de RNG, ADC APB e ADC funcional. O
 firmware original voltou a `msh>` sem gravação de flash pela sonda. O build RV32
 passou a verificação de dependências nativas e a configuração combinada com
 a sonda de toque foi rejeitada. O resultado não qualifica a rota analógica,
-a entropia nem o estado após boot a frio. O próximo passo da UQ-020 é definir
-aquisição exclusiva e restauração do SAR; `LWIP_RAND`, DHCP e DNS permanecem
-desabilitados.
+a entropia nem o estado após boot a frio. Essa pesquisa não qualificou a rota
+SAR; por decisão posterior do owner, o Maia usa o mesmo fluxo pseudoaleatório
+do app ESP-IDF e não depende da fonte SAR. DHCP e DNS permanecem desabilitados.
 [Evidência](../hardware/EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
 
 Addendum da auditoria das fontes: o TRM v1.3, Capítulo 60, não descreve a rota
@@ -422,21 +439,22 @@ up` e o usa para `ADC_LL_POWER_SW_ON`. Isso esclarece a intenção do código
 Espressif, sem validar hardware nem substituir o baseline v5.4.2. Permanecem
 sem resolução a rota analógica, o nome do reset I2C (`RST`/`RSTB`), a
 terminação do timer e a restauração dos estados alterados pelo `disable`.
-Nenhuma rotina nativa foi implementada; `LWIP_RAND`, DHCP e DNS continuam
-desativados.
+Naquele ponto nenhuma rotina nativa estava implementada; depois foi portado
+`esp_random` e ligado como `LWIP_RAND` no perfil lwIP isolado. DHCP e DNS
+continuam desativados.
 
 Comparação de versões: o ESP-IDF P4 atual conserva `ENT=1`/`DTEST=0` e possui
 cleanup explícito do trigger e da rota analógica, mas não restaura snapshots
 prévios nem documenta o significado elétrico da rota. O TRM v0.7 posterior usa
 `RSTB` e descreve a terminação por `ADC_APB_ADC_EOF_NUM`; não há confirmação de
-aplicabilidade desses procedimentos ao chip v1.3 do Tab5. A implementação
-nativa continua bloqueada por essa lacuna.
+aplicabilidade desses procedimentos ao chip v1.3 do Tab5. A implementação SAR de true entropy continua fora de escopo por essa lacuna.
 
 O Errata oficial ESP32-P4 v1.5 (17/11/2026) inclui v1.3 na tabela de revisões,
 mas não lista errata de ADC/RNG; o item I2C listado trata de I2C slave non-FIFO,
 não do REGI2C analógico. As buscas no issue tracker público também não
-retornaram esclarecimento correspondente. Isso não define a operação do ADC:
-a UQ-020 segue aberta para confirmação específica da rota e do timer.
+retornaram esclarecimento correspondente. Isso não define a operação do ADC;
+a UQ-020 foi fechada pela decisão de não usar SAR e adotar o RNG pseudoaleatório
+do ESP-IDF app.
 
 Há também divergência documental entre versões: o guia v5.4.2 diz que, após o
 boot, só há saída pseudoaleatória se a entropia SAR estiver desativada; o guia
@@ -451,7 +469,8 @@ rota `ENT_VDD_GRP1`/`DTEST_VDD_GRP1`. O guia de revisão v3.x informa que um
 módulo RNG separado foi adicionado nessa revisão; a datasheet específica v1.3
 confirma apenas a existência do TRNG, sem sua configuração. A aplicabilidade
 da TRM mais nova ao Tab5 v1.3 permanece sem confirmação; nenhuma aquisição foi
-feita e a UQ-020 segue aberta.
+feita. A rota SAR continua sem qualificação; UQ-020 foi fechada por decisão
+de não depender dessa rota e usar a saída pseudoaleatória do app ESP-IDF.
 
 ### Pendrive no produto — 2026-12-01
 

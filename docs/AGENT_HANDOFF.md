@@ -2000,10 +2000,10 @@ The current upstream P4 HAL maps `ADC_XPD_SARx_FORCE=3` to force power-up, but
 the v1.3 TRM still omits values 2/3 and this is not hardware validation or a
 replacement for the pinned v5.4.2 baseline. Remaining gaps include
 `PMU_PERIF_I2C_RST` vs `RSTB`, analog routing, timer termination, and incomplete
-state restoration by the reference disable function. No native RNG code or new
-hardware writes were made. Keep `LWIP_RAND`, DHCP and DNS disabled until
-revision-specific behavior, shared ADC/analog-bus ownership, bounded waits and
-full success/failure restoration are verified.
+state restoration by the reference disable function. At that checkpoint, no
+native RNG code or new hardware writes had been made. The later owner decision
+was to avoid SAR and use the ESP-IDF app's pseudo-random behavior; DHCP/DNS
+remain disabled pending later network integration.
 
 A later ESP-IDF P4 helper keeps `DTEST=0`/`ENT=1` and performs explicit trigger
 and route cleanup, but does not restore prior snapshots or explain the route
@@ -2014,9 +2014,8 @@ See the version comparison in `hardware/EVIDENCE.md`.
 The official ESP32-P4 Errata v1.5 (2026-11-17) includes v1.3 in its revision
 table but lists no ADC/RNG erratum; I2C-308 is about I2C slave non-FIFO reads,
 not the analog REGI2C route. Public ESP-IDF issue searches found no matching
-clarification. This errata result does not specify the operating procedure;
-keep UQ-020 open and do not write the entropy route until revision-specific
-behavior is established.
+clarification. This errata result does not specify the SAR operating
+procedure. The owner later closed UQ-020 by choosing not to use SAR entropy.
 
 The v5.4.2 RNG guide says entropy is disabled before application startup; the
 v6.1.1 guide says SAR entropy remains enabled by default, but v6.1.1 bootloader
@@ -2031,7 +2030,7 @@ dated 2026-11-16, updates the ADC procedure to `PMU_PERIF_I2C_RSTB` and
 module was added in v3.x; the v1.3 datasheet v1.2 (2026-06-10) confirms TRNG
 existence without documenting setup. Do not assume the newer general TRM
 applies to the Tab5's v1.3 silicon. No explicit v1.3 route clarification was
-found; keep UQ-020 open and do not write the entropy route.
+found; the SAR route remains unqualified and is not used by the native RNG.
 
 ## Native Wi-Fi STA MAC — 2026-12-04
 
@@ -2057,11 +2056,12 @@ concurrent task runs. CMake build and focused CTest passed on macOS arm64
 (core test 1/1; core plus three C6 regressions 4/4). This is HOST-TESTED only,
 not product integration or Tab5 validation.
 
-The project lwIP options now explicitly disable DHCP and DNS, and define the
-Espressif-fork timer/ARP configuration required to compile its pool sizing
-expression. `LWIP_RAND` remains undefined; the test enforces that and disables
-IPv6, netconn and sockets. Keep UQ-020 open. Do not claim networking or
-physical STA RX from this host test.
+At this checkpoint the project lwIP options explicitly disabled DHCP and DNS,
+and `LWIP_RAND` was undefined; the host test enforced that and disabled IPv6,
+netconn and sockets. A later owner decision selected the app ESP-IDF
+pseudo-random behavior; the provider is now wired and hardware-tested in the
+checkpoint at the end of this file. This host test still does not validate
+networking or physical STA RX.
 
 ## Cross-core synchronization probe for lwIP prerequisites — 2026-12-04
 
@@ -2113,6 +2113,19 @@ Owner decision: do what ESP-IDF does instead of qualifying the SAR route.
 rate-limited `WDEV_RND_REG` reads XORed with the LP timer, no SAR ADC, ratio
 from HP_SYS_CLKRST dividers, per-hart timestamp. Two Tab5 RAM runs passed
 sanity checks (`MAIA_RNG_READ_PASS`). Output is pseudo-random, as in ESP-IDF
-apps; UQ-020 closed by that decision. Next small unit: define `LWIP_RAND` via
-this provider (update the `#error` guards in the lwIP probe/host test) and
-rerun the lwIP RAM probe; DHCP/DNS still separate.
+apps; UQ-020 closed by that decision.
+
+## Checkpoint: native `LWIP_RAND` exercised by real lwIP on Tab5 — 2026-12-04
+
+`network/lwip_port/include/lwipopts.h` maps `LWIP_RAND` to
+`maia_esp32p4_random`; the RAM-only P4 profile compiles `soc_random.c`. Host
+`lwip_sys_arch_test` stubs MMIO and verifies `tcpip_init()` calls the RNG
+provider. Tab5 v1.3 RAM execution passed with `lwip_rand=2269761558`,
+`init=1 tcpip_core=1 callback_wait=1 callbacks=2 errors=0`, and
+`MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Host suite: 121/121. No flash write;
+DHCP/DNS, netif, traffic and product integration remain untested. The output
+is pseudo-random, as in the ESP-IDF app without SAR; no entropy/crypto claim.
+Checklist updated. Evidence: [audit](audits/native-lwip-sys-arch-probe-2026-12-04.md#addendum-lwip_rand-nativo--2026-12-04).
+
+Next small unit: add a stub netif and inject a synthetic Ethernet/IPv4 frame
+through `tcpip_input`, still RAM-only and without Wi-Fi/DHCP/DNS.

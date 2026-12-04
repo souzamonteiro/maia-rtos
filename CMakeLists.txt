@@ -930,6 +930,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       set(MAIA_PROBE_APP
         tests/hardware/native_lwip_sys_arch_probe.c
         network/lwip_port/sys_arch.c
+        soc/espressif/esp32p4/soc_random.c
         kernel/kmem.c
         kernel/ksync.c
         kernel/ksync_wait.c)

@@ -8,6 +8,9 @@
 #define LWIP_DHCP 0
 #define LWIP_DNS 0
 
+#include <maia/soc/esp32p4_random.h>
+#define LWIP_RAND maia_esp32p4_random
+
 #define DHCP_DOES_ARP_CHECK 0
 #define ESP_LWIP_DHCP_FINE_TIMERS_ONDEMAND 0
 #define ESP_LWIP_DNS_TIMERS_ONDEMAND 0

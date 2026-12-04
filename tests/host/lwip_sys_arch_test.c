@@ -15,8 +15,8 @@
     LWIP_NETCONN != 0 || LWIP_SOCKET != 0 || LWIP_TCPIP_CORE_LOCKING != 0
 #error "The host smoke test requires the isolated Maia lwIP configuration"
 #endif
-#ifdef LWIP_RAND
-#error "The host smoke test must not configure an RNG provider"
+#ifndef LWIP_RAND
+#error "The host smoke test must configure LWIP_RAND"
 #endif
 
 #define CHECK(condition) do { \
@@ -37,6 +37,8 @@ static uint64_t g_ticks;
 static uint32_t g_wait_timeout;
 static uint32_t g_delay_ticks;
 static uint32_t g_critical_depth;
+static uint32_t g_random_calls;
+static uint32_t g_random_state = UINT32_C(0x6d2b79f5);
 static size_t g_allocations;
 static maia_task_info_t g_tasks[MAIA_MAX_TASKS];
 static maia_task_id_t g_next_task_id;
@@ -53,6 +55,15 @@ static size_t g_tcpip_callback_count;
 static struct netif *g_expected_input_netif;
 static unsigned g_tcpip_input_accept_count;
 static unsigned g_tcpip_input_reject_count;
+
+/* Deterministic host stand-in; never used by target builds. */
+uint32_t maia_esp32p4_random(void) {
+    ++g_random_calls;
+    g_random_state ^= g_random_state << 13U;
+    g_random_state ^= g_random_state >> 17U;
+    g_random_state ^= g_random_state << 5U;
+    return g_random_state;
+}
 
 uintptr_t maia_arch_irq_save(void) {
     uintptr_t previous = g_critical_depth;
@@ -276,8 +287,10 @@ static err_t reject_tcpip_packet(struct pbuf *packet, struct netif *netif) {
 
 static void test_tcpip_core_sys_arch(void) {
     unsigned tasks_before = g_task_create_count;
+    uint32_t random_calls_before = g_random_calls;
     tcpip_init(NULL, NULL);
     CHECK(g_task_create_count == tasks_before + 1U);
+    CHECK(g_random_calls > random_calls_before);
     CHECK(g_created_entry != NULL);
     CHECK(g_created_stack != NULL);
     CHECK(g_created_priority == MAIA_PRIO_LOW);
