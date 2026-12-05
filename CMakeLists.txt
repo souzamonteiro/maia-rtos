@@ -122,6 +122,13 @@ set(MAIA_LWIP_CORE_SOURCES
   third_party/lwip/src/core/ipv4/ip4_napt.c
   third_party/lwip/src/netif/ethernet.c
 )
+set(MAIA_LWIP_SOCKET_SOURCES
+  third_party/lwip/src/api/err.c
+  third_party/lwip/src/api/api_lib.c
+  third_party/lwip/src/api/api_msg.c
+  third_party/lwip/src/api/netbuf.c
+  third_party/lwip/src/api/sockets.c
+)
 set(MAIA_LWIP_INCLUDE_DIRS
   include
   network/lwip_port/include
@@ -132,6 +139,17 @@ set(MAIA_LWIP_FEATURE_DEFINITIONS
   LWIP_IPV6=0
   LWIP_NETCONN=0
   LWIP_SOCKET=0
+)
+set(MAIA_LWIP_PRODUCT_FEATURE_DEFINITIONS
+  ${MAIA_LWIP_FEATURE_DEFINITIONS}
+)
+list(REMOVE_ITEM MAIA_LWIP_PRODUCT_FEATURE_DEFINITIONS
+  LWIP_NETCONN=0
+  LWIP_SOCKET=0
+)
+list(APPEND MAIA_LWIP_PRODUCT_FEATURE_DEFINITIONS
+  LWIP_NETCONN=1
+  LWIP_SOCKET=1
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
@@ -349,11 +367,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     )
     add_library(maia_lwip_core_product OBJECT ${MAIA_LWIP_CORE_SOURCES})
     target_sources(maia_lwip_core_product PRIVATE
-      third_party/lwip/src/apps/sntp/sntp.c)
+      third_party/lwip/src/apps/sntp/sntp.c
+      ${MAIA_LWIP_SOCKET_SOURCES})
     target_include_directories(maia_lwip_core_product PRIVATE
       ${MAIA_LWIP_INCLUDE_DIRS})
     target_compile_definitions(maia_lwip_core_product PRIVATE
-      ${MAIA_LWIP_FEATURE_DEFINITIONS} MAIA_LWIP_KERNEL_HEAP=1)
+      ${MAIA_LWIP_PRODUCT_FEATURE_DEFINITIONS} MAIA_LWIP_KERNEL_HEAP=1)
     target_compile_options(maia_lwip_core_product PRIVATE
       -Wall -Wextra -Wpedantic -O2)
     target_sources(maia_m0.elf PRIVATE
@@ -361,8 +380,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     target_include_directories(maia_m0.elf PRIVATE ${MAIA_LWIP_INCLUDE_DIRS}
       boards/m5stack/tab5)
     target_compile_definitions(maia_m0.elf PRIVATE
-      ${MAIA_LWIP_FEATURE_DEFINITIONS} MAIA_LWIP_KERNEL_HEAP=1)
-    target_compile_definitions(maia_tab5_c6_lwip_rx PUBLIC
+      ${MAIA_LWIP_PRODUCT_FEATURE_DEFINITIONS} MAIA_LWIP_KERNEL_HEAP=1)
+    target_compile_definitions(maia_tab5_c6_lwip_rx PRIVATE
       ${MAIA_LWIP_FEATURE_DEFINITIONS})
     target_link_libraries(maia_m0.elf PRIVATE maia_vfs maia_kv maia_tab5_c6_lwip_rx)
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_FATFS=1)

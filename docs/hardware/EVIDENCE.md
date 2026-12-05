@@ -5748,3 +5748,53 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   local timezone conversion, or authentication of NTP (SNTP is unauthenticated).
   Displayed time is UTC; this single observation is not a time-accuracy or
   real-time guarantee.
+
+## Native lwIP BSD sockets on Tab5 — 2026-12-05
+
+- **Implementation:** the product-only lwIP profile enables
+  `LWIP_NETCONN=1` and `LWIP_SOCKET=1`, compiling the vendored
+  `api_lib.c`, `api_msg.c`, `netbuf.c`, `err.c` and `sockets.c`. Isolated
+  probes/host tests retain `LWIP_NETCONN=0` and `LWIP_SOCKET=0`. The port uses
+  Maia `sys_arch`; no FreeRTOS/ESP-IDF runtime was added.
+- **Smoke operation:** shell `tcp-probe <host> [port]` resolves IPv4 through
+  the existing DHCP-provided DNS resolver, creates a nonblocking lwIP TCP
+  socket, waits with `lwip_select`, sends an HTTP/1.0 `HEAD`, checks that the
+  received prefix is `HTTP/`, then closes the socket. The DNS wait and socket
+  deadline each use 10 s in this shell command; scheduler/mailbox delays may
+  extend observed duration. This command is a transport diagnostic, not a
+  general HTTP implementation.
+- **Build/host validation:** macOS arm64, ESP RISC-V GCC
+  `esp-14.2.0_20241119`, esptool 4.12.0. `cmake --build
+  /tmp/maia-netif-p4 --target maia_m0_image -j8` passed and generated a
+  1,127,024-byte image (SHA-256
+  `e1571682ae56c1dbedc4de314bdbce5a197ae8e10987dff15cae0b6815cc4c62`).
+  `ctest --preset maia-host -R '^(lwip_sys_arch_test|f0_flash_runner_test)$'
+  --output-on-failure` passed 2/2; `git diff --check` passed. The linked ELF
+  defines `lwip_socket`, `lwip_connect`, `lwip_send`, `lwip_recv`,
+  `lwip_close`, `lwip_select` and `lwip_getsockopt`; the symbol check found no
+  `vTask`/`xTask`/`xQueue`/`xSemaphore` runtime names.
+- **Protected device command:** `MAIA_WIFI_PASSWORD=<owner test password>
+  /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-lwip-sockets-20261205-1510 --wifi-sta-test
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 260`. The runner
+  keeps the credential out of captured logs and its report.
+- **Environment/result:** M5Stack Tab5 v1.3 over USB-Serial/JTAG, warm reset.
+  Association and DHCP succeeded (`192.168.1.34/24`, gateway/DNS
+  `192.168.1.1`); `example.com` resolved to `172.66.147.243`; gateway ping
+  returned once (205.773 ms). `tcp-probe example.com` reported
+  `received 256 HTTP response bytes; socket closed`. SNTP synchronized at
+  `2026-12-05 18:15:04 UTC`; disconnect and the runner's overall result
+  passed. The runner read/restored the factory app, confirmed restoration
+  (`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`),
+  and observed the original shell after reset.
+- **Proves:** product-level DNS lookup followed by real TCP connect, request
+  send, HTTP response receive and socket close through the native MaiaRTOS
+  `sys_arch`/lwIP stack and Tab5 C6 STA link.
+- **Not proven:** general HTTP parsing/content handling, HTTPS/TLS, non-80
+  port behavior, negative DNS/connect/receive paths on hardware, concurrent
+  socket/select workloads, exhaustive close/resource reclamation, libc
+  POSIX/VFS descriptor compatibility, MaiaScript socket bindings, WCET or
+  network guarantees. The `mem` reading was taken before the socket test, not
+  after it.

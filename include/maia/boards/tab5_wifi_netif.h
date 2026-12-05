@@ -35,6 +35,17 @@ int maia_tab5_wifi_netif_resolve(const char *name, uint32_t *ipv4,
 int maia_tab5_wifi_netif_ping(uint32_t destination, uint32_t timeout_ms,
                               uint32_t *round_trip_us);
 
+/* Resolve host and perform an HTTP/1.0 HEAD exchange over a nonblocking IPv4
+ * lwIP socket. timeout_ms (1..60000) is used for the DNS wait and socket
+ * operation deadline; scheduler/mailbox delays may extend observed duration.
+ * Returns 0 with response_bytes on success, -1 for invalid or unavailable
+ * networking, -2 for DNS failure, -3 for connect failure, -4 for send
+ * failure, -5 for timeout/no HTTP response, or -6 if close fails. Task
+ * context only. This is a transport smoke-test, not a general HTTP API. */
+int maia_tab5_wifi_netif_tcp_probe(const char *host, uint16_t port,
+                                   uint32_t timeout_ms,
+                                   size_t *response_bytes);
+
 #ifdef __cplusplus
 }
 #endif

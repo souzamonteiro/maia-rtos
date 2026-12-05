@@ -26,6 +26,7 @@
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/raw.h"
+#include "lwip/sockets.h"
 #include "lwip/sys.h"
 #include "lwip/tcpip.h"
 #include "lwip/prot/icmp.h"
@@ -33,6 +34,7 @@
 #include "netif/ethernet.h"
 
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 
 #define NETIF_TASK_STACK_BYTES 8192U
@@ -461,6 +463,151 @@ int maia_tab5_wifi_netif_ping(uint32_t destination, uint32_t timeout_ms,
         if (result == 0) *round_trip_us = request.round_trip_us;
     }
     (void)maia_mutex_unlock(&g_ping_lock, maia_task_current_id());
+    return result;
+}
+
+static int tcp_probe_host_valid(const char *host) {
+    if (host == NULL) return 0;
+    size_t length = strlen(host);
+    if (length == 0U || length > NETIF_DNS_NAME_MAX) return 0;
+    for (size_t i = 0U; i < length; ++i) {
+        char ch = host[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '.' || ch == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static int tcp_probe_wait(int socket_fd, int want_write,
+                          uint64_t deadline_us) {
+    for (;;) {
+        uint64_t now = maia_time_us();
+        if (now >= deadline_us) return 0;
+        uint64_t remaining_us = deadline_us - now;
+        struct timeval timeout = {
+            .tv_sec = (long)(remaining_us / UINT64_C(1000000)),
+            .tv_usec = (long)(remaining_us % UINT64_C(1000000)),
+        };
+        fd_set descriptors;
+        FD_ZERO(&descriptors);
+        FD_SET(socket_fd, &descriptors);
+        int ready = lwip_select(socket_fd + 1,
+                                want_write ? NULL : &descriptors,
+                                want_write ? &descriptors : NULL,
+                                NULL, &timeout);
+        if (ready > 0) return 1;
+        if (ready == 0) return 0;
+        if (errno != EINTR) return -1;
+    }
+}
+
+int maia_tab5_wifi_netif_tcp_probe(const char *host, uint16_t port,
+                                   uint32_t timeout_ms,
+                                   size_t *response_bytes) {
+    if (!tcp_probe_host_valid(host) || port == 0U || timeout_ms == 0U ||
+        timeout_ms > 60000U || response_bytes == NULL ||
+        !g_dns.ready || !g_tcpip_ready)
+        return -1;
+
+    uint32_t address = 0U;
+    if (maia_tab5_wifi_netif_resolve(host, &address, timeout_ms) != 0)
+        return -2;
+
+    int socket_fd = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (socket_fd < 0) return -3;
+
+    int result = -3;
+    size_t received = 0U;
+    uint8_t nonblocking = 1U;
+    uint64_t deadline_us =
+        maia_time_us() + (uint64_t)timeout_ms * UINT64_C(1000);
+    if (lwip_ioctl(socket_fd, FIONBIO, &nonblocking) != 0) goto cleanup;
+
+    struct sockaddr_in endpoint;
+    memset(&endpoint, 0, sizeof(endpoint));
+    endpoint.sin_family = AF_INET;
+    endpoint.sin_port = lwip_htons(port);
+    endpoint.sin_addr.s_addr = address;
+    int connected = lwip_connect(socket_fd,
+                                 (const struct sockaddr *)&endpoint,
+                                 sizeof(endpoint));
+    if (connected != 0) {
+        if (errno != EINPROGRESS && errno != EWOULDBLOCK) goto cleanup;
+        int ready = tcp_probe_wait(socket_fd, 1, deadline_us);
+        if (ready <= 0) goto cleanup;
+        int socket_error = 0;
+        socklen_t error_length = sizeof(socket_error);
+        if (lwip_getsockopt(socket_fd, SOL_SOCKET, SO_ERROR, &socket_error,
+                            &error_length) != 0 || socket_error != 0)
+            goto cleanup;
+    }
+
+    char request[320];
+    int request_length;
+    if (port == 80U) {
+        request_length = snprintf(request, sizeof(request),
+                                  "HEAD / HTTP/1.0\r\nHost: %s\r\n"
+                                  "Connection: close\r\n\r\n", host);
+    } else {
+        request_length = snprintf(request, sizeof(request),
+                                  "HEAD / HTTP/1.0\r\nHost: %s:%u\r\n"
+                                  "Connection: close\r\n\r\n",
+                                  host, (unsigned)port);
+    }
+    if (request_length <= 0 ||
+        (size_t)request_length >= sizeof(request))
+        goto cleanup;
+
+    size_t sent = 0U;
+    while (sent < (size_t)request_length) {
+        int ready = tcp_probe_wait(socket_fd, 1, deadline_us);
+        if (ready <= 0) {
+            result = -4;
+            goto cleanup;
+        }
+        ssize_t count = lwip_send(socket_fd, request + sent,
+                                  (size_t)request_length - sent, 0);
+        if (count > 0) {
+            sent += (size_t)count;
+        } else if (count < 0 &&
+                   (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR)) {
+            continue;
+        } else {
+            result = -4;
+            goto cleanup;
+        }
+    }
+
+    char response[256];
+    while (received < 5U) {
+        int ready = tcp_probe_wait(socket_fd, 0, deadline_us);
+        if (ready <= 0) {
+            result = -5;
+            goto cleanup;
+        }
+        ssize_t count = lwip_recv(socket_fd, response + received,
+                                  sizeof(response) - received, 0);
+        if (count > 0) {
+            received += (size_t)count;
+            if (received >= 5U && memcmp(response, "HTTP/", 5U) != 0) {
+                result = -5;
+                goto cleanup;
+            }
+        }
+        else if (count < 0 &&
+            (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR))
+            continue;
+        else {
+            result = -5;
+            goto cleanup;
+        }
+    }
+    result = 0;
+
+cleanup:
+    if (lwip_close(socket_fd) != 0 && result == 0) result = -6;
+    if (result == 0) *response_bytes = received;
     return result;
 }
 

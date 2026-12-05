@@ -112,6 +112,7 @@ assert port.writes == [b"test-secret\n"] and log.getvalue() == ""
 assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
     "ipv4_bound": False, "dns_resolved": False, "ping_reply": False,
+    "tcp_socket_probe": False,
     "sntp_synced": False, "date_reported": False,
 }
 assert runner.sta_results("STA: associated;\nexample.com has address 93.184.215.14\n"
@@ -236,10 +237,12 @@ with tempfile.TemporaryDirectory() as directory:
                 assert input_data == (b"wifi scan\nwifi connect \"Test Net\" test-secret\n"
                                       b"wifi status\nwifi status\nifconfig\n"
                                       b"nslookup example.com\nping 192.168.1.1 1\nmem\n"
+                                      b"tcp-probe example.com\n"
                                       b"sntp pool.ntp.org\ndate\n"
                                       b"wifi disconnect\nwifi status\n")
                 return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "192.168.1.1: icmp_seq=1 time=4.125 ms\n"
+                        "tcp-probe: received 42 HTTP response bytes; socket closed\n"
                         "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
                         "msh> date\n2026-12-05 18:20:31 UTC\n"
                         "Wi-Fi disconnected.\nSTA: disconnected;\n")
@@ -287,6 +290,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
     assert report["boots"][0]["disconnected_after_association"]
     assert report["boots"][0]["ping_reply"]
+    assert report["boots"][0]["tcp_socket_probe"]
     assert report["boots"][0]["sntp_synced"]
     assert report["boots"][0]["date_reported"]
     assert "test-secret" not in (private / "probe-boot-1.log").read_text()

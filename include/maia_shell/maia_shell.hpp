@@ -1351,6 +1351,7 @@ public:
         else if (strcmp(cmd, "nslookup") == 0 || strcmp(cmd, "host") == 0)
             ret = cmd_nslookup(argc, argv);
         else if (strcmp(cmd, "ping") == 0)     ret = cmd_ping(argc, argv);
+        else if (strcmp(cmd, "tcp-probe") == 0) ret = cmd_tcp_probe(argc, argv);
 #endif
         else if (strcmp(cmd, "date") == 0)     ret = cmd_date(argc, argv);
 #if defined(MAIA_PRODUCT_FATFS)
@@ -2071,6 +2072,7 @@ private:
         println("  ifconfig          - Show Wi-Fi IPv4 address, gateway, DNS, MAC and counters");
         println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
         println("  ping <host> [n]   - Send 1-10 IPv4 ICMP Echo requests (default 4)");
+        println("  tcp-probe <host> [port] - Test DNS and HTTP over TCP (default port 80)");
 #endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
         println("  date              - Print current system date and time");
@@ -4433,6 +4435,41 @@ private:
                        (unsigned long)((count - received) * 100U / count));
         println(summary);
         return received != 0U ? 0 : 1;
+    }
+
+    int cmd_tcp_probe(int argc, char **argv) {
+        if (argc < 2 || argc > 3) {
+            println("Usage: tcp-probe <host> [port]");
+            return 1;
+        }
+        unsigned long port = 80UL;
+        if (argc == 3) {
+            char *end = nullptr;
+            port = strtoul(argv[2], &end, 10);
+            if (argv[2][0] == '\0' || end == argv[2] || *end != '\0' ||
+                port == 0UL || port > 65535UL) {
+                println("tcp-probe: port must be between 1 and 65535");
+                return 1;
+            }
+        }
+        size_t response_bytes = 0U;
+        int rc = maia_tab5_wifi_netif_tcp_probe(
+            argv[1], (uint16_t)port, 10000U, &response_bytes);
+        if (rc != 0) {
+            println(rc == -2 ? "tcp-probe: DNS lookup failed"
+                     : rc == -3 ? "tcp-probe: TCP connection failed"
+                     : rc == -4 ? "tcp-probe: request send failed or timed out"
+                     : rc == -5 ? "tcp-probe: timed out or peer returned no HTTP response"
+                     : rc == -6 ? "tcp-probe: socket close failed"
+                                : "tcp-probe: invalid arguments or network unavailable");
+            return 1;
+        }
+        char line[96];
+        (void)snprintf(line, sizeof(line),
+                       "tcp-probe: received %lu HTTP response bytes; socket closed",
+                       (unsigned long)response_bytes);
+        println(line);
+        return 0;
     }
 #endif
 

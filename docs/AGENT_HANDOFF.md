@@ -2180,3 +2180,28 @@ ou suporte `CLOCK_REALTIME`. Próximo: cliente HTTP. Proposta de navegador texto
 [Evidência SNTP](hardware/EVIDENCE.md#native-sntp-and-utc-date-on-tab5--2026-12-05).
 [Evidência](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
 [Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
+
+## API BSD sockets nativa no P4 — 2026-12-05
+
+O perfil do produto habilita `LWIP_NETCONN=1`/`LWIP_SOCKET=1` e compila
+`api_lib.c`, `api_msg.c`, `netbuf.c`, `err.c` e `sockets.c`; os perfis
+isolados mantêm sockets desabilitados. A porta usa `sys_arch` do MaiaRTOS e
+`LWIP_ERRNO_STDINCLUDE` para o errno Newlib. Não há runtime FreeRTOS nem
+descritores POSIX/VFS unificados.
+
+`tcp-probe <host> [port]` é somente smoke de transporte HTTP/1.0 HEAD: DNS
+via API já existente, socket IPv4 nonblocking, `select` até deadline, envio,
+validação do prefixo `HTTP/`, recepção e `lwip_close`. O gate físico em
+`example.com:80` passou no Tab5 v1.3; 256 bytes recebidos e socket fechado.
+Build P4 e `lwip_sys_arch_test` + `f0_flash_runner_test` passaram; símbolos
+lwIP presentes no ELF e símbolos de runtime FreeRTOS buscados ausentes.
+Captura protegida `../maia-rtos-recovery/tab5-lwip-sockets-20261205-1510/`;
+app de fábrica restaurado/verificado e shell observado. Ver
+[evidência detalhada](hardware/EVIDENCE.md#native-lwip-bsd-sockets-on-tab5--2026-12-05).
+
+Limites: não é cliente HTTP geral; HTTPS/TLS, teste de erro/timeouts no
+hardware, concorrência de sockets, integração a VFS/POSIX e bindings de
+MaiaScript não foram feitos. DNS e socket deadline são limites solicitados
+por fase, não WCET; congestão da mailbox/agendamento pode prolongá-los.
+Próxima unidade pequena: decidir e implementar o cliente HTTP mínimo sobre
+lwIP sockets, mantendo TLS/browser como escopos separados.

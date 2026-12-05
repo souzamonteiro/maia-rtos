@@ -1,9 +1,35 @@
 # Project status
 
-Date: 2026-12-03
+Date: 2026-12-05
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## API sockets BSD do lwIP no P4 — 2026-12-05
+
+O firmware nativo do produto agora compila e liga a API BSD sockets vendorizada
+do lwIP 2.2.0d (`LWIP_NETCONN=1`, `LWIP_SOCKET=1`), com as fontes `api_lib`,
+`api_msg`, `netbuf`, `err` e `sockets`. Os perfis de probe e teste host
+continuam com sockets desligados. Não há shim FreeRTOS nem integração dos
+descritores lwIP com VFS/`read`/`write`/`close` POSIX.
+
+O comando `tcp-probe <host> [port]` foi adicionado como smoke de transporte:
+resolve IPv4 pela API DNS já existente, usa socket lwIP nonblocking com
+`select`/deadline baseada em `maia_time_us`, envia HTTP/1.0 `HEAD`, exige
+prefixo de resposta `HTTP/` e fecha o socket. Não é um cliente HTTP geral,
+não oferece HTTPS/TLS, nem prova comportamento sob chamadas concorrentes.
+
+Validação host: `lwip_sys_arch_test` e `f0_flash_runner_test` passaram (2/2);
+`git diff --check` passou. O build `maia_m0_image` para ESP32-P4 concluiu com
+imagem de 1.127.024 bytes; o ELF contém `lwip_socket`, `lwip_connect`,
+`lwip_send`, `lwip_recv`, `lwip_close` e `lwip_select`, sem os símbolos
+FreeRTOS verificados.
+
+No Tab5 v1.3, a prova protegida passou por associação, DHCP, DNS, ping,
+`tcp-probe example.com`, SNTP e desconexão. `tcp-probe` recebeu 256 bytes de
+resposta HTTP e confirmou fechamento; não ocorreram erros nos contadores
+observados. O runner restaurou a aplicação de fábrica, confirmou o hash e
+observou o shell. [Evidência completa](../hardware/EVIDENCE.md#native-lwip-bsd-sockets-on-tab5--2026-12-05).
 
 ## Beep nativo e chime de boot — 2026-11-29
 
