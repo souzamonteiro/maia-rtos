@@ -361,6 +361,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       boards/m5stack/tab5/c6_rpc.c
       boards/m5stack/tab5/c6_netif.c
       boards/m5stack/tab5/network_time.c
+      network/lwip_port/http_client.c
       network/lwip_port/sys_arch.c
       network/lwip_port/platform.c
       soc/espressif/esp32p4/soc_random.c
@@ -1815,6 +1816,21 @@ else()
       third_party/lwip/src/include)
     target_compile_options(lwip_sys_arch_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME lwip_sys_arch_test COMMAND lwip_sys_arch_test)
+    add_executable(lwip_http_client_test
+      tests/host/lwip_http_client_test.c
+      network/lwip_port/http_client.c
+      third_party/lwip/src/core/def.c)
+    target_include_directories(lwip_http_client_test PRIVATE
+      include
+      network/lwip_port/include
+      third_party/lwip/src/include)
+    target_compile_definitions(lwip_http_client_test PRIVATE
+      LWIP_NETCONN=1
+      LWIP_SOCKET=1
+      LWIP_TIMEVAL_PRIVATE=0)
+    target_compile_options(lwip_http_client_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME lwip_http_client_test COMMAND lwip_http_client_test)
     add_executable(dsi_lcd_async_test tests/host/dsi_dpi_test.c soc/espressif/esp32p4/soc_dsi_access.c
       soc/espressif/esp32p4/soc_ldo3_plan.c soc/espressif/esp32p4/soc_ldo3_snapshot.c)
     target_include_directories(dsi_lcd_async_test PRIVATE include soc/espressif/esp32p4)

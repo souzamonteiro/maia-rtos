@@ -2203,5 +2203,33 @@ Limites: não é cliente HTTP geral; HTTPS/TLS, teste de erro/timeouts no
 hardware, concorrência de sockets, integração a VFS/POSIX e bindings de
 MaiaScript não foram feitos. DNS e socket deadline são limites solicitados
 por fase, não WCET; congestão da mailbox/agendamento pode prolongá-los.
-Próxima unidade pequena: decidir e implementar o cliente HTTP mínimo sobre
-lwIP sockets, mantendo TLS/browser como escopos separados.
+Essa etapa foi sucedida pelo cliente HTTP mínimo abaixo; a evidência histórica
+de `tcp-probe` permanece no registro correspondente.
+
+## Cliente HTTP GET mínimo sobre sockets lwIP — 2026-12-05
+
+`network/lwip_port/http_client.c` fornece `maia_http_get_ipv4`: o chamador
+resolve DNS, fornece o IPv4 em network byte order e mantém o buffer do corpo.
+O serviço envia HTTP/1.0 GET por socket não bloqueante, usa `select` com um
+deadline, limita cabeçalhos a 1.024 bytes, valida status/`Content-Length` e
+suporta corpo delimitado por comprimento ou EOF. `Transfer-Encoding` é
+rejeitado explicitamente. O shell `http-get <host> [path] [port]` limita o
+corpo a 2.048 bytes e sanitiza caracteres de controle antes da impressão.
+HTTPS/TLS, redirects, chunked, escrita em arquivo, VFS e navegador seguem fora
+desta unidade.
+
+Validação host: `lwip_http_client_test`, `shell_host_contract`,
+`lwip_sys_arch_test` e `f0_flash_runner_test` passaram (4/4). Build
+`maia_m0_image` passou; a imagem tem 1.128.032 bytes e SHA-256
+`fe07b3ec3916c0094fb5313aebdd1c8540d730872325dad57036e2ddaafdbaf3`.
+No Tab5, esse binário produziu `http-get: HTTP status=200 body=577 bytes`.
+Na execução completa, SNTP expirou (`pool.ntp.org`) e `date` continuou sem
+sincronização; o runner global ficou FAIL por esses dois critérios, embora
+`http_get=true`. Restauração do app original foi verificada pelo hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`, e o
+shell original foi observado.
+Captura: `../../../maia-rtos-recovery/tab5-http-get-final-20261205-1625/`.
+
+Próxima unidade pequena: avaliar o carregamento de recursos do MaiaBrowser ou
+salvamento de respostas em arquivo; manter TLS e protocolos de transferência
+mais complexos como tarefas separadas.

@@ -1,0 +1,259 @@
+#include <maia/network/http_client.h>
+
+#include "lwip/sockets.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define HTTP_REQUEST_TEST_CAPACITY 768U
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        exit(1); \
+    } \
+} while (0)
+
+static const char *g_response;
+static size_t g_response_length;
+static size_t g_response_position;
+static size_t g_receive_chunk;
+static char g_request[HTTP_REQUEST_TEST_CAPACITY];
+static size_t g_request_length;
+static uint64_t g_now_us;
+static int g_close_result;
+static int g_timeout_reads;
+static unsigned g_close_calls;
+static unsigned g_socket_calls;
+
+uint64_t maia_time_us(void) {
+    return g_now_us;
+}
+
+int lwip_socket(int domain, int type, int protocol) {
+    CHECK(domain == AF_INET);
+    CHECK(type == SOCK_STREAM);
+    CHECK(protocol == IPPROTO_TCP);
+    ++g_socket_calls;
+    return 3;
+}
+
+int lwip_ioctl(int socket_fd, long command, void *argument) {
+    CHECK(socket_fd == 3);
+    CHECK(command == FIONBIO);
+    CHECK(argument != NULL && *(const uint8_t *)argument == 1U);
+    return 0;
+}
+
+int lwip_connect(int socket_fd, const struct sockaddr *address,
+                 socklen_t address_length) {
+    CHECK(socket_fd == 3);
+    CHECK(address != NULL);
+    CHECK(address_length == sizeof(struct sockaddr_in));
+    const struct sockaddr_in *endpoint = (const struct sockaddr_in *)address;
+    CHECK(endpoint->sin_family == AF_INET);
+    CHECK(endpoint->sin_addr.s_addr == UINT32_C(0x0100007F));
+    CHECK(endpoint->sin_port != 0U);
+    errno = EINPROGRESS;
+    return -1;
+}
+
+int lwip_getsockopt(int socket_fd, int level, int option, void *value,
+                    socklen_t *length) {
+    CHECK(socket_fd == 3);
+    CHECK(level == SOL_SOCKET);
+    CHECK(option == SO_ERROR);
+    CHECK(value != NULL && length != NULL);
+    CHECK(*length == sizeof(int));
+    *(int *)value = 0;
+    return 0;
+}
+
+int lwip_select(int max_fd, fd_set *read_set, fd_set *write_set,
+                fd_set *error_set, struct timeval *timeout) {
+    CHECK(max_fd == 4);
+    CHECK(error_set == NULL);
+    CHECK(timeout != NULL);
+    if (read_set != NULL) {
+        CHECK(FD_ISSET(3, read_set));
+        if (g_timeout_reads) {
+            g_now_us += (uint64_t)timeout->tv_sec * UINT64_C(1000000) +
+                        (uint64_t)timeout->tv_usec;
+            return 0;
+        }
+        if (g_response_position == g_response_length) return 1;
+        return 1;
+    }
+    CHECK(write_set != NULL && FD_ISSET(3, write_set));
+    return 1;
+}
+
+ssize_t lwip_send(int socket_fd, const void *data, size_t length, int flags) {
+    CHECK(socket_fd == 3);
+    CHECK(flags == 0);
+    size_t count = length > 7U ? 7U : length;
+    CHECK(g_request_length + count < sizeof(g_request));
+    memcpy(g_request + g_request_length, data, count);
+    g_request_length += count;
+    return (ssize_t)count;
+}
+
+ssize_t lwip_recv(int socket_fd, void *buffer, size_t length, int flags) {
+    CHECK(socket_fd == 3);
+    CHECK(flags == 0);
+    if (g_response_position == g_response_length) return 0;
+    size_t count = g_response_length - g_response_position;
+    if (count > length) count = length;
+    if (count > g_receive_chunk) count = g_receive_chunk;
+    memcpy(buffer, g_response + g_response_position, count);
+    g_response_position += count;
+    return (ssize_t)count;
+}
+
+int lwip_close(int socket_fd) {
+    CHECK(socket_fd == 3);
+    ++g_close_calls;
+    return g_close_result;
+}
+
+static void reset_test(const char *response, size_t receive_chunk) {
+    g_response = response;
+    g_response_length = response == NULL ? 0U : strlen(response);
+    g_response_position = 0U;
+    g_receive_chunk = receive_chunk == 0U ? 1U : receive_chunk;
+    g_request_length = 0U;
+    memset(g_request, 0, sizeof(g_request));
+    g_now_us = UINT64_C(1000000);
+    g_close_result = 0;
+    g_timeout_reads = 0;
+    g_close_calls = 0U;
+    g_socket_calls = 0U;
+}
+
+static maia_http_get_result_t get_port(const char *host, const char *path,
+                                       uint16_t port, uint8_t *body,
+                                       size_t body_capacity,
+                                       maia_http_response_t *response) {
+    return maia_http_get_ipv4(UINT32_C(0x0100007F), host, port, path, 1000U,
+                              body, body_capacity, response);
+}
+
+static maia_http_get_result_t get(const char *host, const char *path,
+                                  uint8_t *body, size_t body_capacity,
+                                  maia_http_response_t *response) {
+    return get_port(host, path, 80U, body, body_capacity, response);
+}
+
+int main(void) {
+    uint8_t body[16];
+    maia_http_response_t response = {0U, 0U};
+    char oversized_header[1100];
+
+    reset_test("HTTP/1.1 200 OK\r\ncOnTeNt-LeNgTh: 5\r\n"
+               "Content-Type: text/plain\r\n\r\nHello", 2U);
+    CHECK(get("example.com", "/index?q=1", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 5U);
+    CHECK(memcmp(body, "Hello", 5U) == 0);
+    g_request[g_request_length] = '\0';
+    CHECK(strstr(g_request, "GET /index?q=1 HTTP/1.0\r\n") == g_request);
+    CHECK(strstr(g_request, "Host: example.com\r\n") != NULL);
+    CHECK(strstr(g_request, "Accept-Encoding: identity\r\n") != NULL);
+    CHECK(g_close_calls == 1U);
+
+    reset_test("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n", 64U);
+    CHECK(get_port("example.com", "/", 8080U, body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 0U);
+    g_request[g_request_length] = '\0';
+    CHECK(strstr(g_request, "Host: example.com:8080\r\n") != NULL);
+
+    reset_test("HTTP/1.0 404 Not Found\r\n\r\nno route", 11U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 404U && response.body_length == 8U);
+    CHECK(memcmp(body, "no route", 8U) == 0);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+               "content-length: 2\r\n\r\nOK", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 2U);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+               "content-length: 3\r\n\r\nOK", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("not an HTTP response\r\n\r\n", 32U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+    CHECK(response.status_code == 0U && response.body_length == 0U);
+    CHECK(g_close_calls == 1U);
+
+    reset_test("HTTP/1.1 100 Continue\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n ignored\r\n\r\nOK",
+               64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    const char oversized_prefix[] = "HTTP/1.1 200 OK\r\nX-Long: ";
+    size_t oversized_length = sizeof(oversized_prefix) - 1U;
+    memcpy(oversized_header, oversized_prefix, oversized_length);
+    memset(oversized_header + oversized_length, 'a', 1000U);
+    oversized_length += 1000U;
+    memcpy(oversized_header + oversized_length, "\r\n\r\n", 4U);
+    oversized_header[oversized_length + 4U] = '\0';
+    reset_test(oversized_header, 128U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "5\r\nHello\r\n0\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_BODY_TOO_LARGE);
+
+    reset_test("HTTP/1.0 200 OK\r\n\r\n0123456789abcdefg", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_BODY_TOO_LARGE);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nHi", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK", 64U);
+    g_close_result = -1;
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_CLOSE);
+    CHECK(response.status_code == 0U && response.body_length == 0U);
+
+    reset_test("HTTP/1.1 200 OK\r\n\r\n", 64U);
+    g_timeout_reads = 1;
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_TIMEOUT);
+    CHECK(g_close_calls == 1U);
+
+    reset_test(NULL, 64U);
+    response.status_code = 201U;
+    response.body_length = 3U;
+    CHECK(get("bad host", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_ARGUMENT);
+    CHECK(response.status_code == 201U && response.body_length == 3U);
+    CHECK(get("example.com", "relative", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_ARGUMENT);
+    CHECK(get("example.com", "/x\r\nHost:bad", body, sizeof(body),
+              &response) == MAIA_HTTP_GET_ERR_ARGUMENT);
+    CHECK(g_socket_calls == 0U);
+
+    puts("lwip_http_client_test: PASS");
+    return 0;
+}

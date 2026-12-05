@@ -111,6 +111,7 @@ static inline int32_t host_get_volume(void) { return -1; }
 #if defined(MAIA_PRODUCT_FATFS)
 #include <maia/boards/tab5_wifi_rpc.h>
 #include <maia/boards/tab5_wifi_netif.h>
+#include <maia/network/http_client.h>
 extern "C" int32_t host_sntp_sync(const char *server);
 extern "C" int32_t host_get_datetime(char *buf, size_t max_len);
 #else
@@ -1351,7 +1352,7 @@ public:
         else if (strcmp(cmd, "nslookup") == 0 || strcmp(cmd, "host") == 0)
             ret = cmd_nslookup(argc, argv);
         else if (strcmp(cmd, "ping") == 0)     ret = cmd_ping(argc, argv);
-        else if (strcmp(cmd, "tcp-probe") == 0) ret = cmd_tcp_probe(argc, argv);
+        else if (strcmp(cmd, "http-get") == 0) ret = cmd_http_get(argc, argv);
 #endif
         else if (strcmp(cmd, "date") == 0)     ret = cmd_date(argc, argv);
 #if defined(MAIA_PRODUCT_FATFS)
@@ -2072,7 +2073,7 @@ private:
         println("  ifconfig          - Show Wi-Fi IPv4 address, gateway, DNS, MAC and counters");
         println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
         println("  ping <host> [n]   - Send 1-10 IPv4 ICMP Echo requests (default 4)");
-        println("  tcp-probe <host> [port] - Test DNS and HTTP over TCP (default port 80)");
+        println("  http-get <host> [path] [port] - Fetch bounded HTTP/1.0 text (default path /, port 80)");
 #endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
         println("  date              - Print current system date and time");
@@ -4437,38 +4438,75 @@ private:
         return received != 0U ? 0 : 1;
     }
 
-    int cmd_tcp_probe(int argc, char **argv) {
-        if (argc < 2 || argc > 3) {
-            println("Usage: tcp-probe <host> [port]");
+    int cmd_http_get(int argc, char **argv) {
+        if (argc < 2 || argc > 4) {
+            println("Usage: http-get <host> [path] [port]");
             return 1;
         }
+        const char *path = argc >= 3 ? argv[2] : "/";
         unsigned long port = 80UL;
-        if (argc == 3) {
+        if (argc == 4) {
             char *end = nullptr;
-            port = strtoul(argv[2], &end, 10);
-            if (argv[2][0] == '\0' || end == argv[2] || *end != '\0' ||
+            port = strtoul(argv[3], &end, 10);
+            if (argv[3][0] == '\0' || end == argv[3] || *end != '\0' ||
                 port == 0UL || port > 65535UL) {
-                println("tcp-probe: port must be between 1 and 65535");
+                println("http-get: port must be between 1 and 65535");
                 return 1;
             }
         }
-        size_t response_bytes = 0U;
-        int rc = maia_tab5_wifi_netif_tcp_probe(
-            argv[1], (uint16_t)port, 10000U, &response_bytes);
+        uint32_t address = 0U;
+        int rc = maia_tab5_wifi_netif_resolve(argv[1], &address, 10000U);
         if (rc != 0) {
-            println(rc == -2 ? "tcp-probe: DNS lookup failed"
-                     : rc == -3 ? "tcp-probe: TCP connection failed"
-                     : rc == -4 ? "tcp-probe: request send failed or timed out"
-                     : rc == -5 ? "tcp-probe: timed out or peer returned no HTTP response"
-                     : rc == -6 ? "tcp-probe: socket close failed"
-                                : "tcp-probe: invalid arguments or network unavailable");
+            println(rc == -2 ? "http-get: DNS name not found"
+                     : rc == -3 ? "http-get: DNS lookup timed out"
+                                : "http-get: network unavailable");
             return 1;
         }
+        uint8_t *body = (uint8_t *)maia_mem_alloc(2049U);
+        if (body == nullptr) {
+            println("http-get: not enough Maia heap for the 2048-byte response limit");
+            return 1;
+        }
+        maia_http_response_t response = {0U, 0U};
+        rc = maia_http_get_ipv4(address, argv[1], (uint16_t)port, path,
+                                10000U, body, 2048U, &response);
+        if (rc != MAIA_HTTP_GET_OK) {
+            if (maia_mem_free(body) != MAIA_OK) {
+                println("http-get: could not release response buffer");
+                return 1;
+            }
+            println(rc == MAIA_HTTP_GET_ERR_CONNECT ? "http-get: connection failed"
+                     : rc == MAIA_HTTP_GET_ERR_SEND ? "http-get: request send failed"
+                     : rc == MAIA_HTTP_GET_ERR_TIMEOUT ? "http-get: timed out"
+                     : rc == MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE ? "http-get: response headers exceed 1024 bytes"
+                     : rc == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE ? "http-get: response body exceeds 2048 bytes"
+                     : rc == MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING ? "http-get: transfer encoding is unsupported"
+                     : rc == MAIA_HTTP_GET_ERR_CLOSE ? "http-get: socket close failed"
+                     : "http-get: malformed or incomplete HTTP response");
+            return 1;
+        }
+        for (size_t i = 0U; i < response.body_length; ++i) {
+            uint8_t byte = body[i];
+            if (byte == '\r') body[i] = ' ';
+            else if ((byte < 0x20U && byte != '\n' && byte != '\t') ||
+                     byte == 0x7FU)
+                body[i] = '.';
+        }
+        body[response.body_length] = '\0';
         char line[96];
         (void)snprintf(line, sizeof(line),
-                       "tcp-probe: received %lu HTTP response bytes; socket closed",
-                       (unsigned long)response_bytes);
+                       "http-get: HTTP status=%u body=%lu bytes",
+                       (unsigned)response.status_code,
+                       (unsigned long)response.body_length);
         println(line);
+        if (response.body_length != 0U)
+            println(reinterpret_cast<const char *>(body));
+        else
+            println("(empty body)");
+        if (maia_mem_free(body) != MAIA_OK) {
+            println("http-get: could not release response buffer");
+            return 1;
+        }
         return 0;
     }
 #endif

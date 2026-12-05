@@ -35,8 +35,7 @@ STA_DNS_ANSWER = re.compile(re.escape(STA_DNS_HOST) + r" has address \d+\.\d+\.\
 STA_PING_HOST = "192.168.1.1"
 STA_PING_REPLY = re.compile(
     re.escape(STA_PING_HOST) + r": icmp_seq=\d+ time=\d+\.\d{3} ms")
-STA_TCP_PROBE = re.compile(
-    r"tcp-probe: received \d+ HTTP response bytes; socket closed")
+STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
 STA_SNTP_SYNCED = re.compile(
     r"Time synchronized successfully: \d{4}-\d{2}-\d{2} "
     r"\d{2}:\d{2}:\d{2} UTC")
@@ -180,7 +179,7 @@ def sta_results(text):
             text, associated, reply if reply >= 0 else len(text)) is not None,
         "ping_reply": associated >= 0 and STA_PING_REPLY.search(
             text, associated, reply if reply >= 0 else len(text)) is not None,
-        "tcp_socket_probe": associated >= 0 and STA_TCP_PROBE.search(
+        "http_get": associated >= 0 and STA_HTTP_GET.search(
             text, associated, reply if reply >= 0 else len(text)) is not None,
         "sntp_synced": associated >= 0 and STA_SNTP_SYNCED.search(
             text, associated, reply if reply >= 0 else len(text)) is not None,
@@ -261,7 +260,7 @@ def main():
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
                       "wifi status\nwifi status\nifconfig\n"
                       f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
-                      "tcp-probe example.com\nsntp pool.ntp.org\ndate\n"
+                      "http-get example.com /\nsntp pool.ntp.org\ndate\n"
                       "wifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
@@ -319,7 +318,7 @@ def main():
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
                     reached = (result["disconnected_after_association"] and
-                               result["ping_reply"] and result["tcp_socket_probe"] and
+                               result["ping_reply"] and result["http_get"] and
                                result["sntp_synced"] and
                                result["date_reported"])
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})

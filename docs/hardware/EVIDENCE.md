@@ -5798,3 +5798,58 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   POSIX/VFS descriptor compatibility, MaiaScript socket bindings, WCET or
   network guarantees. The `mem` reading was taken before the socket test, not
   after it.
+
+## Native bounded HTTP GET over lwIP sockets on Tab5 — 2026-12-05
+
+- **Implementation:** `network/lwip_port/http_client.c` adds
+  `maia_http_get_ipv4`, which uses the product's BSD socket API without a
+  FreeRTOS/ESP-IDF runtime. The caller supplies an IPv4 address in network byte
+  order, host header, path, timeout and body buffer. The shell
+  `http-get <host> [path] [port]` resolves through the existing DHCP DNS path.
+  The request is HTTP/1.0 GET with `Connection: close` and
+  `Accept-Encoding: identity`.
+- **Bounds and behavior:** response headers are capped at 1,024 bytes; the
+  shell body buffer is capped at 2,048 bytes and allocated from the Maia heap.
+  Header parsing validates HTTP/1.x final status lines and `Content-Length`,
+  including case-insensitive header names, duplicate-length consistency and
+  incomplete bodies. `Content-Length` and connection-close framing are
+  supported. Transfer encodings (including chunked), TLS, redirects, persistent
+  connections and file/VFS output are not supported. The shell replaces
+  control bytes before printing.
+- **Host validation:** macOS arm64. `cmake --build --preset maia-host --target
+  lwip_http_client_test shell_host_contract -j8` passed.
+  `ctest --test-dir build -R
+  '^(lwip_http_client_test|f0_flash_runner_test|lwip_sys_arch_test|shell_host_contract)$'
+  --output-on-failure` passed 4/4. Tests cover fragmented headers/body,
+  Content-Length and EOF framing, non-2xx status, malformed/incomplete
+  responses, unsupported transfer encoding, header/body overflow, timeout,
+  invalid host/path and close failure. `git diff --check` passed.
+- **P4 build:** ESP RISC-V GCC `esp-14.2.0_20241119`, esptool 4.12.0;
+  `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8` passed.
+  Image size: 1,128,032 bytes. SHA-256:
+  `fe07b3ec3916c0094fb5313aebdd1c8540d730872325dad57036e2ddaafdbaf3`.
+- **Protected device procedure:** the existing runner backed up the factory
+  app, flashed this image, captured one boot, then restored the app:
+  `/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-http-get-final-20261205-1625 --wifi-sta-test
+  --wifi-ssid "<authorized test network>" --capture-seconds 260`.
+  The credential was passed only through the protected local environment and
+  is not included here or in the runner artifacts.
+- **Observed on the exact image hash above:** association, DHCP, DNS, gateway
+  ping and `http-get` passed. The shell printed
+  `http-get: HTTP status=200 body=577 bytes` for `example.com`; the received
+  HTML body was printed. The full runner report is **not a pass**: the following
+  SNTP request timed out and `date` remained unsynchronized, so
+  `probe_pass=false` although `http_get=true`. Restoration was independently
+  verified; factory app SHA-256 was
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`, and
+  the original shell was observed after reset.
+- **Proves:** one real bounded HTTP GET, HTTP status/header parsing, body
+  receive and socket close through the native MaiaRTOS/lwIP/Tab5 network path.
+- **Not proven:** HTTP error/timeout/overflow paths on hardware, chunked,
+  redirects, TLS/HTTPS, other servers/ports, concurrent sockets, browser
+  rendering, VFS/file output, general POSIX compatibility or real-time
+  guarantees. Host tests use socket mocks and do not establish device behavior
+  for those paths.

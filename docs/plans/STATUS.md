@@ -5,6 +5,26 @@ Date: 2026-12-05
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Cliente HTTP GET mínimo sobre sockets lwIP — 2026-12-05
+
+Implementado `maia_http_get_ipv4` sobre a API BSD sockets do lwIP e o comando
+`http-get <host> [path] [port]`, que resolve o host pelo DNS existente e
+imprime a resposta com controles filtrados. O shell limita o corpo a 2.048
+bytes; cabeçalhos são limitados a 1.024 bytes. São aceitos `Content-Length` ou
+delimitação por fechamento da conexão. Não há TLS, redirecionamentos,
+transfer-encoding (incluindo chunked), persistência, salvamento em arquivo ou
+integração VFS/POSIX.
+
+Host: regressões do cliente, contrato do shell, `lwip_sys_arch_test` e runner
+de flash passaram (4/4); `git diff --check` passou. Build P4: imagem de
+1.128.032 bytes, SHA-256
+`fe07b3ec3916c0094fb5313aebdd1c8540d730872325dad57036e2ddaafdbaf3`.
+No Tab5, esse binário recebeu `HTTP status=200 body=577 bytes` de
+`example.com`. A execução composta também validou associação, DHCP, DNS e ping,
+mas SNTP expirou e `date` permaneceu sem sincronização; portanto, o runner
+global reportou falha. A restauração do app de fábrica foi verificada, com
+shell observado. [Evidência](../hardware/EVIDENCE.md#native-bounded-http-get-over-lwip-sockets-on-tab5--2026-12-05).
+
 ## API sockets BSD do lwIP no P4 — 2026-12-05
 
 O firmware nativo do produto agora compila e liga a API BSD sockets vendorizada
