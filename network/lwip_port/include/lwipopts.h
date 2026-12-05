@@ -7,6 +7,7 @@
 
 #define LWIP_DHCP 1
 #define LWIP_DNS 1
+#define LWIP_RAW 1
 #define LWIP_NETIF_STATUS_CALLBACK 1
 
 /* The Tab5 product has no static SRAM left for lwIP's heap/pools; take them

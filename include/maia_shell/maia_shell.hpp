@@ -1348,6 +1348,7 @@ public:
         else if (strcmp(cmd, "ifconfig") == 0) ret = cmd_ifconfig(argc, argv);
         else if (strcmp(cmd, "nslookup") == 0 || strcmp(cmd, "host") == 0)
             ret = cmd_nslookup(argc, argv);
+        else if (strcmp(cmd, "ping") == 0)     ret = cmd_ping(argc, argv);
 #endif
         else if (strcmp(cmd, "date") == 0)     ret = cmd_date(argc, argv);
 #if defined(MAIA_PRODUCT_FATFS)
@@ -2067,6 +2068,7 @@ private:
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
         println("  ifconfig          - Show Wi-Fi IPv4 address, gateway, DNS, MAC and counters");
         println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
+        println("  ping <host> [n]   - Send 1-10 IPv4 ICMP Echo requests (default 4)");
 #endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
         println("  date              - Print current system date and time");
@@ -4353,6 +4355,82 @@ private:
                  (unsigned)b[0], (unsigned)b[1], (unsigned)b[2], (unsigned)b[3]);
         println(msg);
         return 0;
+    }
+
+    int cmd_ping(int argc, char **argv) {
+        if (argc < 2 || argc > 3) {
+            println("Usage: ping <host> [count]");
+            return 1;
+        }
+        uint32_t count = 4U;
+        if (argc == 3) {
+            char *end = nullptr;
+            unsigned long parsed = strtoul(argv[2], &end, 10);
+            if (argv[2][0] == '\0' || end == argv[2] || *end != '\0' ||
+                parsed == 0UL || parsed > 10UL) {
+                println("ping: count must be between 1 and 10");
+                return 1;
+            }
+            count = (uint32_t)parsed;
+        }
+
+        uint32_t address = 0U;
+        int resolve_result =
+            maia_tab5_wifi_netif_resolve(argv[1], &address, 10000U);
+        if (resolve_result != 0) {
+            print("ping: ");
+            print(argv[1]);
+            println(resolve_result == -2 ? ": name not found"
+                    : resolve_result == -3 ? ": name lookup timed out"
+                    : ": network unavailable");
+            return 1;
+        }
+
+        const uint8_t *bytes = (const uint8_t *)&address;
+        char ip[16];
+        snprintf(ip, sizeof(ip), "%u.%u.%u.%u",
+                 (unsigned)bytes[0], (unsigned)bytes[1],
+                 (unsigned)bytes[2], (unsigned)bytes[3]);
+        print("PING ");
+        print(argv[1]);
+        print(" (");
+        print(ip);
+        println("): 8 data bytes");
+
+        uint32_t received = 0U;
+        for (uint32_t sequence = 1U; sequence <= count; ++sequence) {
+            uint32_t round_trip_us = 0U;
+            int result = maia_tab5_wifi_netif_ping(address, 1000U,
+                                                   &round_trip_us);
+            char line[128];
+            if (result == 0) {
+                (void)snprintf(line, sizeof(line),
+                               "8 bytes from %s: icmp_seq=%lu time=%lu.%03lu ms",
+                               ip, (unsigned long)sequence,
+                               (unsigned long)(round_trip_us / 1000U),
+                               (unsigned long)(round_trip_us % 1000U));
+                ++received;
+            } else if (result == -3) {
+                (void)snprintf(line, sizeof(line),
+                               "Request timeout for icmp_seq %lu",
+                               (unsigned long)sequence);
+            } else {
+                (void)snprintf(line, sizeof(line),
+                               "ping: send failed for icmp_seq %lu",
+                               (unsigned long)sequence);
+            }
+            println(line);
+        }
+
+        char summary[128];
+        (void)snprintf(summary, sizeof(summary),
+                       "--- %s ping statistics ---\n%lu packets transmitted, "
+                       "%lu received, %lu%% packet loss",
+                       argv[1], (unsigned long)count,
+                       (unsigned long)received,
+                       (unsigned long)((count - received) * 100U / count));
+        println(summary);
+        return received != 0U ? 0 : 1;
     }
 #endif
 

@@ -459,8 +459,11 @@ HARDWARE-TESTED (escopo limitado). `LWIP_DNS=1` com servidor vindo do DHCP;
 cancelamento). Shell: `ifconfig` (IPv4/máscara/gw/DNS/MAC/contadores) e
 `nslookup`/`host`. Tab5: `example.com has address 172.66.147.243`; heap
 livre ~200 KB (pico 50 KB). O pool baixo cedeu mais 2 KiB (tabela DNS).
-Falta: NXDOMAIN/timeout no hardware, `ping`, SNTP, TCP/HTTP.
+O `ping` IPv4 também passou no gateway (1/1, 0% perda, 109.550 ms), com
+`LWIP_RAW=1`; limites e pendências constam na evidência abaixo. Falta:
+NXDOMAIN/timeout no hardware, SNTP, TCP/HTTP.
 [Evidência](../hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
+[Evidência ICMP](../hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
 
 ### lwIP + netif STA + DHCP no produto — 2026-12-04
 

@@ -32,6 +32,9 @@ STA_DISCONNECT_REPLY = "Wi-Fi disconnected."
 STA_DISCONNECTED = "STA: disconnected;"
 STA_DNS_HOST = "example.com"
 STA_DNS_ANSWER = re.compile(re.escape(STA_DNS_HOST) + r" has address \d+\.\d+\.\d+\.\d+")
+STA_PING_HOST = "192.168.1.1"
+STA_PING_REPLY = re.compile(
+    re.escape(STA_PING_HOST) + r": icmp_seq=\d+ time=\d+\.\d{3} ms")
 
 
 def esptool(port, *args, log):
@@ -168,6 +171,8 @@ def sta_results(text):
         STA_DHCP_BOUND in text[associated:reply if reply >= 0 else len(text)],
         "dns_resolved": associated >= 0 and STA_DNS_ANSWER.search(
             text, associated, reply if reply >= 0 else len(text)) is not None,
+        "ping_reply": associated >= 0 and STA_PING_REPLY.search(
+            text, associated, reply if reply >= 0 else len(text)) is not None,
     }
 
 
@@ -242,7 +247,7 @@ def main():
         input_data = ("wifi scan\n"
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
                       "wifi status\nwifi status\nifconfig\n"
-                      f"nslookup {STA_DNS_HOST}\nmem\n"
+                      f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
                       "wifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
@@ -299,7 +304,8 @@ def main():
                     result = sta_results(text)
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
-                    reached = result["disconnected_after_association"]
+                    reached = (result["disconnected_after_association"] and
+                               result["ping_reply"])
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
                 else:
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(text)

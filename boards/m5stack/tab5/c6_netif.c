@@ -18,11 +18,17 @@
 #include "lwip/dhcp.h"
 #include "lwip/dns.h"
 #include "lwip/etharp.h"
+#include "lwip/icmp.h"
+#include "lwip/inet_chksum.h"
+#include "lwip/ip.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
+#include "lwip/raw.h"
 #include "lwip/sys.h"
 #include "lwip/tcpip.h"
+#include "lwip/prot/icmp.h"
+#include "lwip/prot/ip.h"
 #include "netif/ethernet.h"
 
 #include <stdio.h>
@@ -34,6 +40,8 @@
 #define NETIF_TX_TIMEOUT_TICKS 100U
 #define NETIF_ESP_STA_IF 1U
 #define NETIF_DNS_NAME_MAX 255U
+#define NETIF_PING_DATA_BYTES 8U
+#define NETIF_PING_ID 0x4D41U
 
 static struct netif g_netif;
 static uint8_t *g_tx_frame;
@@ -54,6 +62,23 @@ static struct {
     uint32_t address;
     char name[NETIF_DNS_NAME_MAX + 1U];
 } g_dns;
+
+struct ping_request {
+    uint32_t destination;
+    uint32_t timeout_ms;
+    uint32_t round_trip_us;
+    uint16_t sequence;
+    uint64_t started_us;
+    int result;
+};
+
+static struct raw_pcb *g_ping_pcb;
+static struct ping_request *g_ping_active;
+static maia_mutex_t g_ping_lock;
+static sys_sem_t g_ping_reply;
+static sys_sem_t g_ping_control;
+static uint16_t g_ping_sequence;
+static uint8_t g_ping_ready;
 
 /* Written by the tcpip/netif task, read by any shell task. */
 static uint32_t g_ipv4;
@@ -315,6 +340,129 @@ int maia_tab5_wifi_netif_resolve(const char *name, uint32_t *ipv4,
     return result;
 }
 
+static u8_t ping_receive(void *arg, struct raw_pcb *pcb, struct pbuf *packet,
+                         const ip_addr_t *source) {
+    (void)arg;
+    (void)pcb;
+    struct ping_request *request = g_ping_active;
+    if (request == NULL || source == NULL || !IP_IS_V4(source) ||
+        ip4_addr_get_u32(ip_2_ip4(source)) != request->destination)
+        return 0U;
+
+    uint16_t header_length = ip_current_header_tot_len();
+    struct icmp_echo_hdr header;
+    uint8_t echo_packet[sizeof(header) + NETIF_PING_DATA_BYTES];
+    if (packet->tot_len != (u16_t)(header_length + sizeof(echo_packet)) ||
+        pbuf_copy_partial(packet, echo_packet, sizeof(echo_packet),
+                          header_length) != sizeof(echo_packet))
+        return 0U;
+    memcpy(&header, echo_packet, sizeof(header));
+    if (header.type != ICMP_ER || header.code != 0U ||
+        header.id != lwip_htons(NETIF_PING_ID) ||
+        header.seqno != lwip_htons(request->sequence) ||
+        inet_chksum(echo_packet, sizeof(echo_packet)) != 0U)
+        return 0U;
+
+    uint64_t elapsed_us = maia_time_us() - request->started_us;
+    if (elapsed_us <= (uint64_t)request->timeout_ms * 1000U) {
+        request->round_trip_us = (uint32_t)elapsed_us;
+        request->result = 0;
+        sys_sem_signal(&g_ping_reply);
+    }
+    pbuf_free(packet);
+    return 1U;
+}
+
+static void ping_start_in_tcpip(void *arg) {
+    struct ping_request *request = (struct ping_request *)arg;
+    request->result = -2;
+    if (g_ping_pcb == NULL) {
+        g_ping_pcb = raw_new(IP_PROTO_ICMP);
+        if (g_ping_pcb != NULL) raw_recv(g_ping_pcb, ping_receive, NULL);
+    }
+    if (g_ping_pcb == NULL) {
+        sys_sem_signal(&g_ping_control);
+        return;
+    }
+
+    struct pbuf *packet = pbuf_alloc(
+        PBUF_IP, (u16_t)(sizeof(struct icmp_echo_hdr) + NETIF_PING_DATA_BYTES),
+        PBUF_RAM);
+    if (packet == NULL) {
+        sys_sem_signal(&g_ping_control);
+        return;
+    }
+    memset(packet->payload, 0,
+           sizeof(struct icmp_echo_hdr) + NETIF_PING_DATA_BYTES);
+    struct icmp_echo_hdr *header = (struct icmp_echo_hdr *)packet->payload;
+    header->type = ICMP_ECHO;
+    header->code = 0U;
+    header->id = lwip_htons(NETIF_PING_ID);
+    header->seqno = lwip_htons(request->sequence);
+    memcpy((uint8_t *)packet->payload + sizeof(*header), "MAIAPING",
+           NETIF_PING_DATA_BYTES);
+    header->chksum = inet_chksum(packet->payload, packet->tot_len);
+
+    ip4_addr_t destination4;
+    ip_addr_t destination;
+    ip4_addr_set_u32(&destination4, request->destination);
+    ip_addr_copy_from_ip4(destination, destination4);
+    request->started_us = maia_time_us();
+    request->result = 1;
+    g_ping_active = request;
+    err_t error = raw_sendto(g_ping_pcb, packet, &destination);
+    pbuf_free(packet);
+    if (error != ERR_OK) {
+        g_ping_active = NULL;
+        request->result = -2;
+    }
+    sys_sem_signal(&g_ping_control);
+}
+
+static void ping_finish_in_tcpip(void *arg) {
+    struct ping_request *request = (struct ping_request *)arg;
+    if (g_ping_active == request) g_ping_active = NULL;
+    sys_sem_signal(&g_ping_control);
+}
+
+int maia_tab5_wifi_netif_ping(uint32_t destination, uint32_t timeout_ms,
+                              uint32_t *round_trip_us) {
+    if (destination == 0U || timeout_ms == 0U || timeout_ms > 60000U ||
+        round_trip_us == NULL ||
+        !g_ping_ready || !g_tcpip_ready)
+        return -1;
+    if (maia_mutex_lock(&g_ping_lock, MAIA_TASK_WAIT_FOREVER) != MAIA_OK)
+        return -1;
+
+    struct ping_request request = {
+        .destination = destination,
+        .timeout_ms = timeout_ms,
+        .round_trip_us = 0U,
+        .sequence = ++g_ping_sequence,
+        .started_us = 0U,
+        .result = -1,
+    };
+    int result = -1;
+    if (tcpip_callback(ping_start_in_tcpip, &request) == ERR_OK) {
+        (void)sys_arch_sem_wait(&g_ping_control, 0U);
+        result = request.result;
+        if (result == 1) {
+            if (sys_arch_sem_wait(&g_ping_reply, timeout_ms) ==
+                SYS_ARCH_TIMEOUT)
+                result = -3;
+            else
+                result = request.result;
+        }
+        while (tcpip_callback(ping_finish_in_tcpip, &request) != ERR_OK)
+            maia_task_delay_ticks(1U);
+        (void)sys_arch_sem_wait(&g_ping_control, 0U);
+        while (maia_sem_trywait(&g_ping_reply.native) == MAIA_OK) {}
+        if (result == 0) *round_trip_us = request.round_trip_us;
+    }
+    (void)maia_mutex_unlock(&g_ping_lock, maia_task_current_id());
+    return result;
+}
+
 int maia_tab5_wifi_netif_start(void) {
     if (g_started) return 0;
     if (!g_dns.ready) {
@@ -322,6 +470,13 @@ int maia_tab5_wifi_netif_start(void) {
             sys_sem_new(&g_dns.done, 0U) != ERR_OK)
             return -1;
         g_dns.ready = 1U;
+    }
+    if (!g_ping_ready) {
+        if (maia_mutex_init(&g_ping_lock) != MAIA_OK ||
+            sys_sem_new(&g_ping_reply, 0U) != ERR_OK ||
+            sys_sem_new(&g_ping_control, 0U) != ERR_OK)
+            return -1;
+        g_ping_ready = 1U;
     }
     if (g_tx_frame == NULL)
         g_tx_frame = (uint8_t *)maia_mem_alloc(MAIA_TAB5_C6_MAX_PAYLOAD_BYTES);

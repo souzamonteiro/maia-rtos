@@ -2169,10 +2169,11 @@ Atualização: lwIP + netif STA + DHCP integrados ao produto e validados no Tab5
 e depois SNTP/HTTP e reconexão espontânea.
 [Evidência](hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
 Atualização (05/12): DNS + shell `ifconfig`/`nslookup` validados no Tab5
-(`example.com` → 172.66.147.243). O runner STA também envia `ifconfig`,
-`nslookup example.com`, `mem` e reporta `dns_resolved`; use
-`--capture-seconds 190`. Próximos: `ping` (ICMP), SNTP nativo para `sntp`,
-cliente HTTP. Proposta de navegador texto: `examples/modules/browser/MaiaBrowser_Project_Plan.md` (futuro).
+(`example.com` → 172.66.147.243). Em seguida, `ping 192.168.1.1 1` recebeu
+Echo Reply (109.550 ms, 0% perda); runner também reporta `ping_reply`.
+Próximos: SNTP nativo para `sntp`, depois cliente HTTP. Proposta de navegador
+texto: `examples/modules/browser/MaiaBrowser_Project_Plan.md` (futuro).
 [Evidência](hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
+[Evidência ICMP](hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
 [Evidência](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
 [Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).

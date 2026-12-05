@@ -28,6 +28,13 @@ int maia_tab5_wifi_netif_describe(char *buffer, size_t max_length);
 int maia_tab5_wifi_netif_resolve(const char *name, uint32_t *ipv4,
                                  uint32_t timeout_ms);
 
+/* Send one IPv4 ICMP Echo request. destination is in network byte order.
+ * Returns 0 with round_trip_us on reply, -1 if unavailable/invalid (including
+ * timeout_ms outside 1..60000), -2 on send failure, or -3 on timeout. Task
+ * context only. */
+int maia_tab5_wifi_netif_ping(uint32_t destination, uint32_t timeout_ms,
+                              uint32_t *round_trip_us);
+
 #ifdef __cplusplus
 }
 #endif

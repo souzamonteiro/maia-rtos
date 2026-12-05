@@ -5675,3 +5675,39 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
 - **Not proven:** negative lookup (NXDOMAIN) and timeout paths on hardware
   (host-free logic only, no automated test), DNS cache expiry, multiple
   servers, SNTP, TCP/HTTP, ICMP, lease renewal, spontaneous reconnect.
+
+## Native IPv4 ICMP Echo ping on Tab5 — 2026-12-05
+
+- **Build:** product image with `LWIP_RAW=1`; `ping` sends an IPv4 Echo
+  Request through a RAW PCB created/used in the lwIP `tcpip_thread`. Replies
+  are matched by destination, identifier and sequence, and the ICMP checksum
+  is verified. Per-probe timeout is bounded; shell accepts 1–10 probes
+  (`ping <host> [count]`, default 4). Image SHA-256
+  `dca6131ede17a45c6a6c736c8b8e7e99e7af5f523ba067033ccdb701e688f16f`.
+- **Command:** `MAIA_WIFI_PASSWORD=<owner test password>
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-wifi-ping-20261205-1450 --wifi-sta-test
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 220`.
+- **Environment:** M5Stack Tab5 v1.3 over USB-Serial/JTAG, warm reset, AP
+  `MONTEIRO_GSM BAHIA 2.4G`; target `192.168.1.1` (DHCP gateway).
+- **Result:** PASS: association, DHCP, DNS, ping reply and disconnect checks
+  passed; no fatal; factory app backup restored and shell observed.
+  Transcript:
+
+  ```text
+  PING 192.168.1.1 (192.168.1.1): 8 data bytes
+  8 bytes from 192.168.1.1: icmp_seq=1 time=109.550 ms
+  --- 192.168.1.1 ping statistics ---
+  1 packets transmitted, 1 received, 0% packet loss
+  ```
+
+- **Memory:** `mem` after ping reported `total=249732 B`, `used=48768 B`,
+  `free=199764 B`, `peak=52684 B`. Netif counters reported zero RX/TX errors.
+- **Proves:** real ICMPv4 Echo Request/Reply through the Tab5 C6 STA link,
+  lwIP and shell, with checksum and request matching. The shell's hostname
+  path shares the separately hardware-tested DNS resolver.
+- **Not proven:** packet loss/timeouts, multiple probes in one invocation,
+  arbitrary Internet hosts, negative DNS lookup, ICMPv6, SNTP, TCP/HTTP,
+  lease renewal or spontaneous reconnect. RTT is one observation, not a
+  latency guarantee or WCET measurement.
