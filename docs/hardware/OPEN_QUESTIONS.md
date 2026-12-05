@@ -619,3 +619,6 @@ pipeline. Keep the entry guards unchanged.
   transition) from C6/RF by testing a simple WPA2 AP (e.g. phone hotspot)
   and, if needed, capturing the reference with a reconnect loop. See
   [EVIDENCE.md](EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
+  Update: the same native image associated with `MONTEIRO_GSM BAHIA 2.4G`
+  (WPA/WPA2), so the native transport/RPC path is not the cause; what remains
+  open is specific to the `Monteiro` mesh (security/PMF negotiation or AP).

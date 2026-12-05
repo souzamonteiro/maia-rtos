@@ -213,8 +213,9 @@ def main():
                 args.input_marker is not None or args.input_line_delay:
             parser.error("--wifi-sta-test uses its own one-boot serial sequence")
         if not args.wifi_ssid or len(args.wifi_ssid) > 32 or any(
-                not "!" <= character <= "~" for character in args.wifi_ssid):
-            parser.error("--wifi-sta-test requires a printable single-token --wifi-ssid")
+                not " " <= character <= "~" or character in "\"'"
+                for character in args.wifi_ssid):
+            parser.error("--wifi-sta-test requires a printable --wifi-ssid without quotes")
         if args.capture_seconds < 35.0:
             parser.error("--wifi-sta-test requires --capture-seconds of at least 35")
         password = os.environ.get("MAIA_WIFI_PASSWORD")
@@ -231,7 +232,7 @@ def main():
                 not "!" <= character <= "~" for character in password):
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
         input_data = ("wifi scan\n"
-                      f"wifi connect {args.wifi_ssid} {password}\n"
+                      f"wifi connect \"{args.wifi_ssid}\" {password}\n"
                       "wifi status\nwifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password

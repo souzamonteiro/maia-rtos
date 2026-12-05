@@ -430,7 +430,10 @@ integração ao produto; o estado do app após reset não foi verificado.
 
 ### Teste de associação STA no Tab5
 
-**HARDWARE-TESTED (transporte/eventos); associação NÃO VERIFICADA.** No Tab5,
+**HARDWARE-TESTED: associação STA na rede `MONTEIRO_GSM BAHIA 2.4G`
+(evento `StaConnected`, `STA: associated`, disconnect explícito reason=8).**
+[Evidência](../hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
+Na malha `Monteiro`, a associação ainda falha (histórico abaixo, UQ-022). No Tab5,
 o link nativo com o C6, a inicialização Wi-Fi, o set-config e o connect
 responderam com status 0. O P4 recebeu e interpretou um `Event_StaDisconnected`
 com `reason=15` (timeout do 4-way handshake). `wifi disconnect` e o status
@@ -445,8 +448,8 @@ confirmados por leitura do C6, o resultado continua `reason=15`. A causa
 (AP/mesh, PMF, firmware do C6 ou RF) está aberta (UQ-022). O runner aceita
 `MAIA_WIFI_PASSWORD`, mascara a senha no log e não encerra a captura antes de
 enviar todos os comandos. Testes: `tab5_c6_rpc_test`, `tab5_power_test` e
-`f0_flash_runner_test` (3/3). Falta verificar `StaConnected`, a associação real
-e a persistência NVS do C6.
+`f0_flash_runner_test` (3/3). Falta: desconexão espontânea/reconexão, quadros
+STA no lwIP, DHCP/DNS e política NVS do C6.
 [Evidência](../hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
 
 ### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04

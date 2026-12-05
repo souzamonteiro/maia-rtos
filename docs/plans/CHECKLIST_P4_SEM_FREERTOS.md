@@ -293,7 +293,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [ ] Validar conexão/autenticação e eventos STA no Tab5 com uma rede real; validar IPv4 somente após implementar DHCP.
       - [x] Preparar execução sem registrar credenciais e sem solicitar persistência Wi-Fi no C6; executado no Tab5: transporte e evento de desconexão (reason=15) OK, associação falhou no handshake com o AP (reason=15; referência ESP-IDF via GUI também não associou na captura). [Procedimento](../hardware/EVIDENCE.md#private-sta-association-test--run-association-failed-ap-handshake), [acompanhamento](../hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
       - [x] Portar o switch de antena do BSP (PI4IOE @0x43 P0), scan em todos os canais, log BSSID/RSSI e correção do marcador do runner; HOST-TESTED e executado no Tab5 (antena ativada, reason=15 persiste).
-      - [ ] Obter `StaConnected` real (causa do reason=15 aberta: UQ-022).
+      - [x] Obter `StaConnected` real: associado a `MONTEIRO_GSM BAHIA 2.4G` (WPA/WPA2), status `associated` e disconnect explícito (reason=8). [Evidência](../hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04). Malha `Monteiro` ainda com reason=15 (UQ-022).
 - [ ] lwIP com `sys_arch` do Maia
   - [x] Fixar o core lwIP 2.2.0d do fork Espressif no commit `fa4dffdfac52587a26c1f29258376df750cf8474`, mantendo `COPYING`; sem portar o adaptador FreeRTOS.
   - [x] Smoke host com `tcpip.c`, core/IPv4/Ethernet reais e `sys_arch.c`: callbacks, `pbuf` aceito/rejeitado e posse; build + CTest `lwip_sys_arch_test` passaram (1/1, 04/12). Usa APIs Maia simuladas e `TCPIP_THREAD_TEST`; não testa escalonador, concorrência real nem hardware.

@@ -5192,7 +5192,36 @@ driver and the reference ESP-IDF/ESP-Hosted stack on this C6 and AP; it is
 not shown to be caused by the native transport. Antenna P0, NVS, scan method,
 AP selection and the init/config encoding were ruled out as sole causes. The
 root cause (AP/mesh compatibility, PMF/security negotiation, C6 firmware or RF)
-is open (UQ-022). Association remains **NOT VERIFIED**.
+is open (UQ-022).
+
+### Native STA association passes on a second AP — 2026-12-04
+
+Runner change: `--wifi-ssid` may contain spaces (not quotes); the runner sends
+`wifi connect "<ssid>" <password>`, using the shell's existing quoted-argument
+tokenizer. `f0_flash_runner_test` covers a spaced SSID and rejects an SSID
+containing `"` (exit 2). Host: passed.
+
+Same P4 image (`2d40f96c…bfbc9edc`), Tab5 rev v1.3, owner's test password,
+app restored and verified after each run:
+
+- `../maia-rtos-recovery/native-c6-sta-gsm24-20261204-223046/`, SSID
+  `MONTEIRO_GSM BAHIA 2.4G` (WPA/WPA2, ch 11, BSSID `C8:3A:35:62:95:B5`,
+  -79 dBm): `[WIFI] STA connected event`, then `wifi status` →
+  `STA: associated; SSID: MONTEIRO_GSM BAHIA 2.4G`; `wifi disconnect` →
+  `STA disconnected event reason=8` (`WIFI_REASON_ASSOC_LEAVE`) and final
+  `STA: disconnected`. `report.json`: `associated`,
+  `disconnected_after_association`, `probe_pass`, `restore_verified`,
+  `restore_shell_seen` all true.
+- `../maia-rtos-recovery/native-c6-sta-gsm-20261204-222844/`, SSID
+  `MONTEIRO_GSM BAHIA 5G`: `reason=201` (`WIFI_REASON_NO_AP_FOUND`); expected,
+  the ESP32-C6 radio is 2.4 GHz only and the scan did not list that SSID.
+
+Reason values cited from ESP-IDF v5.4 `esp_wifi_types_generic.h` (vendored
+`esp_wifi_remote`, lines 118/125/160). This verifies native STA association,
+the STA-connected event and explicit disconnect on hardware for one WPA/WPA2
+AP. **HARDWARE-TESTED (association).** Not verified: spontaneous disconnect /
+reconnect handling, frame RX/TX into lwIP, DHCP, DNS, external traffic. The
+`Monteiro` mesh still fails with reason 15 (UQ-022).
 
 ## ESP32-P4 RNG source research — 2026-12-04
 

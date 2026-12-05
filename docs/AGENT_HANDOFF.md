@@ -2158,4 +2158,9 @@ SSID/senha, `nvs_enable` e disconnect prévio não mudaram o `reason=15`. Na
 captura em que o dono conectou pela GUI de referência (SDIO 40 MHz), também não
 houve `connected`/`got IP`. Próximo passo: UQ-022 — testar outro AP (p.ex.
 hotspot WPA2 sem mesh/PMF) para separar AP de C6/RF.
+Atualização: a associação nativa PASSOU na rede `MONTEIRO_GSM BAHIA 2.4G`
+(mesma senha de teste; `--wifi-ssid "MONTEIRO_GSM BAHIA 2.4G"`): `StaConnected`,
+`STA: associated`, disconnect reason=8, app restaurado. Use essa rede para os
+próximos gates (RX/TX STA no lwIP, DHCP, DNS).
+[Evidência](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
 [Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).

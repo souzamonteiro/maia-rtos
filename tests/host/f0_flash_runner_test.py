@@ -209,9 +209,9 @@ with tempfile.TemporaryDirectory() as directory:
         if private:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
-                assert input_data == (b"wifi scan\nwifi connect TestNet test-secret\n"
+                assert input_data == (b"wifi scan\nwifi connect \"Test Net\" test-secret\n"
                                       b"wifi status\nwifi disconnect\nwifi status\n")
-                return ("wifi connect TestNet test-secret\nSTA: associated;\n"
+                return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "Wi-Fi disconnected.\nSTA: disconnected;\n")
             return "test-secret\nmsh> "
         if marker is not None:
@@ -248,8 +248,10 @@ with tempfile.TemporaryDirectory() as directory:
          patch.dict(os.environ), \
          patch.object(runner.getpass, "getpass", return_value="test-secret"):
         os.environ.pop("MAIA_WIFI_PASSWORD", None)
-        assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
+        assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
                     "--capture-seconds", "35"], "private") == 0
+        assert run(["--wifi-sta-test", "--wifi-ssid", 'Test"Net',
+                    "--capture-seconds", "35"], "bad-ssid") == 2
     private = directory / "private"
     report = json.loads((private / "report.json").read_text())
     assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
@@ -261,7 +263,7 @@ with tempfile.TemporaryDirectory() as directory:
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}), \
          patch.object(runner.getpass, "getpass") as prompt:
-        assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
+        assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
                     "--capture-seconds", "35"], "private-env") == 0
         prompt.assert_not_called()
     private_env = directory / "private-env"
@@ -274,7 +276,7 @@ with tempfile.TemporaryDirectory() as directory:
          patch.dict(os.environ), \
          patch.object(runner.getpass, "getpass") as prompt:
         os.environ.pop("MAIA_WIFI_PASSWORD", None)
-        assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
+        assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
                     "--capture-seconds", "35"], "no-tty") == 2
         prompt.assert_not_called()
     assert not writes and not (directory / "no-tty").exists()
@@ -351,7 +353,7 @@ with tempfile.TemporaryDirectory() as directory:
         ["--input-marker", "READY", "--input-hex", "not-hex"],
         ["--input-marker", "", "--input-hex", "4d"],
         ["--input-marker", "READY", "--input-hex", ""],
-        ["--wifi-sta-test", "--wifi-ssid", "TestNet", "--capture-seconds", "35",
+        ["--wifi-sta-test", "--wifi-ssid", "Test Net", "--capture-seconds", "35",
          "--input-marker", "READY", "--input-hex", "4d"],
     )):
         assert run(arguments, f"invalid-{index}") == 2
