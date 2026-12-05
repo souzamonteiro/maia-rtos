@@ -5600,3 +5600,45 @@ Artefatos e SHA-256 em
 | `lwip-frame.log` | `0001009fac93cf5a82f121d3c9cd74d146ad5f5e21bc41385fbd3928cbc8de7d` |
 
 Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
+
+## Native lwIP STA netif with DHCP on Tab5 — 2026-12-04
+
+- **Build:** `maia_m0.elf` (flash product, high SRAM, SMP) with lwIP 2.2.0d
+  core (Espressif fork `fa4dffd`), `network/lwip_port/sys_arch.c`,
+  `LWIP_DHCP=1`, `LWIP_NETIF_STATUS_CALLBACK=1`, lwIP heap/pools from the
+  MaiaRTOS kernel heap (`MEM_LIBC_MALLOC`/`MEMP_MEM_MALLOC`). No FreeRTOS or
+  ESP-IDF runtime. Committed image SHA-256
+  `7531aacc75ba40aa1db50edf5e8c39f12bb8d4dbf4feff081fcde3a9ba1b3359`
+  (run `tab5-wifi-dhcp-20261204-2250`); an earlier run
+  (`tab5-wifi-dhcp-20261204-2247`, image `68bb8f16…`) differed only by an
+  accidental `webcam status` buffer change and gave the same result.
+- **Frame path (source):** ESP-Hosted MCU host netif sends STA frames as
+  `if_type=ESP_STA_IF (1)`, `if_num=0`, packet type 0
+  (`esp-hosted-mcu host/drivers/transport/transport_drv.c`, `esp_hosted_tx`);
+  received `if_type=1` frames go to the STA queue and `tcpip_input`.
+- **Command:** `MAIA_WIFI_PASSWORD=<owner test password>
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-wifi-dhcp-20261204-2250 --wifi-sta-test
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 130`.
+- **Environment:** M5Stack Tab5 v1.3 over USB-Serial/JTAG, warm reset, AP
+  `MONTEIRO_GSM BAHIA 2.4G` (BSSID C8:3A:35:62:95:B5, RSSI -79 at disconnect).
+- **Result:** PASS (`associated`, `ipv4_bound`, `disconnected_after_association`
+  all true; no fatal; original app restored, hash verified,
+  `restore_shell_seen`). Log (password masked):
+  - `[NET] lwIP tcpip thread ready`
+  - `[WIFI] STA connected event` → `[NET] STA netif added` →
+    `[NET] STA link up; DHCP started` → `[NET] STA IPv4 192.168.1.34`
+  - `wifi status` (~15 s and ~30 s): `IPv4 192.168.1.34 mask 255.255.255.0 gw
+    192.168.1.1 (DHCP bound); frames rx 76 err 0 tx 7 err 0`, then
+    `rx 138 err 0 tx 7 err 0`.
+  - `wifi disconnect`: `[NET] STA link down; DHCP stopped` (DHCP release sent,
+    tx 8), event `reason=8`, status `IPv4 unavailable (link down); frames rx
+    192 err 0 tx 8 err 0`. Password absent from both logs.
+- **Proves:** real STA Ethernet RX/TX between lwIP and the C6 over SDIO, ARP and
+  DHCP DISCOVER/OFFER/REQUEST/ACK via the native stack, lease applied to the
+  netif, release on explicit disconnect.
+- **Not proven:** DNS, SNTP, TCP/HTTP, ICMP reachability from the LAN,
+  lease renewal (T1/T2), spontaneous disconnect/reconnect, throughput,
+  long-run memory stability, cold boot. The GUI Wi-Fi app reads status into a
+  96-byte buffer and still truncates the native status (pre-existing).

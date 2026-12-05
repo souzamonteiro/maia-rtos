@@ -8,7 +8,7 @@
 #include "lwip/tcpip.h"
 #include "lwip/udp.h"
 
-#if NO_SYS != 0 || LWIP_DHCP != 0 || LWIP_DNS != 0 || LWIP_IPV4 != 1 || \
+#if NO_SYS != 0 || LWIP_DNS != 0 || LWIP_IPV4 != 1 || \
     LWIP_IPV6 != 0 || LWIP_NETCONN != 0 || LWIP_SOCKET != 0 || \
     LWIP_TCPIP_CORE_LOCKING != 0
 #error "The RAM probe requires the isolated Maia lwIP configuration"

@@ -26,6 +26,7 @@ ESPTOOL = "/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
 FACTORY_OFFSET = 0x10000
 PROBE_MARKER = "MAIA_F0_FLASH_PROBE"
 STA_ASSOCIATED = "STA: associated;"
+STA_DHCP_BOUND = "(DHCP bound)"
 STA_DISCONNECT_REPLY = "Wi-Fi disconnected."
 STA_DISCONNECTED = "STA: disconnected;"
 
@@ -160,6 +161,8 @@ def sta_results(text):
         "associated": associated >= 0,
         "disconnected_after_association": associated >= 0 and reply >= 0 and
         STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
+        "ipv4_bound": associated >= 0 and
+        STA_DHCP_BOUND in text[associated:reply if reply >= 0 else len(text)],
     }
 
 
@@ -233,7 +236,7 @@ def main():
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
         input_data = ("wifi scan\n"
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
-                      "wifi status\nwifi disconnect\nwifi status\n").encode("ascii")
+                      "wifi status\nwifi status\nwifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
         args.input_marker = "msh>"
@@ -283,7 +286,8 @@ def main():
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
                                args.input_line_delay, **privacy)
-                fatal = "MAIA_NATIVE_FATAL" in text or "MAIA_STACK_FAULT" in text
+                fatal = any(marker in text for marker in (
+                    "MAIA_NATIVE_FATAL", "MAIA_STACK_FAULT", "lwIP assertion failed"))
                 if args.wifi_sta_test:
                     result = sta_results(text)
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(

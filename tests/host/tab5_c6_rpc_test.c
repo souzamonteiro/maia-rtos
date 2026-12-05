@@ -617,7 +617,7 @@ int main(void) {
     CHECK(strstr(status, "C6 link: READY") != NULL);
     CHECK(strstr(status, "last remote status: 0") != NULL);
     CHECK(strstr(status, "STA: disconnected") != NULL);
-    CHECK(strstr(status, "IPv4 unavailable (DHCP not implemented)") != NULL);
+    CHECK(strstr(status, "IPv4 unavailable (network stack not started)") != NULL);
 
     uint8_t station_mac[6];
     memset(station_mac, 0xA5, sizeof(station_mac));

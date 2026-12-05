@@ -5,8 +5,23 @@
 #define SYS_LIGHTWEIGHT_PROT 1
 #define LWIP_TCPIP_CORE_LOCKING 0
 
-#define LWIP_DHCP 0
+#define LWIP_DHCP 1
 #define LWIP_DNS 0
+#define LWIP_NETIF_STATUS_CALLBACK 1
+
+/* The Tab5 product has no static SRAM left for lwIP's heap/pools; take them
+ * from the MaiaRTOS kernel heap (task context only, never from an ISR). */
+#ifdef MAIA_LWIP_KERNEL_HEAP
+#include <stddef.h>
+void *maia_lwip_mem_malloc(size_t size);
+void *maia_lwip_mem_calloc(size_t count, size_t size);
+void maia_lwip_mem_free(void *pointer);
+#define MEM_LIBC_MALLOC 1
+#define MEMP_MEM_MALLOC 1
+#define mem_clib_malloc maia_lwip_mem_malloc
+#define mem_clib_calloc maia_lwip_mem_calloc
+#define mem_clib_free maia_lwip_mem_free
+#endif
 
 #include <maia/soc/esp32p4_random.h>
 #define LWIP_RAND maia_esp32p4_random

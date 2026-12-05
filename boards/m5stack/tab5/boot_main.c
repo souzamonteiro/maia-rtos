@@ -6,6 +6,7 @@
 #include <maia/boards/tab5_usb_storage.h>
 #include <maia/boards/tab5_c6_link.h>
 #include <maia/boards/tab5_wifi_rpc.h>
+#include <maia/boards/tab5_wifi_netif.h>
 #include <maia/boards/tab5_maiascript_kv.h>
 #include <maia/boards/tab5_maiascript_fs.h>
 #endif
@@ -41,7 +42,8 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
  * MAIA_PRODUCT_HIGH_SRAM the shell/LCD/touch stacks move to high L2MEM, so
  * the low pool grows; extra regions are added in maia_boot_main. */
 #ifdef MAIA_PRODUCT_HIGH_SRAM
-#define MAIA_LOW_HEAP_BYTES 74752
+/* 1 KiB of the original 74752 went to lwIP's static state (Wi-Fi netif). */
+#define MAIA_LOW_HEAP_BYTES 73728
 #define MAIA_SHELL_STACK_BYTES 32768
 #else
 #define MAIA_LOW_HEAP_BYTES 41984
@@ -1021,6 +1023,8 @@ void maia_boot_main(void) {
         maia_console_puts("[USB] storage service not started\n");
     if (maia_tab5_c6_link_start() != 0)
         maia_console_puts("[C6] link service not started\n");
+    else if (maia_tab5_wifi_netif_start() != 0)
+        maia_console_puts("[NET] Wi-Fi netif service not started\n");
 #endif
 
     maia_console_puts("[M2] Created 3 RTOS tasks (idle=");

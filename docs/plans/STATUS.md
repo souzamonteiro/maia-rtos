@@ -452,6 +452,21 @@ enviar todos os comandos. Testes: `tab5_c6_rpc_test`, `tab5_power_test` e
 STA no lwIP, DHCP/DNS e política NVS do C6.
 [Evidência](../hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
 
+### lwIP + netif STA + DHCP no produto — 2026-12-04
+
+HARDWARE-TESTED (escopo limitado). O produto inclui o core lwIP 2.2.0d com o
+`sys_arch` Maia e um netif STA sobre o link C6 (`boards/m5stack/tab5/c6_netif.c`):
+TX como `if_type=1` do ESP-Hosted, RX pela fila STA → `tcpip_input`. O netif é
+criado na primeira associação (MAC via RPC); DHCP inicia ao associar e é
+liberado ao desconectar. Memória do lwIP vem do heap do kernel; o pool baixo
+cedeu 1 KiB para o estado estático do lwIP. No Tab5 com
+`MONTEIRO_GSM BAHIA 2.4G`: lease `192.168.1.34/24`, gw `192.168.1.1`,
+rx 192/tx 8 quadros sem erros (2 execuções), release no disconnect, app original restaurado.
+Testes host: `tab5_c6_rpc_test`, `f0_flash_runner_test`, `lwip_sys_arch_test`,
+`tab5_c6_lwip_input_test` (4/4). Falta: DNS, SNTP, TCP/HTTP, renovação de
+lease, reconexão espontânea, app GUI (buffer de 96 bytes trunca o status).
+[Evidência](../hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
+
 ### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas

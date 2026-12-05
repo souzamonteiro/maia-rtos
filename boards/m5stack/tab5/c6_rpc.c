@@ -92,6 +92,7 @@ static wifi_connection_state_t g_wifi_connection_state;
 static char g_wifi_ssid[WIFI_SSID_MAX_BYTES + 1U];
 static uint32_t g_next_uid = 1U;
 static int32_t g_last_rpc_error;
+static maia_tab5_wifi_ip_describer_fn g_ip_describer;
 
 static void pb_put_varint(pb_writer_t *writer, uint64_t value) {
     while (value >= 0x80U && !writer->failed) {
@@ -944,6 +945,19 @@ int32_t host_wifi_disconnect(void) {
     return result;
 }
 
+int maia_tab5_wifi_rpc_is_associated(void) {
+    if (!g_wifi_state_mutex_ready ||
+        maia_mutex_lock(&g_wifi_state_mutex, MAIA_TASK_WAIT_FOREVER) != MAIA_OK)
+        return 0;
+    int associated = g_wifi_connection_state == WIFI_CONNECTION_ASSOCIATED;
+    (void)maia_mutex_unlock(&g_wifi_state_mutex, maia_task_current_id());
+    return associated;
+}
+
+void maia_tab5_wifi_rpc_set_ip_describer(maia_tab5_wifi_ip_describer_fn fn) {
+    __atomic_store_n(&g_ip_describer, fn, __ATOMIC_RELEASE);
+}
+
 int32_t host_wifi_status(char *buffer, size_t max_length) {
     if (buffer == NULL || max_length == 0U) return -1;
     maia_tab5_c6_status_t status;
@@ -973,13 +987,22 @@ int32_t host_wifi_status(char *buffer, size_t max_length) {
         (connection_state_value != WIFI_CONNECTION_DISCONNECTED &&
          ssid[0] != '\0')
             ? ssid : "";
+    char ipv4[160] = "IPv4 unavailable (network stack not started)";
+    maia_tab5_wifi_ip_describer_fn describer =
+        __atomic_load_n(&g_ip_describer, __ATOMIC_ACQUIRE);
+    if (describer != NULL) {
+        int described = describer(ipv4, sizeof(ipv4));
+        if (described < 0)
+            (void)snprintf(ipv4, sizeof(ipv4), "IPv4 status unavailable");
+    }
     int written = snprintf(buffer, max_length,
-                           "C6 link: %s; Wi-Fi RPC: %s; STA: %s%s%s; IPv4 unavailable (DHCP not implemented); last remote status: %ld\n",
+                           "C6 link: %s; Wi-Fi RPC: %s; STA: %s%s%s; %s; last remote status: %ld\n",
                            maia_tab5_c6_state_name(status.state),
                            wifi_started ? "initialized" : "not initialized",
                            connection_state_name,
                            ssid_label[0] != '\0' ? "; SSID: " : "",
                            ssid_label,
+                           ipv4,
                            (long)last_rpc_error);
     if (written < 0 || (size_t)written >= max_length) {
         buffer[max_length - 1U] = '\0';

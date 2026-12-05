@@ -2162,5 +2162,11 @@ Atualização: a associação nativa PASSOU na rede `MONTEIRO_GSM BAHIA 2.4G`
 (mesma senha de teste; `--wifi-ssid "MONTEIRO_GSM BAHIA 2.4G"`): `StaConnected`,
 `STA: associated`, disconnect reason=8, app restaurado. Use essa rede para os
 próximos gates (RX/TX STA no lwIP, DHCP, DNS).
+Atualização: lwIP + netif STA + DHCP integrados ao produto e validados no Tab5
+(lease 192.168.1.34/24, rx/tx sem erros, release no disconnect). O runner
+`--wifi-sta-test` agora envia dois `wifi status` e reporta `ipv4_bound`; use
+`--capture-seconds 130`. Próximo gate: DNS (`LWIP_DNS=1`, servidor via DHCP)
+e depois SNTP/HTTP e reconexão espontânea.
+[Evidência](hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
 [Evidência](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
 [Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).

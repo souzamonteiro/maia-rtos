@@ -286,7 +286,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Cliente RPC serializado: init, modo STA, start, scan, configuração/conexão e disconnect; respostas correlacionadas por UID.
     - [x] Consulta do MAC STA via `GetMACAddress` (RPC 257), com resposta de seis bytes e status específico do protobuf; HOST-TESTED, sem consulta física nesta etapa.
     - [x] Confirmar no Tab5 o MAC STA com `wifi mac` (04/12): duas respostas iguais e válidas, argumento extra rejeitado, STA desconectada e app original restaurado. [Evidência](../hardware/EVIDENCE.md#tab5-native-sta-mac-query--2026-12-04).
-    - [x] Eventos STA conectado/desconectado atualizam o estado assincronamente no RX SDIO; eventos tratados não ocupam a fila RPC/dados. Status diferencia connecting/associated/disconnected, sem alegar IPv4 (DHCP ainda não implementado).
+    - [x] Eventos STA conectado/desconectado atualizam o estado assincronamente no RX SDIO; eventos tratados não ocupam a fila RPC/dados. Status diferencia connecting/associated/disconnected; IPv4 vem do netif lwIP (DHCP).
     - [x] Teste host de framing, configuração STA, scan, eventos, SSIDs não imprimíveis e pacote malformado com ASan/UBSan; build bare-metal P4 aprovado.
     - [x] Validar init/scan no Tab5: corrigidos `resp=0` omitido pelo protobuf e framing SDIO sem alinhamento entre quadros; `wifi scan` encontrou 21 redes (12 exibidas), sem `malformed RX stream`, e `wifi status` confirmou RPC inicializado. Sem fatal; app original restaurado/verificado (03/12).
     - [x] Smoke test protegido após integrar o callback RX: boot sem fatal, `wifi scan` encontrou 12 redes e `wifi status` confirmou link/RPC prontos e STA desconectada. Região de flash de 3 MiB restaurada com hash idêntico ao backup e boot original confirmado (03/12).
@@ -314,9 +314,11 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Roteamento para fila STA independente e limitada a 4 quadros; overflow contabilizado e descarte do quadro novo. Host test e build bare-metal P4 passaram (03/12); sem teste físico.
     - [x] Corrigir identificador do protocolo: `ESP_STA_IF=1`; `if_type=0` é inválido no esp-hosted-mcu 1.4.0. Fonte e validação física pendente registrados em [OPEN_QUESTIONS.md](../hardware/OPEN_QUESTIONS.md).
     - [x] Adaptador recebe quadro da fila, monta `PBUF_POOL` e chama `netif->input`; teste host com mocks cobre cópia, frame inválido e propriedade do pbuf. **HOST-TESTED/RV32 compilado**, ainda não linkado ao produto.
-    - [ ] Integrar o core lwIP e consumidor STA ao produto; validar recebimento Ethernet no Tab5.
+    - [x] Integrar o core lwIP e consumidor STA ao produto; validar recebimento Ethernet no Tab5: netif `st` com TX `if_type=1` e RX pela fila STA, heap/pools lwIP no heap do kernel. Tab5 (04/12): rx 192/tx 8 quadros, 0 erros (2 execuções). [Evidência](../hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
 - [ ] Busca de redes, conexão e status
 - [ ] DHCP e DNS
+  - [x] DHCP no produto: inicia ao associar, libera ao desconectar; `wifi status` mostra IPv4/máscara/gateway e contadores. Tab5 (04/12): `192.168.1.34/24 gw 192.168.1.1 (DHCP bound)`. Renovação de lease, reconexão espontânea e app GUI ainda não validados.
+  - [ ] DNS
 - [ ] SNTP
 - [ ] Servidor HTTP
 

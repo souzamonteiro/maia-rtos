@@ -4227,7 +4227,7 @@ private:
 
     int cmd_wifi(int argc, char **argv) {
         if (argc < 2 || strcmp(argv[1], "status") == 0) {
-            char st[256];
+            char st[384];
             host_wifi_status(st, sizeof(st));
             print(st);
             return 0;

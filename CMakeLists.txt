@@ -341,15 +341,34 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       boards/m5stack/tab5/c6_link.c
       network/c6_sta_rx_queue.c
       boards/m5stack/tab5/c6_rpc.c
+      boards/m5stack/tab5/c6_netif.c
+      network/lwip_port/sys_arch.c
+      network/lwip_port/platform.c
+      soc/espressif/esp32p4/soc_random.c
     )
-    target_link_libraries(maia_m0.elf PRIVATE maia_vfs maia_kv)
+    add_library(maia_lwip_core_product OBJECT ${MAIA_LWIP_CORE_SOURCES})
+    target_include_directories(maia_lwip_core_product PRIVATE
+      ${MAIA_LWIP_INCLUDE_DIRS})
+    target_compile_definitions(maia_lwip_core_product PRIVATE
+      ${MAIA_LWIP_FEATURE_DEFINITIONS} MAIA_LWIP_KERNEL_HEAP=1)
+    target_compile_options(maia_lwip_core_product PRIVATE
+      -Wall -Wextra -Wpedantic -O2)
+    target_sources(maia_m0.elf PRIVATE
+      $<TARGET_OBJECTS:maia_lwip_core_product>)
+    target_include_directories(maia_m0.elf PRIVATE ${MAIA_LWIP_INCLUDE_DIRS}
+      boards/m5stack/tab5)
+    target_compile_definitions(maia_m0.elf PRIVATE
+      ${MAIA_LWIP_FEATURE_DEFINITIONS} MAIA_LWIP_KERNEL_HEAP=1)
+    target_compile_definitions(maia_tab5_c6_lwip_rx PUBLIC
+      ${MAIA_LWIP_FEATURE_DEFINITIONS})
+    target_link_libraries(maia_m0.elf PRIVATE maia_vfs maia_kv maia_tab5_c6_lwip_rx)
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_FATFS=1)
     set(MAIA_TAB5_PRODUCT_RISCV_FLAGS
       -march=rv32imafc_zicsr_zifencei
       -mabi=ilp32f
     )
     foreach(target maia_m0.elf maia_sd_read maia_usb_msc maia_fatfs maia_vfs maia_kv
-                   maia_tab5_c6_lwip_rx)
+                   maia_tab5_c6_lwip_rx maia_lwip_core_product)
       target_compile_options(${target} PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
     endforeach()
     target_link_options(maia_m0.elf PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
