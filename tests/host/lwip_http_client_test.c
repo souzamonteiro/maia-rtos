@@ -16,7 +16,7 @@
     } \
 } while (0)
 
-static const char *g_response;
+static const uint8_t *g_response;
 static size_t g_response_length;
 static size_t g_response_position;
 static size_t g_receive_chunk;
@@ -119,7 +119,7 @@ int lwip_close(int socket_fd) {
 }
 
 static void reset_test(const char *response, size_t receive_chunk) {
-    g_response = response;
+    g_response = (const uint8_t *)response;
     g_response_length = response == NULL ? 0U : strlen(response);
     g_response_position = 0U;
     g_receive_chunk = receive_chunk == 0U ? 1U : receive_chunk;
@@ -130,6 +130,50 @@ static void reset_test(const char *response, size_t receive_chunk) {
     g_timeout_reads = 0;
     g_close_calls = 0U;
     g_socket_calls = 0U;
+}
+
+static void reset_test_bytes(const uint8_t *response, size_t response_length,
+                            size_t receive_chunk) {
+    g_response = response;
+    g_response_length = response_length;
+    g_response_position = 0U;
+    g_receive_chunk = receive_chunk == 0U ? 1U : receive_chunk;
+    g_request_length = 0U;
+    memset(g_request, 0, sizeof(g_request));
+    g_now_us = UINT64_C(1000000);
+    g_close_result = 0;
+    g_timeout_reads = 0;
+    g_close_calls = 0U;
+    g_socket_calls = 0U;
+}
+
+typedef struct {
+    uint8_t bytes[32];
+    size_t length;
+    unsigned calls;
+} body_capture_t;
+
+static int capture_body(void *context, const uint8_t *data, size_t length) {
+    body_capture_t *capture = context;
+    if (length > sizeof(capture->bytes) - capture->length) return -1;
+    memcpy(capture->bytes + capture->length, data, length);
+    capture->length += length;
+    ++capture->calls;
+    return 0;
+}
+
+static int reject_body(void *context, const uint8_t *data, size_t length) {
+    unsigned *calls = context;
+    CHECK(data != NULL && length != 0U);
+    ++*calls;
+    return -1;
+}
+
+static int slow_body(void *context, const uint8_t *data, size_t length) {
+    (void)context;
+    CHECK(data != NULL && length != 0U);
+    g_now_us += UINT64_C(1001000);
+    return 0;
 }
 
 static maia_http_get_result_t get_port(const char *host, const char *path,
@@ -146,10 +190,23 @@ static maia_http_get_result_t get(const char *host, const char *path,
     return get_port(host, path, 80U, body, body_capacity, response);
 }
 
+static maia_http_get_result_t get_stream(
+    const char *host, const char *path, uint16_t port, size_t max_body_bytes,
+    maia_http_body_sink_fn body_sink, void *body_sink_context,
+    maia_http_response_t *response) {
+    return maia_http_get_ipv4_stream(
+        UINT32_C(0x0100007F), host, port, path, 1000U, max_body_bytes,
+        body_sink, body_sink_context, response);
+}
+
 int main(void) {
     uint8_t body[16];
     maia_http_response_t response = {0U, 0U};
     char oversized_header[1100];
+    static const char binary_prefix[] =
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
+    uint8_t binary_response[sizeof(binary_prefix) - 1U + 5U];
+    body_capture_t capture = {{0U}, 0U, 0U};
 
     reset_test("HTTP/1.1 200 OK\r\ncOnTeNt-LeNgTh: 5\r\n"
                "Content-Type: text/plain\r\n\r\nHello", 2U);
@@ -175,6 +232,47 @@ int main(void) {
           MAIA_HTTP_GET_OK);
     CHECK(response.status_code == 404U && response.body_length == 8U);
     CHECK(memcmp(body, "no route", 8U) == 0);
+
+    memcpy(binary_response, binary_prefix, sizeof(binary_prefix) - 1U);
+    binary_response[sizeof(binary_prefix) - 1U] = 0x00U;
+    binary_response[sizeof(binary_prefix)] = 0x01U;
+    binary_response[sizeof(binary_prefix) + 1U] = 0x7FU;
+    binary_response[sizeof(binary_prefix) + 2U] = 0x80U;
+    binary_response[sizeof(binary_prefix) + 3U] = 0xFFU;
+    reset_test_bytes(binary_response, sizeof(binary_response), 2U);
+    CHECK(get_stream("example.com", "/", 80U, 5U, capture_body, &capture,
+                     &response) == MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 5U);
+    CHECK(capture.length == 5U && capture.calls >= 2U);
+    CHECK(capture.bytes[0] == 0x00U && capture.bytes[1] == 0x01U &&
+          capture.bytes[2] == 0x7FU && capture.bytes[3] == 0x80U &&
+          capture.bytes[4] == 0xFFU);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n12345", 64U);
+    capture.length = 0U;
+    capture.calls = 0U;
+    CHECK(get_stream("example.com", "/", 80U, 4U, capture_body, &capture,
+                     &response) == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE);
+    CHECK(capture.length == 0U && response.status_code == 0U &&
+          response.body_length == 0U);
+
+    reset_test("HTTP/1.1 200 OK\r\n\r\n12345", 64U);
+    CHECK(get_stream("example.com", "/", 80U, 4U, capture_body, &capture,
+                     &response) == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE);
+    CHECK(capture.length == 0U && response.status_code == 0U);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx", 64U);
+    unsigned rejected_chunks = 0U;
+    CHECK(get_stream("example.com", "/", 80U, 4U, reject_body,
+                     &rejected_chunks, &response) == MAIA_HTTP_GET_ERR_SINK);
+    CHECK(rejected_chunks == 1U && response.status_code == 0U &&
+          response.body_length == 0U && g_close_calls == 1U);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx", 64U);
+    CHECK(get_stream("example.com", "/", 80U, 1U, slow_body, NULL,
+                     &response) == MAIA_HTTP_GET_ERR_TIMEOUT);
+    CHECK(response.status_code == 0U && response.body_length == 0U &&
+          g_close_calls == 1U);
 
     reset_test("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
                "content-length: 2\r\n\r\nOK", 64U);

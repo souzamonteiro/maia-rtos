@@ -156,8 +156,21 @@ static int http_parse_headers(const char *header, size_t length,
     return MAIA_HTTP_GET_OK;
 }
 
+static maia_http_get_result_t http_deliver_body(
+    const uint8_t *data, size_t length, size_t max_body_bytes,
+    size_t *body_length, maia_http_body_sink_fn body_sink,
+    void *body_sink_context) {
+    if (length > max_body_bytes - *body_length)
+        return MAIA_HTTP_GET_ERR_BODY_TOO_LARGE;
+    if (length != 0U && body_sink(body_sink_context, data, length) != 0)
+        return MAIA_HTTP_GET_ERR_SINK;
+    *body_length += length;
+    return MAIA_HTTP_GET_OK;
+}
+
 static maia_http_get_result_t http_receive(
-    int socket_fd, uint64_t deadline_us, uint8_t *body, size_t body_capacity,
+    int socket_fd, uint64_t deadline_us, size_t max_body_bytes,
+    maia_http_body_sink_fn body_sink, void *body_sink_context,
     maia_http_response_t *response) {
     char header[HTTP_HEADER_MAX_BYTES];
     uint8_t received[HTTP_RECEIVE_CHUNK_BYTES];
@@ -188,12 +201,13 @@ static maia_http_get_result_t http_receive(
             return MAIA_HTTP_GET_OK;
         }
 
-        for (size_t i = 0U; i < (size_t)count; ++i) {
+        size_t i = 0U;
+        while (i < (size_t)count) {
             if (!headers_complete) {
                 if (header_length == sizeof(header))
                     return MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE;
-                header[header_length++] = (char)received[i];
-                if (received[i] == 0U)
+                header[header_length++] = (char)received[i++];
+                if (received[i - 1U] == 0U)
                     return MAIA_HTTP_GET_ERR_RESPONSE;
                 if (header_length < 4U ||
                     memcmp(header + header_length - 4U, "\r\n\r\n", 4U) != 0)
@@ -205,7 +219,7 @@ static maia_http_get_result_t http_receive(
                 if (parse_result != MAIA_HTTP_GET_OK)
                     return (maia_http_get_result_t)parse_result;
                 if (has_content_length &&
-                    expected_body_length > body_capacity)
+                    expected_body_length > max_body_bytes)
                     return MAIA_HTTP_GET_ERR_BODY_TOO_LARGE;
                 headers_complete = 1;
                 if (has_content_length && expected_body_length == 0U) {
@@ -216,30 +230,35 @@ static maia_http_get_result_t http_receive(
                 continue;
             }
 
+            size_t body_count = (size_t)count - i;
+            if (has_content_length) {
+                size_t remaining = expected_body_length - body_length;
+                if (body_count > remaining) body_count = remaining;
+            }
+            maia_http_get_result_t sink_result = http_deliver_body(
+                received + i, body_count, max_body_bytes, &body_length,
+                body_sink, body_sink_context);
+            if (sink_result != MAIA_HTTP_GET_OK) return sink_result;
+            if (maia_time_us() >= deadline_us)
+                return MAIA_HTTP_GET_ERR_TIMEOUT;
             if (has_content_length && body_length == expected_body_length) {
                 response->status_code = status_code;
                 response->body_length = body_length;
                 return MAIA_HTTP_GET_OK;
             }
-            if (body_length == body_capacity)
-                return MAIA_HTTP_GET_ERR_BODY_TOO_LARGE;
-            body[body_length++] = received[i];
-            if (has_content_length && body_length == expected_body_length) {
-                response->status_code = status_code;
-                response->body_length = body_length;
-                return MAIA_HTTP_GET_OK;
-            }
+            i = (size_t)count;
         }
     }
 }
 
-maia_http_get_result_t maia_http_get_ipv4(
+maia_http_get_result_t maia_http_get_ipv4_stream(
     uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
-    uint32_t timeout_ms, uint8_t *body, size_t body_capacity,
+    uint32_t timeout_ms, size_t max_body_bytes,
+    maia_http_body_sink_fn body_sink, void *body_sink_context,
     maia_http_response_t *response) {
     if (server_ipv4 == 0U || !http_host_valid(host) || port == 0U ||
         !http_path_valid(path) || timeout_ms == 0U || timeout_ms > 60000U ||
-        (body_capacity != 0U && body == NULL) || response == NULL)
+        body_sink == NULL || response == NULL)
         return MAIA_HTTP_GET_ERR_ARGUMENT;
 
     response->status_code = 0U;
@@ -320,7 +339,8 @@ maia_http_get_result_t maia_http_get_ipv4(
         }
     }
 
-    result = http_receive(socket_fd, deadline_us, body, body_capacity, response);
+    result = http_receive(socket_fd, deadline_us, max_body_bytes, body_sink,
+                          body_sink_context, response);
 
 cleanup:
     if (lwip_close(socket_fd) != 0 && result == MAIA_HTTP_GET_OK)
@@ -330,4 +350,30 @@ cleanup:
         response->body_length = 0U;
     }
     return result;
+}
+
+typedef struct {
+    uint8_t *body;
+    size_t body_length;
+} http_buffer_sink_context_t;
+
+static int http_buffer_sink(void *context, const uint8_t *data,
+                            size_t length) {
+    http_buffer_sink_context_t *buffer = context;
+    if (length > SIZE_MAX - buffer->body_length) return -1;
+    memcpy(buffer->body + buffer->body_length, data, length);
+    buffer->body_length += length;
+    return 0;
+}
+
+maia_http_get_result_t maia_http_get_ipv4(
+    uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
+    uint32_t timeout_ms, uint8_t *body, size_t body_capacity,
+    maia_http_response_t *response) {
+    if (body_capacity != 0U && body == NULL)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+    http_buffer_sink_context_t context = {body, 0U};
+    return maia_http_get_ipv4_stream(
+        server_ipv4, host, port, path, timeout_ms, body_capacity,
+        http_buffer_sink, &context, response);
 }

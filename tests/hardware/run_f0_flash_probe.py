@@ -36,6 +36,11 @@ STA_PING_HOST = "192.168.1.1"
 STA_PING_REPLY = re.compile(
     re.escape(STA_PING_HOST) + r": icmp_seq=\d+ time=\d+\.\d{3} ms")
 STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
+STA_HTTP_DOWNLOAD = re.compile(
+    r"http-download: HTTP status=\d+ saved \d+ bytes to "
+    r"(?P<path>/sd/maia-http-[0-9a-f]+\.html)")
+STA_HTTP_DOWNLOAD_REMOVED = re.compile(
+    r"cat: cannot open '(?P<path>/sd/maia-http-[0-9a-f]+\.html)'")
 STA_SNTP_SYNCED = re.compile(
     r"Time synchronized successfully: \d{4}-\d{2}-\d{2} "
     r"\d{2}:\d{2}:\d{2} UTC")
@@ -169,6 +174,12 @@ def interrupt_probe(signum, _frame):
 def sta_results(text):
     associated = text.find(STA_ASSOCIATED)
     reply = text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
+    result_end = reply if reply >= 0 else len(text)
+    download = STA_HTTP_DOWNLOAD.search(text, associated, result_end) \
+        if associated >= 0 else None
+    download_result = text[download.end():result_end] if download else ""
+    removed = STA_HTTP_DOWNLOAD_REMOVED.search(download_result) \
+        if download else None
     return {
         "associated": associated >= 0,
         "disconnected_after_association": associated >= 0 and reply >= 0 and
@@ -180,11 +191,16 @@ def sta_results(text):
         "ping_reply": associated >= 0 and STA_PING_REPLY.search(
             text, associated, reply if reply >= 0 else len(text)) is not None,
         "http_get": associated >= 0 and STA_HTTP_GET.search(
-            text, associated, reply if reply >= 0 else len(text)) is not None,
+            text, associated, result_end) is not None,
+        "http_download": download is not None,
+        "download_readback": download is not None and
+        "Example Domain" in download_result,
+        "download_removed": download is not None and removed is not None and
+        removed.group("path") == download.group("path"),
         "sntp_synced": associated >= 0 and STA_SNTP_SYNCED.search(
-            text, associated, reply if reply >= 0 else len(text)) is not None,
+            text, associated, result_end) is not None,
         "date_reported": associated >= 0 and STA_DATE_REPORTED.search(
-            text, associated, reply if reply >= 0 else len(text)) is not None,
+            text, associated, result_end) is not None,
     }
 
 
@@ -241,8 +257,8 @@ def main():
                 not " " <= character <= "~" or character in "\"'"
                 for character in args.wifi_ssid):
             parser.error("--wifi-sta-test requires a printable --wifi-ssid without quotes")
-        if args.capture_seconds < 35.0:
-            parser.error("--wifi-sta-test requires --capture-seconds of at least 35")
+        if args.capture_seconds < 300.0:
+            parser.error("--wifi-sta-test requires --capture-seconds of at least 300")
         password = os.environ.get("MAIA_WIFI_PASSWORD")
         if password is None:
             if not sys.stdin.isatty():
@@ -256,11 +272,16 @@ def main():
         if not password or len(password) > 64 or any(
                 not "!" <= character <= "~" for character in password):
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
+        download_path = f"/sd/maia-http-{time.time_ns():x}.html"
         input_data = ("wifi scan\n"
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
                       "wifi status\nwifi status\nifconfig\n"
                       f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
-                      "http-get example.com /\nsntp pool.ntp.org\ndate\n"
+                      "http-get example.com /\n"
+                      f"http-download example.com / {download_path}\n"
+                      f"cat {download_path}\nrm {download_path}\n"
+                      f"cat {download_path}\n"
+                      "sntp pool.ntp.org\ndate\n"
                       "wifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
@@ -277,6 +298,8 @@ def main():
         "probe_pass": False,
         "restore_verified": False,
     }
+    if args.wifi_sta_test:
+        report["download_path"] = download_path
 
     backup = args.out / "factory-backup-raw.bin"
     esptool(args.port, "--after", "no_reset", "read_flash",
@@ -319,6 +342,9 @@ def main():
                         text.replace(wifi_secret, "***"))
                     reached = (result["disconnected_after_association"] and
                                result["ping_reply"] and result["http_get"] and
+                               result["http_download"] and
+                               result["download_readback"] and
+                               result["download_removed"] and
                                result["sntp_synced"] and
                                result["date_reported"])
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})

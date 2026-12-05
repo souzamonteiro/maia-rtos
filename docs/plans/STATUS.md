@@ -5,6 +5,28 @@ Date: 2026-12-05
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Download HTTP em streaming para MaiaVFS — 2026-12-05
+
+Adicionada `maia_http_get_ipv4_stream` com callback de corpo binário, mantendo
+`maia_http_get_ipv4` como wrapper bufferizado para compatibilidade. O comando
+`http-download <host> <path> <arquivo> [port]` grava blocos diretamente no
+MaiaVFS, limita a transferência a 64 KiB, cria o destino sem sobrescrever e
+remove o arquivo novo em falhas de rede/escrita/sync/close quando o VFS permite.
+
+Host: regressões HTTP, contrato do shell, FatFs/VFS, `lwip_sys_arch_test` e
+runner de hardware passaram (5/5); `git diff --check` passou. Build P4:
+1.129.840 bytes, SHA-256
+`08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+
+**HOST-TESTED; aceitação física do download pendente.** O Tab5 inicializou essa
+imagem anterior (`d359d1c9...`) e o shell observou a desconexão STA (reason 15),
+sem IPv4/DHCP/DNS; o comando de download não chegou a fazer uma requisição.
+Depois foram acrescentados retry limitado no `sync` VFS e checagem do deadline
+após callbacks; a imagem final `08d0b2d9...` ainda não foi testada no device.
+O app de fábrica foi
+restaurado/verificado e o shell original reapareceu. Procedimento e captura:
+[EVIDENCE.md](../hardware/EVIDENCE.md#native-streamed-http-download-to-maiavfs-on-tab5--2026-12-05).
+
 ## Cliente HTTP GET mínimo sobre sockets lwIP — 2026-12-05
 
 Implementado `maia_http_get_ipv4` sobre a API BSD sockets do lwIP e o comando

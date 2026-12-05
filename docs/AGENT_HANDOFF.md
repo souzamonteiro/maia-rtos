@@ -2233,3 +2233,26 @@ Captura: `../../../maia-rtos-recovery/tab5-http-get-final-20261205-1625/`.
 Próxima unidade pequena: avaliar o carregamento de recursos do MaiaBrowser ou
 salvamento de respostas em arquivo; manter TLS e protocolos de transferência
 mais complexos como tarefas separadas.
+
+## Native streamed HTTP download to MaiaVFS — 2026-12-05
+
+Read [the download evidence](hardware/EVIDENCE.md#native-streamed-http-download-to-maiavfs-on-tab5--2026-12-05)
+and the latest [STATUS.md](plans/STATUS.md) entry before extending this unit.
+The HTTP service now exposes a binary streaming sink while retaining the
+buffered GET wrapper. The native shell command
+`http-download <host> <path> <file> [port]` writes at most 64 KiB to a new
+`/sd` or `/usb` VFS file, rejects collisions, syncs on success and removes new
+partial files on failure where VFS cleanup succeeds.
+
+Host selection passed 5/5 and the native P4 image built. Physical download
+acceptance remains **NOT RUN**: the exact image booted, but STA disconnected
+with reason 15 before DHCP/DNS. A bounded VFS sync retry and callback deadline
+check were added after that attempt, so the final image has not been flashed.
+The safeguarded runner
+restored the factory app and verified the original shell. Recovery artifacts:
+`../../../maia-rtos-recovery/tab5-http-download-20261205-1636/`.
+
+Next small task: repeat the HTTP download/readback/removal gate with the
+existing runner when Wi-Fi association is available. Preserve the individual
+download evidence even if the unrelated SNTP/date gate fails; do not mark the
+download hardware-tested until the file is read back and removed on the Tab5.

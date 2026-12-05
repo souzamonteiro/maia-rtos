@@ -112,9 +112,27 @@ assert port.writes == [b"test-secret\n"] and log.getvalue() == ""
 assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
     "ipv4_bound": False, "dns_resolved": False, "ping_reply": False,
-    "http_get": False,
+    "http_get": False, "http_download": False, "download_readback": False,
+    "download_removed": False,
     "sntp_synced": False, "date_reported": False,
 }
+download_path = "/sd/maia-http-a1b2.html"
+download_result = runner.sta_results(
+    "STA: associated;\n"
+    f"http-download: HTTP status=200 saved 42 bytes to {download_path}\n"
+    "<title>Example Domain</title>\n"
+    f"cat: cannot open '{download_path}'\n"
+    "Wi-Fi disconnected.\nSTA: disconnected;\n"
+)
+assert download_result["http_download"]
+assert download_result["download_readback"]
+assert download_result["download_removed"]
+assert runner.sta_results(
+    "STA: associated;\n"
+    f"http-download: HTTP status=200 saved 42 bytes to {download_path}\n"
+    "cat: cannot open '/sd/maia-http-deadbeef.html'\n"
+    "Wi-Fi disconnected.\nSTA: disconnected;\n"
+)["download_readback"] is False
 assert runner.sta_results("STA: associated;\nexample.com has address 93.184.215.14\n"
                           "Wi-Fi disconnected.\nSTA: disconnected;\n")["dns_resolved"]
 assert not runner.sta_results("STA: associated;\nWi-Fi disconnected.\n"
@@ -234,15 +252,28 @@ with tempfile.TemporaryDirectory() as directory:
         if private:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
-                assert input_data == (b"wifi scan\nwifi connect \"Test Net\" test-secret\n"
-                                      b"wifi status\nwifi status\nifconfig\n"
-                                      b"nslookup example.com\nping 192.168.1.1 1\nmem\n"
-                                      b"http-get example.com /\n"
-                                      b"sntp pool.ntp.org\ndate\n"
-                                      b"wifi disconnect\nwifi status\n")
+                commands = input_data.splitlines()
+                assert commands[:9] == [
+                    b"wifi scan", b'wifi connect "Test Net" test-secret',
+                    b"wifi status", b"wifi status", b"ifconfig",
+                    b"nslookup example.com", b"ping 192.168.1.1 1", b"mem",
+                    b"http-get example.com /",
+                ]
+                assert commands[9].startswith(b"http-download example.com / /sd/maia-http-")
+                download_path = commands[9].split()[-1]
+                assert commands[10] == b"cat " + download_path
+                assert commands[11] == b"rm " + download_path
+                assert commands[12] == b"cat " + download_path
+                assert commands[13:] == [
+                    b"sntp pool.ntp.org", b"date", b"wifi disconnect",
+                    b"wifi status",
+                ]
                 return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "192.168.1.1: icmp_seq=1 time=4.125 ms\n"
                         "http-get: HTTP status=200 body=42 bytes\n"
+                        f"http-download: HTTP status=200 saved 42 bytes to {download_path.decode()}\n"
+                        "<title>Example Domain</title>\n"
+                        f"cat: cannot open '{download_path.decode()}'\n"
                         "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
                         "msh> date\n2026-12-05 18:20:31 UTC\n"
                         "Wi-Fi disconnected.\nSTA: disconnected;\n")
@@ -282,15 +313,18 @@ with tempfile.TemporaryDirectory() as directory:
          patch.object(runner.getpass, "getpass", return_value="test-secret"):
         os.environ.pop("MAIA_WIFI_PASSWORD", None)
         assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
-                    "--capture-seconds", "35"], "private") == 0
+                "--capture-seconds", "300"], "private") == 0
         assert run(["--wifi-sta-test", "--wifi-ssid", 'Test"Net',
-                    "--capture-seconds", "35"], "bad-ssid") == 2
+                "--capture-seconds", "300"], "bad-ssid") == 2
     private = directory / "private"
     report = json.loads((private / "report.json").read_text())
     assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
     assert report["boots"][0]["disconnected_after_association"]
     assert report["boots"][0]["ping_reply"]
     assert report["boots"][0]["http_get"]
+    assert report["boots"][0]["http_download"]
+    assert report["boots"][0]["download_readback"]
+    assert report["boots"][0]["download_removed"]
     assert report["boots"][0]["sntp_synced"]
     assert report["boots"][0]["date_reported"]
     assert "test-secret" not in (private / "probe-boot-1.log").read_text()
@@ -301,7 +335,7 @@ with tempfile.TemporaryDirectory() as directory:
          patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}), \
          patch.object(runner.getpass, "getpass") as prompt:
         assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
-                    "--capture-seconds", "35"], "private-env") == 0
+                     "--capture-seconds", "300"], "private-env") == 0
         prompt.assert_not_called()
     private_env = directory / "private-env"
     assert json.loads((private_env / "report.json").read_text())["restore_verified"]
@@ -314,7 +348,7 @@ with tempfile.TemporaryDirectory() as directory:
          patch.object(runner.getpass, "getpass") as prompt:
         os.environ.pop("MAIA_WIFI_PASSWORD", None)
         assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
-                    "--capture-seconds", "35"], "no-tty") == 2
+                    "--capture-seconds", "300"], "no-tty") == 2
         prompt.assert_not_called()
     assert not writes and not (directory / "no-tty").exists()
 

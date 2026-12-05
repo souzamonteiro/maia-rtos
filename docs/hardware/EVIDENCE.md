@@ -5853,3 +5853,54 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   rendering, VFS/file output, general POSIX compatibility or real-time
   guarantees. Host tests use socket mocks and do not establish device behavior
   for those paths.
+
+## Native streamed HTTP download to MaiaVFS on Tab5 — 2026-12-05
+
+- **Implementation:** `maia_http_get_ipv4_stream` delivers binary body chunks
+  to a caller sink with a caller-provided byte limit. `http-download
+  <host> <path> <file> [port]` writes those chunks through MaiaVFS using
+  `CREATE_NEW`; the shell refuses to overwrite an existing destination, limits
+  the body to 64 KiB, syncs before success and attempts to remove a newly
+  created partial file on failure. The original buffered `maia_http_get_ipv4`
+  remains available as a wrapper.
+- **Host validation:** macOS arm64. Focused CTest selection
+  `^(lwip_http_client_test|shell_host_contract|fatfs_test|lwip_sys_arch_test|f0_flash_runner_test)$`
+  passed 5/5. HTTP tests cover binary bytes (including NUL), fragmented
+  streaming, declared/EOF size limits, sink failure and timeout after a slow
+  callback. `fatfs_test` verifies the VFS create-new collision contract.
+  `git diff --check` passed.
+- **P4 build:** ESP RISC-V GCC `esp-14.2.0_20241119`, esptool 4.12.0;
+  `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8` passed.
+  Image size: 1,129,840 bytes. SHA-256:
+  `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+- **Device procedure:** the safeguarded runner read back and validated the
+  current factory app, flashed the preceding image build
+  (`d359d1c996697fe65ed2d7b5d5c4412d06321b183071c05d27571ee99bdbf47f`)
+  and restored the app afterward:
+  `/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-http-download-20261205-1636 --wifi-sta-test
+  --wifi-ssid "<authorized test SSID>" --capture-seconds 300`.
+  The runner prompts for the Wi-Fi password without echo in an interactive
+  terminal; no credential is stored in this repository or capture.
+- **Observed limitation:** the image booted and reached the native shell, but
+  the STA disconnected with reason 15 before obtaining IPv4. DHCP, DNS, HTTP
+  GET and HTTP download therefore were not reached in this run; the download
+  path `/sd/maia-http-18ee733ad969fd50.html` was not created. Mark physical
+  download acceptance **NOT RUN**, not failed. Do not infer the command's
+  hardware behavior from the build or mocked sockets.
+- **Final-image limitation:** after the attempt, VFS `sync` gained a bounded
+  retry on transient `MAIA_VFS_BUSY`, and the HTTP deadline is checked after
+  each synchronous sink callback. The final image hash above was rebuilt but
+  not flashed. The final image still needs the physical gate.
+- **Restoration:** report `restore_verified=true`, factory app hash
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`,
+  and `restore_shell_seen=true`. Raw UART and runner artifacts are in
+  `../../../maia-rtos-recovery/tab5-http-download-20261205-1636/`.
+- **Next physical procedure:** after STA association is available, rerun the
+  same command with the interactive password prompt. The runner will download
+  `example.com` to a unique `/sd/maia-http-*.html` path, read it back with
+  `cat`, remove it with `rm`, and verify that the file is absent. Its global
+  pass also requires the existing SNTP/date checks; report the individual
+  download/readback/removal fields separately if SNTP fails.

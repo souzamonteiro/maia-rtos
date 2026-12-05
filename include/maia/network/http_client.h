@@ -18,7 +18,8 @@ typedef enum {
     MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE = -6,
     MAIA_HTTP_GET_ERR_BODY_TOO_LARGE = -7,
     MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING = -8,
-    MAIA_HTTP_GET_ERR_CLOSE = -9
+    MAIA_HTTP_GET_ERR_CLOSE = -9,
+    MAIA_HTTP_GET_ERR_SINK = -10
 } maia_http_get_result_t;
 
 typedef struct {
@@ -26,12 +27,21 @@ typedef struct {
     size_t body_length;
 } maia_http_response_t;
 
+/* Receives binary body chunks in task context; data is valid only for the
+ * duration of the call. Return zero to accept a chunk or nonzero to abort.
+ * The callback is synchronous and is not preempted by the timeout; the
+ * deadline is checked after it returns. Earlier chunks may already have
+ * reached the sink if a later call fails. */
+typedef int (*maia_http_body_sink_fn)(void *context, const uint8_t *data,
+                                      size_t length);
+
 /* Performs one bounded HTTP/1.0 GET over a nonblocking IPv4 lwIP socket.
  * server_ipv4 is in network byte order; host is used in the Host header.
  * path must be origin-form (start with '/') and contain printable ASCII
  * without spaces or fragments. timeout_ms (1..60000) bounds the socket
- * operation, subject to scheduler/mailbox delays. The caller owns body and
- * chooses its capacity; the body is binary data and is not NUL-terminated.
+ * operation, subject to scheduler/mailbox delays. The stream function enforces
+ * max_body_bytes and calls body_sink with binary chunks; the buffering wrapper
+ * writes to caller-owned body and does not NUL-terminate it.
  * Content-Length and connection-close framing are supported; transfer
  * encodings (including chunked), TLS, and redirects are not. Final HTTP status
  * lines from 200 through 599 are returned as successful exchanges.
@@ -41,6 +51,13 @@ typedef struct {
  * before network I/O and remains zero on failure. Invalid arguments leave a
  * non-null response object unchanged.
  */
+maia_http_get_result_t maia_http_get_ipv4_stream(
+    uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
+    uint32_t timeout_ms, size_t max_body_bytes,
+    maia_http_body_sink_fn body_sink, void *body_sink_context,
+    maia_http_response_t *response);
+
+/* Buffering convenience wrapper over maia_http_get_ipv4_stream. */
 maia_http_get_result_t maia_http_get_ipv4(
     uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
     uint32_t timeout_ms, uint8_t *body, size_t body_capacity,

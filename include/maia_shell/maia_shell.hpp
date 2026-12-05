@@ -1353,6 +1353,8 @@ public:
             ret = cmd_nslookup(argc, argv);
         else if (strcmp(cmd, "ping") == 0)     ret = cmd_ping(argc, argv);
         else if (strcmp(cmd, "http-get") == 0) ret = cmd_http_get(argc, argv);
+        else if (strcmp(cmd, "http-download") == 0)
+            ret = cmd_http_download(argc, argv);
 #endif
         else if (strcmp(cmd, "date") == 0)     ret = cmd_date(argc, argv);
 #if defined(MAIA_PRODUCT_FATFS)
@@ -2074,6 +2076,7 @@ private:
         println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
         println("  ping <host> [n]   - Send 1-10 IPv4 ICMP Echo requests (default 4)");
         println("  http-get <host> [path] [port] - Fetch bounded HTTP/1.0 text (default path /, port 80)");
+        println("  http-download <host> <path> <file> [port] - Save up to 64 KiB over HTTP/1.0");
 #endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
         println("  date              - Print current system date and time");
@@ -4507,6 +4510,171 @@ private:
             println("http-get: could not release response buffer");
             return 1;
         }
+        return 0;
+    }
+
+    int cmd_http_download(int argc, char **argv) {
+        if (argc < 4 || argc > 5) {
+            println("Usage: http-download <host> <path> <file> [port]");
+            return 1;
+        }
+        unsigned long port = 80UL;
+        if (argc == 5) {
+            char *end = nullptr;
+            port = strtoul(argv[4], &end, 10);
+            if (argv[4][0] == '\0' || end == argv[4] || *end != '\0' ||
+                port == 0UL || port > 65535UL) {
+                println("http-download: port must be between 1 and 65535");
+                return 1;
+            }
+        }
+
+        uint32_t address = 0U;
+        int rc = maia_tab5_wifi_netif_resolve(argv[1], &address, 10000U);
+        if (rc != 0) {
+            println(rc == -2 ? "http-download: DNS name not found"
+                     : rc == -3 ? "http-download: DNS lookup timed out"
+                                : "http-download: network unavailable");
+            return 1;
+        }
+
+        maia_vfs_fd_t file_fd = 0U;
+        maia_vfs_result_t vfs_result = maia_vfs_open(
+            argv[3], MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW, &file_fd);
+        if (vfs_result != MAIA_VFS_OK) {
+            if (vfs_result == MAIA_VFS_EXISTS) {
+                println("http-download: destination exists; choose another file");
+            } else {
+                char message[128];
+                (void)snprintf(message, sizeof(message),
+                               "http-download: cannot create destination (VFS %d)",
+                               (int)vfs_result);
+                println(message);
+            }
+            return 1;
+        }
+
+        struct download_context {
+            maia_vfs_fd_t fd;
+            maia_vfs_result_t write_error;
+            size_t bytes_written;
+        } context = {file_fd, MAIA_VFS_OK, 0U};
+
+        auto body_sink = [](void *opaque, const uint8_t *data,
+                            size_t length) -> int {
+            download_context *sink = static_cast<download_context *>(opaque);
+            if (length > UINT32_MAX) {
+                sink->write_error = MAIA_VFS_INVALID;
+                return -1;
+            }
+            size_t offset = 0U;
+            while (offset < length) {
+                uint32_t written = 0U;
+                maia_vfs_result_t result = MAIA_VFS_FAILURE;
+                for (unsigned attempt = 0U; attempt < 3U; ++attempt) {
+                    result = maia_vfs_write(
+                        sink->fd, data + offset,
+                        (uint32_t)(length - offset), &written);
+                    if (result != MAIA_VFS_BUSY || attempt == 2U) break;
+                    maia_task_delay_ticks(1U);
+                }
+                if (result != MAIA_VFS_OK) {
+                    sink->write_error = result;
+                    return -1;
+                }
+                if (written == 0U || written > length - offset) {
+                    sink->write_error = MAIA_VFS_IO_ERROR;
+                    return -1;
+                }
+                offset += written;
+            }
+            sink->bytes_written += length;
+            return 0;
+        };
+
+        auto close_file = [](maia_vfs_fd_t fd) -> maia_vfs_result_t {
+            maia_vfs_result_t result = MAIA_VFS_FAILURE;
+            for (unsigned attempt = 0U; attempt < 3U; ++attempt) {
+                result = maia_vfs_close(fd);
+                if (result == MAIA_VFS_OK) return result;
+                if (attempt < 2U) maia_task_delay_ticks(1U);
+            }
+            return result;
+        };
+
+        auto sync_file = [](maia_vfs_fd_t fd) -> maia_vfs_result_t {
+            maia_vfs_result_t result = MAIA_VFS_FAILURE;
+            for (unsigned attempt = 0U; attempt < 3U; ++attempt) {
+                result = maia_vfs_sync(fd);
+                if (result != MAIA_VFS_BUSY || attempt == 2U) break;
+                maia_task_delay_ticks(1U);
+            }
+            return result;
+        };
+
+        auto report_vfs_failure = [this](const char *operation,
+                                         maia_vfs_result_t result) {
+            char message[128];
+            (void)snprintf(message, sizeof(message),
+                           "http-download: %s failed (VFS %d)", operation,
+                           (int)result);
+            println(message);
+        };
+
+        auto remove_partial = [&]() {
+            maia_vfs_result_t close_result = close_file(file_fd);
+            if (close_result != MAIA_VFS_OK)
+                report_vfs_failure("close during cleanup", close_result);
+            maia_vfs_result_t unlink_result = maia_vfs_unlink(argv[3]);
+            if (unlink_result != MAIA_VFS_OK)
+                report_vfs_failure("partial-file cleanup", unlink_result);
+        };
+
+        maia_http_response_t response = {0U, 0U};
+        rc = maia_http_get_ipv4_stream(
+            address, argv[1], (uint16_t)port, argv[2], 10000U,
+            64U * 1024U, body_sink, &context, &response);
+        if (rc != MAIA_HTTP_GET_OK) {
+            if (rc == MAIA_HTTP_GET_ERR_SINK &&
+                context.write_error != MAIA_VFS_OK)
+                report_vfs_failure("write", context.write_error);
+            println(rc == MAIA_HTTP_GET_ERR_CONNECT ? "http-download: connection failed"
+                     : rc == MAIA_HTTP_GET_ERR_SEND ? "http-download: request send failed"
+                     : rc == MAIA_HTTP_GET_ERR_TIMEOUT ? "http-download: timed out"
+                     : rc == MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE ? "http-download: response headers exceed 1024 bytes"
+                     : rc == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE ? "http-download: response body exceeds 64 KiB"
+                     : rc == MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING ? "http-download: transfer encoding is unsupported"
+                     : rc == MAIA_HTTP_GET_ERR_CLOSE ? "http-download: socket close failed"
+                     : rc == MAIA_HTTP_GET_ERR_SINK ? "http-download: storage sink failed"
+                     : "http-download: malformed or incomplete HTTP response");
+            remove_partial();
+            return 1;
+        }
+        if (context.bytes_written != response.body_length) {
+            report_vfs_failure("body length verification", MAIA_VFS_IO_ERROR);
+            remove_partial();
+            return 1;
+        }
+
+        vfs_result = sync_file(file_fd);
+        if (vfs_result != MAIA_VFS_OK) {
+            report_vfs_failure("sync", vfs_result);
+            remove_partial();
+            return 1;
+        }
+        vfs_result = close_file(file_fd);
+        if (vfs_result != MAIA_VFS_OK) {
+            report_vfs_failure("close", vfs_result);
+            remove_partial();
+            return 1;
+        }
+
+        char message[384];
+        (void)snprintf(message, sizeof(message),
+                       "http-download: HTTP status=%u saved %lu bytes to %s",
+                       (unsigned)response.status_code,
+                       (unsigned long)response.body_length, argv[3]);
+        println(message);
         return 0;
     }
 #endif
