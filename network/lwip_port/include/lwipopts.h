@@ -9,6 +9,16 @@
 #define LWIP_DNS 1
 #define LWIP_RAW 1
 #define LWIP_NETIF_STATUS_CALLBACK 1
+#define MEMP_NUM_SYS_TIMEOUT (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)
+#define SNTP_MAX_SERVERS 1
+#define SNTP_SERVER_DNS 1
+#define SNTP_CHECK_RESPONSE 2
+#define SNTP_STARTUP_DELAY 0
+
+#include <maia/boards/tab5_network_time.h>
+#define SNTP_SET_SYSTEM_TIME_US(seconds, microseconds) \
+    maia_tab5_network_time_set_unix_us((uint32_t)(seconds), \
+                                       (uint32_t)(microseconds))
 
 /* The Tab5 product has no static SRAM left for lwIP's heap/pools; take them
  * from the MaiaRTOS kernel heap (task context only, never from an ISR). */

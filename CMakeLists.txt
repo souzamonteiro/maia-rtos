@@ -342,11 +342,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       network/c6_sta_rx_queue.c
       boards/m5stack/tab5/c6_rpc.c
       boards/m5stack/tab5/c6_netif.c
+      boards/m5stack/tab5/network_time.c
       network/lwip_port/sys_arch.c
       network/lwip_port/platform.c
       soc/espressif/esp32p4/soc_random.c
     )
     add_library(maia_lwip_core_product OBJECT ${MAIA_LWIP_CORE_SOURCES})
+    target_sources(maia_lwip_core_product PRIVATE
+      third_party/lwip/src/apps/sntp/sntp.c)
     target_include_directories(maia_lwip_core_product PRIVATE
       ${MAIA_LWIP_INCLUDE_DIRS})
     target_compile_definitions(maia_lwip_core_product PRIVATE

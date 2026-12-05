@@ -320,7 +320,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] DHCP no produto: inicia ao associar, libera ao desconectar; `wifi status` mostra IPv4/máscara/gateway e contadores. Tab5 (04/12): `192.168.1.34/24 gw 192.168.1.1 (DHCP bound)`. Renovação de lease, reconexão espontânea e app GUI ainda não validados.
   - [x] DNS: servidor aprendido via DHCP; shell `nslookup`/`host` e `ifconfig`. Tab5 (05/12): `example.com has address 172.66.147.243`, dns 192.168.1.1. Caminhos NXDOMAIN/timeout ainda não exercitados no hardware. [Evidência](../hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
   - [x] ICMPv4 Echo: `ping <host> [1-10]` pelo lwIP RAW API. Tab5 (05/12): gateway `192.168.1.1`, 1/1 resposta, 0% perda, RTT 109.550 ms. Timeout/perda e nomes DNS diretamente no `ping` ainda não validados no hardware. [Evidência](../hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
-- [ ] SNTP
+- [x] SNTP: cliente lwIP nativo, servidor configurável, `date` em UTC e relógio civil em RAM ancorado ao monotônico MaiaRTOS. Tab5 (05/12): `pool.ntp.org` sincronizou e `date` avançou. Não persiste após reboot, não grava o RX8130 nem implementa `CLOCK_REALTIME`; falhas DNS/timeout ainda sem teste físico. [Evidência](../hardware/EVIDENCE.md#native-sntp-and-utc-date-on-tab5--2026-12-05).
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo

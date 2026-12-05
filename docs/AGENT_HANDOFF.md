@@ -2171,9 +2171,12 @@ e depois SNTP/HTTP e reconexão espontânea.
 Atualização (05/12): DNS + shell `ifconfig`/`nslookup` validados no Tab5
 (`example.com` → 172.66.147.243). Em seguida, `ping 192.168.1.1 1` recebeu
 Echo Reply (109.550 ms, 0% perda); runner também reporta `ping_reply`.
-Próximos: SNTP nativo para `sntp`, depois cliente HTTP. Proposta de navegador
-texto: `examples/modules/browser/MaiaBrowser_Project_Plan.md` (futuro).
+SNTP nativo para `sntp` também validado: `pool.ntp.org` sincronizou e `date`
+mostrou UTC crescente; relógio fica em RAM/monotônico, sem persistência no RTC
+ou suporte `CLOCK_REALTIME`. Próximo: cliente HTTP. Proposta de navegador texto:
+`examples/modules/browser/MaiaBrowser_Project_Plan.md` (futuro).
 [Evidência](hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
 [Evidência ICMP](hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
+[Evidência SNTP](hardware/EVIDENCE.md#native-sntp-and-utc-date-on-tab5--2026-12-05).
 [Evidência](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
 [Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).

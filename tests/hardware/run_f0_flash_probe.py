@@ -35,6 +35,11 @@ STA_DNS_ANSWER = re.compile(re.escape(STA_DNS_HOST) + r" has address \d+\.\d+\.\
 STA_PING_HOST = "192.168.1.1"
 STA_PING_REPLY = re.compile(
     re.escape(STA_PING_HOST) + r": icmp_seq=\d+ time=\d+\.\d{3} ms")
+STA_SNTP_SYNCED = re.compile(
+    r"Time synchronized successfully: \d{4}-\d{2}-\d{2} "
+    r"\d{2}:\d{2}:\d{2} UTC")
+STA_DATE_REPORTED = re.compile(
+    r"msh> date\r?\n\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC")
 
 
 def esptool(port, *args, log):
@@ -173,6 +178,10 @@ def sta_results(text):
             text, associated, reply if reply >= 0 else len(text)) is not None,
         "ping_reply": associated >= 0 and STA_PING_REPLY.search(
             text, associated, reply if reply >= 0 else len(text)) is not None,
+        "sntp_synced": associated >= 0 and STA_SNTP_SYNCED.search(
+            text, associated, reply if reply >= 0 else len(text)) is not None,
+        "date_reported": associated >= 0 and STA_DATE_REPORTED.search(
+            text, associated, reply if reply >= 0 else len(text)) is not None,
     }
 
 
@@ -248,7 +257,7 @@ def main():
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
                       "wifi status\nwifi status\nifconfig\n"
                       f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
-                      "wifi disconnect\nwifi status\n").encode("ascii")
+                      "sntp pool.ntp.org\ndate\nwifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
         args.input_marker = "msh>"
@@ -305,7 +314,8 @@ def main():
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
                     reached = (result["disconnected_after_association"] and
-                               result["ping_reply"])
+                               result["ping_reply"] and result["sntp_synced"] and
+                               result["date_reported"])
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
                 else:
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(text)

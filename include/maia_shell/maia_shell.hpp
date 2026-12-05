@@ -111,15 +111,17 @@ static inline int32_t host_get_volume(void) { return -1; }
 #if defined(MAIA_PRODUCT_FATFS)
 #include <maia/boards/tab5_wifi_rpc.h>
 #include <maia/boards/tab5_wifi_netif.h>
+extern "C" int32_t host_sntp_sync(const char *server);
+extern "C" int32_t host_get_datetime(char *buf, size_t max_len);
 #else
 static inline int32_t host_wifi_init(void) { return -1; }
 static inline int32_t host_wifi_scan(char *buf, size_t max_len) { return -1; }
 static inline int32_t host_wifi_connect(const char *ssid, const char *pass) { return -1; }
 static inline int32_t host_wifi_disconnect(void) { return -1; }
 static inline int32_t host_wifi_status(char *buf, size_t max_len) { if (buf && max_len) snprintf(buf, max_len, "Wi-Fi not supported\n"); return -1; }
+static inline int32_t host_sntp_sync(const char *server) { (void)server; return -1; }
+static inline int32_t host_get_datetime(char *buf, size_t max_len) { (void)buf; (void)max_len; return -1; }
 #endif
-static inline int32_t host_sntp_sync(const char *server) { return -1; }
-static inline int32_t host_get_datetime(char *buf, size_t max_len) { return -1; }
 static inline int32_t host_camera_init(void) { return -1; }
 static inline int32_t host_camera_status(char *buf, size_t max_len) { if (buf && max_len) snprintf(buf, max_len, "Camera not supported\n"); return -1; }
 static inline int32_t host_camera_snap(const char *path) { (void)path; return -1; }
@@ -4442,19 +4444,26 @@ private:
         int rc = host_sntp_sync(server);
         if (rc == 0) {
             char dt[64];
-            host_get_datetime(dt, sizeof(dt));
+            if (host_get_datetime(dt, sizeof(dt)) != 0) {
+                println("sntp: synchronized, but could not read system time");
+                return 1;
+            }
             print("Time synchronized successfully: ");
             println(dt);
             return 0;
         }
-        println("sntp: synchronization failed (ensure Wi-Fi is connected)");
+        println(rc == -2 ? "sntp: server did not respond before timeout"
+                         : "sntp: synchronization failed (check Wi-Fi and server)");
         return 1;
     }
 
     int cmd_date(int argc, char **argv) {
         (void)argc; (void)argv;
         char dt[64];
-        host_get_datetime(dt, sizeof(dt));
+        if (host_get_datetime(dt, sizeof(dt)) != 0) {
+            println("date: system time is not synchronized");
+            return 1;
+        }
         println(dt);
         return 0;
     }

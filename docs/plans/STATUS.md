@@ -452,7 +452,7 @@ enviar todos os comandos. Testes: `tab5_c6_rpc_test`, `tab5_power_test` e
 STA no lwIP, DHCP/DNS e política NVS do C6.
 [Evidência](../hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
 
-### DNS e comandos de rede no shell — 2026-12-05
+### DNS, ICMP e SNTP no shell — 2026-12-05
 
 HARDWARE-TESTED (escopo limitado). `LWIP_DNS=1` com servidor vindo do DHCP;
 `maia_tab5_wifi_netif_resolve` (consulta no thread tcpip, espera limitada,
@@ -461,9 +461,16 @@ cancelamento). Shell: `ifconfig` (IPv4/máscara/gw/DNS/MAC/contadores) e
 livre ~200 KB (pico 50 KB). O pool baixo cedeu mais 2 KiB (tabela DNS).
 O `ping` IPv4 também passou no gateway (1/1, 0% perda, 109.550 ms), com
 `LWIP_RAW=1`; limites e pendências constam na evidência abaixo. Falta:
-NXDOMAIN/timeout no hardware, SNTP, TCP/HTTP.
+NXDOMAIN/timeout no hardware, TCP/HTTP.
 [Evidência](../hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
 [Evidência ICMP](../hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
+
+SNTP nativo (`third_party/lwip/src/apps/sntp/sntp.c`) também HARDWARE-TESTED:
+`sntp pool.ntp.org` atualizou o relógio civil em RAM, ancorado ao monotônico,
+e `date` mostrou UTC avançando. Não altera `CLOCK_REALTIME` do newlib, não
+persiste após reboot e não grava o RTC RX8130 (driver nativo atualmente read-only).
+Falhas DNS/timeout e servidor alternativo ainda não validados no hardware.
+[Evidência](../hardware/EVIDENCE.md#native-sntp-and-utc-date-on-tab5--2026-12-05).
 
 ### lwIP + netif STA + DHCP no produto — 2026-12-04
 

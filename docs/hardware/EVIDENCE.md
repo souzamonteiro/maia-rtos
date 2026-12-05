@@ -5711,3 +5711,40 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   arbitrary Internet hosts, negative DNS lookup, ICMPv6, SNTP, TCP/HTTP,
   lease renewal or spontaneous reconnect. RTT is one observation, not a
   latency guarantee or WCET measurement.
+
+## Native SNTP and UTC date on Tab5 — 2026-12-05
+
+- **Build:** lwIP 2.2.0d Espressif fork (`fa4dffd`), using its included
+  `third_party/lwip/src/apps/sntp/sntp.c` (BSD license retained). SNTP is
+  configured for one-shot synchronization with response checks, resolves the
+  server through the already validated DNS API, and writes the Unix timestamp
+  into a RAM wall clock anchored to `maia_time_us()`. The client is stopped
+  after a response or timeout. Image SHA-256
+  `c3aeaef0438311a8462f0d02d397fc7814247d5c1d45814dceb70cf57580dfff`.
+- **Command:** `MAIA_WIFI_PASSWORD=<owner test password>
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-wifi-sntp-20261205-1457 --wifi-sta-test
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 270`.
+- **Environment:** M5Stack Tab5 v1.3 over USB-Serial/JTAG, warm reset, AP
+  `MONTEIRO_GSM BAHIA 2.4G`; NTP server `pool.ntp.org`.
+- **Result:** PASS: association, DHCP, DNS, ICMP ping, SNTP, `date` and
+  disconnect checks passed; no fatal; backed-up factory app restored and
+  shell observed. Captured output:
+
+  ```text
+  Synchronizing system time via SNTP (pool.ntp.org)...
+  Time synchronized successfully: 2026-12-05 17:59:49 UTC
+  msh> date
+  2026-12-05 18:00:03 UTC
+  ```
+
+- **Proves:** DNS resolution of the NTP hostname, SNTP request/response via
+  native lwIP and the C6 STA netif, time update callback and monotonic
+  advancement used by `date`. The request validates server address and
+  originate timestamp.
+- **Not proven:** DNS/response timeout behavior, alternate servers, time
+  persistence across reboot, RTC writes, `CLOCK_REALTIME`/`time()` integration,
+  local timezone conversion, or authentication of NTP (SNTP is unauthenticated).
+  Displayed time is UTC; this single observation is not a time-accuracy or
+  real-time guarantee.

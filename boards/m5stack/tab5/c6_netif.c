@@ -7,6 +7,7 @@
  * tcpip thread with tcpip_callback(). */
 
 #include <maia/boards/tab5_wifi_netif.h>
+#include <maia/boards/tab5_network_time.h>
 
 #include <maia/boards/tab5_c6_link.h>
 #include <maia/boards/tab5_wifi_rpc.h>
@@ -465,6 +466,7 @@ int maia_tab5_wifi_netif_ping(uint32_t destination, uint32_t timeout_ms,
 
 int maia_tab5_wifi_netif_start(void) {
     if (g_started) return 0;
+    if (maia_tab5_network_time_init() != 0) return -1;
     if (!g_dns.ready) {
         if (maia_mutex_init(&g_dns.lock) != MAIA_OK ||
             sys_sem_new(&g_dns.done, 0U) != ERR_OK)
