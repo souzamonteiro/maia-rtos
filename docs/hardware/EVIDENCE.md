@@ -5185,7 +5185,17 @@ the saved app (`08cee753…`):
   `Wi-Fi disconnected from AP` at 182797 ms; neither `Wi-Fi connected to AP`
   nor `Wi-Fi got IP` (both logged at INFO by `wifi_event_handler`,
   `app_main.cpp:1602-1615`) appeared before the capture ended. So in this
-  capture the reference stack did not associate either.
+  capture the reference stack did not associate either. The capture ended
+  with a USB reset into download mode about 12 s after the disconnect, so
+  a later successful retry by the reference stack cannot be excluded.
+- The reference GUI's success text is not association evidence: the Wi-Fi
+  app (`examples/modules/wifi/wifi.c:171-172`, also line 238) shows
+  `[OK] Connected! IP acquired successfully.` whenever
+  `host->wifi_connect()` returns 0, and the reference `host_wifi_connect`
+  (`platforms/tab5/main/app_main.cpp:1735-1761`) returns 0 as soon as
+  `esp_wifi_connect()` accepts the request, before any STA-connected or
+  got-IP event. This explains why the owner saw "connected" for `Monteiro`
+  and `MONTEIRO_GSM BAHIA 5G` while the serial evidence shows no association.
 
 Conclusion: the 4-way-handshake timeout reproduces with both the native
 driver and the reference ESP-IDF/ESP-Hosted stack on this C6 and AP; it is
@@ -5215,6 +5225,9 @@ app restored and verified after each run:
 - `../maia-rtos-recovery/native-c6-sta-gsm-20261204-222844/`, SSID
   `MONTEIRO_GSM BAHIA 5G`: `reason=201` (`WIFI_REASON_NO_AP_FOUND`); expected,
   the ESP32-C6 radio is 2.4 GHz only and the scan did not list that SSID.
+  The owner saw the reference GUI report success for this SSID; that text is
+  shown when the connect request is accepted (see above), not on association,
+  and no reference serial capture of that attempt was taken.
 
 Reason values cited from ESP-IDF v5.4 `esp_wifi_types_generic.h` (vendored
 `esp_wifi_remote`, lines 118/125/160). This verifies native STA association,
