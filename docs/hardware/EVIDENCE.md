@@ -5099,13 +5099,13 @@ cmake --build /tmp/maia-c6-sta-private-p4 --target maia_m0_image -j8
 "$toolenv/python" -B tests/hardware/run_f0_flash_probe.py \
   --port /dev/cu.usbmodem1301 --image /tmp/maia-c6-sta-private-p4/maia_m0.bin \
   --out "$(mktemp -d ../maia-rtos-recovery/native-c6-sta-private-XXXXXX)" \
-  --wifi-sta-test --capture-seconds 45
+  --wifi-sta-test --wifi-ssid Monteiro --capture-seconds 45
 ```
 
-In the hidden prompt, enter the native console command
-`wifi connect <ssid> <password>` with the test network's current credentials.
-Do not pass the command through `--input-hex`, paste it into the terminal
-command line, or record the serial session separately. The runner temporarily
+At the hidden prompt, enter only the test network's current password. Do not
+pass it through a command-line argument, `--input-hex`, or a recorded serial
+session. The runner constructs `wifi connect Monteiro <password>` in memory and
+temporarily
 flashes the **P4 app only**, then restores and verifies the saved app. Wi-Fi
 configuration is requested in RAM on the C6. The runner keeps UART text in
 memory only and writes a boolean summary to `report.json`. Check

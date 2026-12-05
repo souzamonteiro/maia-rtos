@@ -233,8 +233,9 @@ with tempfile.TemporaryDirectory() as directory:
     assert capture_calls == [("msh> ", 0, "READY", b"Maia", 0.5), (None, 0, None, None, 0)]
 
     with patch.object(sys.stdin, "isatty", return_value=True), \
-         patch.object(runner.getpass, "getpass", return_value="wifi connect TestNet test-secret"):
-        assert run(["--wifi-sta-test", "--capture-seconds", "35"], "private") == 0
+         patch.object(runner.getpass, "getpass", return_value="test-secret"):
+        assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
+                    "--capture-seconds", "35"], "private") == 0
     private = directory / "private"
     report = json.loads((private / "report.json").read_text())
     assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
@@ -246,7 +247,8 @@ with tempfile.TemporaryDirectory() as directory:
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.object(runner.getpass, "getpass") as prompt:
-        assert run(["--wifi-sta-test", "--capture-seconds", "35"], "no-tty") == 2
+        assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
+                    "--capture-seconds", "35"], "no-tty") == 2
         prompt.assert_not_called()
     assert not writes and not (directory / "no-tty").exists()
 
@@ -322,8 +324,8 @@ with tempfile.TemporaryDirectory() as directory:
         ["--input-marker", "READY", "--input-hex", "not-hex"],
         ["--input-marker", "", "--input-hex", "4d"],
         ["--input-marker", "READY", "--input-hex", ""],
-        ["--wifi-sta-test", "--capture-seconds", "35", "--input-marker", "READY",
-         "--input-hex", "4d"],
+        ["--wifi-sta-test", "--wifi-ssid", "TestNet", "--capture-seconds", "35",
+         "--input-marker", "READY", "--input-hex", "4d"],
     )):
         assert run(arguments, f"invalid-{index}") == 2
         assert not writes

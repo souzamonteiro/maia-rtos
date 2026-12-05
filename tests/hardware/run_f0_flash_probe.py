@@ -181,6 +181,8 @@ def main():
                         help="send --input-hex one line at a time, this many seconds apart")
     parser.add_argument("--wifi-sta-test", action="store_true",
                         help="prompt privately for a native shell Wi-Fi command and record only STA results")
+    parser.add_argument("--wifi-ssid",
+                        help="SSID for --wifi-sta-test (not a secret)")
     args = parser.parse_args()
 
     if args.boots < 1:
@@ -208,6 +210,9 @@ def main():
         if args.boots != 1 or args.marker != PROBE_MARKER or args.observe_seconds or \
                 args.input_marker is not None or args.input_line_delay:
             parser.error("--wifi-sta-test uses its own one-boot serial sequence")
+        if not args.wifi_ssid or len(args.wifi_ssid) > 32 or any(
+                not "!" <= character <= "~" for character in args.wifi_ssid):
+            parser.error("--wifi-sta-test requires a printable single-token --wifi-ssid")
         if args.capture_seconds < 35.0:
             parser.error("--wifi-sta-test requires --capture-seconds of at least 35")
         if not sys.stdin.isatty():
@@ -215,14 +220,15 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             try:
-                command = getpass.getpass("Native 'wifi connect' command (hidden): ")
+                password = getpass.getpass("Wi-Fi password (hidden): ")
             except (getpass.GetPassWarning, EOFError):
-                parser.error("could not read the Wi-Fi command without echo")
-        if not command.startswith("wifi connect ") or len(command) > 160 or any(
-                not " " <= character <= "~" for character in command):
-            parser.error("enter one printable ASCII 'wifi connect' command")
-        input_data = (command + "\nwifi status\nwifi disconnect\nwifi status\n").encode("ascii")
-        del command
+                parser.error("could not read the Wi-Fi password without echo")
+        if not password or len(password) > 64 or any(
+                not "!" <= character <= "~" for character in password):
+            parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
+        input_data = (f"wifi connect {args.wifi_ssid} {password}\n"
+                      "wifi status\nwifi disconnect\nwifi status\n").encode("ascii")
+        del password
         args.input_marker = "msh>"
         args.input_line_delay = 7.0
         args.marker = STA_DISCONNECTED

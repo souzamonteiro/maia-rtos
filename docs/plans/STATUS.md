@@ -433,7 +433,8 @@ integração ao produto; o estado do app após reset não foi verificado.
 **HOST-TESTED; Tab5 NOT RUN.** A inicialização Wi-Fi solicitada pelo P4
 deixa a persistência NVS do C6 desligada. O runner protegido lê o comando
 em terminal local sem eco e registra somente o resultado, sem salvar entrada
-ou UART bruta. `tab5_c6_rpc_test` e `f0_flash_runner_test` passaram (2/2);
+ou UART bruta; o SSID é passado separadamente, e apenas a senha é digitada no
+prompt. `tab5_c6_rpc_test` e `f0_flash_runner_test` passaram (2/2);
 build e validação estrutural da imagem P4 passaram. Associação física e
 persistência efetiva no C6 ainda não verificadas.
 [Procedimento](../hardware/EVIDENCE.md#private-sta-association-test--not-run).
