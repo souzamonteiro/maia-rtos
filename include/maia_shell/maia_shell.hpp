@@ -110,6 +110,7 @@ static inline int32_t host_set_volume(uint32_t vol) { return -1; }
 static inline int32_t host_get_volume(void) { return -1; }
 #if defined(MAIA_PRODUCT_FATFS)
 #include <maia/boards/tab5_wifi_rpc.h>
+#include <maia/boards/tab5_wifi_netif.h>
 #else
 static inline int32_t host_wifi_init(void) { return -1; }
 static inline int32_t host_wifi_scan(char *buf, size_t max_len) { return -1; }
@@ -1343,6 +1344,11 @@ public:
         else if (strcmp(cmd, "rec") == 0)      ret = cmd_rec(argc, argv);
         else if (strcmp(cmd, "wifi") == 0)     ret = cmd_wifi(argc, argv);
         else if (strcmp(cmd, "sntp") == 0)     ret = cmd_sntp(argc, argv);
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        else if (strcmp(cmd, "ifconfig") == 0) ret = cmd_ifconfig(argc, argv);
+        else if (strcmp(cmd, "nslookup") == 0 || strcmp(cmd, "host") == 0)
+            ret = cmd_nslookup(argc, argv);
+#endif
         else if (strcmp(cmd, "date") == 0)     ret = cmd_date(argc, argv);
 #if defined(MAIA_PRODUCT_FATFS)
         else if (strcmp(cmd, "battery") == 0)  ret = cmd_battery(argc, argv);
@@ -2057,6 +2063,10 @@ private:
         println("  wifi [scan|connect|status|disconnect|mac] - Manage Wi-Fi via ESP32-C6 Hosted");
 #else
         println("  wifi [scan|connect|status|disconnect] - Manage Wi-Fi via ESP32-C6 Hosted");
+#endif
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        println("  ifconfig          - Show Wi-Fi IPv4 address, gateway, DNS, MAC and counters");
+        println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
 #endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
         println("  date              - Print current system date and time");
@@ -4300,6 +4310,51 @@ private:
 #endif
         return 1;
     }
+
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+    int cmd_ifconfig(int argc, char **argv) {
+        (void)argv;
+        if (argc != 1) {
+            println("Usage: ifconfig");
+            return 1;
+        }
+        char line[192];
+        int rc = maia_tab5_wifi_netif_describe(line, sizeof(line));
+        print("st0: ");
+        println(line);
+        uint8_t mac[6];
+        if (host_wifi_get_sta_mac(mac) == 0) {
+            snprintf(line, sizeof(line), "     ether %02x:%02x:%02x:%02x:%02x:%02x",
+                     (unsigned)mac[0], (unsigned)mac[1], (unsigned)mac[2],
+                     (unsigned)mac[3], (unsigned)mac[4], (unsigned)mac[5]);
+            println(line);
+        }
+        return rc >= 0 ? 0 : 1;
+    }
+
+    int cmd_nslookup(int argc, char **argv) {
+        if (argc != 2) {
+            println("Usage: nslookup <name>");
+            return 1;
+        }
+        uint32_t address = 0;
+        int rc = maia_tab5_wifi_netif_resolve(argv[1], &address, 10000U);
+        if (rc != 0) {
+            print("nslookup: ");
+            print(argv[1]);
+            println(rc == -2 ? ": name not found"
+                    : rc == -3 ? ": timed out"
+                    : ": network unavailable");
+            return 1;
+        }
+        const uint8_t *b = (const uint8_t *)&address;
+        char msg[320];
+        snprintf(msg, sizeof(msg), "%s has address %u.%u.%u.%u", argv[1],
+                 (unsigned)b[0], (unsigned)b[1], (unsigned)b[2], (unsigned)b[3]);
+        println(msg);
+        return 0;
+    }
+#endif
 
     int cmd_sntp(int argc, char **argv) {
         const char *server = (argc >= 2) ? argv[1] : "pool.ntp.org";

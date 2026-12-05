@@ -21,6 +21,13 @@ int maia_tab5_wifi_netif_start(void);
  * the snprintf result. */
 int maia_tab5_wifi_netif_describe(char *buffer, size_t max_length);
 
+/* Resolve an IPv4 host name with the DNS server learned from DHCP. On success
+ * stores the address in network byte order and returns 0; returns -1 for bad
+ * arguments or a stopped stack, -2 when the name does not resolve, -3 on
+ * timeout. Blocks up to timeout_ms; one query at a time. Task context only. */
+int maia_tab5_wifi_netif_resolve(const char *name, uint32_t *ipv4,
+                                 uint32_t timeout_ms);
+
 #ifdef __cplusplus
 }
 #endif

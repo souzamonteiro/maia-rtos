@@ -10,6 +10,7 @@ import argparse
 import getpass
 import hashlib
 import json
+import re
 import math
 import os
 import signal
@@ -29,6 +30,8 @@ STA_ASSOCIATED = "STA: associated;"
 STA_DHCP_BOUND = "(DHCP bound)"
 STA_DISCONNECT_REPLY = "Wi-Fi disconnected."
 STA_DISCONNECTED = "STA: disconnected;"
+STA_DNS_HOST = "example.com"
+STA_DNS_ANSWER = re.compile(re.escape(STA_DNS_HOST) + r" has address \d+\.\d+\.\d+\.\d+")
 
 
 def esptool(port, *args, log):
@@ -163,6 +166,8 @@ def sta_results(text):
         STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
         "ipv4_bound": associated >= 0 and
         STA_DHCP_BOUND in text[associated:reply if reply >= 0 else len(text)],
+        "dns_resolved": associated >= 0 and STA_DNS_ANSWER.search(
+            text, associated, reply if reply >= 0 else len(text)) is not None,
     }
 
 
@@ -236,7 +241,9 @@ def main():
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
         input_data = ("wifi scan\n"
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
-                      "wifi status\nwifi status\nwifi disconnect\nwifi status\n").encode("ascii")
+                      "wifi status\nwifi status\nifconfig\n"
+                      f"nslookup {STA_DNS_HOST}\nmem\n"
+                      "wifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
         args.input_marker = "msh>"

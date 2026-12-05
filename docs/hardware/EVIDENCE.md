@@ -5642,3 +5642,36 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   lease renewal (T1/T2), spontaneous disconnect/reconnect, throughput,
   long-run memory stability, cold boot. The GUI Wi-Fi app reads status into a
   96-byte buffer and still truncates the native status (pre-existing).
+
+## Native DNS and shell network commands on Tab5 — 2026-12-05
+
+- **Build:** as the DHCP entry plus `LWIP_DNS=1` (DNS server from the DHCP
+  lease), `maia_tab5_wifi_netif_resolve` (query started with
+  `dns_gethostbyname` through `tcpip_callback`, bounded semaphore wait,
+  cancellation and stale-callback guard) and the shell commands `ifconfig` and
+  `nslookup`/`host`. The low heap pool shrank from 73728 to 71680 bytes for
+  lwIP's static DNS table (1104 bytes). Image SHA-256
+  `f42149dab6a0750e0ac2aa906812bff253d98fd43c467af5be0487d6f522eb18`.
+- **Command:** `MAIA_WIFI_PASSWORD=<owner test password>
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+  /tmp/maia-netif-p4/maia_m0.bin --out
+  ../maia-rtos-recovery/tab5-wifi-dns-20261205-1231 --wifi-sta-test
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 190`. The STA
+  sequence now also sends `ifconfig`, `nslookup example.com` and `mem`.
+- **Environment:** M5Stack Tab5 v1.3 over USB-Serial/JTAG, warm reset, AP
+  `MONTEIRO_GSM BAHIA 2.4G` (RSSI -82 at disconnect).
+- **Result:** PASS (`associated`, `ipv4_bound`, `dns_resolved`,
+  `disconnected_after_association`; no fatal; original app restored and hash
+  verified). Log excerpts:
+  - `ifconfig`: `st0: IPv4 192.168.1.34 mask 255.255.255.0 gw 192.168.1.1
+    dns 192.168.1.1 (DHCP bound); frames rx 101 err 0 tx 7 err 0`,
+    `ether 98:a3:16:b8:6e:94`.
+  - `nslookup example.com`: `example.com has address 172.66.147.243`.
+  - `mem`: `total=249732 B used=48700 B free=199852 B peak=50224 B`.
+  - Disconnect: `[NET] STA link down; DHCP stopped`, frames rx 221 tx 11, 0
+    errors.
+- **Proves:** DNS server learned from DHCP, UDP query/answer through the native
+  netif, shell-level name resolution.
+- **Not proven:** negative lookup (NXDOMAIN) and timeout paths on hardware
+  (host-free logic only, no automated test), DNS cache expiry, multiple
+  servers, SNTP, TCP/HTTP, ICMP, lease renewal, spontaneous reconnect.

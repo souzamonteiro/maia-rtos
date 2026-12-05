@@ -16,6 +16,7 @@
 #include "c6_netif_input.h"
 
 #include "lwip/dhcp.h"
+#include "lwip/dns.h"
 #include "lwip/etharp.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/netif.h"
@@ -32,6 +33,7 @@
 #define NETIF_IDLE_DELAY_TICKS 100U
 #define NETIF_TX_TIMEOUT_TICKS 100U
 #define NETIF_ESP_STA_IF 1U
+#define NETIF_DNS_NAME_MAX 255U
 
 static struct netif g_netif;
 static uint8_t *g_tx_frame;
@@ -40,11 +42,24 @@ static sys_sem_t g_done;
 static uint8_t g_started;
 static uint8_t g_netif_added;
 static uint8_t g_link_up;
+static volatile uint8_t g_tcpip_ready;
+
+/* One DNS query at a time; g_dns.active is only touched in the tcpip thread. */
+static struct {
+    maia_mutex_t lock;
+    sys_sem_t done;
+    uint8_t ready;
+    uint8_t active;
+    int result;
+    uint32_t address;
+    char name[NETIF_DNS_NAME_MAX + 1U];
+} g_dns;
 
 /* Written by the tcpip/netif task, read by any shell task. */
 static uint32_t g_ipv4;
 static uint32_t g_netmask;
 static uint32_t g_gateway;
+static uint32_t g_dns_server;
 static uint32_t g_rx_frames;
 static uint32_t g_rx_errors;
 static uint32_t g_tx_frames;
@@ -72,6 +87,7 @@ static void status_callback(struct netif *netif) {
     uint32_t address = ip4_addr_get_u32(netif_ip4_addr(netif));
     store_u32(&g_netmask, ip4_addr_get_u32(netif_ip4_netmask(netif)));
     store_u32(&g_gateway, ip4_addr_get_u32(netif_ip4_gw(netif)));
+    store_u32(&g_dns_server, ip4_addr_get_u32(dns_getserver(0U)));
     store_u32(&g_ipv4, address);
     char ip[16];
     char line[64];
@@ -190,6 +206,7 @@ static void netif_task(void *arg) {
     }
     tcpip_init(tcpip_ready, NULL);
     (void)sys_arch_sem_wait(&g_done, 0U);
+    g_tcpip_ready = 1U;
     maia_console_puts("[NET] lwIP tcpip thread ready\n");
 
     for (;;) {
@@ -215,16 +232,18 @@ static int netif_describe(char *buffer, size_t max_length) {
     char ip[16];
     char mask[16];
     char gateway[16];
+    char dns[16];
     uint32_t address = load_u32(&g_ipv4);
     format_ipv4(ip, address);
     format_ipv4(mask, load_u32(&g_netmask));
     format_ipv4(gateway, load_u32(&g_gateway));
+    format_ipv4(dns, load_u32(&g_dns_server));
     const char *state = address != 0U ? "DHCP bound" :
                         g_link_up ? "DHCP in progress" : "link down";
     if (address != 0U)
         return snprintf(buffer, max_length,
-                        "IPv4 %s mask %s gw %s (%s); frames rx %lu err %lu tx %lu err %lu",
-                        ip, mask, gateway, state,
+                        "IPv4 %s mask %s gw %s dns %s (%s); frames rx %lu err %lu tx %lu err %lu",
+                        ip, mask, gateway, dns, state,
                         (unsigned long)load_u32(&g_rx_frames),
                         (unsigned long)load_u32(&g_rx_errors),
                         (unsigned long)load_u32(&g_tx_frames),
@@ -243,8 +262,67 @@ int maia_tab5_wifi_netif_describe(char *buffer, size_t max_length) {
     return netif_describe(buffer, max_length);
 }
 
+static void dns_complete(int result, const ip_addr_t *address) {
+    g_dns.active = 0U;
+    g_dns.result = result;
+    g_dns.address = address != NULL ? ip4_addr_get_u32(address) : 0U;
+    sys_sem_signal(&g_dns.done);
+}
+
+static void dns_found(const char *name, const ip_addr_t *address, void *arg) {
+    (void)arg;
+    /* A late answer for a cancelled query must not complete a newer one. */
+    if (g_dns.active && name != NULL && strcmp(name, g_dns.name) == 0)
+        dns_complete(address != NULL ? 0 : -2, address);
+}
+
+static void dns_start_in_tcpip(void *arg) {
+    (void)arg;
+    ip_addr_t address;
+    g_dns.active = 1U;
+    err_t result = dns_gethostbyname(g_dns.name, &address, dns_found, NULL);
+    if (result == ERR_OK) dns_complete(0, &address);
+    else if (result != ERR_INPROGRESS) dns_complete(-2, NULL);
+}
+
+static void dns_cancel_in_tcpip(void *arg) {
+    (void)arg;
+    /* If the answer already arrived, its signal is pending and is consumed. */
+    if (g_dns.active) dns_complete(-3, NULL);
+}
+
+int maia_tab5_wifi_netif_resolve(const char *name, uint32_t *ipv4,
+                                 uint32_t timeout_ms) {
+    if (name == NULL || ipv4 == NULL || timeout_ms == 0U ||
+        !g_dns.ready || !g_tcpip_ready)
+        return -1;
+    size_t length = strlen(name);
+    if (length == 0U || length > NETIF_DNS_NAME_MAX) return -1;
+    if (maia_mutex_lock(&g_dns.lock, MAIA_TASK_WAIT_FOREVER) != MAIA_OK)
+        return -1;
+    memcpy(g_dns.name, name, length + 1U);
+    int result = -1;
+    if (tcpip_callback(dns_start_in_tcpip, NULL) == ERR_OK) {
+        if (sys_arch_sem_wait(&g_dns.done, timeout_ms) == SYS_ARCH_TIMEOUT) {
+            while (tcpip_callback(dns_cancel_in_tcpip, NULL) != ERR_OK)
+                maia_task_delay_ticks(1U);
+            (void)sys_arch_sem_wait(&g_dns.done, 0U);
+        }
+        result = g_dns.result;
+        if (result == 0) *ipv4 = g_dns.address;
+    }
+    (void)maia_mutex_unlock(&g_dns.lock, maia_task_current_id());
+    return result;
+}
+
 int maia_tab5_wifi_netif_start(void) {
     if (g_started) return 0;
+    if (!g_dns.ready) {
+        if (maia_mutex_init(&g_dns.lock) != MAIA_OK ||
+            sys_sem_new(&g_dns.done, 0U) != ERR_OK)
+            return -1;
+        g_dns.ready = 1U;
+    }
     if (g_tx_frame == NULL)
         g_tx_frame = (uint8_t *)maia_mem_alloc(MAIA_TAB5_C6_MAX_PAYLOAD_BYTES);
     void *stack = maia_mem_alloc_aligned(NETIF_TASK_STACK_BYTES, 16U);

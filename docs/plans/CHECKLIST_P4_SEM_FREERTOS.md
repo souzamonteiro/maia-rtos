@@ -316,9 +316,9 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Adaptador recebe quadro da fila, monta `PBUF_POOL` e chama `netif->input`; teste host com mocks cobre cópia, frame inválido e propriedade do pbuf. **HOST-TESTED/RV32 compilado**, ainda não linkado ao produto.
     - [x] Integrar o core lwIP e consumidor STA ao produto; validar recebimento Ethernet no Tab5: netif `st` com TX `if_type=1` e RX pela fila STA, heap/pools lwIP no heap do kernel. Tab5 (04/12): rx 192/tx 8 quadros, 0 erros (2 execuções). [Evidência](../hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
 - [ ] Busca de redes, conexão e status
-- [ ] DHCP e DNS
+- [x] DHCP e DNS
   - [x] DHCP no produto: inicia ao associar, libera ao desconectar; `wifi status` mostra IPv4/máscara/gateway e contadores. Tab5 (04/12): `192.168.1.34/24 gw 192.168.1.1 (DHCP bound)`. Renovação de lease, reconexão espontânea e app GUI ainda não validados.
-  - [ ] DNS
+  - [x] DNS: servidor aprendido via DHCP; shell `nslookup`/`host` e `ifconfig`. Tab5 (05/12): `example.com has address 172.66.147.243`, dns 192.168.1.1. Caminhos NXDOMAIN/timeout ainda não exercitados no hardware. [Evidência](../hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
 - [ ] SNTP
 - [ ] Servidor HTTP
 

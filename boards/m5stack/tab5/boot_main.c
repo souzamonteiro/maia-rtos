@@ -42,8 +42,8 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
  * MAIA_PRODUCT_HIGH_SRAM the shell/LCD/touch stacks move to high L2MEM, so
  * the low pool grows; extra regions are added in maia_boot_main. */
 #ifdef MAIA_PRODUCT_HIGH_SRAM
-/* 1 KiB of the original 74752 went to lwIP's static state (Wi-Fi netif). */
-#define MAIA_LOW_HEAP_BYTES 73728
+/* 3 KiB of the original 74752 went to lwIP static state (netif, DNS table). */
+#define MAIA_LOW_HEAP_BYTES 71680
 #define MAIA_SHELL_STACK_BYTES 32768
 #else
 #define MAIA_LOW_HEAP_BYTES 41984

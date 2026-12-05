@@ -452,6 +452,16 @@ enviar todos os comandos. Testes: `tab5_c6_rpc_test`, `tab5_power_test` e
 STA no lwIP, DHCP/DNS e política NVS do C6.
 [Evidência](../hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
 
+### DNS e comandos de rede no shell — 2026-12-05
+
+HARDWARE-TESTED (escopo limitado). `LWIP_DNS=1` com servidor vindo do DHCP;
+`maia_tab5_wifi_netif_resolve` (consulta no thread tcpip, espera limitada,
+cancelamento). Shell: `ifconfig` (IPv4/máscara/gw/DNS/MAC/contadores) e
+`nslookup`/`host`. Tab5: `example.com has address 172.66.147.243`; heap
+livre ~200 KB (pico 50 KB). O pool baixo cedeu mais 2 KiB (tabela DNS).
+Falta: NXDOMAIN/timeout no hardware, `ping`, SNTP, TCP/HTTP.
+[Evidência](../hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
+
 ### lwIP + netif STA + DHCP no produto — 2026-12-04
 
 HARDWARE-TESTED (escopo limitado). O produto inclui o core lwIP 2.2.0d com o

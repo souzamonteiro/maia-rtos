@@ -111,8 +111,12 @@ with patch.object(runner.serial, "Serial", return_value=port, create=True), \
 assert port.writes == [b"test-secret\n"] and log.getvalue() == ""
 assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
-    "ipv4_bound": False,
+    "ipv4_bound": False, "dns_resolved": False,
 }
+assert runner.sta_results("STA: associated;\nexample.com has address 93.184.215.14\n"
+                          "Wi-Fi disconnected.\nSTA: disconnected;\n")["dns_resolved"]
+assert not runner.sta_results("STA: associated;\nWi-Fi disconnected.\n"
+                              "example.com has address 93.184.215.14\n")["dns_resolved"]
 assert runner.sta_results("STA: associated; IPv4 10.0.0.2 mask 255.0.0.0 gw 10.0.0.1 "
                           "(DHCP bound)\nWi-Fi disconnected.\nSTA: disconnected;\n"
                           )["ipv4_bound"]
@@ -216,7 +220,9 @@ with tempfile.TemporaryDirectory() as directory:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
                 assert input_data == (b"wifi scan\nwifi connect \"Test Net\" test-secret\n"
-                                      b"wifi status\nwifi status\nwifi disconnect\nwifi status\n")
+                                      b"wifi status\nwifi status\nifconfig\n"
+                                      b"nslookup example.com\nmem\n"
+                                      b"wifi disconnect\nwifi status\n")
                 return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "Wi-Fi disconnected.\nSTA: disconnected;\n")
             return "test-secret\nmsh> "
