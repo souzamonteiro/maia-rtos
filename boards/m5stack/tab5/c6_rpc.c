@@ -1,5 +1,6 @@
 #include <maia/boards/tab5_c6_link.h>
 #include <maia/boards/tab5_wifi_rpc.h>
+#include <maia/console.h>
 #include <maia/kernel.h>
 
 #include <inttypes.h>
@@ -373,9 +374,28 @@ static int dispatch_wifi_event(const rpc_message_t *message) {
         message->id != RPC_EVENT_STA_DISCONNECTED) return 0;
     const uint8_t *body;
     size_t body_length;
-    if (get_wifi_event_body(message, &body, &body_length) != 0) return 0;
-    (void)body;
-    (void)body_length;
+    if (get_wifi_event_body(message, &body, &body_length) != 0) {
+        maia_console_puts(message->id == RPC_EVENT_STA_CONNECTED
+                              ? "[WIFI] STA connected event rejected\n"
+                              : "[WIFI] STA disconnected event rejected\n");
+        return 0;
+    }
+    if (message->id == RPC_EVENT_STA_CONNECTED) {
+        maia_console_puts("[WIFI] STA connected event\n");
+    } else {
+        uint64_t reason = 0U;
+        pb_reader_t reader = {body, body_length, 0U};
+        pb_field_t field;
+        while (pb_next(&reader, &field) > 0) {
+            if (field.number == 4U && field.wire_type == 0U)
+                reason = field.value;
+        }
+        char line[64];
+        (void)snprintf(line, sizeof(line),
+                       "[WIFI] STA disconnected event reason=%" PRIu32 "\n",
+                       (uint32_t)reason);
+        maia_console_puts(line);
+    }
     if (!g_wifi_state_mutex_ready ||
         maia_mutex_lock(&g_wifi_state_mutex, MAIA_TASK_WAIT_FOREVER) != MAIA_OK)
         return 0;

@@ -2146,8 +2146,11 @@ integração do produto; estado da aplicação após reset não verificado.
 Próxima unidade pequena: validar conexão/autenticação e eventos STA no Tab5
 com uma rede real; tratar IPv4 somente após o caminho DHCP estar implementado.
 
-Preparação HOST-TESTED: o P4 não solicita persistência NVS no C6 e o runner
-privado pede apenas a senha no terminal local sem eco; o SSID é argumento
-público. Build P4 e dois testes host passaram; associação física NOT RUN.
-Não reutilizar credenciais de chat nem passá-las por argumento/`--input-hex`.
-[Procedimento local](hardware/EVIDENCE.md#private-sta-association-test--not-run).
+Executado no Tab5 em 2026-12-04: transporte, RPC e o evento
+`StaDisconnected` (reason=15, handshake) funcionaram. A associação falhou, e o
+firmware de referência ESP-IDF também falhou com as mesmas credenciais de teste
+(rede de teste fornecida pelo dono; o uso da senha foi autorizado). Passar a
+senha via `MAIA_WIFI_PASSWORD`, nunca por argumento ou `--input-hex`; os logs a
+mascaram. Próximo passo: confirmar a senha e o modo de segurança do AP com o
+dono e repetir até observar `StaConnected`.
+[Evidência](hardware/EVIDENCE.md#private-sta-association-test--run-association-failed-ap-handshake).

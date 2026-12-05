@@ -5075,7 +5075,7 @@ In addition to `probe_pass` and `restore_verified`, check the ordered serial
 results above (the runner's success marker alone checks only the first MAC
 reply) and confirm that `restore-boot.log` reaches the original shell.
 
-### Private STA association test — NOT RUN
+### Private STA association test — RUN, association FAILED (AP handshake)
 
 The native P4 RPC request leaves `wifi_init_config.nvs_enable` false so it
 does not request Wi-Fi persistence on the C6. The pinned ESP-Hosted MCU 1.4.0
@@ -5102,13 +5102,15 @@ cmake --build /tmp/maia-c6-sta-private-p4 --target maia_m0_image -j8
   --wifi-sta-test --wifi-ssid Monteiro --capture-seconds 45
 ```
 
-At the hidden prompt, enter only the test network's current password. Do not
-pass it through a command-line argument, `--input-hex`, or a recorded serial
-session. The runner constructs `wifi connect Monteiro <password>` in memory and
+Provide the test network password through `MAIA_WIFI_PASSWORD` (or, if it is
+unset, at the hidden prompt). Do not pass it through a command-line argument
+or `--input-hex`. The runner sends commands 15 s apart, writes
+`probe-boot-1.log` with the password replaced by `***`, and constructs `wifi connect Monteiro <password>` in memory and
 temporarily
 flashes the **P4 app only**, then restores and verifies the saved app. Wi-Fi
 configuration is requested in RAM on the C6. The runner keeps UART text in
-memory only and writes a boolean summary to `report.json`. Check
+memory, writes only the redacted probe log and a boolean summary to
+`report.json`. Check
 `associated`, `disconnected_after_association`, `probe_pass`,
 `restore_verified`, and `restore_shell_seen`. This verifies the association
 state and explicit disconnect, not spontaneous disconnect events, DHCP, DNS
@@ -5117,7 +5119,26 @@ or external IP traffic.
 Host: `tab5_c6_rpc_test` and `f0_flash_runner_test` passed on macOS arm64 (2/2);
 the runner regression includes split UART echo and out-of-order states.
 ESP RISC-V GCC 14.2.0 built `maia_m0_image`; esptool 4.12.0 and the image
-structure check passed. The board test remains **NOT RUN**.
+structure check passed.
+
+Board result, 2026-12-04, Tab5 ESP32-P4 rev v1.3 on `/dev/cu.usbmodem1301`,
+P4 image SHA-256
+`45db391089d1da2a0b8090e994dc0ba3101f0ca02e4ef8e707644ac01905f807`,
+artifacts in `../maia-rtos-recovery/native-c6-sta-association-20261204-2150/`:
+the native C6 link reached `ready`, Wi-Fi RPC init, set-config and connect
+succeeded (`last remote status: 0`), and after about 15 s the P4 received and
+parsed an unsolicited `Event_StaDisconnected` with `reason=15`
+(`WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT` in ESP-IDF `esp_wifi_types`). The
+explicit `wifi disconnect` reply and final `disconnected` status were
+observed; `associated` was false, so `probe_pass` was false. The original
+app was restored (`restore_verified`, `restore_shell_seen` true); no file
+contains the password. Immediately afterwards, the restored reference
+firmware (ESP-IDF/ESP-Hosted on the same C6) was given the same SSID and
+password through its shell and also logged "Wi-Fi disconnected from AP"
+about 2.4 s after each of two `esp_wifi_remote_connect` calls. The failure is
+therefore attributed to the AP/credential side, not to the native transport;
+the actual cause (password, AP security mode or signal) is unverified.
+Association and STA connected-event handling remain **NOT VERIFIED** on hardware.
 
 ## ESP32-P4 RNG source research — 2026-12-04
 

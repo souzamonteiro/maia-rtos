@@ -428,16 +428,20 @@ integração ao produto; o estado do app após reset não foi verificado.
 [Evidência](../hardware/EVIDENCE.md#quadro-sintetico-ethernetipv4-no-core-lwip-tab5--2026-12-04) e
 [auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
 
-### Preparação do teste privado de associação STA
+### Teste de associação STA no Tab5
 
-**HOST-TESTED; Tab5 NOT RUN.** A inicialização Wi-Fi solicitada pelo P4
-deixa a persistência NVS do C6 desligada. O runner protegido lê o comando
-em terminal local sem eco e registra somente o resultado, sem salvar entrada
-ou UART bruta; o SSID é passado separadamente, e apenas a senha é digitada no
-prompt. `tab5_c6_rpc_test` e `f0_flash_runner_test` passaram (2/2);
-build e validação estrutural da imagem P4 passaram. Associação física e
-persistência efetiva no C6 ainda não verificadas.
-[Procedimento](../hardware/EVIDENCE.md#private-sta-association-test--not-run).
+**HARDWARE-TESTED (transporte/eventos); associação NÃO VERIFICADA.** No Tab5,
+o link nativo com o C6, a inicialização Wi-Fi, o set-config e o connect
+responderam com status 0. O P4 recebeu e interpretou um `Event_StaDisconnected`
+com `reason=15` (timeout do 4-way handshake). `wifi disconnect` e o status
+final foram observados, e o app original foi restaurado e verificado. O firmware
+de referência ESP-IDF/ESP-Hosted, no mesmo C6 e com as mesmas credenciais,
+também foi desconectado do AP. Portanto, a falha está no AP ou nas credenciais,
+não no transporte nativo. O runner aceita `MAIA_WIFI_PASSWORD` e grava o log
+UART com a senha mascarada. Testes: `tab5_c6_rpc_test` e
+`f0_flash_runner_test` (2/2). Falta verificar `StaConnected`, a associação real
+e a persistência NVS do C6.
+[Evidência](../hardware/EVIDENCE.md#private-sta-association-test--run-association-failed-ap-handshake).
 
 ### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04
 

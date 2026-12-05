@@ -11,6 +11,7 @@ import getpass
 import hashlib
 import json
 import math
+import os
 import signal
 import struct
 import subprocess
@@ -215,22 +216,25 @@ def main():
             parser.error("--wifi-sta-test requires a printable single-token --wifi-ssid")
         if args.capture_seconds < 35.0:
             parser.error("--wifi-sta-test requires --capture-seconds of at least 35")
-        if not sys.stdin.isatty():
-            parser.error("--wifi-sta-test requires an interactive terminal")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", getpass.GetPassWarning)
-            try:
-                password = getpass.getpass("Wi-Fi password (hidden): ")
-            except (getpass.GetPassWarning, EOFError):
-                parser.error("could not read the Wi-Fi password without echo")
+        password = os.environ.get("MAIA_WIFI_PASSWORD")
+        if password is None:
+            if not sys.stdin.isatty():
+                parser.error("--wifi-sta-test requires MAIA_WIFI_PASSWORD or an interactive terminal")
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                try:
+                    password = getpass.getpass("Wi-Fi password (hidden): ")
+                except (getpass.GetPassWarning, EOFError):
+                    parser.error("could not read the Wi-Fi password without echo")
         if not password or len(password) > 64 or any(
                 not "!" <= character <= "~" for character in password):
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
         input_data = (f"wifi connect {args.wifi_ssid} {password}\n"
                       "wifi status\nwifi disconnect\nwifi status\n").encode("ascii")
+        wifi_secret = password
         del password
         args.input_marker = "msh>"
-        args.input_line_delay = 7.0
+        args.input_line_delay = 15.0
         args.marker = STA_DISCONNECTED
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -279,6 +283,8 @@ def main():
                 fatal = "MAIA_NATIVE_FATAL" in text or "MAIA_STACK_FAULT" in text
                 if args.wifi_sta_test:
                     result = sta_results(text)
+                    (args.out / f"probe-boot-{boot + 1}.log").write_text(
+                        text.replace(wifi_secret, "***"))
                     reached = result["disconnected_after_association"]
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
                 else:

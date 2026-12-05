@@ -233,20 +233,35 @@ with tempfile.TemporaryDirectory() as directory:
     assert capture_calls == [("msh> ", 0, "READY", b"Maia", 0.5), (None, 0, None, None, 0)]
 
     with patch.object(sys.stdin, "isatty", return_value=True), \
+         patch.dict(os.environ), \
          patch.object(runner.getpass, "getpass", return_value="test-secret"):
+        os.environ.pop("MAIA_WIFI_PASSWORD", None)
         assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
                     "--capture-seconds", "35"], "private") == 0
     private = directory / "private"
     report = json.loads((private / "report.json").read_text())
     assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
     assert report["boots"][0]["disconnected_after_association"]
-    assert not list(private.glob("*boot*.log"))
+    assert "test-secret" not in (private / "probe-boot-1.log").read_text()
     assert "test-secret" not in (private / "run.log").read_text()
     assert "test-secret" not in (private / "report.json").read_text()
 
+    with patch.object(sys.stdin, "isatty", return_value=False), \
+         patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}), \
+         patch.object(runner.getpass, "getpass") as prompt:
+        assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
+                    "--capture-seconds", "35"], "private-env") == 0
+        prompt.assert_not_called()
+    private_env = directory / "private-env"
+    assert json.loads((private_env / "report.json").read_text())["restore_verified"]
+    assert "test-secret" not in (private_env / "run.log").read_text()
+    assert "test-secret" not in (private_env / "report.json").read_text()
+
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \
+         patch.dict(os.environ), \
          patch.object(runner.getpass, "getpass") as prompt:
+        os.environ.pop("MAIA_WIFI_PASSWORD", None)
         assert run(["--wifi-sta-test", "--wifi-ssid", "TestNet",
                     "--capture-seconds", "35"], "no-tty") == 2
         prompt.assert_not_called()
