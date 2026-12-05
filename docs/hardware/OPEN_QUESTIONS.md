@@ -604,12 +604,15 @@ pipeline. Keep the entry guards unchanged.
   disabled until this is resolved. See the source-backed notes in
   [EVIDENCE.md](EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
 
-- [ ] **UQ-021 (Tab5 PI4IOE5V6408 @0x43 P0 antenna-switch polarity):** The
+- [x] **UQ-021 (Tab5 PI4IOE5V6408 @0x43 P0 antenna-switch polarity):** The
   M5Stack BSP `bsp_set_ext_antenna_enable(true)` sets P0, and the reference
   app calls it before Wi-Fi connect; the native port does the same. Which
-  level selects the internal vs external antenna is not documented in a
-  primary source. Verify with the Tab5 schematic before exposing a user
-  choice.
+  level selects which RF path is not documented in a primary source.
+  Closed 2026-12-04 by owner decision: the owner states this device has no
+  external antenna, so no antenna choice will be exposed and the native port
+  keeps the reference setting, which associated on hardware
+  (`MONTEIRO_GSM BAHIA 2.4G`). The pin's exact electrical function remains
+  unverified against a schematic; reopen only if an antenna option is added.
 
 - [ ] **UQ-022 (STA 4-way-handshake timeout on owner test AP):** Native
   ESP-Hosted STA connect to SSID `Monteiro` (WPA2 mesh, ch 4) ends with
