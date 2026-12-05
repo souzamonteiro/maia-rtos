@@ -255,7 +255,7 @@ static int make_wifi_init_request(uint8_t *out, size_t capacity, size_t *length)
     pb_put_uint(&config_writer, 5U, 32U);
     pb_put_uint(&config_writer, 8U, 1U);
     pb_put_uint(&config_writer, 9U, 1U);
-    pb_put_uint(&config_writer, 11U, 1U);
+    /* Leave nvs_enable false: STA credentials must not be stored on the C6. */
     pb_put_uint(&config_writer, 13U, 6U);
     pb_put_uint(&config_writer, 15U, 752U);
     pb_put_uint(&config_writer, 16U, 32U);

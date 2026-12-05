@@ -324,7 +324,7 @@ static void verify_wifi_init(const uint8_t *body, size_t length) {
     }
     CHECK(values[1] == 10U && values[2] == 32U);
     CHECK(values[3] == 1U && values[5] == 32U);
-    CHECK(values[8] == 1U && values[9] == 1U && values[11] == 1U);
+    CHECK(values[8] == 1U && values[9] == 1U && values[11] == 0U);
     CHECK(values[13] == 6U && values[15] == 752U && values[16] == 32U);
     CHECK(values[17] == 0xA1U && values[18] == 1U && values[19] == 7U);
     CHECK(values[20] == UINT32_C(0x1F2F3F4F));

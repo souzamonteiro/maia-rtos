@@ -5075,6 +5075,50 @@ In addition to `probe_pass` and `restore_verified`, check the ordered serial
 results above (the runner's success marker alone checks only the first MAC
 reply) and confirm that `restore-boot.log` reaches the original shell.
 
+### Private STA association test — NOT RUN
+
+The native P4 RPC request leaves `wifi_init_config.nvs_enable` false so it
+does not request Wi-Fi persistence on the C6. The pinned ESP-Hosted MCU 1.4.0
+[protobuf schema](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L574)
+defines field 11 as the Wi-Fi NVS enable flag; the
+[slave handler](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/slave_control.c#L737-L755)
+copies it into the ESP-IDF init config. This is source and host-test evidence,
+not a physical check of C6 NVS. No C6 firmware change is required.
+
+From the repository root in an interactive local terminal, with no other
+serial monitor attached, build the P4 image and use a fresh recovery output
+directory:
+
+```sh
+toolenv="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin"
+cmake -S . -B /tmp/maia-c6-sta-private-p4 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_ESPTOOL_EXECUTABLE="$toolenv/esptool.py"
+cmake --build /tmp/maia-c6-sta-private-p4 --target maia_m0_image -j8
+"$toolenv/python" -B tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 --image /tmp/maia-c6-sta-private-p4/maia_m0.bin \
+  --out "$(mktemp -d ../maia-rtos-recovery/native-c6-sta-private-XXXXXX)" \
+  --wifi-sta-test --capture-seconds 45
+```
+
+In the hidden prompt, enter the native console command
+`wifi connect <ssid> <password>` with the test network's current credentials.
+Do not pass the command through `--input-hex`, paste it into the terminal
+command line, or record the serial session separately. The runner temporarily
+flashes the **P4 app only**, then restores and verifies the saved app. Wi-Fi
+configuration is requested in RAM on the C6. The runner keeps UART text in
+memory only and writes a boolean summary to `report.json`. Check
+`associated`, `disconnected_after_association`, `probe_pass`,
+`restore_verified`, and `restore_shell_seen`. This verifies the association
+state and explicit disconnect, not spontaneous disconnect events, DHCP, DNS
+or external IP traffic.
+
+Host: `tab5_c6_rpc_test` and `f0_flash_runner_test` passed on macOS arm64 (2/2);
+the runner regression includes split UART echo and out-of-order states.
+ESP RISC-V GCC 14.2.0 built `maia_m0_image`; esptool 4.12.0 and the image
+structure check passed. The board test remains **NOT RUN**.
+
 ## ESP32-P4 RNG source research — 2026-12-04
 
 The [ESP-IDF v5.4.2 ESP32-P4 RNG guide](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/system/random.html#random-number-generation)

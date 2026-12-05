@@ -428,6 +428,16 @@ integração ao produto; o estado do app após reset não foi verificado.
 [Evidência](../hardware/EVIDENCE.md#quadro-sintetico-ethernetipv4-no-core-lwip-tab5--2026-12-04) e
 [auditoria](../audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
 
+### Preparação do teste privado de associação STA
+
+**HOST-TESTED; Tab5 NOT RUN.** A inicialização Wi-Fi solicitada pelo P4
+deixa a persistência NVS do C6 desligada. O runner protegido lê o comando
+em terminal local sem eco e registra somente o resultado, sem salvar entrada
+ou UART bruta. `tab5_c6_rpc_test` e `f0_flash_runner_test` passaram (2/2);
+build e validação estrutural da imagem P4 passaram. Associação física e
+persistência efetiva no C6 ainda não verificadas.
+[Procedimento](../hardware/EVIDENCE.md#private-sta-association-test--not-run).
+
 ### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04
 
 A documentação oficial ESP-IDF v5.4.2 confirma um RNG de hardware no P4, mas

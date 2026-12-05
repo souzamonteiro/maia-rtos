@@ -2145,3 +2145,9 @@ sem testar Wi-Fi/STA físico, DHCP, DNS, tráfego externo, conectividade ou
 integração do produto; estado da aplicação após reset não verificado.
 Próxima unidade pequena: validar conexão/autenticação e eventos STA no Tab5
 com uma rede real; tratar IPv4 somente após o caminho DHCP estar implementado.
+
+Preparação HOST-TESTED: o P4 não solicita persistência NVS no C6 e o runner
+privado aceita o comando de associação no terminal local sem eco. Build P4
+e dois testes host passaram; associação física NOT RUN. Não reutilizar
+credenciais de chat nem passá-las por `--input-hex`.
+[Procedimento local](hardware/EVIDENCE.md#private-sta-association-test--not-run).

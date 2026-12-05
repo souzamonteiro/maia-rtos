@@ -100,6 +100,24 @@ assert port.writes == [b"Maia"] and port.flush_count == 1
 assert "SENT_INPUT bytes=4 hex=4d616961" in log.getvalue()
 
 clock = Clock()
+port = Port(clock, [b"msh>", b"test-", b"secret\n", b"STA: associated;\n",
+                    b"Wi-Fi disconnected.\nSTA: disconnected;\n"])
+log = io.StringIO()
+with patch.object(runner.serial, "Serial", return_value=port, create=True), \
+     patch.object(runner.time, "monotonic", clock.monotonic), \
+     patch.object(runner.time, "sleep", clock.sleep):
+    text = runner.capture("fake", 2, log, runner.STA_DISCONNECTED, 0,
+                          "msh>", b"test-secret\n", private=True)
+assert port.writes == [b"test-secret\n"] and log.getvalue() == ""
+assert runner.sta_results(text) == {
+    "associated": True, "disconnected_after_association": True,
+}
+assert not runner.sta_results("Wi-Fi disconnected.\nSTA: disconnected;\n"
+                              "STA: associated;\n")["disconnected_after_association"]
+assert not runner.sta_results("STA: associated;\nSTA: disconnected;\n"
+                              )["disconnected_after_association"]
+
+clock = Clock()
 port = Port(clock, [b"MAIA_F1_RUNTIME_PASS\n"])
 with patch.object(runner.serial, "Serial", return_value=port, create=True), \
      patch.object(runner.time, "monotonic", clock.monotonic), \
@@ -174,8 +192,16 @@ with tempfile.TemporaryDirectory() as directory:
         return ""
 
     def capture(port, seconds, log, marker=None, observe_seconds=0,
-                input_marker=None, input_data=None, input_line_delay=0.0):
+                input_marker=None, input_data=None, input_line_delay=0.0, private=False):
         capture_calls.append((marker, observe_seconds, input_marker, input_data, input_line_delay))
+        if private:
+            if marker is not None:
+                assert marker == runner.STA_DISCONNECTED
+                assert input_data == (b"wifi connect TestNet test-secret\n"
+                                      b"wifi status\nwifi disconnect\nwifi status\n")
+                return ("wifi connect TestNet test-secret\nSTA: associated;\n"
+                        "Wi-Fi disconnected.\nSTA: disconnected;\n")
+            return "test-secret\nmsh> "
         if marker is not None:
             if fail_capture:
                 raise RuntimeError("capture failed")
@@ -205,6 +231,24 @@ with tempfile.TemporaryDirectory() as directory:
         "--input-line-delay", "0.5"
     ], "send-input") == 0
     assert capture_calls == [("msh> ", 0, "READY", b"Maia", 0.5), (None, 0, None, None, 0)]
+
+    with patch.object(sys.stdin, "isatty", return_value=True), \
+         patch.object(runner.getpass, "getpass", return_value="wifi connect TestNet test-secret"):
+        assert run(["--wifi-sta-test", "--capture-seconds", "35"], "private") == 0
+    private = directory / "private"
+    report = json.loads((private / "report.json").read_text())
+    assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
+    assert report["boots"][0]["disconnected_after_association"]
+    assert not list(private.glob("*boot*.log"))
+    assert "test-secret" not in (private / "run.log").read_text()
+    assert "test-secret" not in (private / "report.json").read_text()
+
+    writes.clear()
+    with patch.object(sys.stdin, "isatty", return_value=False), \
+         patch.object(runner.getpass, "getpass") as prompt:
+        assert run(["--wifi-sta-test", "--capture-seconds", "35"], "no-tty") == 2
+        prompt.assert_not_called()
+    assert not writes and not (directory / "no-tty").exists()
 
     fatal = True
     writes.clear()
@@ -278,6 +322,8 @@ with tempfile.TemporaryDirectory() as directory:
         ["--input-marker", "READY", "--input-hex", "not-hex"],
         ["--input-marker", "", "--input-hex", "4d"],
         ["--input-marker", "READY", "--input-hex", ""],
+        ["--wifi-sta-test", "--capture-seconds", "35", "--input-marker", "READY",
+         "--input-hex", "4d"],
     )):
         assert run(arguments, f"invalid-{index}") == 2
         assert not writes

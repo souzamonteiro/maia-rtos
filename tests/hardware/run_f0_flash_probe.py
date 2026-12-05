@@ -7,6 +7,7 @@ then always write the backed-up app back (esptool verifies by MD5) and capture
 its boot log. The probe must clear USB_UART_CHIP_RST_DIS so the host can reset.
 """
 import argparse
+import getpass
 import hashlib
 import json
 import math
@@ -15,6 +16,7 @@ import struct
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import serial
@@ -22,6 +24,9 @@ import serial
 ESPTOOL = "/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
 FACTORY_OFFSET = 0x10000
 PROBE_MARKER = "MAIA_F0_FLASH_PROBE"
+STA_ASSOCIATED = "STA: associated;"
+STA_DISCONNECT_REPLY = "Wi-Fi disconnected."
+STA_DISCONNECTED = "STA: disconnected;"
 
 
 def esptool(port, *args, log):
@@ -60,17 +65,19 @@ def image_length(data):
     return offset
 
 
-def send_input(ser, data, log):
+def send_input(ser, data, log, private=False):
     written = ser.write(data)
     if written != len(data):
         raise RuntimeError(f"short serial input write: {written}/{len(data)} bytes")
     ser.flush()
-    log.write(f"\n[HOST] SENT_INPUT bytes={len(data)} hex={data.hex()}\n")
-    log.flush()
+    if not private:
+        log.write(f"\n[HOST] SENT_INPUT bytes={len(data)} hex={data.hex()}\n")
+        log.flush()
 
 
 def capture(port, seconds, log, marker=None, observe_seconds=0.0,
-            input_marker=None, input_data=None, input_line_delay=0.0):
+            input_marker=None, input_data=None, input_line_delay=0.0,
+            private=False):
     ser = serial.Serial()
     ser.port = port
     ser.baudrate = 115200
@@ -90,7 +97,7 @@ def capture(port, seconds, log, marker=None, observe_seconds=0.0,
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if pending_lines and time.monotonic() >= next_line_at:
-                send_input(ser, pending_lines.pop(0), log)
+                send_input(ser, pending_lines.pop(0), log, private)
                 next_line_at = time.monotonic() + input_line_delay
             try:
                 chunk = ser.read(4096)
@@ -105,14 +112,15 @@ def capture(port, seconds, log, marker=None, observe_seconds=0.0,
             if chunk:
                 decoded = chunk.decode("utf-8", "replace")
                 text += decoded
-                log.write(decoded)
-                log.flush()
+                if not private:
+                    log.write(decoded)
+                    log.flush()
                 if input_marker and not input_sent and input_marker in text:
                     if input_line_delay > 0:
                         pending_lines = input_data.splitlines(keepends=True)
                         next_line_at = time.monotonic()
                     else:
-                        send_input(ser, input_data, log)
+                        send_input(ser, input_data, log, private)
                     input_sent = True
                 if marker and ("MAIA_NATIVE_FATAL" in text or "MAIA_STACK_FAULT" in text):
                     break
@@ -143,6 +151,16 @@ def interrupt_probe(signum, _frame):
     raise InterruptedError(f"probe interrupted by signal {signum}")
 
 
+def sta_results(text):
+    associated = text.find(STA_ASSOCIATED)
+    reply = text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
+    return {
+        "associated": associated >= 0,
+        "disconnected_after_association": associated >= 0 and reply >= 0 and
+        STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path)
@@ -161,6 +179,8 @@ def main():
                         help="keep capturing for up to 660 seconds after the marker for visual inspection")
     parser.add_argument("--input-line-delay", type=float, default=0.0,
                         help="send --input-hex one line at a time, this many seconds apart")
+    parser.add_argument("--wifi-sta-test", action="store_true",
+                        help="prompt privately for a native shell Wi-Fi command and record only STA results")
     args = parser.parse_args()
 
     if args.boots < 1:
@@ -183,6 +203,29 @@ def main():
         parser.error("--input-hex must contain valid hexadecimal bytes")
     if input_data == b"":
         parser.error("--input-hex must contain at least one byte")
+
+    if args.wifi_sta_test:
+        if args.boots != 1 or args.marker != PROBE_MARKER or args.observe_seconds or \
+                args.input_marker is not None or args.input_line_delay:
+            parser.error("--wifi-sta-test uses its own one-boot serial sequence")
+        if args.capture_seconds < 35.0:
+            parser.error("--wifi-sta-test requires --capture-seconds of at least 35")
+        if not sys.stdin.isatty():
+            parser.error("--wifi-sta-test requires an interactive terminal")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                command = getpass.getpass("Native 'wifi connect' command (hidden): ")
+            except (getpass.GetPassWarning, EOFError):
+                parser.error("could not read the Wi-Fi command without echo")
+        if not command.startswith("wifi connect ") or len(command) > 160 or any(
+                not " " <= character <= "~" for character in command):
+            parser.error("enter one printable ASCII 'wifi connect' command")
+        input_data = (command + "\nwifi status\nwifi disconnect\nwifi status\n").encode("ascii")
+        del command
+        args.input_marker = "msh>"
+        args.input_line_delay = 7.0
+        args.marker = STA_DISCONNECTED
 
     args.out.mkdir(parents=True, exist_ok=True)
     log = (args.out / "run.log").open("w")
@@ -223,13 +266,19 @@ def main():
                     hex(FACTORY_OFFSET), str(args.image), log=log)
             for boot in range(args.boots):
                 log.write(f"\n[HOST] probe boot {boot + 1}\n")
+                privacy = {"private": True} if args.wifi_sta_test else {}
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
-                               args.input_line_delay)
-                (args.out / f"probe-boot-{boot + 1}.log").write_text(text)
+                               args.input_line_delay, **privacy)
                 fatal = "MAIA_NATIVE_FATAL" in text or "MAIA_STACK_FAULT" in text
-                reached = args.marker in text
-                report["boots"].append({"marker": reached, "fatal": fatal, "bytes": len(text)})
+                if args.wifi_sta_test:
+                    result = sta_results(text)
+                    reached = result["disconnected_after_association"]
+                    report["boots"].append({"marker": reached, "fatal": fatal, **result})
+                else:
+                    (args.out / f"probe-boot-{boot + 1}.log").write_text(text)
+                    reached = args.marker in text
+                    report["boots"].append({"marker": reached, "fatal": fatal, "bytes": len(text)})
                 if fatal or not reached:
                     break
             report["probe_pass"] = len(report["boots"]) == args.boots and all(
@@ -245,9 +294,13 @@ def main():
                 if "Hash of data verified." not in restored_output:
                     raise RuntimeError("esptool did not confirm the restored app hash")
                 report["restore_verified"] = True
-                restored = capture(args.port, 12.0, log)
-                (args.out / "restore-boot.log").write_text(restored)
-                report["restore_boot_bytes"] = len(restored)
+                if args.wifi_sta_test:
+                    restored = capture(args.port, 12.0, log, private=True)
+                    report["restore_shell_seen"] = "msh>" in restored
+                else:
+                    restored = capture(args.port, 12.0, log)
+                    (args.out / "restore-boot.log").write_text(restored)
+                    report["restore_boot_bytes"] = len(restored)
             finally:
                 (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     finally:
