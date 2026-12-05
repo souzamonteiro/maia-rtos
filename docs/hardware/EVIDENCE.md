@@ -5134,11 +5134,65 @@ observed; `associated` was false, so `probe_pass` was false. The original
 app was restored (`restore_verified`, `restore_shell_seen` true); no file
 contains the password. Immediately afterwards, the restored reference
 firmware (ESP-IDF/ESP-Hosted on the same C6) was given the same SSID and
-password through its shell and also logged "Wi-Fi disconnected from AP"
-about 2.4 s after each of two `esp_wifi_remote_connect` calls. The failure is
-therefore attributed to the AP/credential side, not to the native transport;
-the actual cause (password, AP security mode or signal) is unverified.
+password through its serial console and also logged "Wi-Fi disconnected from
+AP" about 2.4 s after each of two `esp_wifi_remote_connect` calls.
+**Correction (2026-12-04):** that reference check is invalid — the restored
+firmware routes serial input into the focused GUI Wi-Fi app fields, so the
+SSID and password were not entered as intended. It does not support the
+AP/credential attribution made here; see the follow-up section below.
 Association and STA connected-event handling remain **NOT VERIFIED** on hardware.
+
+### STA association follow-up: antenna switch, diagnostics, reference capture — 2026-12-04
+
+Changes kept: `maia_tab5_set_ext_antenna()` (`boards/m5stack/tab5/power.c`)
+ports M5Stack BSP `bsp_set_ext_antenna_enable()`
+(`platforms/tab5/components/m5stack_tab5/m5stack_tab5.c:467`, repository
+commit `91957fb6`), a read-modify-write of PI4IOE5V6408 @0x43 `OUT_SET`
+(reg 0x05) bit 0; the C6 RPC init sets it after `WIFI_START` as the
+reference does (`platforms/tab5/main/app_main.cpp:1658`). Bit semantics
+(internal vs external antenna) are not documented; see UQ-021. The STA config
+now requests `scan_method=WIFI_ALL_CHANNEL_SCAN`; the disconnect event log
+shows `reason`, `bssid` and `rssi`. Runner fix: the stop marker
+(`STA: disconnected`) no longer ends the capture while commands are pending;
+the input now starts with `wifi scan`.
+
+Host: `tab5_c6_rpc_test`, `tab5_power_test` (including the antenna bit-0
+RMW and bus-error path) and `f0_flash_runner_test` (early-marker regression)
+passed, 3/3, macOS arm64.
+
+Board, Tab5 ESP32-P4 rev v1.3, `/dev/cu.usbmodem1301`, SSID `Monteiro`
+(owner test network, WPA2 mesh, channel 4); every run restored and verified
+the saved app (`08cee753…`):
+
+- Final image SHA-256
+  `2d40f96c9d5bef3e871c8da9598d6899210910437a3f9d84f3e03a72bfbc9edc`,
+  `../maia-rtos-recovery/native-c6-sta-final-20261204-221655/`: link ready,
+  `[WIFI] RF antenna switch enabled`, scan listed 5 APs (strongest node
+  `50:91:E3:B0:A0:08` at -50 dBm), connect status 0, then
+  `STA disconnected event reason=15`; `associated` false. A run one minute
+  earlier (`native-c6-sta-final-20261204-2213/`) failed at SDIO CMD5
+  (`init=-8 stage=1`), right after the reference firmware had used Wi-Fi;
+  the immediate retry succeeded. Treat that as an unexplained transient.
+- Temporary diagnostic images (not committed) showed: reason=15 at
+  `rssi=-54` with the BSSID pinned to the strongest node; the C6
+  `GetConfig` (RPC 285) readback matched the sent SSID (8 bytes) and password
+  (9 bytes); `nvs_enable=1` and a disconnect + 100 ms delay before
+  `SetConfig` (reference order) did not change the result. Without pinning,
+  the final reported BSSID is often the weakest node (reason 15 or 4).
+- Reference capture, `../maia-rtos-recovery/reference-wifi-gui-connect-20261204.log`
+  (owner connected through the reference GUI Wi-Fi app; SDIO 40 MHz 4-bit,
+  stock ESP-Hosted): `esp_wifi_remote_connect` at 170573 ms, then
+  `Wi-Fi disconnected from AP` at 182797 ms; neither `Wi-Fi connected to AP`
+  nor `Wi-Fi got IP` (both logged at INFO by `wifi_event_handler`,
+  `app_main.cpp:1602-1615`) appeared before the capture ended. So in this
+  capture the reference stack did not associate either.
+
+Conclusion: the 4-way-handshake timeout reproduces with both the native
+driver and the reference ESP-IDF/ESP-Hosted stack on this C6 and AP; it is
+not shown to be caused by the native transport. Antenna P0, NVS, scan method,
+AP selection and the init/config encoding were ruled out as sole causes. The
+root cause (AP/mesh compatibility, PMF/security negotiation, C6 firmware or RF)
+is open (UQ-022). Association remains **NOT VERIFIED**.
 
 ## ESP32-P4 RNG source research — 2026-12-04
 

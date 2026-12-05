@@ -2147,10 +2147,15 @@ Próxima unidade pequena: validar conexão/autenticação e eventos STA no Tab5
 com uma rede real; tratar IPv4 somente após o caminho DHCP estar implementado.
 
 Executado no Tab5 em 2026-12-04: transporte, RPC e o evento
-`StaDisconnected` (reason=15, handshake) funcionaram. A associação falhou, e o
-firmware de referência ESP-IDF também falhou com as mesmas credenciais de teste
-(rede de teste fornecida pelo dono; o uso da senha foi autorizado). Passar a
-senha via `MAIA_WIFI_PASSWORD`, nunca por argumento ou `--input-hex`; os logs a
-mascaram. Próximo passo: confirmar a senha e o modo de segurança do AP com o
-dono e repetir até observar `StaConnected`.
-[Evidência](hardware/EVIDENCE.md#private-sta-association-test--run-association-failed-ap-handshake).
+`StaDisconnected` (reason=15, handshake) funcionaram. A associação falhou.
+Atenção: não envie comandos seriais ao firmware de referência restaurado — a
+entrada vai para os campos do app GUI (a checagem antiga com "mesmas
+credenciais" era inválida). Rede de teste do dono: SSID `Monteiro`; uso da
+senha autorizado, passada via `MAIA_WIFI_PASSWORD` (logs a mascaram).
+Acompanhamento: switch de antena portado, scan em todos os canais, log
+BSSID/RSSI; BSSID fixo (-54 dBm), leitura do config no C6 confirmando
+SSID/senha, `nvs_enable` e disconnect prévio não mudaram o `reason=15`. Na
+captura em que o dono conectou pela GUI de referência (SDIO 40 MHz), também não
+houve `connected`/`got IP`. Próximo passo: UQ-022 — testar outro AP (p.ex.
+hotspot WPA2 sem mesh/PMF) para separar AP de C6/RF.
+[Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).

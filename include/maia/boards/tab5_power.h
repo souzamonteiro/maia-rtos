@@ -27,6 +27,15 @@ void maia_tab5_power_bind(maia_i2c_bus_t *bus);
 maia_tab5_power_result_t maia_tab5_power_off(maia_tab5_power_delay_fn delay_ms,
                                              maia_i2c_result_t *bus_error);
 
+/* Native port of the M5Stack Tab5 BSP bsp_set_ext_antenna_enable(): sets or
+ * clears expander 0x43 P0 (C6 RF switch) with a read-modify-write of the
+ * output register. The working reference firmware enables it after Wi-Fi
+ * start. Core0 task context only; retries briefly on BUSY.
+ */
+maia_tab5_power_result_t maia_tab5_set_ext_antenna(maia_tab5_power_delay_fn delay_ms,
+                                                   int enable,
+                                                   maia_i2c_result_t *bus_error);
+
 #ifdef __cplusplus
 }
 #endif

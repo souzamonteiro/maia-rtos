@@ -603,3 +603,19 @@ pipeline. Keep the entry guards unchanged.
   do not establish a true-random source. Keep `LWIP_RAND`, DHCP, and DNS
   disabled until this is resolved. See the source-backed notes in
   [EVIDENCE.md](EVIDENCE.md#esp32-p4-rng-source-research--2026-12-04).
+
+- [ ] **UQ-021 (Tab5 PI4IOE5V6408 @0x43 P0 antenna-switch polarity):** The
+  M5Stack BSP `bsp_set_ext_antenna_enable(true)` sets P0, and the reference
+  app calls it before Wi-Fi connect; the native port does the same. Which
+  level selects the internal vs external antenna is not documented in a
+  primary source. Verify with the Tab5 schematic before exposing a user
+  choice.
+
+- [ ] **UQ-022 (STA 4-way-handshake timeout on owner test AP):** Native
+  ESP-Hosted STA connect to SSID `Monteiro` (WPA2 mesh, ch 4) ends with
+  `reason=15` even at -54 dBm with verified SSID/password on the C6, and the
+  reference ESP-IDF/ESP-Hosted firmware did not log `connected`/`got IP` in a
+  GUI connect capture either. Separate AP-side causes (mesh, PMF/WPA3
+  transition) from C6/RF by testing a simple WPA2 AP (e.g. phone hotspot)
+  and, if needed, capturing the reference with a reconnect loop. See
+  [EVIDENCE.md](EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).

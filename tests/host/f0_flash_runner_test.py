@@ -112,6 +112,18 @@ assert port.writes == [b"test-secret\n"] and log.getvalue() == ""
 assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
 }
+clock = Clock()
+port = Port(clock, [b"msh>", b"STA: disconnected;\n", b"", b"", b"",
+                    b"Wi-Fi disconnected.\nSTA: disconnected;\n"])
+with patch.object(runner.serial, "Serial", return_value=port, create=True), \
+     patch.object(runner.time, "monotonic", clock.monotonic), \
+     patch.object(runner.time, "sleep", clock.sleep):
+    text = runner.capture("fake", 5, io.StringIO(), runner.STA_DISCONNECTED, 0,
+                          "msh>", b"wifi status\nwifi disconnect\n", 0.2,
+                          private=True)
+assert port.writes == [b"wifi status\n", b"wifi disconnect\n"]
+assert text.endswith("Wi-Fi disconnected.\nSTA: disconnected;\n")
+
 assert not runner.sta_results("Wi-Fi disconnected.\nSTA: disconnected;\n"
                               "STA: associated;\n")["disconnected_after_association"]
 assert not runner.sta_results("STA: associated;\nSTA: disconnected;\n"
@@ -197,7 +209,7 @@ with tempfile.TemporaryDirectory() as directory:
         if private:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
-                assert input_data == (b"wifi connect TestNet test-secret\n"
+                assert input_data == (b"wifi scan\nwifi connect TestNet test-secret\n"
                                       b"wifi status\nwifi disconnect\nwifi status\n")
                 return ("wifi connect TestNet test-secret\nSTA: associated;\n"
                         "Wi-Fi disconnected.\nSTA: disconnected;\n")

@@ -1,4 +1,5 @@
 #include <maia/boards/tab5_c6_link.h>
+#include <maia/boards/tab5_power.h>
 #include <maia/boards/tab5_wifi_rpc.h>
 #include <maia/kernel.h>
 
@@ -409,6 +410,17 @@ maia_status_t maia_mutex_unlock(maia_mutex_t *mutex, int32_t task_id) {
     return MAIA_OK;
 }
 
+static int g_antenna_enabled;
+
+maia_tab5_power_result_t maia_tab5_set_ext_antenna(maia_tab5_power_delay_fn delay_ms,
+                                                   int enable,
+                                                   maia_i2c_result_t *bus_error) {
+    CHECK(delay_ms != NULL);
+    g_antenna_enabled = enable;
+    if (bus_error) *bus_error = MAIA_I2C_OK;
+    return MAIA_TAB5_POWER_OK;
+}
+
 maia_task_id_t maia_task_current_id(void) {
     return 1;
 }
@@ -546,8 +558,10 @@ int main(void) {
     CHECK(g_link_state == MAIA_TAB5_C6_OFF);
 
     char output[1536];
+    CHECK(!g_antenna_enabled);
     int result = host_wifi_scan(output, sizeof(output));
     CHECK(result == 2);
+    CHECK(g_antenna_enabled == 1);
     CHECK(strstr(output, "Found 2 access point(s)") != NULL);
     CHECK(strstr(output, "TestNet") != NULL);
     CHECK(strstr(output, "Bad?Net") != NULL);

@@ -125,7 +125,8 @@ def capture(port, seconds, log, marker=None, observe_seconds=0.0,
                     input_sent = True
                 if marker and ("MAIA_NATIVE_FATAL" in text or "MAIA_STACK_FAULT" in text):
                     break
-                if marker and not marker_seen and marker in text:
+                if (marker and not marker_seen and marker in text and
+                        not pending_lines and (input_sent or not input_marker)):
                     marker_seen = True
                     if observe_seconds == 0:
                         time.sleep(0.3)
@@ -229,7 +230,8 @@ def main():
         if not password or len(password) > 64 or any(
                 not "!" <= character <= "~" for character in password):
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
-        input_data = (f"wifi connect {args.wifi_ssid} {password}\n"
+        input_data = ("wifi scan\n"
+                      f"wifi connect {args.wifi_ssid} {password}\n"
                       "wifi status\nwifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password

@@ -435,13 +435,19 @@ o link nativo com o C6, a inicialização Wi-Fi, o set-config e o connect
 responderam com status 0. O P4 recebeu e interpretou um `Event_StaDisconnected`
 com `reason=15` (timeout do 4-way handshake). `wifi disconnect` e o status
 final foram observados, e o app original foi restaurado e verificado. O firmware
-de referência ESP-IDF/ESP-Hosted, no mesmo C6 e com as mesmas credenciais,
-também foi desconectado do AP. Portanto, a falha está no AP ou nas credenciais,
-não no transporte nativo. O runner aceita `MAIA_WIFI_PASSWORD` e grava o log
-UART com a senha mascarada. Testes: `tab5_c6_rpc_test` e
-`f0_flash_runner_test` (2/2). Falta verificar `StaConnected`, a associação real
+de referência ESP-IDF/ESP-Hosted também não associou: numa captura em que o
+dono conectou pela GUI, houve `Wi-Fi disconnected from AP` ~12 s após o connect
+e nenhum `connected`/`got IP`. (A checagem anterior via serial era inválida: a
+entrada caía nos campos do app GUI.) Foram portados o switch de antena do BSP
+(PI4IOE @0x43 P0) e o scan em todos os canais; o log de desconexão mostra
+BSSID/RSSI. Com BSSID fixo no nó mais forte (-54 dBm) e SSID/senha
+confirmados por leitura do C6, o resultado continua `reason=15`. A causa
+(AP/mesh, PMF, firmware do C6 ou RF) está aberta (UQ-022). O runner aceita
+`MAIA_WIFI_PASSWORD`, mascara a senha no log e não encerra a captura antes de
+enviar todos os comandos. Testes: `tab5_c6_rpc_test`, `tab5_power_test` e
+`f0_flash_runner_test` (3/3). Falta verificar `StaConnected`, a associação real
 e a persistência NVS do C6.
-[Evidência](../hardware/EVIDENCE.md#private-sta-association-test--run-association-failed-ap-handshake).
+[Evidência](../hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
 
 ### Pesquisa inicial da fonte SAR para RNG do ESP32-P4 — 2026-12-04
 

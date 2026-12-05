@@ -1,4 +1,5 @@
 #include <maia/boards/tab5_c6_link.h>
+#include <maia/boards/tab5_power.h>
 #include <maia/boards/tab5_wifi_rpc.h>
 #include <maia/console.h>
 #include <maia/kernel.h>
@@ -384,16 +385,25 @@ static int dispatch_wifi_event(const rpc_message_t *message) {
         maia_console_puts("[WIFI] STA connected event\n");
     } else {
         uint64_t reason = 0U;
+        int32_t rssi = 0;
+        uint8_t bssid[6] = {0};
         pb_reader_t reader = {body, body_length, 0U};
         pb_field_t field;
         while (pb_next(&reader, &field) > 0) {
             if (field.number == 4U && field.wire_type == 0U)
                 reason = field.value;
+            else if (field.number == 5U && field.wire_type == 0U)
+                rssi = (int32_t)(uint32_t)field.value;
+            else if (field.number == 3U && field.wire_type == 2U &&
+                     field.bytes_length == sizeof(bssid))
+                memcpy(bssid, field.bytes, sizeof(bssid));
         }
-        char line[64];
+        char line[128];
         (void)snprintf(line, sizeof(line),
-                       "[WIFI] STA disconnected event reason=%" PRIu32 "\n",
-                       (uint32_t)reason);
+                       "[WIFI] STA disconnected event reason=%" PRIu32
+                       " bssid=%02X:%02X:%02X:%02X:%02X:%02X rssi=%" PRId32 "\n",
+                       (uint32_t)reason, bssid[0], bssid[1], bssid[2],
+                       bssid[3], bssid[4], bssid[5], rssi);
         maia_console_puts(line);
     }
     if (!g_wifi_state_mutex_ready ||
@@ -539,6 +549,10 @@ static int rpc_call(uint32_t request_id, const uint8_t *request_body,
     }
 }
 
+static void delay_ms(uint32_t milliseconds) {
+    maia_task_delay_ticks(milliseconds);
+}
+
 static int wifi_initialize_locked(void) {
     if (g_wifi_started) return 0;
     if (wait_for_slave_ready() != 0) return -1;
@@ -558,6 +572,13 @@ static int wifi_initialize_locked(void) {
                  sizeof(response), &response_length) != 0 ||
         rpc_call(RPC_ID_WIFI_START, NULL, 0U, response, sizeof(response),
                  &response_length) != 0) return -1;
+
+    /* Mirrors the working Tab5 reference: enable the RF switch after start. */
+    maia_i2c_result_t antenna_error;
+    maia_console_puts(maia_tab5_set_ext_antenna(delay_ms, 1, &antenna_error) ==
+                              MAIA_TAB5_POWER_OK
+                          ? "[WIFI] RF antenna switch enabled\n"
+                          : "[WIFI] RF antenna switch update failed\n");
 
     g_wifi_started = 1U;
     g_last_rpc_error = 0;
@@ -780,6 +801,8 @@ static int make_wifi_config_request(const char *ssid, size_t ssid_length,
     pb_put_bytes(&station_writer, 1U, (const uint8_t *)ssid, ssid_length);
     pb_put_bytes(&station_writer, 2U, (const uint8_t *)password,
                  password_length);
+    /* WIFI_ALL_CHANNEL_SCAN; sort_method stays WIFI_CONNECT_AP_BY_SIGNAL (0). */
+    pb_put_uint(&station_writer, 3U, 1U);
     pb_put_bytes(&station_writer, 9U, threshold, threshold_writer.length);
     pb_put_bytes(&station_writer, 10U, pmf_config, pmf_writer.length);
 

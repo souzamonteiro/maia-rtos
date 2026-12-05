@@ -13,10 +13,12 @@ static unsigned delay_count;
 static unsigned read_busy;
 static unsigned write_busy;
 static int fail_write_index = -1;
+static uint8_t expected_address = 0x44U;
 
 maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *b, uint8_t address, uint8_t reg,
                                      uint8_t *out, uint32_t bytes) {
-    assert(b == &bus && address == 0x44U && reg == MAIA_PI4IO_OUTPUT && bytes == 1U);
+    assert(b == &bus && address == expected_address && reg == MAIA_PI4IO_OUTPUT &&
+           bytes == 1U);
     if (read_busy) {
         --read_busy;
         return MAIA_I2C_BUSY;
@@ -27,7 +29,7 @@ maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *b, uint8_t address, uint8_t
 
 maia_i2c_result_t maia_i2c_bus_write8(maia_i2c_bus_t *b, uint8_t address, uint8_t reg,
                                       uint8_t value) {
-    assert(b == &bus && address == 0x44U && reg == MAIA_PI4IO_OUTPUT);
+    assert(b == &bus && address == expected_address && reg == MAIA_PI4IO_OUTPUT);
     if (write_busy) {
         --write_busy;
         return MAIA_I2C_BUSY;
@@ -89,5 +91,19 @@ int main(void) {
     fail_write_index = 1;
     assert(maia_tab5_power_off(delay_ms, &err) == MAIA_TAB5_POWER_BUS_ERROR && err == MAIA_I2C_NACK);
     assert(write_count == 2U && writes[0] == 0x19U && writes[1] == 0x09U && output_reg == 0x09U);
+
+    expected_address = 0x43U;
+    reset(0x66U);
+    assert(maia_tab5_set_ext_antenna(delay_ms, 1, &err) == MAIA_TAB5_POWER_OK &&
+           err == MAIA_I2C_OK);
+    assert(write_count == 1U && output_reg == 0x67U);
+    assert(maia_tab5_set_ext_antenna(delay_ms, 0, &err) == MAIA_TAB5_POWER_OK);
+    assert(write_count == 2U && output_reg == 0x66U);
+
+    reset(0x66U);
+    read_busy = 100U;
+    assert(maia_tab5_set_ext_antenna(delay_ms, 1, &err) == MAIA_TAB5_POWER_BUS_ERROR &&
+           err == MAIA_I2C_BUSY);
+    assert(write_count == 0U);
     return 0;
 }
