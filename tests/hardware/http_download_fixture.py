@@ -9,6 +9,7 @@ OVERSIZE_LENGTH = BODY_LIMIT + 1
 TRUNCATED_LENGTH = 2048
 TRUNCATED_BODY = (b"partial-download-fixture-" * 64)[:1024]
 HEALTH_BODY = b"fixture-ready\n"
+CLOSE_DELIMITED_BODY = b"x" * OVERSIZE_LENGTH
 
 
 class FixtureServer(ThreadingHTTPServer):
@@ -26,12 +27,15 @@ class FixtureHandler(BaseHTTPRequestHandler):
             content_length, body = TRUNCATED_LENGTH, TRUNCATED_BODY
         elif self.path == "/health":
             content_length, body = len(HEALTH_BODY), HEALTH_BODY
+        elif self.path == "/close":
+            content_length, body = None, CLOSE_DELIMITED_BODY
         else:
             self.send_error(404)
             return
 
         self.send_response(200)
-        self.send_header("Content-Length", str(content_length))
+        if content_length is not None:
+            self.send_header("Content-Length", str(content_length))
         self.send_header("Connection", "close")
         self.end_headers()
         if body:

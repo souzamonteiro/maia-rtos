@@ -2345,7 +2345,34 @@ macOS association message also did not establish that the Mac was offline;
 AP isolation and the old timeout cause remain unconfirmed.
 
 State: HARDWARE-TESTED, LIMITED for these two failure cases. Firmware source
-is unchanged; host CTest remains 123/123. Other HTTP/VFS errors, undeclared-
-length overflow, power loss, TLS and POSIX replacement remain unqualified.
-Next small task: select the next network/driver delivery from the checklist;
-do not treat these remaining limitations as implemented.
+is unchanged; host CTest remains 123/123. Other HTTP/VFS errors, power loss,
+TLS and POSIX replacement remain unqualified. The separate EOF-delimited
+overflow test below supersedes the former undeclared-length limitation.
+
+## EOF-delimited HTTP overflow acceptance — 2026-12-05
+
+Read [the evidence](hardware/EVIDENCE.md#close-delimited-http-body-overflow-on-tab5--2026-12-05),
+latest status and checklist before continuing.
+
+The fixture's `/close` sends exactly 65,537 bytes in an HTTP/1.0 response with
+no `Content-Length` or `Transfer-Encoding`, then closes. The native
+`maia_m0_image` rejected the stream while receiving it with the existing
+64 KiB error, and `cat` verified the new `/sd/c87e48580.bin` destination was
+removed. In the same protected runner execution, the declared-oversize and
+truncated-body checks passed too. The fixture log records all three device
+requests from `192.168.1.34`.
+
+Host targeted CTest passed 2/2. No firmware source or image changed; image
+SHA-256 remains `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+Report has `probe_pass=true`, `restore_verified=true`, and
+`restore_shell_seen=true`; factory image hash matches the prior evidence.
+Artifacts are in
+`../maia-rtos-recovery/tab5-http-download-no-content-length-20261205-01/`.
+The fixture has been stopped.
+
+`wifi status` showed RX error counter 7 during this run; it did not prevent
+the HTTP checks and remote status was 0, but its source is not diagnosed.
+This only qualifies a finite 65,537-byte close-delimited response. Other
+transport/VFS failures, TLS and POSIX replacement semantics remain
+unqualified. Next small task should be selected from the P4 checklist; do not
+infer broader HTTP reliability from this edge case.

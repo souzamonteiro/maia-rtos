@@ -315,7 +315,11 @@ with tempfile.TemporaryDirectory() as directory:
                         b"http-download 192.168.1.16 /truncated /sd/p")
                     partial_path = commands[8].split()[3]
                     assert commands[9] == b"cat " + partial_path
-                    assert commands[10:] == [b"wifi disconnect", b"wifi status"]
+                    assert commands[10].startswith(
+                        b"http-download 192.168.1.16 /close /sd/c")
+                    close_path = commands[10].split()[3]
+                    assert commands[11] == b"cat " + close_path
+                    assert commands[12:] == [b"wifi disconnect", b"wifi status"]
                     assert max(map(len, commands)) <= 62
                     return (
                         "STA: associated; IPv4 192.168.1.34 mask "
@@ -331,6 +335,11 @@ with tempfile.TemporaryDirectory() as directory:
                         f"msh> {commands[9].decode()}\n"
                         f"{runner.STA_HTTP_EDGE_MISSING} "
                         f"'{partial_path.decode()}'\n"
+                        f"msh> {commands[10].decode()}\n"
+                        f"{runner.STA_HTTP_EDGE_LIMIT_ERROR}\n"
+                        f"msh> {commands[11].decode()}\n"
+                        f"{runner.STA_HTTP_EDGE_MISSING} "
+                        f"'{close_path.decode()}'\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\n"
                         "STA: disconnected;\n")
                 assert commands[:9] == [
@@ -446,6 +455,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert edge_report["restore_shell_seen"]
     assert edge_report["http_fixture_host"] == "192.168.1.16"
     assert edge_report["http_fixture_port"] == 18080
+    assert edge_report["download_close_path"].startswith("/sd/c")
     edge_boot = edge_report["boots"][0]
     assert edge_boot["associated"] and edge_boot["ipv4_bound"]
     assert edge_boot["fixture_host_ping_reply"]
@@ -453,6 +463,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert edge_boot["download_limit_file_removed"]
     assert edge_boot["download_truncated_rejected"]
     assert edge_boot["download_partial_file_removed"]
+    assert edge_boot["download_close_oversize_rejected"]
+    assert edge_boot["download_close_oversize_file_removed"]
     assert edge_boot["disconnected_after_association"]
     assert "test-secret" not in (edge / "probe-boot-1.log").read_text()
     edge_text = (edge / "probe-boot-1.log").read_text()
@@ -461,7 +473,8 @@ with tempfile.TemporaryDirectory() as directory:
             runner.STA_HTTP_EDGE_LIMIT_ERROR,
             "http-download: connection failed"),
         "192.168.1.16", 18080,
-        edge_report["download_limit_path"], edge_report["download_partial_path"])
+        edge_report["download_limit_path"], edge_report["download_partial_path"],
+        edge_report["download_close_path"])
     assert changed_edge_result["download_limit_rejected"] is False
     missing_partial_cleanup = runner.wifi_download_edge_results(
         edge_text.replace(
@@ -469,8 +482,20 @@ with tempfile.TemporaryDirectory() as directory:
             f"'{edge_report['download_partial_path']}'",
             "partial bytes remain"),
         "192.168.1.16", 18080,
-        edge_report["download_limit_path"], edge_report["download_partial_path"])
+        edge_report["download_limit_path"], edge_report["download_partial_path"],
+        edge_report["download_close_path"])
     assert missing_partial_cleanup["download_partial_file_removed"] is False
+    close_command = (
+        f"http-download 192.168.1.16 /close "
+        f"{edge_report['download_close_path']} 18080")
+    missing_close_error = runner.wifi_download_edge_results(
+        edge_text.replace(
+            f"msh> {close_command}\n{runner.STA_HTTP_EDGE_LIMIT_ERROR}",
+            f"msh> {close_command}\nhttp-download: connection failed"),
+        "192.168.1.16", 18080,
+        edge_report["download_limit_path"], edge_report["download_partial_path"],
+        edge_report["download_close_path"])
+    assert missing_close_error["download_close_oversize_rejected"] is False
 
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \

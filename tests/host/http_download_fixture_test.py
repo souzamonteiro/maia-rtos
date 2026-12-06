@@ -24,6 +24,12 @@ try:
         assert response.status == 200
         assert response.read() == fixture.HEALTH_BODY
 
+    with urlopen(base_url + "/close", timeout=2) as response:
+        assert response.status == 200
+        assert "Content-Length" not in response.headers
+        assert "Transfer-Encoding" not in response.headers
+        assert response.read() == fixture.CLOSE_DELIMITED_BODY
+
     try:
         with urlopen(base_url + "/oversize", timeout=2) as response:
             assert response.status == 200
@@ -57,4 +63,4 @@ except ValueError as error:
 else:
     raise AssertionError("fixture must reject wildcard binding")
 
-print("PASS: explicit bind, size-limit response and truncated-body fixture")
+print("PASS: explicit bind, close-delimited oversize and truncated-body fixture")

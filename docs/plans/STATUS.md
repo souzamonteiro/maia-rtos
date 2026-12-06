@@ -5,6 +5,22 @@ Date: 2026-12-05
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Overflow HTTP delimitado por EOF — 2026-12-05
+
+**HARDWARE-TESTED, LIMITED.** A fixture enviou 65.537 bytes sem
+`Content-Length` nem `Transfer-Encoding`, encerrando a conexão. No MaiaRTOS,
+`http-download` aplicou o limite durante o recebimento e retornou
+`response body exceeds 64 KiB`; `cat` confirmou que o destino não ficou no
+MaiaVFS. O mesmo ensaio repetiu com sucesso os casos de excesso declarado e
+resposta truncada. Backup, restauração do app de fábrica e shell restaurado
+foram verificados.
+
+Host: regressões do fixture e runner passaram (2/2). A imagem não mudou:
+SHA-256 `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+Artefatos: `tab5-http-download-no-content-length-20261205-01`. O contador
+`RX err=7` apareceu no status durante o teste e não foi investigado.
+[Evidência](../hardware/EVIDENCE.md#close-delimited-http-body-overflow-on-tab5--2026-12-05).
+
 ## Limite HTTP e limpeza de transferência truncada no Tab5 — 2026-12-05
 
 **HARDWARE-TESTED, LIMITED.** O novo firmware MaiaRTOS associou à rede do
@@ -21,7 +37,7 @@ O nome do diretório mantém a data usada anteriormente; o ensaio ocorreu em
 
 O ping feito após restaurar o firmware de referência não validava o novo
 MaiaRTOS; a causa dos timeouts anteriores permanece indeterminada.
-Overflow sem tamanho declarado, outros erros de transporte/VFS, perda de
+Outros erros de transporte/VFS, perda de
 energia, TLS e semântica POSIX de substituição continuam fora desta aceitação.
 
 ## Fixture local para limites do download HTTP — 2026-12-06

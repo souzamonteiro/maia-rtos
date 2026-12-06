@@ -241,7 +241,7 @@ def sta_results(text):
 
 
 def wifi_download_edge_results(text, fixture_host, fixture_port,
-                               limit_path, partial_path):
+                               limit_path, partial_path, close_path):
     associated = text.find(STA_ASSOCIATED)
     reply = text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
     result_end = reply if reply >= 0 else len(text)
@@ -251,13 +251,19 @@ def wifi_download_edge_results(text, fixture_host, fixture_port,
     partial_command = (
         f"http-download {fixture_host} /truncated {partial_path} {fixture_port}")
     partial_cat = f"cat {partial_path}"
+    close_command = f"http-download {fixture_host} /close {close_path} {fixture_port}"
+    close_cat = f"cat {close_path}"
+    close_result = shell_command_output(
+        text, close_command, close_cat, associated)
     limit_result = shell_command_output(text, limit_command, limit_cat, associated)
     limit_file_result = shell_command_output(
         text, limit_cat, partial_command, associated)
     partial_result = shell_command_output(
         text, partial_command, partial_cat, associated)
     partial_file_result = shell_command_output(
-        text, partial_cat, "wifi disconnect", associated)
+        text, partial_cat, close_command, associated)
+    close_file_result = shell_command_output(
+        text, close_cat, "wifi disconnect", associated)
     return {
         "associated": associated >= 0,
         "ipv4_bound": associated >= 0 and
@@ -272,6 +278,10 @@ def wifi_download_edge_results(text, fixture_host, fixture_port,
         STA_HTTP_EDGE_TRUNCATED_ERROR,
         "download_partial_file_removed": partial_file_result ==
         f"{STA_HTTP_EDGE_MISSING} '{partial_path}'",
+        "download_close_oversize_rejected":
+        close_result == STA_HTTP_EDGE_LIMIT_ERROR,
+        "download_close_oversize_file_removed": close_file_result ==
+        f"{STA_HTTP_EDGE_MISSING} '{close_path}'",
         "disconnected_after_association": associated >= 0 and reply >= 0 and
         STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
     }
@@ -372,6 +382,7 @@ def main():
             nonce = f"{time.time_ns() & 0xFFFFFFFF:08x}"
             limit_path = f"/sd/o{nonce}.bin"
             partial_path = f"/sd/p{nonce}.bin"
+            close_path = f"/sd/c{nonce}.bin"
             commands = [
                 "wifi scan",
                 f'wifi connect "{args.wifi_ssid}" {password}',
@@ -383,6 +394,9 @@ def main():
                 f"http-download {args.http_fixture_host} /truncated "
                 f"{partial_path} {args.http_fixture_port}",
                 f"cat {partial_path}",
+                f"http-download {args.http_fixture_host} /close "
+                f"{close_path} {args.http_fixture_port}",
+                f"cat {close_path}",
                 "wifi disconnect", "wifi status",
             ]
             if max(map(len, commands)) > 62:
@@ -427,6 +441,7 @@ def main():
         report["http_fixture_port"] = args.http_fixture_port
         report["download_limit_path"] = limit_path
         report["download_partial_path"] = partial_path
+        report["download_close_path"] = close_path
 
     backup = args.out / "factory-backup-raw.bin"
     esptool(args.port, "--after", "no_reset", "read_flash",
@@ -466,13 +481,15 @@ def main():
                 if args.wifi_download_edge_test:
                     result = wifi_download_edge_results(
                         text, args.http_fixture_host, args.http_fixture_port,
-                        limit_path, partial_path)
+                        limit_path, partial_path, close_path)
                     reached = all((
                         result["associated"], result["ipv4_bound"],
                         result["download_limit_rejected"],
                         result["download_limit_file_removed"],
                         result["download_truncated_rejected"],
                         result["download_partial_file_removed"],
+                        result["download_close_oversize_rejected"],
+                        result["download_close_oversize_file_removed"],
                         result["disconnected_after_association"],
                     ))
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(

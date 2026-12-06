@@ -6052,5 +6052,60 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
 - **Scope:** **HARDWARE-TESTED, LIMITED** for header-declared oversize rejection
   and cleanup after this truncated transfer, superseding the earlier NOT RUN
   acceptance. No firmware source changed. Host CTest remains 123/123.
-  Undeclared-length overflow, other transport/write/cleanup failures,
-  power-loss recovery, POSIX replacement semantics and TLS are not qualified.
+  Other transport/write/cleanup failures, power-loss recovery, POSIX
+  replacement semantics and TLS are not qualified. The close-delimited
+  overflow case is tested separately below.
+
+## Close-delimited HTTP body overflow on Tab5 — 2026-12-05
+
+- **Fixture:** extended `tests/hardware/http_download_fixture.py` with `/close`,
+  returning HTTP/1.0 and a fixed 65,537-byte body, with neither
+  `Content-Length` nor `Transfer-Encoding`; the server closes after the body.
+  The host fixture test asserts both headers are absent and reads the exact
+  body length. The runner now checks the same 64 KiB error and destination
+  cleanup for this EOF-delimited case.
+- **Host validation:** `ctest --preset maia-host -R
+  '^(f0_flash_runner_test|http_download_fixture_test)$' --output-on-failure`
+  passed (2/2). These tests cover the EOF-delimited payload, the runner's
+  expected error/missing-file predicates, and negative result parsing.
+  Firmware source did not change; the tested image SHA-256 is
+  `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+- **Reproduction:** provide `MAIA_WIFI_PASSWORD` in the local environment
+  without recording its value, then run:
+
+  ```sh
+  python3 tests/hardware/http_download_fixture.py \
+    --bind-address 192.168.1.27 --port 18080
+  PYTHONDONTWRITEBYTECODE=1 \
+    /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+    tests/hardware/run_f0_flash_probe.py \
+    --port /dev/cu.usbmodem1301 --image /tmp/maia-netif-p4/maia_m0.bin \
+    --out ../maia-rtos-recovery/tab5-http-download-no-content-length-20261205-01 \
+    --wifi-download-edge-test --http-fixture-host 192.168.1.27 \
+    --http-fixture-port 18080 --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" \
+    --capture-seconds 240
+  ```
+
+  Use a fresh `--out` directory for each run. The runner validates a factory
+  app backup before flashing and restores it after the probe.
+- **Target:** on Tab5 ESP32-P4 rev v1.3, the native MaiaRTOS image associated
+  to `MONTEIRO_GSM BAHIA 2.4G`, obtained DHCP `192.168.1.34/24`, and received
+  the fixture's ping at `192.168.1.27` (324.098 ms). The fixture logged
+  `/close` from `192.168.1.34`. Shell output was
+  `http-download: response body exceeds 64 KiB`; `cat` confirmed
+  `/sd/c87e48580.bin` absent. In the same run, the declared-length overflow
+  and truncated-body cases also passed.
+- **Recovery and artifacts:** `probe_pass=true`, no fatal marker,
+  `restore_verified=true`, and `restore_shell_seen=true`. Factory app SHA-256:
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Fixture log, sanitized UART capture, report and flash/restore logs are in
+  `../../../maia-rtos-recovery/tab5-http-download-no-content-length-20261205-01/`.
+  The fixture was stopped after the run.
+- **Observed limitation:** `wifi status` reported RX frames with error counter
+  7 later in the run; HTTP requests succeeded and the remote status was 0.
+  The counter was not investigated in this acceptance. No new firmware code
+  or hardware register behavior was introduced.
+- **Scope:** **HARDWARE-TESTED, LIMITED** for a fixed-size EOF-delimited body
+  exceeding 64 KiB and cleanup of its new destination. This does not test
+  unbounded transfer duration, other transport/VFS failures, write/sync/close
+  injection, TLS, or POSIX replacement semantics.
