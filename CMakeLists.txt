@@ -2192,6 +2192,7 @@ else()
 
 
     add_test(NAME f0_flash_runner_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/f0_flash_runner_test.py)
+    add_test(NAME http_download_fixture_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/http_download_fixture_test.py)
     add_test(NAME psram_native_boot_capture_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/psram_native_boot_capture_test.py)
     add_test(NAME psram_boot_capture_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/psram_boot_capture_test.py)
     add_test(NAME psram_boot_transport_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/psram_boot_transport_test.py)

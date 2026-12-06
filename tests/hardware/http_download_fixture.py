@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Serve bounded HTTP responses for the Tab5 download edge test."""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+
+BODY_LIMIT = 64 * 1024
+OVERSIZE_LENGTH = BODY_LIMIT + 1
+TRUNCATED_LENGTH = 2048
+TRUNCATED_BODY = (b"partial-download-fixture-" * 64)[:1024]
+HEALTH_BODY = b"fixture-ready\n"
+
+
+class FixtureServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class FixtureHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def do_GET(self):
+        if self.path == "/oversize":
+            content_length, body = OVERSIZE_LENGTH, b""
+        elif self.path == "/truncated":
+            content_length, body = TRUNCATED_LENGTH, TRUNCATED_BODY
+        elif self.path == "/health":
+            content_length, body = len(HEALTH_BODY), HEALTH_BODY
+        else:
+            self.send_error(404)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Length", str(content_length))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+            self.wfile.flush()
+
+    def log_message(self, format_string, *args):
+        print("%s - %s" % (self.client_address[0], format_string % args), flush=True)
+
+
+def create_server(bind_address, port):
+    address = ipaddress.IPv4Address(bind_address)
+    if address.is_unspecified or address.is_multicast:
+        raise ValueError("bind address must name one specific IPv4 interface")
+    if not 0 <= port <= 65535:
+        raise ValueError("port must be between 0 and 65535")
+    return FixtureServer((str(address), port), FixtureHandler)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bind-address", required=True,
+                        help="specific local IPv4 address; wildcard binds are refused")
+    parser.add_argument("--port", type=int, default=18080)
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    try:
+        server = create_server(args.bind_address, args.port)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    print("HTTP fixture listening on %s:%d" % server.server_address, flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

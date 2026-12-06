@@ -1,9 +1,34 @@
 # Project status
 
-Date: 2026-12-05
+Date: 2026-12-06
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Fixture local para limites do download HTTP — 2026-12-06
+
+Foi adicionada uma fixture limitada a três rotas (`/health`, `/oversize`,
+`/truncated`) que só escuta no IPv4 explicitamente informado. O modo
+`--wifi-download-edge-test` do runner protegido testa o corpo declarado de
+65.537 bytes e uma resposta que envia 1.024 de 2.048 bytes, verificando os
+erros esperados e que os destinos não existem após cada tentativa. Ele também
+registra ping do host como diagnóstico, sem tratá-lo como requisito HTTP.
+
+Host: os dois testes focados passaram (2/2) e o CTest completo passou 123/123
+após as mudanças finais do runner. A imagem P4 foi reconstruída sem mudança de
+hash.
+
+No Tab5, associação e DHCP passaram, mas o endereço do host não respondeu ao
+ping e as duas conexões HTTP expiraram; a fixture não recebeu tráfego do
+dispositivo. O firewall de aplicações do macOS estava desativado e o host
+alcançou o gateway. Isso aponta para uma limitação de alcance entre clientes
+da rede, sem provar isolamento do AP. O runner restaurou a aplicação de
+fábrica, verificou seu hash e, na segunda tentativa, observou `msh>`.
+
+**Limite de 64 KiB e limpeza de arquivo parcial no hardware: NOT RUN.** A
+ausência do destino após timeout de conexão não valida limpeza de conteúdo
+parcial. Não alterar o driver com base nesta falha ambiental; repetir quando
+o Tab5 puder alcançar o host da fixture. [Evidência](../hardware/EVIDENCE.md#controlled-http-download-edge-fixture-on-tab5--2026-12-06).
 
 ## Download HTTP em streaming para MaiaVFS — 2026-12-05
 

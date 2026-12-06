@@ -2289,3 +2289,34 @@ Artifacts:
 `restore_verified=true`. The next small task is a controlled target test of
 the 64 KiB body limit and partial-file cleanup; HTTP failures remain outside
 the current evidence.
+
+## Controlled HTTP download edge-test preparation — 2026-12-06
+
+Read [the latest edge-test evidence](hardware/EVIDENCE.md#controlled-http-download-edge-fixture-on-tab5--2026-12-06),
+the corresponding [status](plans/STATUS.md), and the owner checklist before
+continuing.
+
+The local fixture and dedicated `--wifi-download-edge-test` runner path are
+implemented. The fixture binds only to the explicitly supplied IPv4 address.
+Host CTest passed 123/123 after the final runner changes. The P4 product image
+was rebuilt and remains byte-identical to SHA-256
+`08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+
+Two safeguarded Tab5 attempts associated and received DHCP `192.168.1.34/24`,
+but could not reach the fixture host `192.168.1.16`: the second attempt's
+single ping got no reply and both HTTP downloads timed out. The host firewall
+was disabled, host-to-gateway ping passed, and the fixture saw no device
+requests. AP client isolation is plausible but not confirmed. Do not claim
+the size-limit or partial-file hardware tests passed; the files being absent
+after a connection timeout is not partial-write cleanup evidence.
+
+Both reports and sanitized captures are outside the repository at
+`../maia-rtos-recovery/tab5-http-download-edge-20261206-01/` and `-02/`.
+Restoration was verified on both; the second run also observed the restored
+`msh>` shell and original app SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+Next: resume the same runner once the host is reachable from the Tab5's
+associated network (or peer-to-peer LAN access is enabled). Keep the C6 and
+firmware unchanged; this is a test-network reachability issue, not evidence of
+a product HTTP regression.

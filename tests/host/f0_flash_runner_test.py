@@ -301,6 +301,38 @@ with tempfile.TemporaryDirectory() as directory:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
                 commands = input_data.splitlines()
+                if commands[6].startswith(b"http-download "):
+                    assert commands[:6] == [
+                        b"wifi scan", b'wifi connect "Test Net" test-secret',
+                        b"wifi status", b"wifi status", b"ifconfig",
+                        b"ping 192.168.1.16 1",
+                    ]
+                    assert commands[6].startswith(
+                        b"http-download 192.168.1.16 /oversize /sd/o")
+                    limit_path = commands[6].split()[3]
+                    assert commands[7] == b"cat " + limit_path
+                    assert commands[8].startswith(
+                        b"http-download 192.168.1.16 /truncated /sd/p")
+                    partial_path = commands[8].split()[3]
+                    assert commands[9] == b"cat " + partial_path
+                    assert commands[10:] == [b"wifi disconnect", b"wifi status"]
+                    assert max(map(len, commands)) <= 62
+                    return (
+                        "STA: associated; IPv4 192.168.1.34 mask "
+                        "255.255.255.0 gw 192.168.1.1 (DHCP bound)\n"
+                        "192.168.1.16: icmp_seq=1 time=4.125 ms\n"
+                        f"msh> {commands[6].decode()}\n"
+                        f"{runner.STA_HTTP_EDGE_LIMIT_ERROR}\n"
+                        f"msh> {commands[7].decode()}\n"
+                        f"{runner.STA_HTTP_EDGE_MISSING} "
+                        f"'{limit_path.decode()}'\n"
+                        f"msh> {commands[8].decode()}\n"
+                        f"{runner.STA_HTTP_EDGE_TRUNCATED_ERROR}\n"
+                        f"msh> {commands[9].decode()}\n"
+                        f"{runner.STA_HTTP_EDGE_MISSING} "
+                        f"'{partial_path.decode()}'\n"
+                        "msh> wifi disconnect\nWi-Fi disconnected.\n"
+                        "STA: disconnected;\n")
                 assert commands[:9] == [
                     b"wifi scan", b'wifi connect "Test Net" test-secret',
                     b"wifi status", b"wifi status", b"ifconfig",
@@ -400,6 +432,46 @@ with tempfile.TemporaryDirectory() as directory:
     assert "test-secret" not in (private_env / "run.log").read_text()
     assert "test-secret" not in (private_env / "report.json").read_text()
 
+    with patch.object(sys.stdin, "isatty", return_value=True), \
+         patch.dict(os.environ), \
+         patch.object(runner.getpass, "getpass", return_value="test-secret"):
+        os.environ.pop("MAIA_WIFI_PASSWORD", None)
+        assert run([
+            "--wifi-download-edge-test", "--wifi-ssid", "Test Net",
+            "--http-fixture-host", "192.168.1.16", "--capture-seconds", "240",
+        ], "download-edge") == 0
+    edge = directory / "download-edge"
+    edge_report = json.loads((edge / "report.json").read_text())
+    assert edge_report["probe_pass"] and edge_report["restore_verified"]
+    assert edge_report["restore_shell_seen"]
+    assert edge_report["http_fixture_host"] == "192.168.1.16"
+    assert edge_report["http_fixture_port"] == 18080
+    edge_boot = edge_report["boots"][0]
+    assert edge_boot["associated"] and edge_boot["ipv4_bound"]
+    assert edge_boot["fixture_host_ping_reply"]
+    assert edge_boot["download_limit_rejected"]
+    assert edge_boot["download_limit_file_removed"]
+    assert edge_boot["download_truncated_rejected"]
+    assert edge_boot["download_partial_file_removed"]
+    assert edge_boot["disconnected_after_association"]
+    assert "test-secret" not in (edge / "probe-boot-1.log").read_text()
+    edge_text = (edge / "probe-boot-1.log").read_text()
+    changed_edge_result = runner.wifi_download_edge_results(
+        edge_text.replace(
+            runner.STA_HTTP_EDGE_LIMIT_ERROR,
+            "http-download: connection failed"),
+        "192.168.1.16", 18080,
+        edge_report["download_limit_path"], edge_report["download_partial_path"])
+    assert changed_edge_result["download_limit_rejected"] is False
+    missing_partial_cleanup = runner.wifi_download_edge_results(
+        edge_text.replace(
+            f"{runner.STA_HTTP_EDGE_MISSING} "
+            f"'{edge_report['download_partial_path']}'",
+            "partial bytes remain"),
+        "192.168.1.16", 18080,
+        edge_report["download_limit_path"], edge_report["download_partial_path"])
+    assert missing_partial_cleanup["download_partial_file_removed"] is False
+
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ), \
@@ -484,9 +556,17 @@ with tempfile.TemporaryDirectory() as directory:
         ["--input-marker", "READY", "--input-hex", ""],
         ["--wifi-sta-test", "--wifi-ssid", "Test Net", "--capture-seconds", "35",
          "--input-marker", "READY", "--input-hex", "4d"],
+        ["--wifi-download-edge-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "239", "--http-fixture-host", "192.168.1.16"],
+        ["--wifi-download-edge-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "240", "--http-fixture-host", "example.com"],
+        ["--wifi-download-edge-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "240"],
+        ["--wifi-download-edge-test", "--wifi-sta-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "300", "--http-fixture-host", "192.168.1.16"],
     )):
         assert run(arguments, f"invalid-{index}") == 2
         assert not writes
 
 print("PASS: bounded capture, download collision preservation, fatal detection, "
-      "backup coverage, and restoration")
+      "download edge runner, backup coverage, and restoration")

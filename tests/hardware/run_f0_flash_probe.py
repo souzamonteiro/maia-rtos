@@ -9,6 +9,7 @@ its boot log. The probe must clear USB_UART_CHIP_RST_DIS so the host can reset.
 import argparse
 import getpass
 import hashlib
+import ipaddress
 import json
 import re
 import math
@@ -42,6 +43,9 @@ STA_HTTP_DOWNLOAD = re.compile(
 STA_HTTP_DOWNLOAD_EXISTS = "http-download: destination exists; choose another file"
 STA_HTTP_DOWNLOAD_REMOVED = re.compile(
     r"cat: cannot open '(?P<path>/sd/maia-http-[0-9a-f]+\.html)'")
+STA_HTTP_EDGE_LIMIT_ERROR = "http-download: response body exceeds 64 KiB"
+STA_HTTP_EDGE_TRUNCATED_ERROR = "http-download: malformed or incomplete HTTP response"
+STA_HTTP_EDGE_MISSING = "cat: cannot open"
 STA_SNTP_SYNCED = re.compile(
     r"Time synchronized successfully: \d{4}-\d{2}-\d{2} "
     r"\d{2}:\d{2}:\d{2} UTC")
@@ -236,6 +240,43 @@ def sta_results(text):
     }
 
 
+def wifi_download_edge_results(text, fixture_host, fixture_port,
+                               limit_path, partial_path):
+    associated = text.find(STA_ASSOCIATED)
+    reply = text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
+    result_end = reply if reply >= 0 else len(text)
+    limit_command = (
+        f"http-download {fixture_host} /oversize {limit_path} {fixture_port}")
+    limit_cat = f"cat {limit_path}"
+    partial_command = (
+        f"http-download {fixture_host} /truncated {partial_path} {fixture_port}")
+    partial_cat = f"cat {partial_path}"
+    limit_result = shell_command_output(text, limit_command, limit_cat, associated)
+    limit_file_result = shell_command_output(
+        text, limit_cat, partial_command, associated)
+    partial_result = shell_command_output(
+        text, partial_command, partial_cat, associated)
+    partial_file_result = shell_command_output(
+        text, partial_cat, "wifi disconnect", associated)
+    return {
+        "associated": associated >= 0,
+        "ipv4_bound": associated >= 0 and
+        STA_DHCP_BOUND in text[associated:result_end],
+        "fixture_host_ping_reply": associated >= 0 and re.search(
+            re.escape(fixture_host) + r": icmp_seq=\d+ time=\d+\.\d{3} ms",
+            text[associated:result_end]) is not None,
+        "download_limit_rejected": limit_result == STA_HTTP_EDGE_LIMIT_ERROR,
+        "download_limit_file_removed": limit_file_result ==
+        f"{STA_HTTP_EDGE_MISSING} '{limit_path}'",
+        "download_truncated_rejected": partial_result ==
+        STA_HTTP_EDGE_TRUNCATED_ERROR,
+        "download_partial_file_removed": partial_file_result ==
+        f"{STA_HTTP_EDGE_MISSING} '{partial_path}'",
+        "disconnected_after_association": associated >= 0 and reply >= 0 and
+        STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path)
@@ -258,6 +299,12 @@ def main():
                         help="prompt privately for a native shell Wi-Fi command and record only STA results")
     parser.add_argument("--wifi-ssid",
                         help="SSID for --wifi-sta-test (not a secret)")
+    parser.add_argument("--wifi-download-edge-test", action="store_true",
+                        help="test HTTP download size rejection and partial-file cleanup against a local fixture")
+    parser.add_argument("--http-fixture-host",
+                        help="specific IPv4 address hosting the local HTTP fixture")
+    parser.add_argument("--http-fixture-port", type=int, default=18080,
+                        help="local HTTP fixture port (default: 18080)")
     args = parser.parse_args()
 
     if args.boots < 1:
@@ -281,20 +328,37 @@ def main():
     if input_data == b"":
         parser.error("--input-hex must contain at least one byte")
 
-    if args.wifi_sta_test:
+    if args.wifi_sta_test and args.wifi_download_edge_test:
+        parser.error("choose either --wifi-sta-test or --wifi-download-edge-test")
+    if args.http_fixture_host is not None and not args.wifi_download_edge_test:
+        parser.error("--http-fixture-host requires --wifi-download-edge-test")
+    if args.http_fixture_port != 18080 and not args.wifi_download_edge_test:
+        parser.error("--http-fixture-port requires --wifi-download-edge-test")
+    wifi_test = args.wifi_sta_test or args.wifi_download_edge_test
+    if args.wifi_download_edge_test:
+        if args.http_fixture_host is None:
+            parser.error("--wifi-download-edge-test requires --http-fixture-host")
+        try:
+            args.http_fixture_host = str(ipaddress.IPv4Address(args.http_fixture_host))
+        except ipaddress.AddressValueError:
+            parser.error("--http-fixture-host must be an IPv4 address")
+        if args.http_fixture_port < 1 or args.http_fixture_port > 65535:
+            parser.error("--http-fixture-port must be between 1 and 65535")
+    if wifi_test:
         if args.boots != 1 or args.marker != PROBE_MARKER or args.observe_seconds or \
                 args.input_marker is not None or args.input_line_delay:
-            parser.error("--wifi-sta-test uses its own one-boot serial sequence")
+            parser.error("Wi-Fi tests use their own one-boot serial sequence")
         if not args.wifi_ssid or len(args.wifi_ssid) > 32 or any(
                 not " " <= character <= "~" or character in "\"'"
                 for character in args.wifi_ssid):
-            parser.error("--wifi-sta-test requires a printable --wifi-ssid without quotes")
-        if args.capture_seconds < 300.0:
-            parser.error("--wifi-sta-test requires --capture-seconds of at least 300")
+            parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
+        minimum_capture = 240.0 if args.wifi_download_edge_test else 300.0
+        if args.capture_seconds < minimum_capture:
+            parser.error(f"Wi-Fi test requires --capture-seconds of at least {minimum_capture:g}")
         password = os.environ.get("MAIA_WIFI_PASSWORD")
         if password is None:
             if not sys.stdin.isatty():
-                parser.error("--wifi-sta-test requires MAIA_WIFI_PASSWORD or an interactive terminal")
+                parser.error("Wi-Fi tests require MAIA_WIFI_PASSWORD or an interactive terminal")
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 try:
@@ -304,20 +368,41 @@ def main():
         if not password or len(password) > 64 or any(
                 not "!" <= character <= "~" for character in password):
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
-        download_path = f"/sd/maia-http-{time.time_ns():x}.html"
-        download_command = f"http-download example.com / {download_path}"
-        cat_command = f"cat {download_path}"
-        remove_command = f"rm {download_path}"
-        input_data = ("wifi scan\n"
-                      f"wifi connect \"{args.wifi_ssid}\" {password}\n"
-                      "wifi status\nwifi status\nifconfig\n"
-                      f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
-                      "http-get example.com /\n"
-                      f"{download_command}\n{cat_command}\n"
-                      f"{download_command}\n{cat_command}\n"
-                      f"{remove_command}\n{cat_command}\n"
-                      "sntp pool.ntp.org\ndate\n"
-                      "wifi disconnect\nwifi status\n").encode("ascii")
+        if args.wifi_download_edge_test:
+            nonce = f"{time.time_ns() & 0xFFFFFFFF:08x}"
+            limit_path = f"/sd/o{nonce}.bin"
+            partial_path = f"/sd/p{nonce}.bin"
+            commands = [
+                "wifi scan",
+                f'wifi connect "{args.wifi_ssid}" {password}',
+                "wifi status", "wifi status", "ifconfig",
+                f"ping {args.http_fixture_host} 1",
+                f"http-download {args.http_fixture_host} /oversize "
+                f"{limit_path} {args.http_fixture_port}",
+                f"cat {limit_path}",
+                f"http-download {args.http_fixture_host} /truncated "
+                f"{partial_path} {args.http_fixture_port}",
+                f"cat {partial_path}",
+                "wifi disconnect", "wifi status",
+            ]
+            if max(map(len, commands)) > 62:
+                parser.error("Wi-Fi command exceeds the 62-character shell line limit")
+            input_data = ("\n".join(commands) + "\n").encode("ascii")
+        else:
+            download_path = f"/sd/maia-http-{time.time_ns():x}.html"
+            download_command = f"http-download example.com / {download_path}"
+            cat_command = f"cat {download_path}"
+            remove_command = f"rm {download_path}"
+            input_data = ("wifi scan\n"
+                          f"wifi connect \"{args.wifi_ssid}\" {password}\n"
+                          "wifi status\nwifi status\nifconfig\n"
+                          f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
+                          "http-get example.com /\n"
+                          f"{download_command}\n{cat_command}\n"
+                          f"{download_command}\n{cat_command}\n"
+                          f"{remove_command}\n{cat_command}\n"
+                          "sntp pool.ntp.org\ndate\n"
+                          "wifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
         del password
         args.input_marker = "msh>"
@@ -333,8 +418,15 @@ def main():
         "probe_pass": False,
         "restore_verified": False,
     }
+    if wifi_test:
+        report["wifi_test"] = "download_edge" if args.wifi_download_edge_test else "sta"
     if args.wifi_sta_test:
         report["download_path"] = download_path
+    if args.wifi_download_edge_test:
+        report["http_fixture_host"] = args.http_fixture_host
+        report["http_fixture_port"] = args.http_fixture_port
+        report["download_limit_path"] = limit_path
+        report["download_partial_path"] = partial_path
 
     backup = args.out / "factory-backup-raw.bin"
     esptool(args.port, "--after", "no_reset", "read_flash",
@@ -365,13 +457,28 @@ def main():
                     hex(FACTORY_OFFSET), str(args.image), log=log)
             for boot in range(args.boots):
                 log.write(f"\n[HOST] probe boot {boot + 1}\n")
-                privacy = {"private": True} if args.wifi_sta_test else {}
+                privacy = {"private": True} if wifi_test else {}
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
                                args.input_line_delay, **privacy)
                 fatal = any(marker in text for marker in (
                     "MAIA_NATIVE_FATAL", "MAIA_STACK_FAULT", "lwIP assertion failed"))
-                if args.wifi_sta_test:
+                if args.wifi_download_edge_test:
+                    result = wifi_download_edge_results(
+                        text, args.http_fixture_host, args.http_fixture_port,
+                        limit_path, partial_path)
+                    reached = all((
+                        result["associated"], result["ipv4_bound"],
+                        result["download_limit_rejected"],
+                        result["download_limit_file_removed"],
+                        result["download_truncated_rejected"],
+                        result["download_partial_file_removed"],
+                        result["disconnected_after_association"],
+                    ))
+                    (args.out / f"probe-boot-{boot + 1}.log").write_text(
+                        text.replace(wifi_secret, "***"))
+                    report["boots"].append({"marker": reached, "fatal": fatal, **result})
+                elif args.wifi_sta_test:
                     result = sta_results(text)
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
@@ -404,7 +511,7 @@ def main():
                 if "Hash of data verified." not in restored_output:
                     raise RuntimeError("esptool did not confirm the restored app hash")
                 report["restore_verified"] = True
-                if args.wifi_sta_test:
+                if wifi_test:
                     restored = capture(args.port, 12.0, log, private=True)
                     report["restore_shell_seen"] = "msh>" in restored
                 else:

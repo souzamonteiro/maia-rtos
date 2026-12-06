@@ -5964,3 +5964,40 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
 - **Scope:** this validates refusal and preservation for one existing file on
   this device. The 64 KiB limit, HTTP failures and partial-file cleanup remain
   host-tested only.
+
+## Controlled HTTP download edge fixture on Tab5 — 2026-12-06
+
+- **Fixture:** `tests/hardware/http_download_fixture.py` serves only fixed
+  `/health`, `/oversize` and `/truncated` responses and binds to one explicit
+  IPv4 address. The oversized response declares 65,537 bytes; the truncated
+  response declares 2,048 and sends 1,024 bytes. Wildcard binds are rejected.
+- **Host validation:** `f0_flash_runner_test` and
+  `http_download_fixture_test` passed (2/2); the full host suite passed
+  123/123 after the final runner changes. The P4 XIP image rebuilt successfully with
+  unchanged SHA-256
+  `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+- **First guarded device attempt:** the Tab5 associated and obtained
+  `192.168.1.34/24`, but both fixture downloads timed out. The destination
+  paths were absent afterward. The runner verified restoration of the factory
+  app hash `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+- **Connectivity diagnosis:** a second guarded run also associated and obtained
+  DHCP, but `ping 192.168.1.16 1` from the Tab5 received no reply and both HTTP
+  requests timed out. The fixture recorded no requests from the device. The
+  macOS application firewall was disabled; a host ping sourced from
+  `192.168.1.16` reached gateway `192.168.1.1`. The route to the Tab5 address
+  selected `en1`, but the host had no ARP neighbor entry for `192.168.1.34`.
+  These observations indicate a host/AP peer-reachability issue; client
+  isolation is plausible but not proven.
+- **Result:** the physical 64 KiB rejection and partial-body cleanup acceptance
+  is **NOT RUN**. An absent destination after a connection timeout does not
+  prove cleanup of a file that received body bytes. The second run restored
+  the factory app, verified its hash and observed the restored `msh>` shell.
+- **Artifacts:** both complete attempts, sanitized captures, reports, image
+  backup and restoration logs are in
+  `../../../maia-rtos-recovery/tab5-http-download-edge-20261206-01/` and
+  `../../../maia-rtos-recovery/tab5-http-download-edge-20261206-02/`.
+- **Next:** provide a host address reachable by the Tab5 on its associated
+  network (or enable peer-to-peer LAN traffic), then rerun the dedicated
+  `--wifi-download-edge-test`. Keep the size-limit and partial-file cleanup
+  hardware claims pending until the fixture receives both requests and the
+  runner observes the expected HTTP errors and absent paths.
