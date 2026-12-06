@@ -4513,6 +4513,9 @@ private:
         return 0;
     }
 
+#if defined(MAIA_SHELL_HTTP_DOWNLOAD_TEST)
+    friend class MaiaShellHttpDownloadTestAccess;
+#endif
     int cmd_http_download(int argc, char **argv) {
         if (argc < 4 || argc > 5) {
             println("Usage: http-download <host> <path> <file> [port]");

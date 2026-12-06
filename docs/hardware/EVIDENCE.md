@@ -6109,3 +6109,33 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   exceeding 64 KiB and cleanup of its new destination. This does not test
   unbounded transfer duration, other transport/VFS failures, write/sync/close
   injection, TLS, or POSIX replacement semantics.
+
+## Host-injected HTTP download VFS failures — 2026-12-06
+
+- **Scope:** host regression only. `http_download_vfs_failure_test` invokes
+  the actual `MaiaShell::cmd_http_download` implementation with controlled
+  HTTP/DNS and VFS functions. It verifies the successful path plus:
+  - write failure after the first 3-byte body chunk, explicit VFS error, and
+    removal of the partial destination;
+  - sync failure after all 6 bytes, explicit VFS error, and destination
+    removal;
+  - three close failures, explicit close error, a successful cleanup retry,
+    and removal of the destination. The test verifies four close attempts
+    and two retry ticks.
+- **Environment:** macOS arm64, Apple Clang 21.0.0, CMake preset `maia-host`.
+- **Commands and results:**
+
+  ```sh
+  cmake --preset maia-host
+  cmake --build --preset maia-host --target product_terminal_test fatfs_test \
+    lwip_http_client_test http_download_vfs_failure_test -j8
+  ctest --preset maia-host -R \
+    '^(product_terminal_test|fatfs_test|lwip_http_client_test|http_download_vfs_failure_test)$' \
+    --output-on-failure
+  git diff --check
+  ```
+
+  Build passed; CTest passed 4/4; `git diff --check` passed.
+- **Hardware:** **NOT RUN.** The test substitutes VFS calls and does not
+  exercise FatFs, SD transport, or physical write/sync/close failures. No
+  firmware image was built or flashed for this host-only test.

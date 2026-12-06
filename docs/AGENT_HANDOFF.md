@@ -2376,3 +2376,29 @@ This only qualifies a finite 65,537-byte close-delimited response. Other
 transport/VFS failures, TLS and POSIX replacement semantics remain
 unqualified. Next small task should be selected from the P4 checklist; do not
 infer broader HTTP reliability from this edge case.
+
+## HTTP download VFS failure regression — 2026-12-06
+
+Read [current status](plans/STATUS.md), the P4
+[checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md), and the
+[host test evidence](hardware/EVIDENCE.md#host-injected-http-download-vfs-failures--2026-12-06).
+
+Added `http_download_vfs_failure_test`, which invokes the actual shell command
+with controlled HTTP/DNS and VFS implementations. The success path and write
+failure after partial content, sync failure, and close failure with cleanup
+retry all passed. The test verifies explicit error messages, close retries,
+and unlink of the new destination.
+
+Validation on macOS arm64 / Apple Clang 21.0.0: focused build passed, related
+CTest passed 4/4, and `git diff --check` passed. No firmware image was built
+or flashed. **Hardware failure injection is NOT RUN**; these stubs do not
+qualify FatFs/SD physical errors or cleanup under actual media failure.
+
+Files changed: `CMakeLists.txt`,
+`include/maia_shell/maia_shell.hpp` (test-only friend access guarded by a
+test macro), `tests/host/http_download_vfs_failure_test.cpp`,
+`docs/hardware/EVIDENCE.md`, `docs/plans/STATUS.md`,
+`docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff.
+Not implemented: changes to production download/VFS behavior or physical
+fault injection. Next: select another small unchecked P4 checklist item;
+do not treat this host test as hardware acceptance.

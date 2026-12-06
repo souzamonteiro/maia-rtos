@@ -1831,6 +1831,22 @@ else()
     target_compile_options(lwip_http_client_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME lwip_http_client_test COMMAND lwip_http_client_test)
+    add_executable(http_download_vfs_failure_test
+      tests/host/http_download_vfs_failure_test.cpp)
+    target_include_directories(http_download_vfs_failure_test PRIVATE
+      include
+      assembler/include
+      maiascript/include
+      lib/maiaregex
+      lib/maiaglob)
+    target_compile_definitions(http_download_vfs_failure_test PRIVATE
+      MAIA_PRODUCT_FATFS=1
+      MAIA_SHELL_HTTP_DOWNLOAD_TEST=1)
+    target_compile_features(http_download_vfs_failure_test PRIVATE cxx_std_17)
+    target_compile_options(http_download_vfs_failure_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME http_download_vfs_failure_test
+      COMMAND http_download_vfs_failure_test)
     add_executable(dsi_lcd_async_test tests/host/dsi_dpi_test.c soc/espressif/esp32p4/soc_dsi_access.c
       soc/espressif/esp32p4/soc_ldo3_plan.c soc/espressif/esp32p4/soc_ldo3_snapshot.c)
     target_include_directories(dsi_lcd_async_test PRIVATE include soc/espressif/esp32p4)

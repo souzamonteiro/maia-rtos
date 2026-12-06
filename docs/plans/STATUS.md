@@ -1,9 +1,28 @@
 # Project status
 
-Date: 2026-12-05
+Date: 2026-12-06
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Falhas VFS no comando `http-download` — 2026-12-06
+
+**HOST-TESTED.** A nova regressão chama o comando real com HTTP e VFS
+controlados: cobre caminho feliz, falha de escrita após 3 bytes, falha de
+sync e três falhas de close seguidas de retry bem-sucedido durante a limpeza.
+Nos três erros, as mensagens VFS foram verificadas e o arquivo novo foi
+removido; o caso de close confirmou quatro chamadas de close e dois ticks de
+retry.
+
+Ambiente: macOS arm64, Apple Clang 21.0.0, preset `maia-host`. Build dos testes
+relacionados passou; CTest focado passou 4/4 (`product_terminal_test`,
+`fatfs_test`, `lwip_http_client_test` e `http_download_vfs_failure_test`);
+`git diff --check` passou. Comandos e limites estão em
+[EVIDENCE.md](../hardware/EVIDENCE.md#host-injected-http-download-vfs-failures--2026-12-06).
+
+**Hardware: NOT RUN.** As falhas são simuladas no limite da API VFS; não
+exercitam FatFs/SD real nem demonstram falhas físicas de write, sync ou close.
+Nenhum firmware foi gravado ou alterado nesta unidade.
 
 ## Overflow HTTP delimitado por EOF — 2026-12-05
 
