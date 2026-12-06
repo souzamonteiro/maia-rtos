@@ -2318,5 +2318,34 @@ Restoration was verified on both; the second run also observed the restored
 
 Next: resume the same runner once the host is reachable from the Tab5's
 associated network (or peer-to-peer LAN access is enabled). Keep the C6 and
-firmware unchanged; this is a test-network reachability issue, not evidence of
-a product HTTP regression.
+firmware unchanged; the earlier timeout cause is not established. The
+successful run below supersedes this pending acceptance.
+
+## Final-image HTTP edge acceptance — 2026-12-05
+
+Read [the final edge evidence](hardware/EVIDENCE.md#final-image-http-size-limit-and-truncated-body-acceptance--2026-12-05)
+and the latest status/checklist before continuing. The native image above
+passed the dedicated protected runner on the owner's confirmed network,
+using fixture `192.168.1.27:18080`. DHCP was `192.168.1.34/24`; the fixture
+logged both requests from that address. Header-declared 65,537-byte rejection
+and cleanup after sending 1,024 of 2,048 declared bytes passed, with the exact
+expected shell errors and both paths absent. No fatal marker occurred.
+
+Report: `probe_pass=true`, `restore_verified=true`,
+`restore_shell_seen=true`; the restored app hash is unchanged. Artifacts:
+`../maia-rtos-recovery/tab5-http-download-edge-20261206-04/`. The directory
+retains the earlier date naming; the local test date was December 5.
+Attempt `-03` was interrupted before flash writes and is not acceptance
+evidence. The local fixture has been stopped.
+
+Do not repeat the earlier inference that a ping to the restored reference
+firmware proves native-image reachability failure. The owner clarified the
+reference firmware does not maintain its Wi-Fi connection. The earlier
+macOS association message also did not establish that the Mac was offline;
+AP isolation and the old timeout cause remain unconfirmed.
+
+State: HARDWARE-TESTED, LIMITED for these two failure cases. Firmware source
+is unchanged; host CTest remains 123/123. Other HTTP/VFS errors, undeclared-
+length overflow, power loss, TLS and POSIX replacement remain unqualified.
+Next small task: select the next network/driver delivery from the checklist;
+do not treat these remaining limitations as implemented.

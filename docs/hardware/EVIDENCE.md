@@ -5988,7 +5988,7 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   selected `en1`, but the host had no ARP neighbor entry for `192.168.1.34`.
   These observations indicate a host/AP peer-reachability issue; client
   isolation is plausible but not proven.
-- **Result:** the physical 64 KiB rejection and partial-body cleanup acceptance
+- **Result at that time:** the physical 64 KiB rejection and partial-body cleanup acceptance
   is **NOT RUN**. An absent destination after a connection timeout does not
   prove cleanup of a file that received body bytes. The second run restored
   the factory app, verified its hash and observed the restored `msh>` shell.
@@ -5996,8 +5996,61 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   backup and restoration logs are in
   `../../../maia-rtos-recovery/tab5-http-download-edge-20261206-01/` and
   `../../../maia-rtos-recovery/tab5-http-download-edge-20261206-02/`.
-- **Next:** provide a host address reachable by the Tab5 on its associated
+- **Historical next step (superseded by the successful run below):** provide a host address reachable by the Tab5 on its associated
   network (or enable peer-to-peer LAN traffic), then rerun the dedicated
   `--wifi-download-edge-test`. Keep the size-limit and partial-file cleanup
   hardware claims pending until the fixture receives both requests and the
   runner observes the expected HTTP errors and absent paths.
+
+## Final-image HTTP size-limit and truncated-body acceptance — 2026-12-05
+
+- **Environment:** Tab5 ESP32-P4 rev v1.3; native MaiaRTOS image SHA-256
+  `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`;
+  macOS fixture `192.168.1.27:18080`; runner/fixture revision `98b5ec8`.
+  The local date was December 5; the recovery directory retains the earlier
+  December 6 naming convention.
+- **Procedure:** with the previously authorized test password supplied only
+  through `MAIA_WIFI_PASSWORD`, start the fixture with
+  `python3 tests/hardware/http_download_fixture.py --bind-address 192.168.1.27 --port 18080`,
+  verify `/health`, then run:
+
+  ```sh
+  /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+    tests/hardware/run_f0_flash_probe.py \
+    --port /dev/cu.usbmodem1301 --image /tmp/maia-netif-p4/maia_m0.bin \
+    --out ../maia-rtos-recovery/tab5-http-download-edge-20261206-04 \
+    --wifi-download-edge-test --http-fixture-host 192.168.1.27 \
+    --http-fixture-port 18080 --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" \
+    --capture-seconds 240
+  ```
+
+  Use a new recovery directory for each repetition. The protected runner
+  backs up and validates the reference app before writing the native image,
+  then restores the reference app.
+- **Actual target results:** association and DHCP `192.168.1.34/24` passed.
+  The native image received a host ping reply (305.387 ms). The fixture
+  logged both `/oversize` and `/truncated` requests from `192.168.1.34`.
+  The declared 65,537-byte response produced
+  `http-download: response body exceeds 64 KiB`; `cat` confirmed
+  `/sd/ofd4278a8.bin` absent. The response sending 1,024 of 2,048 declared bytes
+  produced `http-download: malformed or incomplete HTTP response`; `cat`
+  confirmed `/sd/pfd4278a8.bin` absent.
+- **Recovery:** `probe_pass=true`, no fatal marker, `restore_verified=true`
+  and `restore_shell_seen=true`. Restored app SHA-256:
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  The fixture was stopped after the test.
+- **Artifacts:** `report.json`, sanitized `probe-boot-1.log`, `fixture.log`,
+  flash/restore `run.log` and app backups are in
+  `../../../maia-rtos-recovery/tab5-http-download-edge-20261206-04/`.
+  Attempt `-03` was interrupted during the initial backup command, before
+  any flash write; it is not an HTTP test result.
+- **Diagnostic correction:** a ping to the reference firmware after restoration
+  cannot qualify connectivity of the native image. The owner confirmed the
+  Mac's network; the earlier macOS association message was not sufficient to
+  establish disconnection. The cause of the earlier `.16` timeouts remains
+  unconfirmed; this run does not prove AP isolation.
+- **Scope:** **HARDWARE-TESTED, LIMITED** for header-declared oversize rejection
+  and cleanup after this truncated transfer, superseding the earlier NOT RUN
+  acceptance. No firmware source changed. Host CTest remains 123/123.
+  Undeclared-length overflow, other transport/write/cleanup failures,
+  power-loss recovery, POSIX replacement semantics and TLS are not qualified.

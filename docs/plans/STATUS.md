@@ -1,11 +1,33 @@
 # Project status
 
-Date: 2026-12-06
+Date: 2026-12-05
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Limite HTTP e limpeza de transferência truncada no Tab5 — 2026-12-05
+
+**HARDWARE-TESTED, LIMITED.** O novo firmware MaiaRTOS associou à rede do
+Mac e obteve DHCP `192.168.1.34/24`. A fixture em `192.168.1.27:18080`
+recebeu as duas requisições: 65.537 bytes declarados foram recusados pelo
+limite de 64 KiB; o envio de 1.024 de 2.048 bytes declarados foi rejeitado
+como resposta incompleta. `cat` confirmou ambos os destinos ausentes.
+`probe_pass`, restauração do hash original e shell restaurado passaram.
+A fixture foi encerrada; não houve mudança no código do firmware.
+
+Host CTest: 123/123. Artefatos: recuperação `tab5-http-download-edge-20261206-04`.
+O nome do diretório mantém a data usada anteriormente; o ensaio ocorreu em
+5 de dezembro no horário local. [Evidência](../hardware/EVIDENCE.md#final-image-http-size-limit-and-truncated-body-acceptance--2026-12-05).
+
+O ping feito após restaurar o firmware de referência não validava o novo
+MaiaRTOS; a causa dos timeouts anteriores permanece indeterminada.
+Overflow sem tamanho declarado, outros erros de transporte/VFS, perda de
+energia, TLS e semântica POSIX de substituição continuam fora desta aceitação.
+
 ## Fixture local para limites do download HTTP — 2026-12-06
+
+Registro histórico de preparação; a aceitação NOT RUN abaixo foi superada
+pelo ensaio bem-sucedido acima.
 
 Foi adicionada uma fixture limitada a três rotas (`/health`, `/oversize`,
 `/truncated`) que só escuta no IPv4 explicitamente informado. O modo
