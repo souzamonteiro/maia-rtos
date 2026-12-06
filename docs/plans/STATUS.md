@@ -1348,6 +1348,9 @@ profiles preserve raw cause/exact ELF PC. Preserved flash shell, SciCalc
 - [Plan and acceptance criteria](POSIX_MINIMAL.md): fresh API/libc gap audit,
   public-API adapters, small separate native extensions, explicit feature matrix,
   single-process/multithread model and regression with POSIX enabled/disabled.
+- [File opening and replacement](POSIX_MINIMAL.md#arquivos-abertura-e-substituição):
+  audit `open()` flag semantics, including truncate without create. Keep the
+  native download command's no-overwrite default; safe replacement is separate.
 - PSE51 is scope guidance, not a compliance claim. No runtime/header/build/parser
   changes, hardware access or execution tests; document links/diff checked.
 - Current native-driver migration remains the next implementation task.

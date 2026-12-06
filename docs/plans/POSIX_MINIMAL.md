@@ -100,6 +100,9 @@ fontes recompilados com headers, libc e ABI definidos para o MaiaRTOS.
   cumprir sua semântica. Não inferir `SCHED_FIFO`/`SCHED_RR` do nome do escalonador.
 - Tempo: definir relógio de cada espera, arredondamento, limites e overflow;
   relógio monotônico não deve ser apresentado como hora civil.
+- Arquivos: distinguir abertura sem truncamento, criação exclusiva e truncamento.
+  O adaptador não deve herdar a política de não sobrescrever do `http-download`.
+  Ver [o contrato de abertura abaixo](#arquivos-abertura-e-substituição).
 - Recursos: definir limites configuráveis e falha por esgotamento. Alocação
   deve ocorrer em contexto permitido, com propriedade e liberação explícitas;
   nenhuma alocação implícita em ISR ou promessa de latência sem medição.
@@ -110,6 +113,36 @@ fontes recompilados com headers, libc e ABI definidos para o MaiaRTOS.
 - Libc/C++: auditar headers, `errno`, TLS, alocador e suporte a threads antes de
   ligar bibliotecas. Impedir ligação acidental com pthread do host ou shims do
   firmware legado. Uma API pthread parcial não garante suporte a `std::thread`.
+
+### Arquivos: abertura e substituição
+
+Para arquivos regulares, auditar as combinações de flags de
+[`open()` no POSIX.1-2024](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html)
+contra o [contrato do MaiaVFS](../../include/maia/services/vfs.h):
+
+| Abertura POSIX (com acesso de escrita) | Operação nativa candidata |
+|---|---|
+| Sem `O_CREAT` nem `O_TRUNC` | Abre apenas o arquivo existente, sem mudar seu comprimento na abertura |
+| `O_CREAT` sem `O_EXCL` nem `O_TRUNC` | `CREATE`: cria se ausente, preserva o conteúdo se existente |
+| `O_CREAT \| O_EXCL` | `CREATE_NEW`: criação exclusiva; destino existente resulta em `EEXIST` |
+| `O_CREAT \| O_TRUNC` sem `O_EXCL` | `CREATE \| TRUNCATE`: cria se ausente ou zera o comprimento ao abrir |
+| `O_TRUNC` sem `O_CREAT` | Lacuna: o VFS hoje exige `CREATE` para truncar na abertura. Se incluído, precisa truncar apenas um arquivo existente; caminho ausente deve falhar com `ENOENT`, sem criar arquivo |
+
+Validar essas semânticas com testes de conteúdo antes/depois, destino ausente e
+criação exclusiva concorrente. Não simular abertura exclusiva nem truncamento
+sem criação com uma checagem de existência separada da operação.
+
+O `http-download` continua usando `CREATE_NEW` por padrão: truncar ao abrir
+perderia o conteúdo anterior se a transferência falhasse. Se for oferecida
+sobrescrita explícita no futuro, avaliar gravar, sincronizar e fechar um
+temporário no mesmo volume antes de substituir o destino. Isso é separado
+de `open()` e depende de uma operação nativa de substituição: o MaiaVFS ainda
+não a expõe e o [`f_rename()` do FatFs](../../third_party/fatfs/src/ff.c)
+recusa um destino existente. Não usar `unlink` seguido de `rename` como
+equivalente ao [`rename()` POSIX](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html):
+o destino poderia ficar ausente. Validar separadamente visibilidade para
+leitores concorrentes e recuperação após falha de energia; não inferir uma
+garantia da outra. `rename()` não entra no subconjunto inicial por este registro.
 
 ## Entrega incremental e aceitação
 
