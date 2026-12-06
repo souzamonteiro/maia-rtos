@@ -5938,3 +5938,29 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   this device and network. HTTP error/timeout behavior, collision refusal,
   size-limit enforcement and partial-file cleanup are not thereby hardware-
   validated; retain their existing host-test status.
+
+### Existing-destination collision acceptance — 2026-12-05
+
+- **Runner command:** run from the repository root with
+  `MAIA_WIFI_PASSWORD` supplied in the process environment; its value is
+  intentionally omitted:
+  `/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image /tmp/maia-netif-p4/maia_m0.bin --out ../maia-rtos-recovery/tab5-http-collision-20261205-2150 --wifi-sta-test --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 360`.
+- **Result:** the final image (`08d0b2d9…`) downloaded 577 bytes to
+  `/sd/maia-http-18ee83ec9b4eb228.html`. The runner read the file, attempted
+  the same download again, and observed
+  `http-download: destination exists; choose another file`. The subsequent
+  `cat` output was identical to the first readback; the runner reports
+  `download_collision_refused=true` and
+  `download_preserved_after_collision=true`. It then removed the file and
+  confirmed the path was absent.
+- **Overall result:** `probe_pass=true`, no fatal marker,
+  `restore_verified=true`, and `restore_shell_seen=true`. Association, DHCP,
+  DNS, ping, HTTP GET, SNTP and date gates also passed. The restored factory
+  app hash matches the prior acceptance:
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+- **Privacy and artifacts:** the runner masked the Wi-Fi password in the
+  captured shell log. Report, sanitized UART capture, and flash backups are in
+  `../../../maia-rtos-recovery/tab5-http-collision-20261205-2150/`.
+- **Scope:** this validates refusal and preservation for one existing file on
+  this device. The 64 KiB limit, HTTP failures and partial-file cleanup remain
+  host-tested only.

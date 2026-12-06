@@ -113,26 +113,74 @@ assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
     "ipv4_bound": False, "dns_resolved": False, "ping_reply": False,
     "http_get": False, "http_download": False, "download_readback": False,
-    "download_removed": False,
+    "download_collision_refused": False,
+    "download_preserved_after_collision": False, "download_removed": False,
     "sntp_synced": False, "date_reported": False,
 }
 download_path = "/sd/maia-http-a1b2.html"
+download_command = f"http-download example.com / {download_path}"
+cat_command = f"cat {download_path}"
+rm_command = f"rm {download_path}"
+download_body = "<title>Example Domain</title>"
 download_result = runner.sta_results(
     "STA: associated;\n"
+    f"msh> {download_command}\n"
     f"http-download: HTTP status=200 saved 42 bytes to {download_path}\n"
-    "<title>Example Domain</title>\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {download_command}\n"
+    f"{runner.STA_HTTP_DOWNLOAD_EXISTS}\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {rm_command}\n"
+    f"msh> {cat_command}\n"
     f"cat: cannot open '{download_path}'\n"
     "Wi-Fi disconnected.\nSTA: disconnected;\n"
 )
 assert download_result["http_download"]
 assert download_result["download_readback"]
+assert download_result["download_collision_refused"]
+assert download_result["download_preserved_after_collision"]
 assert download_result["download_removed"]
-assert runner.sta_results(
+changed_after_collision = runner.sta_results(
     "STA: associated;\n"
+    f"msh> {download_command}\n"
     f"http-download: HTTP status=200 saved 42 bytes to {download_path}\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {download_command}\n"
+    f"{runner.STA_HTTP_DOWNLOAD_EXISTS}\n"
+    f"msh> {cat_command}\n<title>Changed</title>\n"
+    f"msh> {rm_command}\n"
+    f"msh> {cat_command}\ncat: cannot open '{download_path}'\n"
+    "Wi-Fi disconnected.\nSTA: disconnected;\n"
+)
+assert changed_after_collision["download_readback"]
+assert changed_after_collision["download_collision_refused"]
+assert changed_after_collision["download_preserved_after_collision"] is False
+missing_collision = runner.sta_results(
+    "STA: associated;\n"
+    f"msh> {download_command}\n"
+    f"http-download: HTTP status=200 saved 42 bytes to {download_path}\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {download_command}\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {rm_command}\n"
+    f"msh> {cat_command}\ncat: cannot open '{download_path}'\n"
+    "Wi-Fi disconnected.\nSTA: disconnected;\n"
+)
+assert missing_collision["download_collision_refused"] is False
+assert missing_collision["download_preserved_after_collision"] is False
+wrong_removed_path = runner.sta_results(
+    "STA: associated;\n"
+    f"msh> {download_command}\n"
+    f"http-download: HTTP status=200 saved 42 bytes to {download_path}\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {download_command}\n{runner.STA_HTTP_DOWNLOAD_EXISTS}\n"
+    f"msh> {cat_command}\n{download_body}\n"
+    f"msh> {rm_command}\n"
+    "msh> cat /sd/maia-http-deadbeef.html\n"
     "cat: cannot open '/sd/maia-http-deadbeef.html'\n"
     "Wi-Fi disconnected.\nSTA: disconnected;\n"
-)["download_readback"] is False
+)
+assert wrong_removed_path["download_removed"] is False
 assert runner.sta_results("STA: associated;\nexample.com has address 93.184.215.14\n"
                           "Wi-Fi disconnected.\nSTA: disconnected;\n")["dns_resolved"]
 assert not runner.sta_results("STA: associated;\nWi-Fi disconnected.\n"
@@ -262,17 +310,25 @@ with tempfile.TemporaryDirectory() as directory:
                 assert commands[9].startswith(b"http-download example.com / /sd/maia-http-")
                 download_path = commands[9].split()[-1]
                 assert commands[10] == b"cat " + download_path
-                assert commands[11] == b"rm " + download_path
+                assert commands[11] == commands[9]
                 assert commands[12] == b"cat " + download_path
-                assert commands[13:] == [
+                assert commands[13] == b"rm " + download_path
+                assert commands[14] == b"cat " + download_path
+                assert commands[15:] == [
                     b"sntp pool.ntp.org", b"date", b"wifi disconnect",
                     b"wifi status",
                 ]
                 return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "192.168.1.1: icmp_seq=1 time=4.125 ms\n"
                         "http-get: HTTP status=200 body=42 bytes\n"
+                        f"msh> {commands[9].decode()}\n"
                         f"http-download: HTTP status=200 saved 42 bytes to {download_path.decode()}\n"
-                        "<title>Example Domain</title>\n"
+                        f"msh> {commands[10].decode()}\n<title>Example Domain</title>\n"
+                        f"msh> {commands[11].decode()}\n"
+                        f"{runner.STA_HTTP_DOWNLOAD_EXISTS}\n"
+                        f"msh> {commands[12].decode()}\n<title>Example Domain</title>\n"
+                        f"msh> {commands[13].decode()}\n"
+                        f"msh> {commands[14].decode()}\n"
                         f"cat: cannot open '{download_path.decode()}'\n"
                         "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
                         "msh> date\n2026-12-05 18:20:31 UTC\n"
@@ -324,6 +380,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["boots"][0]["http_get"]
     assert report["boots"][0]["http_download"]
     assert report["boots"][0]["download_readback"]
+    assert report["boots"][0]["download_collision_refused"]
+    assert report["boots"][0]["download_preserved_after_collision"]
     assert report["boots"][0]["download_removed"]
     assert report["boots"][0]["sntp_synced"]
     assert report["boots"][0]["date_reported"]
@@ -430,4 +488,5 @@ with tempfile.TemporaryDirectory() as directory:
         assert run(arguments, f"invalid-{index}") == 2
         assert not writes
 
-print("PASS: bounded visual capture, fatal detection, backup coverage, and restoration")
+print("PASS: bounded capture, download collision preservation, fatal detection, "
+      "backup coverage, and restoration")

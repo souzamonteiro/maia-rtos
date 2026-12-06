@@ -2270,7 +2270,22 @@ above is historical and is superseded for final-image download acceptance.
 
 Sanitized capture and backups:
 `../../../maia-rtos-recovery/tab5-http-download-20261205-2135/`. The command's
-failure paths, existing-destination refusal and 64 KiB limit remain host-
-tested only. Next small task: extend the protected device runner to check that
-a second download to the same existing path is refused without altering the
-first file; keep that separate from TLS or browser work.
+failure paths and 64 KiB limit remain host-tested only. The existing-
+destination check was completed in the follow-up below; keep remaining edge
+validation separate from TLS or browser work.
+
+## Final-image HTTP destination collision acceptance — 2026-12-05
+
+The safeguarded runner now downloads a file, reads it, repeats the same
+download to that existing path, reads it again, and compares the complete
+readback output before removing it. Host regression passed. On the Tab5,
+`destination exists; choose another file` was observed and the two readbacks
+matched; removal and factory-app restoration were also verified.
+
+Artifacts:
+`../../../maia-rtos-recovery/tab5-http-collision-20261205-2150/`. Report:
+`probe_pass=true`, `download_collision_refused=true`,
+`download_preserved_after_collision=true`, no fatal marker, and
+`restore_verified=true`. The next small task is a controlled target test of
+the 64 KiB body limit and partial-file cleanup; HTTP failures remain outside
+the current evidence.

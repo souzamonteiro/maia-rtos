@@ -25,8 +25,10 @@ respondeu ao ping e baixou 577 bytes de `example.com`. `cat` confirmou o corpo
 completo e `rm` seguido de `cat` confirmou a remoção. Os campos individuais do
 runner (`http_download`, `download_readback`, `download_removed`) e os gates
 SNTP/data passaram. O app de fábrica foi restaurado e seu hash verificado.
-Limites de tamanho, colisão, falhas HTTP e limpeza parcial seguem
-HOST-TESTED, não validados fisicamente. Procedimento e captura:
+Recusa de colisão e preservação do conteúdo foram posteriormente validadas no
+Tab5: uma segunda tentativa foi recusada e os readbacks antes/depois foram
+idênticos. Limite de tamanho, falhas HTTP e limpeza parcial seguem
+HOST-TESTED, não validados fisicamente. Procedimento e capturas:
 [EVIDENCE.md](../hardware/EVIDENCE.md#native-streamed-http-download-to-maiavfs-on-tab5--2026-12-05).
 
 ## Cliente HTTP GET mínimo sobre sockets lwIP — 2026-12-05

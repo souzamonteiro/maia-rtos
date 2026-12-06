@@ -39,6 +39,7 @@ STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
 STA_HTTP_DOWNLOAD = re.compile(
     r"http-download: HTTP status=\d+ saved \d+ bytes to "
     r"(?P<path>/sd/maia-http-[0-9a-f]+\.html)")
+STA_HTTP_DOWNLOAD_EXISTS = "http-download: destination exists; choose another file"
 STA_HTTP_DOWNLOAD_REMOVED = re.compile(
     r"cat: cannot open '(?P<path>/sd/maia-http-[0-9a-f]+\.html)'")
 STA_SNTP_SYNCED = re.compile(
@@ -167,6 +168,19 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def shell_command_output(text, command, next_command, start=0):
+    command_start = text.find(f"msh> {command}", start)
+    if command_start < 0:
+        return None
+    output_start = text.find("\n", command_start)
+    if output_start < 0:
+        return None
+    output_end = text.find(f"msh> {next_command}", output_start + 1)
+    if output_end < 0:
+        return None
+    return text[output_start + 1:output_end].rstrip("\r\n")
+
+
 def interrupt_probe(signum, _frame):
     raise InterruptedError(f"probe interrupted by signal {signum}")
 
@@ -178,6 +192,20 @@ def sta_results(text):
     download = STA_HTTP_DOWNLOAD.search(text, associated, result_end) \
         if associated >= 0 else None
     download_result = text[download.end():result_end] if download else ""
+    download_path = download.group("path") if download else None
+    download_command = f"http-download {STA_DNS_HOST} / {download_path}" \
+        if download_path else None
+    cat_command = f"cat {download_path}" if download_path else None
+    rm_command = f"rm {download_path}" if download_path else None
+    collision = download_result.find(STA_HTTP_DOWNLOAD_EXISTS) \
+        if download else -1
+    baseline = shell_command_output(
+        text, cat_command, download_command, download.end()
+    ) if download else None
+    after_collision = shell_command_output(
+        text, cat_command, rm_command, download.end() + collision + len(
+            STA_HTTP_DOWNLOAD_EXISTS)
+    ) if download and collision >= 0 else None
     removed = STA_HTTP_DOWNLOAD_REMOVED.search(download_result) \
         if download else None
     return {
@@ -193,10 +221,14 @@ def sta_results(text):
         "http_get": associated >= 0 and STA_HTTP_GET.search(
             text, associated, result_end) is not None,
         "http_download": download is not None,
-        "download_readback": download is not None and
-        "Example Domain" in download_result,
+        "download_readback": baseline is not None and
+        "Example Domain" in baseline,
+        "download_collision_refused": collision >= 0,
+        "download_preserved_after_collision": collision >= 0 and
+        baseline is not None and after_collision is not None and
+        baseline == after_collision and "Example Domain" in baseline,
         "download_removed": download is not None and removed is not None and
-        removed.group("path") == download.group("path"),
+        removed.group("path") == download_path,
         "sntp_synced": associated >= 0 and STA_SNTP_SYNCED.search(
             text, associated, result_end) is not None,
         "date_reported": associated >= 0 and STA_DATE_REPORTED.search(
@@ -273,14 +305,17 @@ def main():
                 not "!" <= character <= "~" for character in password):
             parser.error("Wi-Fi password must be a printable single token of at most 64 bytes")
         download_path = f"/sd/maia-http-{time.time_ns():x}.html"
+        download_command = f"http-download example.com / {download_path}"
+        cat_command = f"cat {download_path}"
+        remove_command = f"rm {download_path}"
         input_data = ("wifi scan\n"
                       f"wifi connect \"{args.wifi_ssid}\" {password}\n"
                       "wifi status\nwifi status\nifconfig\n"
                       f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
                       "http-get example.com /\n"
-                      f"http-download example.com / {download_path}\n"
-                      f"cat {download_path}\nrm {download_path}\n"
-                      f"cat {download_path}\n"
+                      f"{download_command}\n{cat_command}\n"
+                      f"{download_command}\n{cat_command}\n"
+                      f"{remove_command}\n{cat_command}\n"
                       "sntp pool.ntp.org\ndate\n"
                       "wifi disconnect\nwifi status\n").encode("ascii")
         wifi_secret = password
@@ -344,6 +379,8 @@ def main():
                                result["ping_reply"] and result["http_get"] and
                                result["http_download"] and
                                result["download_readback"] and
+                               result["download_collision_refused"] and
+                               result["download_preserved_after_collision"] and
                                result["download_removed"] and
                                result["sntp_synced"] and
                                result["date_reported"])
