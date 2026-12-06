@@ -18,13 +18,15 @@ runner de hardware passaram (5/5); `git diff --check` passou. Build P4:
 1.129.840 bytes, SHA-256
 `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
 
-**HOST-TESTED; aceitação física do download pendente.** O Tab5 inicializou essa
-imagem anterior (`d359d1c9...`) e o shell observou a desconexão STA (reason 15),
-sem IPv4/DHCP/DNS; o comando de download não chegou a fazer uma requisição.
-Depois foram acrescentados retry limitado no `sync` VFS e checagem do deadline
-após callbacks; a imagem final `08d0b2d9...` ainda não foi testada no device.
-O app de fábrica foi
-restaurado/verificado e o shell original reapareceu. Procedimento e captura:
+**HARDWARE-TESTED (caminho feliz).** A tentativa inicial usou uma imagem
+anterior e perdeu a STA antes de DHCP; isso não exercitou o download. Na
+aceitação posterior, a imagem final acima associou, obteve DHCP, resolveu DNS,
+respondeu ao ping e baixou 577 bytes de `example.com`. `cat` confirmou o corpo
+completo e `rm` seguido de `cat` confirmou a remoção. Os campos individuais do
+runner (`http_download`, `download_readback`, `download_removed`) e os gates
+SNTP/data passaram. O app de fábrica foi restaurado e seu hash verificado.
+Limites de tamanho, colisão, falhas HTTP e limpeza parcial seguem
+HOST-TESTED, não validados fisicamente. Procedimento e captura:
 [EVIDENCE.md](../hardware/EVIDENCE.md#native-streamed-http-download-to-maiavfs-on-tab5--2026-12-05).
 
 ## Cliente HTTP GET mínimo sobre sockets lwIP — 2026-12-05

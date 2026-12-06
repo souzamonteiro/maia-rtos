@@ -2256,3 +2256,21 @@ Next small task: repeat the HTTP download/readback/removal gate with the
 existing runner when Wi-Fi association is available. Preserve the individual
 download evidence even if the unrelated SNTP/date gate fails; do not mark the
 download hardware-tested until the file is read back and removed on the Tab5.
+
+## Final-image HTTP download acceptance — 2026-12-05
+
+The safeguarded runner was rerun on the Tab5 with final image SHA-256
+`08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`.
+Association, DHCP, DNS, gateway ping, HTTP GET, streamed download, full
+readback, removal, SNTP and date checks all passed. The file contained the
+577-byte `example.com` response; after `rm`, `cat` confirmed the path was
+absent. Runner report: `probe_pass=true`, no fatal marker, and factory app
+restoration verified with the expected hash. The initial reason-15 attempt
+above is historical and is superseded for final-image download acceptance.
+
+Sanitized capture and backups:
+`../../../maia-rtos-recovery/tab5-http-download-20261205-2135/`. The command's
+failure paths, existing-destination refusal and 64 KiB limit remain host-
+tested only. Next small task: extend the protected device runner to check that
+a second download to the same existing path is refused without altering the
+first file; keep that separate from TLS or browser work.

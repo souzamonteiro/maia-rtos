@@ -5904,3 +5904,37 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   `cat`, remove it with `rm`, and verify that the file is absent. Its global
   pass also requires the existing SNTP/date checks; report the individual
   download/readback/removal fields separately if SNTP fails.
+
+### Final-image hardware acceptance — 2026-12-05
+
+- **Runner command:** run from the repository root with
+  `MAIA_WIFI_PASSWORD` supplied in the process environment; its value is
+  intentionally omitted:
+  `/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image /tmp/maia-netif-p4/maia_m0.bin --out ../maia-rtos-recovery/tab5-http-download-20261205-2135 --wifi-sta-test --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300`.
+- **Image:** the final P4 image above, SHA-256
+  `08d0b2d931952cc79fed0d2c1eacc6bfa3de6dcaa9eb0dfd0aaac6c32bb22c95`
+  (1,129,840 bytes), was flashed by the safeguarded runner after the factory
+  app backup validated.
+- **Network and HTTP:** STA associated to the previously validated test AP;
+  DHCP bound `192.168.1.34/24` with gateway and DNS `192.168.1.1`;
+  `example.com` resolved to `172.66.147.243`; gateway ping replied; HTTP GET
+  and download both returned status 200 with a 577-byte body.
+- **File acceptance:** the downloaded `/sd/maia-http-18ee8360b9488fb0.html`
+  was read back with `cat` and its full `Example Domain` HTML body matched the
+  response. `rm` removed it; a subsequent `cat` reported that it could not
+  open the path. Runner fields `http_download`, `download_readback` and
+  `download_removed` were all true.
+- **Run result and restoration:** no fatal marker; `probe_pass=true`,
+  `restore_verified=true`, and `restore_shell_seen=true`. The restored factory
+  app SHA-256 was
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  SNTP synchronized and `date` advanced, so the runner's overall result also
+  passed. The earlier reason-15 attempt above remains historical and is
+  superseded for final-image acceptance by this run.
+- **Privacy and artifacts:** the runner masked the Wi-Fi password in the
+  captured shell log. Report, sanitized UART capture, and flash backups are in
+  `../../../maia-rtos-recovery/tab5-http-download-20261205-2135/`.
+- **Scope:** this proves the successful HTTP download/readback/removal path on
+  this device and network. HTTP error/timeout behavior, collision refusal,
+  size-limit enforcement and partial-file cleanup are not thereby hardware-
+  validated; retain their existing host-test status.
