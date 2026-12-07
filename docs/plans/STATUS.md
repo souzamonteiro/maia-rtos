@@ -1,9 +1,25 @@
 # Project status
 
-Date: 2026-12-07
+Date: 2026-12-08
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Diagnóstico da rota IRQ SDIO do C6 — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED — instrumentação apenas:** novo perfil
+`MAIA_DIAGNOSTIC_C6_IRQ_TRACE`, desligado por padrão, registra os snapshots
+SDHOST/CLIC no erro de rearm sem desativar o polling de 100 ms. Host passou
+2/2; builds P4 padrão e trace passaram o gate estrutural; a string diagnóstica
+existe somente na imagem opt-in.
+
+No Tab5, a captura protegida de 300 s concluiu associação, SNTP e HTTPS, com
+2 callbacks e `rearm_err=0`; a perda anterior não se reproduziu. App original
+restaurado com hash verificado e `msh>` observado. A fixture local não foi
+repetida porque o host não estava no SSID do Tab5; nenhuma configuração de
+rede foi alterada. A causa da perda ainda é desconhecida. Não remover o
+fallback de status; seguir a pendência UQ-025.
+[Evidência](../hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
 
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 

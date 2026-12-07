@@ -6878,3 +6878,79 @@ AAA Certificate Services. Isso confirma a verificação no trust store do host,
 não no Tab5 nem qual trust anchor local foi selecionada. O Tab5 continua
 embarcando apenas ISRG Root X1; portanto, a recusa de `example.com` segue
 sendo um controle negativo esperado, não motivo para ampliar a trust store.
+
+### Diagnóstico da rota IRQ SDIO do C6 — 2026-12-08
+
+**Escopo:** foi adicionada a opção opt-in `MAIA_DIAGNOSTIC_C6_IRQ_TRACE`.
+Ela reutiliza os contadores e snapshots C6 já existentes e imprime SDHOST,
+mapa CLIC e controle CLIC no caminho de falha de `maia_esp32p4_sdio_irq_rearm()`.
+O perfil mantém o polling de status padrão de 100 ms; a opção fica desligada
+por padrão. O firmware do C6 não foi alterado.
+
+**Host/build:** `tab5_sdio_irq_test` e `tab5_c6_irq_diag_test` passaram 2/2,
+incluindo regressões host de deriva do mapa SDIO e dos bits de configuração
+CLIC. As imagens padrão e trace passaram `maia_m0_image` com ESP RISC-V GCC
+14.2.0 e esptool.py 4.12.0. `MAIA_DIAGNOSTIC_C6_IRQ_TRACE=OFF` foi confirmado
+na cache padrão; a string `rearm-failure` não aparece nessa imagem e aparece
+na imagem trace. A imagem padrão tem SHA-256
+`51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`; a trace
+tem 1.237.680 bytes. A compilação limpa da imagem trace também emitiu duas
+advertências de parâmetro/variável não usados em
+`network/lwip_port/https_client.c`; não foram alteradas nesta unidade.
+
+**Tab5:** ESP32-P4 rev v1.3; captura protegida de 300 s com
+`--wifi-sta-test --https-test`, SSID `MONTEIRO_GSM BAHIA 2.4G`. O snapshot
+armado registrou SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
+`CCCR_INT_ENABLE=0x03`, linha CLIC 19, mapa `0x00000013` e controle
+`0x3FC00100`. Os contadores registraram 2 callbacks, 1 latch, 2 notificações,
+2 wakes e `rearm_err=0`. Não houve linha `rearm-failure` nem
+`SDIO IRQ route lost`; SNTP sincronizou, o GET MaiaPlatform foi bem-sucedido e
+`example.com` foi recusado pelo controle de certificado. `probe_pass=true`,
+sem marcador fatal. O runner restaurou o app original, verificou seu hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` e observou
+`msh>`.
+
+**Limite:** a captura anterior registrou a perda genérica da rota durante a
+primeira chamada SNTP para a fixture local, mas não informou o estado CLIC.
+Esta execução não reproduziu a falha. A fixture controlada não foi repetida:
+na verificação pós-captura, o host não estava no SSID do Tab5; nenhuma
+configuração de rede foi alterada. Portanto, a causa da perda anterior segue
+desconhecida e o fallback permanece necessário. A interpretação dos bits
+SDHOST referidos acima está documentada com a fonte primária em
+[gate global de IRQ do SDHOST](#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06):
+ESP32-P4 Technical Reference Manual, cópia consultada em 2026-12-06,
+revisão documental não identificada, §59.13, p. 3428.
+
+Imagens e comandos:
+
+```sh
+ctest --preset maia-host -R '^(tab5_sdio_irq_test|tab5_c6_irq_diag_test)$' \
+  --output-on-failure
+cmake --build /tmp/maia-c6-irq-default-20261206 --target maia_m0_image -j8
+cmake --build /tmp/maia-c6-route-trace-20261208 --target maia_m0_image -j8
+```
+
+Execução física com o Python Espressif (pyserial 3.5); o runner recebeu
+`MAIA_WIFI_PASSWORD` em processo a partir de `~/.config/maia-rtos/wifi.env`,
+sem exibir ou persistir o valor:
+
+```sh
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-c6-route-trace-20261208/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-c6-route-trace-20261208 \
+  --port /dev/cu.usbmodem1301 --wifi-sta-test --https-test \
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300
+```
+
+A captura está em `../../../maia-rtos-recovery/tab5-c6-route-trace-20261208/`:
+
+- Imagem trace, SHA-256 `d01955d1a7a5f8b43293f253022a6cb0858476f02e4e4056a95f9cfb4e810598`.
+- `probe-boot-1.log`, SHA-256
+  `36021621d8e051fc57778b5380ef90806c5d4e6624b05921631f33b1118a4254`.
+- `report.json`, SHA-256
+  `988644b7db173a67d0ae6b641c603cd833cc01d5740ea8b0cb1c758485462579`.
+- `run.log`, SHA-256
+  `a385dcfbbe2109d68fe9dfd9866445fa597c53e40ec2417d6e2a8153e8675ef0`.
+- `factory-backup-app.bin`, SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.

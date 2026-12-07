@@ -2687,3 +2687,30 @@ restored. See
 
 Next: select another independent P4 checklist item; the controlled SNTP
 recovery gate is no longer pending.
+
+## C6 SDIO rearm trace — 2026-12-08
+
+The latest unit adds opt-in `MAIA_DIAGNOSTIC_C6_IRQ_TRACE`. It captures the
+existing SDHOST and CLIC snapshots on a rearm failure while retaining the
+standard 100 ms polling fallback. The default image contains no trace marker;
+the diagnostic image does. No C6 firmware or host network settings changed.
+
+Focused host tests passed 2/2, including simulated SDIO route-map and CLIC
+configuration drift. Both default and trace P4 images passed the image gate.
+The protected 300 s Tab5 run associated, synchronized SNTP, completed the
+trusted HTTPS GET and rejected `example.com`; counters showed 2 callbacks,
+1 latch, 2 notifications/wakes, and `rearm_err=0`. The route-loss condition
+did not recur. Factory app hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` and
+`msh>` were verified.
+
+The earlier generic route-loss event occurred during the first local-fixture
+SNTP command. The exact fixture was not repeated because the host was not
+connected to the Tab5 SSID; no network configuration was changed. Do not infer
+the cause from this non-reproduction or remove the fallback. See [UQ-025](hardware/OPEN_QUESTIONS.md#uq-025-causa-da-falha-de-rearm-da-irq-sdio-do-c6),
+[hardware evidence](hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08),
+[status](plans/STATUS.md), and the [F7 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
+
+Next: repeat the controlled fixture with the trace image only when the host is
+confirmed reachable from the Tab5 SSID; capture `armed` versus
+`rearm-failure` snapshots. Until then, keep F7 fallback removal pending.

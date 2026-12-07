@@ -655,3 +655,18 @@ pipeline. Keep the entry guards unchanged.
   as checagens de fonte travada/repetida não estimam min-entropia e não
   fecham esta questão. Também aberto: fonte de reseed em runtime que não
   conflite com SAR/REGI2C/PSRAM MPLL.
+
+- [ ] **UQ-025 (causa da falha de rearm da IRQ SDIO do C6):** uma captura
+  anterior registrou `SDIO IRQ route lost` durante a primeira chamada SNTP
+  para uma fixture local, sem registrar qual verificação de
+  `maia_esp32p4_sdio_irq_rearm()` falhou. As recusas possíveis são estado de
+  rota não possuído, mapa de fonte divergente, configuração CLIC divergente
+  ou bit IE que não permanece habilitado após a escrita. O trace opt-in, com
+  polling padrão mantido, foi exercitado no Tab5 por 300 s com associação,
+  SNTP e HTTPS: 2 callbacks e `rearm_err=0`; a falha não se reproduziu. A
+  fixture exata não foi repetida porque o host não estava no SSID do Tab5, e
+  nenhuma configuração de rede foi alterada. Quando a fixture estiver
+  alcançável, repetir com a imagem trace e comparar snapshots
+  `armed`/`rearm-failure` de mapa e controle CLIC; se ocorrer nova falha sem
+  diferença visível, instrumentar o motivo específico no HAL. Manter o
+  fallback padrão até então. [Evidência](EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).

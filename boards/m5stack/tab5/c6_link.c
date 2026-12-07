@@ -7,7 +7,8 @@
 #include <maia/console.h>
 #include <maia/kernel.h>
 #include <maia/soc/esp32p4_sdio_irq.h>
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY) || defined(MAIA_DIAGNOSTIC_C6_IRQ_TRACE)
+#define MAIA_C6_IRQ_DIAGNOSTICS 1
 #include <maia/arch/irq.h>
 #include "c6_irq_diag.h"
 #endif
@@ -89,7 +90,7 @@ static maia_tab5_c6_rx_handler_fn g_rx_handler;
 static void put_hex(uint32_t value, unsigned digits);
 static void put_dec(int32_t value);
 
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
 typedef struct c6_irq_diagnostics {
     volatile uint32_t irq_callbacks;
     volatile uint32_t irq_latches;
@@ -330,7 +331,7 @@ static void parse_init_event(const uint8_t *data, uint16_t length) {
     }
     maia_console_puts("[C6] host config sent; link ready\n");
     g_status.state = MAIA_TAB5_C6_READY;
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     print_irq_diagnostics();
 #endif
 }
@@ -424,7 +425,7 @@ static void poll_slave(void) {
     uint32_t interrupts = 0U, packet_len = 0U;
     maia_sdio_result_t r = read_reg32(REG_INT_RAW, &interrupts);
     if (r != MAIA_SDIO_OK) { fail("INT_RAW read", r); return; }
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     irq_diag_store(&g_irq_diagnostics.last_remote_int, interrupts);
     if (interrupts != 0U)
         maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.remote_int_nonzero);
@@ -498,11 +499,11 @@ static void poll_slave(void) {
 
 static void sdio_irq_wake(void *arg) {
     (void)arg;
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.irq_callbacks);
     irq_diag_store(&g_irq_diagnostics.irq_core, maia_arch_core_id());
 #endif
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     int latched = maia_tab5_sdio_take_irq();
     if (latched != 0)
         maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.irq_latches);
@@ -512,7 +513,7 @@ static void sdio_irq_wake(void *arg) {
     maia_task_id_t task = g_task;
     maia_status_t notify_result =
         task < 0 ? MAIA_ERR_INVALID : maia_task_notify(task);
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     irq_diag_store(&g_irq_diagnostics.last_notify_result,
                    (uint32_t)(int32_t)notify_result);
     if (notify_result == MAIA_OK)
@@ -563,7 +564,7 @@ static void process_queued_tx(void) {
 static void service_entry(void *arg) {
     (void)arg;
     g_task = maia_task_current_id();
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     irq_diag_store(&g_irq_diagnostics.service_core, maia_arch_core_id());
 #endif
     g_status.state = MAIA_TAB5_C6_PROBING;
@@ -601,14 +602,14 @@ static void service_entry(void *arg) {
     }
 
     if (maia_esp32p4_sdio_irq_claim(sdio_irq_wake, NULL)) {
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
         print_irq_hardware_snapshot("pre-enable");
 #endif
         r = maia_tab5_sdio_irq_enable(1);
         if (r == MAIA_SDIO_OK) {
             g_status.sdio_irq_enabled = 1U;
             maia_console_puts("[C6] SDIO IRQ routed to kernel\n");
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
             print_irq_hardware_snapshot("armed");
 #endif
         } else {
@@ -629,7 +630,7 @@ static void service_entry(void *arg) {
     (void)read_reg32(REG_TOKEN_RDATA, &token);
     (void)read_reg32(REG_PACKET_LEN, &packet_len);
     (void)read_reg32(REG_INT_RAW, &interrupts);
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     irq_diag_store(&g_irq_diagnostics.initial_remote_int, interrupts);
     irq_diag_store(&g_irq_diagnostics.last_remote_int, interrupts);
 #endif
@@ -657,7 +658,7 @@ static void service_entry(void *arg) {
     int timeout_reported = 0;
     for (;;) {
         maia_status_t wake = maia_task_wait_notification(C6_TASK_WAIT_MS);
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
         if (wake == MAIA_OK)
             maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.service_wakes);
         else if (wake == MAIA_ERR_TIMEOUT)
@@ -679,10 +680,10 @@ static void service_entry(void *arg) {
             should_poll = 1;
 #endif
         if (should_poll) {
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
             maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.poll_calls);
 #endif
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
             int task_latched = maia_tab5_sdio_take_irq();
             if (task_latched != 0)
                 maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.task_latches);
@@ -695,8 +696,10 @@ static void service_entry(void *arg) {
 #endif
             if (g_status.sdio_irq_enabled && !maia_esp32p4_sdio_irq_rearm()) {
                 g_status.sdio_irq_enabled = 0U;
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
                 maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.irq_rearm_errors);
+                print_irq_diagnostics();
+                print_irq_hardware_snapshot("rearm-failure");
 #endif
                 maia_sdio_result_t disable_result = maia_tab5_sdio_irq_enable(0);
                 if (disable_result != MAIA_SDIO_OK)
@@ -708,7 +711,7 @@ static void service_entry(void *arg) {
         if (!timeout_reported && g_status.state == MAIA_TAB5_C6_WAIT_INIT &&
             now - start > C6_INIT_TIMEOUT_MS) {
             maia_console_puts("[C6] no INIT event after 5 s\n");
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
             print_irq_diagnostics();
             print_irq_hardware_snapshot("timeout");
 #endif
@@ -765,7 +768,7 @@ int maia_tab5_c6_link_start(void) {
     g_status.tx_queued = 0U;
     g_status.sdio_irq_enabled = 0U;
     g_irq_notify_error = 0U;
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_C6_IRQ_DIAGNOSTICS)
     irq_diag_store(&g_irq_diagnostics.irq_core, UINT32_MAX);
     irq_diag_store(&g_irq_diagnostics.last_notify_result,
                    (uint32_t)(int32_t)MAIA_ERR_EMPTY);

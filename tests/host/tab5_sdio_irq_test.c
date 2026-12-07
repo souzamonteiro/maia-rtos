@@ -77,5 +77,21 @@ int main(void) {
     maps[24] = 18U;
     assert(maia_esp32p4_sdio_irq_claim(irq_callback, &callback_count));
     assert((maps[MAIA_ESP32P4_INTR_SRC_SDIO_HOST] & 0x3FU) == 19U);
+
+    reset();
+    assert(maia_esp32p4_sdio_irq_claim(irq_callback, &callback_count));
+    assert(maia_esp32p4_sdio_irq_read_snapshot(&snapshot));
+    maps[MAIA_ESP32P4_INTR_SRC_SDIO_HOST] ^= 1U;
+    assert(!maia_esp32p4_sdio_irq_rearm());
+    assert(maia_esp32p4_sdio_irq_read_snapshot(&snapshot));
+    assert(snapshot.source_map == maps[MAIA_ESP32P4_INTR_SRC_SDIO_HOST]);
+
+    reset();
+    assert(maia_esp32p4_sdio_irq_claim(irq_callback, &callback_count));
+    assert(maia_esp32p4_sdio_irq_read_snapshot(&snapshot));
+    controls[snapshot.line] ^= UINT32_C(0x00010000);
+    assert(!maia_esp32p4_sdio_irq_rearm());
+    assert(maia_esp32p4_sdio_irq_read_snapshot(&snapshot));
+    assert(snapshot.control == controls[snapshot.line]);
     return 0;
 }

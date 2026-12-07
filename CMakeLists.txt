@@ -236,6 +236,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: run bounded concurrent MaiaVFS stress and one-shot I/O recovery checks" OFF)
   option(MAIA_DIAGNOSTIC_C6_IRQ_ONLY
     "DIAGNOSTIC ONLY: disable periodic C6 SDIO status polling to validate IRQ delivery" OFF)
+  option(MAIA_DIAGNOSTIC_C6_IRQ_TRACE
+    "DIAGNOSTIC ONLY: report C6 SDIO IRQ route state on rearm failure while retaining polling" OFF)
   option(MAIA_PRODUCT_HIGH_SRAM
     "Product: reclaim bootloader SRAM and use high L2MEM for stacks and heap (~256 KiB heap)" ON)
   option(MAIA_PRODUCT_SMP
@@ -264,6 +266,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   endif()
   if(MAIA_DIAGNOSTIC_C6_IRQ_ONLY AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_C6_IRQ_ONLY requires the flash-XIP product")
+  endif()
+  if(MAIA_DIAGNOSTIC_C6_IRQ_TRACE AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
+    message(FATAL_ERROR "MAIA_DIAGNOSTIC_C6_IRQ_TRACE requires the flash-XIP product")
   endif()
   if(MAIA_USE_FLASH_PRODUCT_LINKER)
     set(MAIA_LINKER_SCRIPT "${MAIA_F0_PRODUCT_LINKER_SCRIPT}")
@@ -475,6 +480,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_FATFS=1)
     if(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_C6_IRQ_ONLY=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_C6_IRQ_TRACE)
+      target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_C6_IRQ_TRACE=1)
     endif()
     set(MAIA_TAB5_PRODUCT_RISCV_FLAGS
       -march=rv32imafc_zicsr_zifencei

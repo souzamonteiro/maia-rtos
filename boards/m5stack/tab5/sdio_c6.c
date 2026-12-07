@@ -621,7 +621,7 @@ maia_sdio_result_t maia_tab5_sdio_irq_enable(int enabled) {
     return result;
 }
 
-#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY) || defined(MAIA_DIAGNOSTIC_C6_IRQ_TRACE)
 maia_sdio_result_t maia_tab5_sdio_irq_diagnostic_snapshot(
     maia_tab5_sdio_irq_diagnostic_t *snapshot) {
     if (snapshot == NULL) return MAIA_SDIO_INVALID;
