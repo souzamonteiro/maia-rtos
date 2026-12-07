@@ -6684,8 +6684,9 @@ preservadas), SHA-256
 `ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`.
 DHCP passou; ambos os `sntp` para a fixture local terminaram em timeout,
 `date` permaneceu sem hora válida e os dois GETs recusaram iniciar TLS por
-falta de relógio. O listener não recebeu pedidos do Tab5. **Recuperação
-controlada na segunda tentativa: NOT RUN no hardware.** O ensaio confirma
+falta de relógio. O listener não recebeu pedidos do Tab5. Naquela tentativa,
+a recuperação controlada permaneceu **NOT RUN no hardware**; o resultado é
+supersedido pela aceitação registrada abaixo. O ensaio confirma
 a recusa sem relógio, mas não o número de envios ou a causa de os pedidos
 não chegarem à fixture. O app de referência foi restaurado, hash e `msh>`
 verificados; sem fatal no probe.
@@ -6720,7 +6721,8 @@ referência e `msh>` verificados, com o hash já registrado acima. A consulta
 do host após a execução mostrou que seu Wi-Fi não correspondia ao SSID
 observado no Tab5. Isso pode explicar a falta de caminho local, mas não
 estabelece a causa; não foram alterados firewall nem configuração de rede.
-**Recuperação controlada continua NOT RUN no hardware.**
+Naquela tentativa, a recuperação controlada permaneceu **NOT RUN no hardware**;
+o ensaio aceito abaixo supersede o status pendente.
 
 Artefatos da rechecagem em
 `../../../maia-rtos-recovery/tab5-sntp-controlled-retry-20261207-1852/`:
@@ -6735,6 +6737,47 @@ Artefatos da rechecagem em
   `2dc493c3c4414ab8c38c0dba96c4207e81d99e9bf84b901b69c9eceb61625b03`.
 - `run.log`, SHA-256
   `275dfbbd1c74fde983de6e27e3deb2ad0f87c00f4151d5f93eec4ec46906d8a6`.
+
+**Recuperação SNTP com perda controlada — HARDWARE-TESTED, LIMITED
+(captura 2026-12-07; diretório com sufixo `20261208`):** reutilizando a mesma
+imagem diagnóstica (`ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`),
+o fixture foi vinculado ao Wi-Fi do host em `192.168.1.31:18123`; o Tab5
+associou-se ao SSID `MONTEIRO_GSM BAHIA 2.4G` e recebeu `192.168.1.25`.
+O servidor descartou os dois primeiros pedidos e o primeiro pedido da segunda
+sincronização, respondendo ao quarto. Intervalos dentro de cada par:
+30,594 s e 29,984 s (critério: 29–35 s). A primeira chamada `sntp` expirou e
+`date` permaneceu inválido; a segunda sincronizou e `date` mostrou
+`2026-12-07 22:16:55 UTC`. A seguir, o GET verificado da MaiaPlatform retornou
+HTTP 200/69 bytes e `example.com` foi recusado por verificação de certificado.
+`controlled_pass=true`, quatro pedidos, sem erro do fixture; `probe_pass=true`,
+sem marcador fatal. O app de referência foi restaurado, seu hash esperado
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` foi
+confirmado e `msh>` foi observado.
+
+Esta execução demonstra o cenário controlado limitado; não identifica com
+certeza a causa das duas capturas anteriores com zero pedidos. O log também
+registra `SDIO IRQ route lost; polling fallback active` e um erro RX do link
+C6; não impediram SNTP/HTTPS, mas esse teste não qualifica a IRQ SDIO nem o
+fallback. Não houve alteração de código nem rebuild; a imagem diagnóstica
+existente foi usada e o app original foi restaurado.
+
+Artefatos em
+`../../../maia-rtos-recovery/tab5-sntp-controlled-retry-20261208/`:
+
+- `probe-boot-1.log`, SHA-256
+  `12d50b228121cc66ce0bdfe41ec0b5a5436c72f82b520dffc050e7f684891393`.
+- `fixture.log`, SHA-256
+  `7cbbb01a0b870d7a9006582d772bb206d8d2f6c7b2e44c984c05b47341159adc`.
+- `report.json`, SHA-256
+  `780ab4695787269572509d2fe34234e06f5e7e56ddf278df817192f5dac3d17c`.
+- `controlled-report.json`, SHA-256
+  `f5be30c3acd9ce52eba686b64a00cf7533121ce6d82c78a29b68c63620c775ab`.
+- `run.log`, SHA-256
+  `dd374f1e86a111aa0c98811c47c18d5a8e7f30bae9942dab007bfcdf001d4efe`.
+- `factory-backup-app.bin`, SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+- `factory-backup-raw.bin`, SHA-256
+  `e168d6028ce5afa3a4c83353f2f644f22486efa09d57d60080ac8cc4efdc70d1`.
 
 ### Variabilidade do handshake TLS no Tab5 — 2026-12-07
 

@@ -2657,8 +2657,33 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
 - A host Wi-Fi query after the run showed it was not on the SSID observed by
   the Tab5. This is a plausible reachability issue, not a proven root cause;
   no host firewall or network settings were changed.
-- Controlled recovery remains **NOT RUN on hardware**. Raw logs and hashes:
+- That attempt remained **NOT RUN on hardware**. Raw logs and hashes:
   [SNTP recheck evidence](hardware/EVIDENCE.md#janela-de-retransmissão-sntp-no-tab5--2026-12-07).
-- Do not repeat this fixture until the host is on a network confirmed reachable
-  by the Tab5. Continue with a separate P4 checklist item if that prerequisite
-  is unavailable.
+- A later controlled run below supersedes the pending hardware status; this
+  earlier zero-request capture remains historical and its cause is unconfirmed.
+
+## SNTP controlled recovery accepted — 2026-12-07
+
+The existing UDP-18123 diagnostic image was rerun with the host connected to
+the Tab5 SSID. Host fixture `192.168.1.31:18123`; Tab5 DHCP address
+`192.168.1.25`, SSID `MONTEIRO_GSM BAHIA 2.4G`. Four requests were observed:
+drop at 0.000 s, drop at 30.594 s, drop at 69.738 s, reply at 99.722 s.
+The first synchronization timed out and `date` stayed invalid; the second
+received the reply on its second request, synchronized, and reported UTC.
+Intervals within each pair were 30.594 s and 29.984 s. MaiaPlatform HTTPS
+returned 200/69 bytes; `example.com` remained correctly rejected. The runner
+reported `controlled_pass=true`, `probe_pass=true`, no fatal, and restoration
+of the expected factory-app hash plus `msh>`.
+
+The artifact directory is
+`../../maia-rtos-recovery/tab5-sntp-controlled-retry-20261208/`; its suffix
+differs from the local capture date. Logs also report `SDIO IRQ route lost;
+polling fallback active` and one RX error; neither blocked this test, but this
+does not validate the IRQ path. The earlier two zero-request attempts remain
+unexplained. No source change or image rebuild occurred; the existing
+diagnostic image was flashed for the test and the backed-up factory app was
+restored. See
+[hardware evidence](hardware/EVIDENCE.md#janela-de-retransmissão-sntp-no-tab5--2026-12-07).
+
+Next: select another independent P4 checklist item; the controlled SNTP
+recovery gate is no longer pending.
