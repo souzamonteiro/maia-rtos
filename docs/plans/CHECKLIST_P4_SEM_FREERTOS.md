@@ -282,7 +282,9 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Tarefa drena o estado do C6 e rearma a IRQ; fallback de status permanece a cada 100 ms.
     - [x] Executar teste protegido IRQ-only no Tab5 (06/12): sem evento INIT em 5 s e `wifi scan` falhou; controle com polling encontrou 7 redes. App original restaurado/verificado. [Evidência](../hardware/EVIDENCE.md#teste-ab-do-perfil-irq-only-sdio-do-c6--2026-12-06).
     - [x] Instrumentar e repetir o perfil diagnóstico (06/12): 0 callbacks, 0 latches/notificações, 484 timeouts; `int_raw` inicial `0x00484800`. Não prova assertion elétrica nem valida a IRQ; fallback mantido. [Evidência](../hardware/EVIDENCE.md#contadores-do-perfil-irq-only-sdio-do-c6--2026-12-06).
-    - [ ] Validar a interrupção no Tab5 e avaliar a retirada do fallback.
+    - [x] Corrigir gate global do SDHOST: ativar `CTRL.INT_ENABLE` (bit 4) junto à máscara do slot C6 (bit 17), preservando habilitações de outras fontes.
+    - [x] Validar IRQ-only no Tab5 (06/12): 2 callbacks, 1 latch, 2 notificações/wakes, INIT e scan com 6 APs; sem polling periódico, fatal ou falha de restauração. [Evidência](../hardware/EVIDENCE.md#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06).
+    - [ ] Avaliar remoção do fallback de status de 100 ms no build padrão.
   - [ ] RPC (protobuf): init, modo, scan, conexão, eventos
     - [x] Confirmado o envelope: TLV `RPCRsp`/`RPCEvt` e campos protobuf `msg_type`, `msg_id`, `uid`.
     - [x] Cliente RPC serializado: init, modo STA, start, scan, configuração/conexão e disconnect; respostas correlacionadas por UID.

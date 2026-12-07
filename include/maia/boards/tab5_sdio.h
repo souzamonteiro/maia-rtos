@@ -64,6 +64,20 @@ int maia_tab5_sdio_take_irq(void);
  * Task context only; arbitrates the SDMMC controller with the microSD service. */
 maia_sdio_result_t maia_tab5_sdio_irq_enable(int enabled);
 
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+typedef struct {
+    uint32_t host_ctrl;
+    uint32_t host_intmask;
+    uint32_t host_rintsts_before;
+    uint32_t host_rintsts_after;
+    uint8_t cccr_int_enable;
+} maia_tab5_sdio_irq_diagnostic_t;
+
+/* Thread-context, read-only snapshot; CMD52 reads CCCR INT_ENABLE. */
+maia_sdio_result_t maia_tab5_sdio_irq_diagnostic_snapshot(
+    maia_tab5_sdio_irq_diagnostic_t *snapshot);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

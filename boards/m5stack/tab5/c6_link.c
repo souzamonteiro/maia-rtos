@@ -150,6 +150,40 @@ static void print_irq_diagnostics(void) {
     put_hex(maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.last_remote_int), 8U);
     maia_console_puts("\n");
 }
+
+static void print_irq_hardware_snapshot(const char *stage) {
+    maia_tab5_sdio_irq_diagnostic_t host = {0};
+    maia_console_puts("[C6] IRQ-HW ");
+    maia_console_puts(stage);
+    maia_sdio_result_t result = maia_tab5_sdio_irq_diagnostic_snapshot(&host);
+    if (result != MAIA_SDIO_OK) {
+        maia_console_puts(" snapshot_error=");
+        put_dec(result);
+    } else {
+        maia_console_puts(" ctrl=");
+        put_hex(host.host_ctrl, 8U);
+        maia_console_puts(" mask=");
+        put_hex(host.host_intmask, 8U);
+        maia_console_puts(" raw_before=");
+        put_hex(host.host_rintsts_before, 8U);
+        maia_console_puts(" raw_after=");
+        put_hex(host.host_rintsts_after, 8U);
+        maia_console_puts(" cccr_ien=");
+        put_hex(host.cccr_int_enable, 2U);
+    }
+    maia_esp32p4_sdio_irq_snapshot_t clic = {0};
+    if (maia_esp32p4_sdio_irq_read_snapshot(&clic)) {
+        maia_console_puts(" clic_line=");
+        put_dec((int32_t)clic.line);
+        maia_console_puts(" map=");
+        put_hex(clic.source_map, 8U);
+        maia_console_puts(" clic_ctrl=");
+        put_hex(clic.control, 8U);
+    } else {
+        maia_console_puts(" clic=unclaimed");
+    }
+    maia_console_puts("\n");
+}
 #endif
 
 static void put_hex(uint32_t value, unsigned digits) {
@@ -296,6 +330,9 @@ static void parse_init_event(const uint8_t *data, uint16_t length) {
     }
     maia_console_puts("[C6] host config sent; link ready\n");
     g_status.state = MAIA_TAB5_C6_READY;
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    print_irq_diagnostics();
+#endif
 }
 
 static int queue_received_packet(const maia_tab5_c6_packet_info_t *info,
@@ -564,10 +601,16 @@ static void service_entry(void *arg) {
     }
 
     if (maia_esp32p4_sdio_irq_claim(sdio_irq_wake, NULL)) {
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+        print_irq_hardware_snapshot("pre-enable");
+#endif
         r = maia_tab5_sdio_irq_enable(1);
         if (r == MAIA_SDIO_OK) {
             g_status.sdio_irq_enabled = 1U;
             maia_console_puts("[C6] SDIO IRQ routed to kernel\n");
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+            print_irq_hardware_snapshot("armed");
+#endif
         } else {
             fail("SDIO IRQ enable", r);
             maia_sdio_result_t disable_result = maia_tab5_sdio_irq_enable(0);
@@ -667,6 +710,7 @@ static void service_entry(void *arg) {
             maia_console_puts("[C6] no INIT event after 5 s\n");
 #if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
             print_irq_diagnostics();
+            print_irq_hardware_snapshot("timeout");
 #endif
             timeout_reported = 1;
         }

@@ -6232,3 +6232,73 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   O boot restaurado mostrou o shell original `msh>`. Captura UART, relatório,
   logs do runner e backups:
   [diagnóstico de contadores](../../../maia-rtos-recovery/tab5-sdio-irq-counters-20261206/).
+
+## Gate global de IRQ do SDHOST no Tab5 — 2026-12-06
+
+- **Causa e alteração:** o snapshot inicial no Tab5 mostrava `SDHOST.CTRL=0`
+  enquanto a máscara do cartão ainda estava desabilitada. O ESP32-P4 TRM
+  identifica `CTRL.INT_ENABLE` (bit 4) como habilitação global da saída de
+  interrupção; configurar apenas `INTMASK.IO_SLOT1` (bit 17) não habilitava
+  essa saída. `maia_tab5_sdio_irq_enable()` agora habilita o bit global junto
+  com a máscara SDIO e rastreia a propriedade do bit para não limpar uma
+  habilitação preexistente ou ainda necessária a outras fontes. O fallback de
+  status de 100 ms permanece no build padrão; o perfil IRQ-only é opt-in e o
+  firmware do C6 não foi alterado.
+- **Fontes primárias:** [ESP32-P4 Technical Reference Manual, §59.13,
+  p. 3428](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3428);
+  cópia online consultada em 2026-12-06, sem revisão identificada no documento
+  baixado. O ESP-IDF v5.4.2 no commit
+  [`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0)
+  habilita as máscaras padrão e a saída global em
+  [`sdmmc_host.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_sdmmc/src/sdmmc_host.c#L479-L490);
+  [`sdmmc_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/sdmmc_ll.h#L36)
+  define o evento do slot 1 como bit 17 e
+  [mapeia a habilitação global](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/sdmmc_ll.h#L783-L785)
+  para `CTRL.INT_ENABLE`.
+- **Host/build:** macOS arm64, Apple Clang 21.0.0, preset `maia-host`;
+  imagem P4 com GCC Espressif 14.2.0 e esptool.py 4.12.0. Os cinco testes
+  focados (`tab5_sdio_irq_control_test`, `tab5_sdio_irq_test`,
+  `tab5_c6_irq_diag_test`, `tab5_c6_rpc_test`, `f0_flash_runner_test`) passaram
+  **5/5**. Os builds P4 padrão e IRQ-only passaram; `IRQ-DIAG` existe somente
+  na imagem opt-in; `git diff --check` passou.
+
+  ```sh
+  cmake --preset maia-host
+  cmake --build --preset maia-host --target \
+    tab5_sdio_irq_control_test tab5_sdio_irq_test tab5_c6_irq_diag_test \
+    tab5_c6_rpc_test -j8
+  ctest --preset maia-host -R \
+    '^(tab5_sdio_irq_control_test|tab5_sdio_irq_test|tab5_c6_irq_diag_test|tab5_c6_rpc_test|f0_flash_runner_test)$' \
+    --output-on-failure
+  cmake --build /tmp/maia-c6-irq-probe-20261206 --target maia_m0_image -j8
+  cmake --build /tmp/maia-c6-irq-default-20261206 --target maia_m0_image -j8
+  git diff --check
+  ```
+
+- **Aceitação física:** Tab5 ESP32-P4 rev v1.3, runner protegido
+  `tests/hardware/run_f0_flash_probe.py`, captura de 45 s. A imagem
+  `maia_m0.bin` tinha SHA-256
+  `f4611f16c36a5351068e033c858ad39b79a48cd3b455877060bf925e7029b5f9`.
+  Snapshot pré-habilitação: `CTRL=0`, `INTMASK=0`, `CCCR_INT_ENABLE=0x03`,
+  rota CLIC linha 19 (`map=0x13`, `control=0x3FC00100`). Após habilitar:
+  `CTRL=0x10`, `INTMASK=0x00020000`, CCCR `0x03`, mesma rota CLIC.
+- **Caminho IRQ:** serviço e IRQ no core 0; `callback=2`, `latch=1`,
+  `notify_ok=2`, `notify_err=0`, `wait_ok=2`, `wait_timeout=0`, `wait_err=0`,
+  `task_latch=0`, `rearm_err=0`. O latch foi reconhecido no callback antes da
+  tarefa; as duas notificações acordaram a tarefa. `polls=2` conta as duas
+  drenagens do estado do slave iniciadas por esses wakes; não representa o
+  fallback periódico, desativado neste perfil (marcador
+  `periodic status polling disabled`). INIT do chip `0x0D` chegou, a
+  configuração do host foi enviada e `wifi scan` encontrou 6 APs, incluindo
+  `MONTEIRO_GSM BAHIA 2.4G`. `wifi status` confirmou C6/RPC prontos; STA ficou
+  desconectada e sem IPv4 nesta execução.
+- **Resultado/restauração:** `probe_pass=true`, sem marcador fatal e
+  `restore_verified=true`. O backup do app tinha 2.093.696 bytes e SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`; o boot
+  restaurado retornou ao shell original `msh>`. Relatório, capturas UART,
+  logs do runner e backups:
+  [teste do gate global](../../../maia-rtos-recovery/tab5-sdio-irq-global-gate-counters-20261206/).
+- **Limite:** a entrega SDIO pelo SDHOST/CLIC e o caminho até a tarefa foram
+  exercitados no hardware sem polling periódico. Não foi feita captura com
+  analisador lógico do nível elétrico da linha. O fallback padrão permanece
+  ligado até a decisão separada de removê-lo.

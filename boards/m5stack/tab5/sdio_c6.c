@@ -12,6 +12,8 @@
 
 #include <string.h>
 
+#include "sdio_irq_control.h"
+
 #define HOST_BASE UINT32_C(0x50083000)
 #define HOST_CTRL (HOST_BASE + 0x00U)
 #define HOST_CLKDIV (HOST_BASE + 0x08U)
@@ -64,7 +66,6 @@
 #define INT_DATA_OVER (UINT32_C(1) << 3)
 #define INT_COMMAND_DONE (UINT32_C(1) << 2)
 #define INT_RESPONSE_ERROR (UINT32_C(1) << 1)
-#define INT_SDIO_SLOT1 (UINT32_C(1) << 17)
 #define INT_TIMEOUTS (INT_HOST_TIMEOUT | INT_DATA_TIMEOUT | INT_RESPONSE_TIMEOUT)
 #define INT_COMMAND_ERRORS (INT_END_BIT | INT_START_BIT | INT_HARDWARE_LOCK | \
                             INT_FIFO_ERROR | INT_TIMEOUTS | INT_DATA_CRC | \
@@ -151,6 +152,7 @@
 static uint8_t *g_dma;
 static uint32_t g_clock_div = PROBE_CLKDIV;
 static uint8_t g_ready;
+static uint8_t g_sdio_irq_owns_global_enable;
 
 static uint32_t read32(uintptr_t address) { return MAIA_MMIO32(address); }
 static void write32(uintptr_t address, uint32_t value) {
@@ -591,19 +593,47 @@ maia_sdio_result_t maia_tab5_sdio_write(unsigned function, uint32_t address,
 }
 
 int maia_tab5_sdio_take_irq(void) {
-    if (!(read32(HOST_RINTSTS) & INT_SDIO_SLOT1)) return 0;
-    write32(HOST_RINTSTS, INT_SDIO_SLOT1);
+    if (!(read32(HOST_RINTSTS) & MAIA_TAB5_SDIO_MASK_SLOT1_IRQ)) return 0;
+    write32(HOST_RINTSTS, MAIA_TAB5_SDIO_MASK_SLOT1_IRQ);
     return 1;
 }
 
 maia_sdio_result_t maia_tab5_sdio_irq_enable(int enabled) {
     if (!g_ready) return MAIA_SDIO_NOT_READY;
     if (!bus_lock()) return MAIA_SDIO_BUSY;
-    uint32_t mask = read32(HOST_INTMASK);
-    uint32_t updated = enabled ? (mask | INT_SDIO_SLOT1) : (mask & ~INT_SDIO_SLOT1);
-    write32(HOST_INTMASK, updated);
-    maia_sdio_result_t result = read32(HOST_INTMASK) == updated
+    maia_tab5_sdio_irq_control_t current = {
+        .host_ctrl = read32(HOST_CTRL),
+        .host_intmask = read32(HOST_INTMASK),
+        .owns_global_enable = g_sdio_irq_owns_global_enable
+    };
+    maia_tab5_sdio_irq_control_t updated =
+        maia_tab5_sdio_irq_control_update(current, enabled);
+    write32(HOST_INTMASK, updated.host_intmask);
+    if (updated.host_ctrl != current.host_ctrl)
+        write32(HOST_CTRL, updated.host_ctrl);
+    g_sdio_irq_owns_global_enable = updated.owns_global_enable;
+    maia_sdio_result_t result =
+        read32(HOST_INTMASK) == updated.host_intmask &&
+        (read32(HOST_CTRL) & MAIA_TAB5_SDIO_CTRL_GLOBAL_IRQ) ==
+            (updated.host_ctrl & MAIA_TAB5_SDIO_CTRL_GLOBAL_IRQ)
         ? MAIA_SDIO_OK : MAIA_SDIO_HOST_STATE;
     bus_unlock();
     return result;
 }
+
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+maia_sdio_result_t maia_tab5_sdio_irq_diagnostic_snapshot(
+    maia_tab5_sdio_irq_diagnostic_t *snapshot) {
+    if (snapshot == NULL) return MAIA_SDIO_INVALID;
+    if (!g_ready) return MAIA_SDIO_NOT_READY;
+    if (!bus_lock()) return MAIA_SDIO_BUSY;
+    snapshot->host_ctrl = read32(HOST_CTRL);
+    snapshot->host_intmask = read32(HOST_INTMASK);
+    snapshot->host_rintsts_before = read32(HOST_RINTSTS);
+    maia_sdio_result_t result =
+        cmd52(0, 0U, CCCR_INT_ENABLE, 0U, &snapshot->cccr_int_enable);
+    snapshot->host_rintsts_after = read32(HOST_RINTSTS);
+    bus_unlock();
+    return result;
+}
+#endif

@@ -109,6 +109,24 @@ int maia_esp32p4_sdio_irq_rearm(void) {
     return (irq_read(MAIA_ESP32P4_CLIC_INT_CTRL_REG(g_line)) & CTRL_IE) != 0U;
 }
 
+int maia_esp32p4_sdio_irq_read_snapshot(
+    maia_esp32p4_sdio_irq_snapshot_t *snapshot) {
+    if (snapshot == NULL) return 0;
+    uintptr_t irq = maia_arch_irq_save();
+    if (g_state != ROUTE_OWNED) {
+        snapshot->line = 0U;
+        snapshot->source_map = 0U;
+        snapshot->control = 0U;
+        maia_arch_irq_restore(irq);
+        return 0;
+    }
+    snapshot->line = g_line;
+    snapshot->source_map = irq_read(route_address());
+    snapshot->control = irq_read(MAIA_ESP32P4_CLIC_INT_CTRL_REG(g_line));
+    maia_arch_irq_restore(irq);
+    return 1;
+}
+
 int maia_esp32p4_sdio_irq_dispatch(uint32_t clic_id) {
     if (g_state != ROUTE_OWNED || clic_id != g_line || g_callback == NULL) return 0;
     uintptr_t control = MAIA_ESP32P4_CLIC_INT_CTRL_REG(g_line);

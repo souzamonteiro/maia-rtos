@@ -2472,3 +2472,32 @@ why the P4 handler was not invoked. Keep the 100 ms polling fallback.
 Next small task: execute UQ-023 by inspecting/recording P4 controller status
 and enable state plus C6 interrupt-enable state using verified references; do
 not infer electrical assertion from remote `int_raw` or invent MMIO values.
+
+## C6 SDIO global interrupt gate fixed and validated — 2026-12-06
+
+Read the current [hardware evidence](hardware/EVIDENCE.md#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06),
+[UQ-023](hardware/OPEN_QUESTIONS.md#uq-023-c6-sdio-irq-delivery-to-p4),
+[status](plans/STATUS.md), and the F7 section of the owner checklist before
+continuing.
+
+Implemented: SDHOST `CTRL.INT_ENABLE` global gate is enabled alongside the
+slot-1 SDIO mask with ownership-aware cleanup. Read-only host/CCCR/CLIC
+snapshots and successful-path IRQ counters are available only in the opt-in
+diagnostic profile. UQ-023 is closed by the protected Tab5 run.
+Not implemented: removal of the default 100 ms status fallback; no logic
+analyzer waveform was captured. C6 firmware remains unchanged.
+Files changed: `CMakeLists.txt`, `boards/m5stack/tab5/c6_link.c`,
+`boards/m5stack/tab5/sdio_c6.c`, new `boards/m5stack/tab5/sdio_irq_control.h`,
+`include/maia/boards/tab5_sdio.h`, `include/maia/soc/esp32p4_sdio_irq.h`,
+`soc/espressif/esp32p4/soc_tab5_sdio_irq.c`, host tests, hardware evidence,
+OPEN_QUESTIONS, status, checklist, and this handoff.
+Test results: focused CTest 5/5; default and diagnostic P4 image builds passed;
+diagnostic strings are absent from the default image; `git diff --check` passed.
+Hardware evidence: callback=2, latch=1, notify_ok=2, wait_ok=2, no errors or
+timeouts; INIT and six-AP scan succeeded with periodic polling disabled.
+`probe_pass=true`, no fatal marker, and factory-app restoration verified.
+Known limitations: no electrical waveform capture; STA remained disconnected
+and had no IPv4 during this scan. The default polling fallback is intentionally
+retained pending a separate removal decision.
+Next small task: decide whether to remove the 100 ms fallback only after
+reviewing this evidence and the remaining SDIO shared-host/microSD behavior.

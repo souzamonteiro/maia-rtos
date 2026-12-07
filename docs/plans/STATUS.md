@@ -5,6 +5,27 @@ Date: 2026-12-06
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## IRQ SDIO do C6 validada no Tab5 — 2026-12-06
+
+**HARDWARE-TESTED.** A causa do IRQ-only sem INIT era a saída global do SDHOST
+desabilitada (`CTRL.INT_ENABLE`, bit 4), apesar da máscara específica do slot
+SDIO. A habilitação agora acompanha a máscara do C6 e respeita a propriedade
+do bit; o perfil de diagnóstico permanece opt-in e o fallback de 100 ms
+continua no build padrão.
+
+Na execução protegida, o snapshot confirmou `CTRL=0x10`,
+`INTMASK=0x00020000`, `CCCR_INT_ENABLE=0x03` e rota CLIC linha 19. Contadores:
+2 callbacks, 1 latch reconhecido, 2 notificações e 2 wakes; sem erros ou
+timeouts. Com polling periódico desativado, o C6 enviou INIT e `wifi scan`
+encontrou 6 redes. O campo `polls=2` representa as drenagens iniciadas pelos
+wakes, não polling periódico. Sem fatal; `probe_pass=true` e restauração do
+app original verificada. Nenhuma captura de forma de onda elétrica foi feita.
+
+Ambos os builds P4 passaram e CTest focado passou **5/5**; a imagem padrão não
+contém `IRQ-DIAG`. Evidências e hashes em
+[EVIDENCE.md](../hardware/EVIDENCE.md#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06).
+O fallback permanece até avaliação separada de sua remoção.
+
 ## Falhas VFS no comando `http-download` — 2026-12-06
 
 **HOST-TESTED.** A nova regressão chama o comando real com HTTP e VFS

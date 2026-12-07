@@ -57,9 +57,15 @@ static void reset(void) {
 
 int main(void) {
     reset();
+    maia_esp32p4_sdio_irq_snapshot_t snapshot = {0};
+    assert(!maia_esp32p4_sdio_irq_read_snapshot(&snapshot));
     assert(maia_esp32p4_sdio_irq_claim(irq_callback, &callback_count));
     assert((maps[MAIA_ESP32P4_INTR_SRC_SDIO_HOST] & 0x3FU) == 18U);
     assert((controls[18] & (1U << 8U)) != 0U);
+    assert(maia_esp32p4_sdio_irq_read_snapshot(&snapshot));
+    assert(snapshot.line == 18U);
+    assert(snapshot.source_map == maps[MAIA_ESP32P4_INTR_SRC_SDIO_HOST]);
+    assert(snapshot.control == controls[18]);
     assert(!maia_esp32p4_sdio_irq_dispatch(17U));
     assert(maia_esp32p4_sdio_irq_dispatch(18U));
     assert(callback_count == 1U);
