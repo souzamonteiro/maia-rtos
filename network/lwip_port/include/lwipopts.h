@@ -4,6 +4,7 @@
 #define NO_SYS 0
 #define SYS_LIGHTWEIGHT_PROT 1
 #define LWIP_TCPIP_CORE_LOCKING 0
+#define LWIP_TIMEVAL_PRIVATE 0
 
 #define LWIP_DHCP 1
 #define LWIP_DNS 1

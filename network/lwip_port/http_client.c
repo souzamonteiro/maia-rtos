@@ -1,6 +1,8 @@
 #include <maia/kernel.h>
 #include <maia/network/http_client.h>
 
+#include "http_client_internal.h"
+
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 
@@ -169,7 +171,8 @@ static maia_http_get_result_t http_deliver_body(
 }
 
 static maia_http_get_result_t http_receive(
-    int socket_fd, uint64_t deadline_us, size_t max_body_bytes,
+    const maia_http_transport_t *transport, uint64_t deadline_us,
+    size_t max_body_bytes,
     maia_http_body_sink_fn body_sink, void *body_sink_context,
     maia_http_response_t *response) {
     char header[HTTP_HEADER_MAX_BYTES];
@@ -182,12 +185,14 @@ static maia_http_get_result_t http_receive(
     int headers_complete = 0;
 
     for (;;) {
-        int ready = http_wait(socket_fd, 0, deadline_us);
+        int ready = transport->wait(transport->context, 0, deadline_us);
         if (ready == 0) return MAIA_HTTP_GET_ERR_TIMEOUT;
         if (ready < 0) return MAIA_HTTP_GET_ERR_RESPONSE;
 
-        ssize_t count = lwip_recv(socket_fd, received, sizeof(received), 0);
+        ssize_t count = transport->receive_data(
+            transport->context, received, sizeof(received));
         if (count < 0) {
+            if (errno == ETIMEDOUT) return MAIA_HTTP_GET_ERR_TIMEOUT;
             if (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR)
                 continue;
             return MAIA_HTTP_GET_ERR_RESPONSE;
@@ -251,14 +256,26 @@ static maia_http_get_result_t http_receive(
     }
 }
 
-maia_http_get_result_t maia_http_get_ipv4_stream(
-    uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
-    uint32_t timeout_ms, size_t max_body_bytes,
+static int http_arguments_valid(const char *host, uint16_t port,
+                                const char *path, uint32_t timeout_ms,
+                                maia_http_body_sink_fn body_sink,
+                                maia_http_response_t *response) {
+    return http_host_valid(host) && port != 0U && http_path_valid(path) &&
+           timeout_ms != 0U && timeout_ms <= 60000U && body_sink != NULL &&
+           response != NULL;
+}
+
+maia_http_get_result_t maia_http_get_over_transport(
+    const maia_http_transport_t *transport, const char *host, uint16_t port,
+    const char *path, uint32_t timeout_ms, uint64_t deadline_us,
+    size_t max_body_bytes,
     maia_http_body_sink_fn body_sink, void *body_sink_context,
     maia_http_response_t *response) {
-    if (server_ipv4 == 0U || !http_host_valid(host) || port == 0U ||
-        !http_path_valid(path) || timeout_ms == 0U || timeout_ms > 60000U ||
-        body_sink == NULL || response == NULL)
+    if (transport == NULL || transport->wait == NULL ||
+        transport->send_data == NULL || transport->receive_data == NULL ||
+        transport->close_connection == NULL ||
+        !http_arguments_valid(host, port, path, timeout_ms, body_sink,
+                              response))
         return MAIA_HTTP_GET_ERR_ARGUMENT;
 
     response->status_code = 0U;
@@ -283,9 +300,92 @@ maia_http_get_result_t maia_http_get_ipv4_stream(
         (size_t)request_length >= sizeof(request))
         return MAIA_HTTP_GET_ERR_ARGUMENT;
 
+    maia_http_get_result_t result = MAIA_HTTP_GET_ERR_SEND;
+
+    size_t sent = 0U;
+    while (sent < (size_t)request_length) {
+        int ready = transport->wait(transport->context, 1, deadline_us);
+        if (ready == 0) {
+            result = MAIA_HTTP_GET_ERR_TIMEOUT;
+            break;
+        }
+        if (ready < 0) {
+            result = MAIA_HTTP_GET_ERR_SEND;
+            break;
+        }
+        ssize_t count = transport->send_data(
+            transport->context, request + sent,
+            (size_t)request_length - sent);
+        if (count > 0) {
+            sent += (size_t)count;
+        } else if (count < 0 && errno == ETIMEDOUT) {
+            result = MAIA_HTTP_GET_ERR_TIMEOUT;
+            break;
+        } else if (count < 0 &&
+                   (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR)) {
+            continue;
+        } else {
+            result = MAIA_HTTP_GET_ERR_SEND;
+            break;
+        }
+    }
+
+    if (sent == (size_t)request_length)
+        result = http_receive(transport, deadline_us, max_body_bytes, body_sink,
+                              body_sink_context, response);
+
+    if (transport->close_connection(transport->context) != 0 &&
+        result == MAIA_HTTP_GET_OK)
+        result = MAIA_HTTP_GET_ERR_CLOSE;
+    if (result != MAIA_HTTP_GET_OK) {
+        response->status_code = 0U;
+        response->body_length = 0U;
+    }
+    return result;
+}
+
+typedef struct {
+    int socket_fd;
+} http_socket_context_t;
+
+static int http_socket_wait(void *context, int want_write,
+                            uint64_t deadline_us) {
+    http_socket_context_t *socket_context = context;
+    return http_wait(socket_context->socket_fd, want_write, deadline_us);
+}
+
+static ssize_t http_socket_send(void *context, const void *data,
+                                size_t length) {
+    http_socket_context_t *socket_context = context;
+    return lwip_send(socket_context->socket_fd, data, length, 0);
+}
+
+static ssize_t http_socket_recv(void *context, void *data, size_t length) {
+    http_socket_context_t *socket_context = context;
+    return lwip_recv(socket_context->socket_fd, data, length, 0);
+}
+
+static int http_socket_close(void *context) {
+    http_socket_context_t *socket_context = context;
+    return lwip_close(socket_context->socket_fd);
+}
+
+maia_http_get_result_t maia_http_get_ipv4_stream(
+    uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
+    uint32_t timeout_ms, size_t max_body_bytes,
+    maia_http_body_sink_fn body_sink, void *body_sink_context,
+    maia_http_response_t *response) {
+    if (server_ipv4 == 0U ||
+        !http_arguments_valid(host, port, path, timeout_ms, body_sink,
+                              response))
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+
+    response->status_code = 0U;
+    response->body_length = 0U;
     int socket_fd = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (socket_fd < 0) return MAIA_HTTP_GET_ERR_CONNECT;
 
+    http_socket_context_t socket_context = {socket_fd};
     maia_http_get_result_t result = MAIA_HTTP_GET_ERR_CONNECT;
     uint64_t deadline_us =
         maia_time_us() + (uint64_t)timeout_ms * UINT64_C(1000);
@@ -315,40 +415,19 @@ maia_http_get_result_t maia_http_get_ipv4_stream(
             goto cleanup;
     }
 
-    size_t sent = 0U;
-    while (sent < (size_t)request_length) {
-        int ready = http_wait(socket_fd, 1, deadline_us);
-        if (ready == 0) {
-            result = MAIA_HTTP_GET_ERR_TIMEOUT;
-            goto cleanup;
-        }
-        if (ready < 0) {
-            result = MAIA_HTTP_GET_ERR_SEND;
-            goto cleanup;
-        }
-        ssize_t count = lwip_send(socket_fd, request + sent,
-                                  (size_t)request_length - sent, 0);
-        if (count > 0) {
-            sent += (size_t)count;
-        } else if (count < 0 &&
-                   (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR)) {
-            continue;
-        } else {
-            result = MAIA_HTTP_GET_ERR_SEND;
-            goto cleanup;
-        }
-    }
-
-    result = http_receive(socket_fd, deadline_us, max_body_bytes, body_sink,
-                          body_sink_context, response);
+    maia_http_transport_t transport = {
+        &socket_context, http_socket_wait, http_socket_send,
+        http_socket_recv, http_socket_close
+    };
+    return maia_http_get_over_transport(
+        &transport, host, port, path, timeout_ms, deadline_us, max_body_bytes,
+        body_sink, body_sink_context, response);
 
 cleanup:
     if (lwip_close(socket_fd) != 0 && result == MAIA_HTTP_GET_OK)
         result = MAIA_HTTP_GET_ERR_CLOSE;
-    if (result != MAIA_HTTP_GET_OK) {
-        response->status_code = 0U;
-        response->body_length = 0U;
-    }
+    response->status_code = 0U;
+    response->body_length = 0U;
     return result;
 }
 

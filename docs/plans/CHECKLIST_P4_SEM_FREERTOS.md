@@ -334,10 +334,10 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [ ] TLS/HTTPS
   - [x] Fonte de entropia SAR ADC portada do `bootloader_random` ESP-IDF v5.4.2, com captura/restauração verificada de 10 registradores, esperas limitadas e falha permanente se a restauração falhar. Host test PASS; Tab5 v1.3: 2 cargas RAM, 4 coletas de 64 bytes, todas restauradas e distintas; app da flash voltou ao `msh>`. Qualidade estatística NÃO qualificada (UQ-024). [Evidência](../hardware/EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06).
   - [x] Interface genérica `maia_entropy_get_bytes` (`include/maia/services/entropy.h`) com CTR_DRBG AES-256 do Mbed TLS 3.6.8 LTS fixado; semeada uma vez no boot com 256 bytes SAR (4 chunks) após o init da PSRAM e antes das tarefas/core 1; SAR desligado em seguida; sem reseed em runtime (falha fechada). Host 128/128 PASS (inclui self-tests NIST AES/CTR_DRBG, equivalência com DRBG de referência e casos negativos). Tab5, imagem de produto, 2 boots: `seeded from SAR chunks=4`, amostras diferentes, `msh>`, sem fatal, restauração verificada. Qualidade da semente segue NÃO qualificada (UQ-024). [Evidência](../hardware/EVIDENCE.md#drbg-de-entropia-mbed-tls-semeado-pelo-sar-no-produto--2026-12-06).
-  - [ ] Biblioteca TLS (Mbed TLS fixado) sobre sockets lwIP, sem ESP-IDF/FreeRTOS.
-  - [ ] Âncoras CA, verificação de hostname e recusa com relógio inválido (SNTP).
-  - [ ] HTTPS GET de `https://www.maiaplatform.org/robots.txt` (200, 69 bytes) no novo firmware.
-  - [ ] Testes negativos: CA desconhecida e hostname divergente.
+  - [x] Cliente Mbed TLS 3.6.8 TLS 1.2 sobre sockets lwIP, sem runtime ESP-IDF/FreeRTOS; teste local válido passou, firmware P4 compilou e a imagem passou a validação estrutural. [Evidência](../hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
+  - [x] Âncora ISRG Root X1, SNI/verificação de hostname e recusa sem relógio SNTP: cenários host de sucesso e clock inválido passaram. Fingerprints e origem registrados na evidência.
+  - [ ] HTTPS GET de `https://www.maiaplatform.org/robots.txt` (200, 69 bytes) no Tab5. **NOT RUN**; requer execução protegida interativa com credencial Wi-Fi. O runner `run_f0_flash_probe.py --wifi-sta-test --https-test` valida a resposta e restaura o app de fábrica.
+  - [x] Testes host negativos: CA desconhecida, hostname divergente e relógio inválido; o servidor fixture confirmou zero requisições HTTP nesses casos.
 - [ ] Redirects, transfer-encoding chunked, persistência de conexão e integração ao MaiaBrowser
 - [ ] Servidor HTTP
 

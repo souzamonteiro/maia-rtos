@@ -93,6 +93,55 @@ function(maia_add_mbedtls_drbg target)
 endfunction()
 maia_add_mbedtls_drbg(maia_mbedtls_drbg)
 
+set(MAIA_MBEDTLS_TLS_SOURCES
+  ${MAIA_MBEDTLS_DRBG_SOURCES}
+  third_party/mbedtls/library/asn1parse.c
+  third_party/mbedtls/library/asn1write.c
+  third_party/mbedtls/library/base64.c
+  third_party/mbedtls/library/bignum.c
+  third_party/mbedtls/library/bignum_core.c
+  third_party/mbedtls/library/bignum_mod.c
+  third_party/mbedtls/library/bignum_mod_raw.c
+  third_party/mbedtls/library/cipher.c
+  third_party/mbedtls/library/cipher_wrap.c
+  third_party/mbedtls/library/constant_time.c
+  third_party/mbedtls/library/ecdh.c
+  third_party/mbedtls/library/ecdsa.c
+  third_party/mbedtls/library/ecp.c
+  third_party/mbedtls/library/ecp_curves.c
+  third_party/mbedtls/library/gcm.c
+  third_party/mbedtls/library/md.c
+  third_party/mbedtls/library/oid.c
+  third_party/mbedtls/library/pk.c
+  third_party/mbedtls/library/pk_ecc.c
+  third_party/mbedtls/library/pk_wrap.c
+  third_party/mbedtls/library/pkparse.c
+  third_party/mbedtls/library/pem.c
+  third_party/mbedtls/library/platform.c
+  third_party/mbedtls/library/rsa.c
+  third_party/mbedtls/library/rsa_alt_helpers.c
+  third_party/mbedtls/library/sha1.c
+  third_party/mbedtls/library/sha256.c
+  third_party/mbedtls/library/ssl_client.c
+  third_party/mbedtls/library/ssl_ciphersuites.c
+  third_party/mbedtls/library/ssl_debug_helpers_generated.c
+  third_party/mbedtls/library/ssl_msg.c
+  third_party/mbedtls/library/ssl_tls.c
+  third_party/mbedtls/library/ssl_tls12_client.c
+  third_party/mbedtls/library/x509.c
+  third_party/mbedtls/library/x509_crt.c
+)
+function(maia_add_mbedtls_tls target)
+  add_library(${target} STATIC ${MAIA_MBEDTLS_TLS_SOURCES})
+  target_include_directories(${target}
+    PUBLIC third_party/mbedtls/include crypto/mbedtls_port/include
+    PRIVATE third_party/mbedtls/library)
+  target_compile_definitions(${target} PUBLIC
+    MBEDTLS_CONFIG_FILE="maia_mbedtls_config.h" ${ARGN})
+  target_compile_options(${target} PRIVATE -O2)
+endfunction()
+maia_add_mbedtls_tls(maia_mbedtls_tls)
+
 add_library(maia_tab5_c6_lwip_rx STATIC boards/m5stack/tab5/c6_netif_input.c)
 target_include_directories(maia_tab5_c6_lwip_rx PUBLIC
   include
@@ -384,6 +433,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       boards/m5stack/tab5/c6_netif.c
       boards/m5stack/tab5/network_time.c
       network/lwip_port/http_client.c
+      network/lwip_port/https_client.c
+      boards/m5stack/tab5/https_ca.c
       network/lwip_port/sys_arch.c
       network/lwip_port/platform.c
       soc/espressif/esp32p4/soc_random.c
@@ -392,7 +443,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       boards/m5stack/tab5/entropy_seed.c
     )
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_ENTROPY=1)
-    target_link_libraries(maia_m0.elf PRIVATE maia_mbedtls_drbg)
+    target_link_libraries(maia_m0.elf PRIVATE maia_mbedtls_tls)
     add_library(maia_lwip_core_product OBJECT ${MAIA_LWIP_CORE_SOURCES})
     target_sources(maia_lwip_core_product PRIVATE
       third_party/lwip/src/apps/sntp/sntp.c
@@ -421,7 +472,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       -mabi=ilp32f
     )
     foreach(target maia_m0.elf maia_sd_read maia_usb_msc maia_fatfs maia_vfs maia_kv
-                   maia_tab5_c6_lwip_rx maia_lwip_core_product maia_mbedtls_drbg)
+                   maia_tab5_c6_lwip_rx maia_lwip_core_product maia_mbedtls_drbg
+                   maia_mbedtls_tls)
       target_compile_options(${target} PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
     endforeach()
     target_link_options(maia_m0.elf PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
@@ -1901,6 +1953,27 @@ else()
     target_compile_options(lwip_http_client_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME lwip_http_client_test COMMAND lwip_http_client_test)
+    add_executable(https_client_host_test
+      tests/host/https_client_test.c
+      network/lwip_port/http_client.c
+      network/lwip_port/https_client.c
+      boards/m5stack/tab5/https_ca.c
+      third_party/lwip/src/core/def.c)
+    target_include_directories(https_client_host_test PRIVATE
+      include
+      network/lwip_port/include
+      third_party/lwip/src/include)
+    target_compile_definitions(https_client_host_test PRIVATE
+      LWIP_NETCONN=1
+      LWIP_SOCKET=1
+      LWIP_TIMEVAL_PRIVATE=0)
+    target_compile_options(https_client_host_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(https_client_host_test PRIVATE maia_mbedtls_tls)
+    add_test(NAME https_client_test
+      COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/https_client_test.py
+        $<TARGET_FILE:https_client_host_test>)
     add_executable(http_download_vfs_failure_test
       tests/host/http_download_vfs_failure_test.cpp)
     target_include_directories(http_download_vfs_failure_test PRIVATE

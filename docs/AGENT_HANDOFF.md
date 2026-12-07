@@ -2542,3 +2542,27 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
 - Evidence: EVIDENCE.md "DRBG de entropia Mbed TLS semeado pelo SAR no produto".
 - Next small task: Mbed TLS TLS client over lwIP sockets (no ESP-IDF net
   glue), then CA anchors, hostname check and invalid-clock refusal.
+
+## Cliente HTTPS verificado sobre lwIP — 2026-12-06
+
+- Implemented: Mbed TLS 3.6.8 TLS 1.2 client, verified CA/hostname, mandatory
+  SNTP wall clock, `https-get` shell command, ISRG Root X1 anchor, and the
+  generic HTTP parser over a private transport contract. PEM/base64 support
+  and Maia monotonic millisecond time are enabled without adding an OS shim.
+- Host: all 129 CTests pass, including the TLS fixture's valid, unknown-CA,
+  wrong-host and invalid-clock cases. The negative cases sent no HTTP request.
+  The HTTPS hardware runner option is covered by `f0_flash_runner_test`.
+- P4: `maia_m0_image` builds with ESP RISC-V GCC
+  `esp-14.2.0_20241119`; image SHA-256
+  `61029a3d49c0ecacfafc9d15f66787d700a20723cf4230668941df77a8685e3e`
+  (1,229,280 bytes), structural image validation passed.
+- Hardware: HTTPS acceptance NOT RUN. The USB device is present but no Wi-Fi
+  password is available to the noninteractive host session. Do not mark the
+  feature hardware-tested; run the documented protected runner in
+  `hardware/EVIDENCE.md` from an interactive terminal so it prompts privately
+  and restores the factory app.
+- Limits: TLS 1.2, IPv4 GET, 2,048-byte shell body cap, 1,024-byte header cap;
+  no redirect/chunked/persistent connections. SAR seed quality remains open
+  (UQ-024). Next task: protected Tab5 HTTPS acceptance for
+  `https://www.maiaplatform.org/robots.txt` after SNTP, then record boot,
+  response, and restoration evidence before marking the checklist gate.

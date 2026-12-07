@@ -37,6 +37,7 @@ STA_PING_HOST = "192.168.1.1"
 STA_PING_REPLY = re.compile(
     re.escape(STA_PING_HOST) + r": icmp_seq=\d+ time=\d+\.\d{3} ms")
 STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
+STA_HTTPS_GET = re.compile(r"https-get: HTTPS status=200 body=69 bytes")
 STA_HTTP_DOWNLOAD = re.compile(
     r"http-download: HTTP status=\d+ saved \d+ bytes to "
     r"(?P<path>/sd/maia-http-[0-9a-f]+\.html)")
@@ -224,6 +225,8 @@ def sta_results(text):
             text, associated, reply if reply >= 0 else len(text)) is not None,
         "http_get": associated >= 0 and STA_HTTP_GET.search(
             text, associated, result_end) is not None,
+        "https_get": associated >= 0 and STA_HTTPS_GET.search(
+            text, associated, result_end) is not None,
         "http_download": download is not None,
         "download_readback": baseline is not None and
         "Example Domain" in baseline,
@@ -307,6 +310,8 @@ def main():
                         help="send --input-hex one line at a time, this many seconds apart")
     parser.add_argument("--wifi-sta-test", action="store_true",
                         help="prompt privately for a native shell Wi-Fi command and record only STA results")
+    parser.add_argument("--https-test", action="store_true",
+                        help="include verified HTTPS GET of maiaplatform.org after SNTP sync")
     parser.add_argument("--wifi-ssid",
                         help="SSID for --wifi-sta-test (not a secret)")
     parser.add_argument("--wifi-download-edge-test", action="store_true",
@@ -340,6 +345,8 @@ def main():
 
     if args.wifi_sta_test and args.wifi_download_edge_test:
         parser.error("choose either --wifi-sta-test or --wifi-download-edge-test")
+    if args.https_test and not args.wifi_sta_test:
+        parser.error("--https-test requires --wifi-sta-test")
     if args.http_fixture_host is not None and not args.wifi_download_edge_test:
         parser.error("--http-fixture-host requires --wifi-download-edge-test")
     if args.http_fixture_port != 18080 and not args.wifi_download_edge_test:
@@ -407,16 +414,19 @@ def main():
             download_command = f"http-download example.com / {download_path}"
             cat_command = f"cat {download_path}"
             remove_command = f"rm {download_path}"
-            input_data = ("wifi scan\n"
-                          f"wifi connect \"{args.wifi_ssid}\" {password}\n"
-                          "wifi status\nwifi status\nifconfig\n"
-                          f"nslookup {STA_DNS_HOST}\nping {STA_PING_HOST} 1\nmem\n"
-                          "http-get example.com /\n"
-                          f"{download_command}\n{cat_command}\n"
-                          f"{download_command}\n{cat_command}\n"
-                          f"{remove_command}\n{cat_command}\n"
-                          "sntp pool.ntp.org\ndate\n"
-                          "wifi disconnect\nwifi status\n").encode("ascii")
+            commands = [
+                "wifi scan",
+                f'wifi connect "{args.wifi_ssid}" {password}',
+                "wifi status", "wifi status", "ifconfig",
+                f"nslookup {STA_DNS_HOST}", f"ping {STA_PING_HOST} 1", "mem",
+                "http-get example.com /",
+                download_command, cat_command, download_command, cat_command,
+                remove_command, cat_command, "sntp pool.ntp.org", "date",
+            ]
+            if args.https_test:
+                commands.append("https-get www.maiaplatform.org /robots.txt")
+            commands.extend(("wifi disconnect", "wifi status"))
+            input_data = ("\n".join(commands) + "\n").encode("ascii")
         wifi_secret = password
         del password
         args.input_marker = "msh>"
@@ -434,6 +444,7 @@ def main():
     }
     if wifi_test:
         report["wifi_test"] = "download_edge" if args.wifi_download_edge_test else "sta"
+        report["https_test"] = args.https_test
     if args.wifi_sta_test:
         report["download_path"] = download_path
     if args.wifi_download_edge_test:
@@ -507,7 +518,8 @@ def main():
                                result["download_preserved_after_collision"] and
                                result["download_removed"] and
                                result["sntp_synced"] and
-                               result["date_reported"])
+                               result["date_reported"] and
+                               (not args.https_test or result["https_get"]))
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
                 else:
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(text)

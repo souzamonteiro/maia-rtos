@@ -112,7 +112,8 @@ assert port.writes == [b"test-secret\n"] and log.getvalue() == ""
 assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
     "ipv4_bound": False, "dns_resolved": False, "ping_reply": False,
-    "http_get": False, "http_download": False, "download_readback": False,
+    "http_get": False, "https_get": False, "http_download": False,
+    "download_readback": False,
     "download_collision_refused": False,
     "download_preserved_after_collision": False, "download_removed": False,
     "sntp_synced": False, "date_reported": False,
@@ -194,6 +195,21 @@ assert runner.sta_results(
     "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
     "msh> date\n2026-12-05 18:20:31 UTC\n"
     "Wi-Fi disconnected.\nSTA: disconnected;\n")["sntp_synced"]
+https_response = (
+    "STA: associated;\n"
+    "msh> https-get www.maiaplatform.org /robots.txt\n"
+    "https-get: HTTPS status=200 body=69 bytes\n"
+    "Wi-Fi disconnected.\nSTA: disconnected;\n"
+)
+assert runner.sta_results(https_response)["https_get"]
+assert not runner.sta_results(
+    https_response.replace("body=69", "body=68"))["https_get"]
+assert not runner.sta_results(
+    https_response.replace("status=200", "status=301"))["https_get"]
+assert not runner.sta_results(
+    https_response.replace("Wi-Fi disconnected.\n", "Wi-Fi disconnected.\n")
+    .replace("https-get: HTTPS status=200 body=69 bytes\n", "")
+    + "https-get: HTTPS status=200 body=69 bytes\n")["https_get"]
 assert runner.sta_results(
     "STA: associated;\nWi-Fi disconnected.\n"
     "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
@@ -355,10 +371,23 @@ with tempfile.TemporaryDirectory() as directory:
                 assert commands[12] == b"cat " + download_path
                 assert commands[13] == b"rm " + download_path
                 assert commands[14] == b"cat " + download_path
-                assert commands[15:] == [
-                    b"sntp pool.ntp.org", b"date", b"wifi disconnect",
-                    b"wifi status",
-                ]
+                https_test = commands[-3] == b"https-get www.maiaplatform.org /robots.txt"
+                if https_test:
+                    assert commands[15:] == [
+                        b"sntp pool.ntp.org", b"date",
+                        b"https-get www.maiaplatform.org /robots.txt",
+                        b"wifi disconnect", b"wifi status",
+                    ]
+                else:
+                    assert commands[15:] == [
+                        b"sntp pool.ntp.org", b"date", b"wifi disconnect",
+                        b"wifi status",
+                    ]
+                https_line = (
+                    "msh> https-get www.maiaplatform.org /robots.txt\n"
+                    "https-get: HTTPS status=200 body=69 bytes\n"
+                    if https_test else ""
+                )
                 return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "192.168.1.1: icmp_seq=1 time=4.125 ms\n"
                         "http-get: HTTP status=200 body=42 bytes\n"
@@ -373,6 +402,7 @@ with tempfile.TemporaryDirectory() as directory:
                         f"cat: cannot open '{download_path.decode()}'\n"
                         "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
                         "msh> date\n2026-12-05 18:20:31 UTC\n"
+                        f"{https_line}"
                         "Wi-Fi disconnected.\nSTA: disconnected;\n")
             return "test-secret\nmsh> "
         if marker is not None:
@@ -413,6 +443,8 @@ with tempfile.TemporaryDirectory() as directory:
                 "--capture-seconds", "300"], "private") == 0
         assert run(["--wifi-sta-test", "--wifi-ssid", 'Test"Net',
                 "--capture-seconds", "300"], "bad-ssid") == 2
+        assert run(["--https-test", "--capture-seconds", "300"],
+                   "https-needs-sta") == 2
     private = directory / "private"
     report = json.loads((private / "report.json").read_text())
     assert report["probe_pass"] and report["restore_verified"] and report["restore_shell_seen"]
@@ -429,6 +461,15 @@ with tempfile.TemporaryDirectory() as directory:
     assert "test-secret" not in (private / "probe-boot-1.log").read_text()
     assert "test-secret" not in (private / "run.log").read_text()
     assert "test-secret" not in (private / "report.json").read_text()
+
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run([
+            "--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
+            "--capture-seconds", "300",
+        ], "https") == 0
+    https_report = json.loads((directory / "https/report.json").read_text())
+    assert https_report["probe_pass"] and https_report["https_test"]
+    assert https_report["boots"][0]["https_get"]
 
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}), \

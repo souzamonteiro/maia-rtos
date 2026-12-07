@@ -19,7 +19,10 @@ typedef enum {
     MAIA_HTTP_GET_ERR_BODY_TOO_LARGE = -7,
     MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING = -8,
     MAIA_HTTP_GET_ERR_CLOSE = -9,
-    MAIA_HTTP_GET_ERR_SINK = -10
+    MAIA_HTTP_GET_ERR_SINK = -10,
+    MAIA_HTTP_GET_ERR_TLS = -11,
+    MAIA_HTTP_GET_ERR_TLS_VERIFY = -12,
+    MAIA_HTTP_GET_ERR_CLOCK = -13
 } maia_http_get_result_t;
 
 typedef struct {

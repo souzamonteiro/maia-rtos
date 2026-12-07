@@ -74,6 +74,11 @@ static int get_unix_time(uint64_t *seconds, uint32_t *microseconds) {
     return 0;
 }
 
+int maia_tab5_network_time_get_unix_seconds(uint64_t *seconds) {
+    uint32_t microseconds;
+    return get_unix_time(seconds, &microseconds);
+}
+
 static void sntp_start_in_tcpip(void *arg) {
     uint32_t server_address = *(const uint32_t *)arg;
     ip4_addr_t server4;

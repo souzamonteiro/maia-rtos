@@ -2,6 +2,7 @@
 #define MAIA_LWIP_ARCH_CC_H
 
 #include <stdint.h>
+#include <sys/time.h>
 
 #define LWIP_NO_STDINT_H 0
 #define LWIP_NO_STDDEF_H 0

@@ -6439,3 +6439,55 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   esgotamento de reseed são só HOST-TESTED. Sem reseed em runtime (comprometer
   o estado exige reboot para recuperar). Duas amostras distintas não medem
   qualidade. `LWIP_RAND` continua pseudoaleatório. TLS ainda não integrado.
+
+## Cliente HTTPS verificado sobre lwIP — 2026-12-06
+
+**Estado: HOST-TESTED; build P4 concluído; HTTPS no Tab5: NOT RUN.**
+`network/lwip_port/https_client.c` implementa GET IPv4 sobre os sockets lwIP
+com Mbed TLS 3.6.8 TLS 1.2. A conexão requer relógio de parede válido de SNTP,
+usa SNI e verificação obrigatória de nome/cadeia, e recebe uma CA PEM explícita.
+O shell expõe `https-get <host> [path] [port]`; o limite é 2.048 bytes de corpo
+e 1.024 bytes de cabeçalho, conforme o cliente HTTP reutilizado. Não suporta
+redirect, transferência chunked, conexões persistentes ou TLS além de 1.2.
+O caminho não usa runtime FreeRTOS, Arduino ou ESP-IDF.
+
+A âncora incorporada é ISRG Root X1. Origem oficial:
+https://letsencrypt.org/certs/isrgrootx1.pem
+SHA-256 do PEM embutido, sem o NUL de terminação C:
+`22b557a27055b33606b6559f37703928d3e4ad79f110b407d04986e1843543d1`.
+Fingerprint SHA-256 do certificado X.509:
+`96:BC:EC:06:26:49:76:F3:74:60:77:9A:CF:28:C5:A7:CF:E8:A3:C0:AA:E1:1A:8F:FC:EE:05:C0:BD:DF:08:C6`.
+
+**Host:** macOS arm64, Apple Clang; `cmake --preset maia-host`,
+`cmake --build --preset maia-host -j8` e
+`ctest --preset maia-host --output-on-failure` passaram (129/129). O fixture
+TLS 1.2 local passou nos casos de certificado/nome válidos, CA desconhecida,
+hostname divergente e relógio inválido; nos três negativos não recebeu
+requisição HTTP. `lwip_http_client_test` e `f0_flash_runner_test` passaram.
+O runner protegido agora aceita `--https-test` junto com `--wifi-sta-test` e
+exige a resposta `HTTPS status=200 body=69 bytes` após SNTP.
+
+**P4:** ESP RISC-V GCC `esp-14.2.0_20241119`, esptool 4.12.0. O alvo
+`maia_m0_image` passou e gerou 1.229.280 bytes, SHA-256
+`61029a3d49c0ecacfafc9d15f66787d700a20723cf4230668941df77a8685e3e`;
+`f0_flash_image_test.py` aprovou os 6 segmentos e a janela SRAM. A configuração
+inclui Mbed TLS PEM/base64 e fornece `mbedtls_ms_time()` pela fonte monotônica
+MaiaRTOS; o timestamp civil para validade X.509 continua sendo SNTP.
+
+**Tab5:** NOT RUN. O dispositivo USB foi detectado, mas não havia credencial
+Wi-Fi no ambiente não interativo usado para esta execução; nenhum firmware foi
+gravado. Procedimento próximo, em terminal interativo para o prompt privado
+da senha:
+
+```sh
+python tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-https-product-20261206/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-https-20261206 \
+  --wifi-sta-test --https-test \
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300
+```
+
+Essa execução valida associação, HTTP existente, SNTP, HTTPS e restauração do
+app de fábrica; só o resultado físico poderá marcar o GET como HARDWARE-TESTED.
+A qualidade estatística da semente SAR permanece não qualificada (UQ-024).

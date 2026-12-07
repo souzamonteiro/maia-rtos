@@ -111,7 +111,9 @@ static inline int32_t host_get_volume(void) { return -1; }
 #if defined(MAIA_PRODUCT_FATFS)
 #include <maia/boards/tab5_wifi_rpc.h>
 #include <maia/boards/tab5_wifi_netif.h>
+#include <maia/boards/tab5_https_ca.h>
 #include <maia/network/http_client.h>
+#include <maia/network/https_client.h>
 extern "C" int32_t host_sntp_sync(const char *server);
 extern "C" int32_t host_get_datetime(char *buf, size_t max_len);
 #else
@@ -1353,6 +1355,7 @@ public:
             ret = cmd_nslookup(argc, argv);
         else if (strcmp(cmd, "ping") == 0)     ret = cmd_ping(argc, argv);
         else if (strcmp(cmd, "http-get") == 0) ret = cmd_http_get(argc, argv);
+        else if (strcmp(cmd, "https-get") == 0) ret = cmd_https_get(argc, argv);
         else if (strcmp(cmd, "http-download") == 0)
             ret = cmd_http_download(argc, argv);
 #endif
@@ -2076,6 +2079,7 @@ private:
         println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
         println("  ping <host> [n]   - Send 1-10 IPv4 ICMP Echo requests (default 4)");
         println("  http-get <host> [path] [port] - Fetch bounded HTTP/1.0 text (default path /, port 80)");
+        println("  https-get <host> [path] [port] - Fetch verified HTTPS (requires synchronized clock)");
         println("  http-download <host> <path> <file> [port] - Save up to 64 KiB over HTTP/1.0");
 #endif
         println("  sntp [server]     - Synchronize system clock with NTP pool");
@@ -4508,6 +4512,90 @@ private:
             println("(empty body)");
         if (maia_mem_free(body) != MAIA_OK) {
             println("http-get: could not release response buffer");
+            return 1;
+        }
+        return 0;
+    }
+
+    int cmd_https_get(int argc, char **argv) {
+        if (argc < 2 || argc > 4) {
+            println("Usage: https-get <host> [path] [port]");
+            return 1;
+        }
+        const char *path = argc >= 3 ? argv[2] : "/";
+        unsigned long port = 443UL;
+        if (argc == 4) {
+            char *end = nullptr;
+            port = strtoul(argv[3], &end, 10);
+            if (argv[3][0] == '\0' || end == argv[3] || *end != '\0' ||
+                port == 0UL || port > 65535UL) {
+                println("https-get: port must be between 1 and 65535");
+                return 1;
+            }
+        }
+        uint32_t address = 0U;
+        int rc = maia_tab5_wifi_netif_resolve(argv[1], &address, 10000U);
+        if (rc != 0) {
+            println(rc == -2 ? "https-get: DNS name not found"
+                     : rc == -3 ? "https-get: DNS lookup timed out"
+                                : "https-get: network unavailable");
+            return 1;
+        }
+        uint8_t *body = (uint8_t *)maia_mem_alloc(2049U);
+        if (body == nullptr) {
+            println("https-get: not enough Maia heap for the 2048-byte response limit");
+            return 1;
+        }
+        size_t ca_length = 0U;
+        const unsigned char *ca_pem = maia_tab5_https_ca_pem(&ca_length);
+        maia_http_response_t response = {0U, 0U};
+        rc = maia_https_get_ipv4(address, argv[1], (uint16_t)port, path,
+                                 15000U, 2048U, ca_pem, ca_length, body,
+                                 &response);
+        if (rc != MAIA_HTTP_GET_OK) {
+            if (maia_mem_free(body) != MAIA_OK) {
+                println("https-get: could not release response buffer");
+                return 1;
+            }
+            println(rc == MAIA_HTTP_GET_ERR_CLOCK
+                        ? "https-get: SNTP clock unavailable; run sntp first"
+                    : rc == MAIA_HTTP_GET_ERR_TLS_VERIFY
+                        ? "https-get: certificate verification failed (CA, hostname, or validity)"
+                    : rc == MAIA_HTTP_GET_ERR_CONNECT
+                        ? "https-get: connection failed"
+                    : rc == MAIA_HTTP_GET_ERR_TIMEOUT
+                        ? "https-get: timed out"
+                    : rc == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE
+                        ? "https-get: response body exceeds 2048 bytes"
+                    : rc == MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE
+                        ? "https-get: response headers exceed 1024 bytes"
+                    : rc == MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING
+                        ? "https-get: transfer encoding is unsupported"
+                    : rc == MAIA_HTTP_GET_ERR_CLOSE
+                        ? "https-get: socket close failed"
+                        : "https-get: TLS or HTTP exchange failed");
+            return 1;
+        }
+        for (size_t i = 0U; i < response.body_length; ++i) {
+            uint8_t byte = body[i];
+            if (byte == '\r') body[i] = ' ';
+            else if ((byte < 0x20U && byte != '\n' && byte != '\t') ||
+                     byte == 0x7FU)
+                body[i] = '.';
+        }
+        body[response.body_length] = '\0';
+        char line[96];
+        (void)snprintf(line, sizeof(line),
+                       "https-get: HTTPS status=%u body=%lu bytes",
+                       (unsigned)response.status_code,
+                       (unsigned long)response.body_length);
+        println(line);
+        if (response.body_length != 0U)
+            println(reinterpret_cast<const char *>(body));
+        else
+            println("(empty body)");
+        if (maia_mem_free(body) != MAIA_OK) {
+            println("https-get: could not release response buffer");
             return 1;
         }
         return 0;
