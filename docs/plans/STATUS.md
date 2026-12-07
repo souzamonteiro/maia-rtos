@@ -345,6 +345,28 @@ flash de 3 MiB, restaurou-a e confirmou hash idêntico e boot do app original.
 [Relatório](../../../maia-rtos-recovery/native-c6-wifi-event-dispatch-20261203/report.json).
 [Evidência](../hardware/EVIDENCE.md#cliente-rpc-wi-fi-do-c6--2026-12-03).
 
+### Tentativa IRQ-only do C6 — 2026-12-06
+
+Foi adicionada uma opção CMake diagnóstica, desligada por padrão, que remove
+somente o polling periódico de status do C6. A imagem IRQ-only inicializou o
+SDIO e registrou a rota para o kernel, mas não recebeu o evento INIT em 5 s;
+`wifi scan` falhou e `wifi status` permaneceu em `waiting init`. Não houve
+marcador fatal. Como controle, a imagem padrão, com fallback a cada 100 ms,
+encontrou 7 redes e informou `C6 link: ready`, RPC inicializado e status remoto
+0. Isso mostra que o teste depende do fallback neste cenário, mas não isola a
+causa interna da ausência de INIT; a entrega física da IRQ ainda não está
+validada e o fallback permanece.
+
+Host CTest focado passou 3/3 (`tab5_sdio_irq_test`, `tab5_c6_rpc_test`,
+`f0_flash_runner_test`). As imagens padrão e diagnóstica foram construídas e
+passaram pela validação de estrutura; a marca diagnóstica aparece somente na
+imagem opt-in. Nos dois boots protegidos, `restore_verified=true`, hash do app
+original `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`
+e shell original `msh>` observado após a restauração. Capturas e relatórios
+estão nos diretórios `../../../maia-rtos-recovery/tab5-sdio-irq-only-20261206/`
+e `../../../maia-rtos-recovery/tab5-sdio-default-control-20261206/`.
+[Evidência detalhada](../hardware/EVIDENCE.md#teste-ab-do-perfil-irq-only-sdio-do-c6--2026-12-06).
+
 ### Preparação da pilha IP nativa — 2026-12-03
 
 O caminho de dados STA usa o tipo de interface `ESP_STA_IF=1` no componente

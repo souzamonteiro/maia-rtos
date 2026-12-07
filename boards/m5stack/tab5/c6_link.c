@@ -481,6 +481,9 @@ static void service_entry(void *arg) {
     } else {
         maia_console_puts("[C6] SDIO IRQ route unavailable; polling fallback active\n");
     }
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    maia_console_puts("[C6] IRQ-only diagnostic: periodic status polling disabled\n");
+#endif
 
     uint32_t token = 0U, packet_len = 0U, interrupts = 0U;
     (void)read_reg32(REG_TOKEN_RDATA, &token);
@@ -504,7 +507,9 @@ static void service_entry(void *arg) {
     }
     g_status.state = MAIA_TAB5_C6_WAIT_INIT;
     uint64_t start = maia_tick_get();
+#if !defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
     uint64_t last_status_poll = start;
+#endif
     int timeout_reported = 0;
     for (;;) {
         maia_status_t wake = maia_task_wait_notification(C6_TASK_WAIT_MS);
@@ -516,10 +521,17 @@ static void service_entry(void *arg) {
             g_irq_notify_error = 0U;
             fail("SDIO IRQ task notification", MAIA_SDIO_HOST_STATE);
         }
-        if (wake == MAIA_OK || now - last_status_poll >= C6_STATUS_POLL_MS) {
+        int should_poll = wake == MAIA_OK;
+#if !defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+        if (!should_poll && now - last_status_poll >= C6_STATUS_POLL_MS)
+            should_poll = 1;
+#endif
+        if (should_poll) {
             (void)maia_tab5_sdio_take_irq();
             poll_slave();
+#if !defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
             last_status_poll = now;
+#endif
             if (g_status.sdio_irq_enabled && !maia_esp32p4_sdio_irq_rearm()) {
                 g_status.sdio_irq_enabled = 0U;
                 maia_sdio_result_t disable_result = maia_tab5_sdio_irq_enable(0);

@@ -6139,3 +6139,45 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
 - **Hardware:** **NOT RUN.** The test substitutes VFS calls and does not
   exercise FatFs, SD transport, or physical write/sync/close failures. No
   firmware image was built or flashed for this host-only test.
+
+## Teste A/B do perfil IRQ-only SDIO do C6 — 2026-12-06
+
+- **Objetivo e escopo:** testar a entrega do evento SDIO sem polling periódico
+  e comparar com a imagem padrão. A opção `MAIA_DIAGNOSTIC_C6_IRQ_ONLY` é
+  opt-in; o build padrão mantém o fallback de status de 100 ms. Nenhuma
+  alteração foi feita no firmware do C6.
+- **Build e host:** ambos os alvos `maia_m0_image` foram compilados com
+  Espressif GCC 14.2.0 e empacotados com esptool.py 4.12.0; a validação de
+  estrutura da imagem passou. A string `[C6] IRQ-only diagnostic: periodic
+  status polling disabled` existe somente no binário IRQ-only. CTest focado
+  (`tab5_sdio_irq_test`, `tab5_c6_rpc_test`, `f0_flash_runner_test`) passou
+  3/3.
+- **Procedimento físico:** Tab5 ESP32-P4 rev v1.3, porta
+  `/dev/cu.usbmodem1301`, runner protegido
+  `tests/hardware/run_f0_flash_probe.py`, captura de 60 s; após `msh>`, enviou
+  `wifi scan` e `wifi status` com intervalo de 10 s. Um diretório `--out`
+  distinto foi usado para cada imagem.
+- **IRQ-only:** o boot registrou `SDIO init=0`, `SDIO IRQ routed to kernel` e
+  a marca diagnóstica, mas o log registrou `no INIT event after 5 s`.
+  `wifi scan` terminou com `wifi: scan failed` e `wifi status` mostrou
+  `C6 link: waiting init`, `Wi-Fi RPC: not initialized`, RX 0/erros 0.
+  `probe_pass=false`, sem marcador fatal.
+- **Controle padrão:** com polling mantido, o handshake registrou INIT do chip
+  `0x0D`, enviou host config, e `wifi scan` encontrou 7 redes, incluindo
+  `MONTEIRO_GSM BAHIA 2.4G`. `wifi status` confirmou `C6 link: ready`,
+  `Wi-Fi RPC: initialized` e status remoto 0. `probe_pass=true`, sem marcador
+  fatal.
+- **Restauração:** ambos os relatórios indicam `restore_verified=true`; o app
+  salvo tinha hash SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Os logs de restauração mostram o shell original `msh>`. Capturas UART,
+  relatórios e logs completos do runner:
+  [IRQ-only](../../../maia-rtos-recovery/tab5-sdio-irq-only-20261206/) ·
+  [controle padrão](../../../maia-rtos-recovery/tab5-sdio-default-control-20261206/).
+- **Resultado e limitação:** o A/B demonstra que o scan concluiu com o fallback
+  nesta execução e não concluiu sem ele. A causa do INIT ausente não foi
+  isolada; este teste não comprova se a linha IRQ deixou de sinalizar ou se
+  houve falha posterior no caminho de serviço. A IRQ física permanece
+  **NOT VALIDATED**; não remover o fallback. A seção
+  [C6 SDIO IRQ encaminhada ao kernel](#c6-sdio-irq-encaminhada-ao-kernel--2026-12-03)
+  registra o desenho e os testes host do handler.

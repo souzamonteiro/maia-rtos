@@ -167,6 +167,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "POC ONLY: start native LCD shell in /sd without desktop or automatic SD writes" OFF)
   option(MAIA_DIAGNOSTIC_VFS_STRESS
     "DIAGNOSTIC ONLY: run bounded concurrent MaiaVFS stress and one-shot I/O recovery checks" OFF)
+  option(MAIA_DIAGNOSTIC_C6_IRQ_ONLY
+    "DIAGNOSTIC ONLY: disable periodic C6 SDIO status polling to validate IRQ delivery" OFF)
   option(MAIA_PRODUCT_HIGH_SRAM
     "Product: reclaim bootloader SRAM and use high L2MEM for stacks and heap (~256 KiB heap)" ON)
   option(MAIA_PRODUCT_SMP
@@ -190,6 +192,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   endif()
   if(MAIA_DIAGNOSTIC_FATFS_RW AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_FATFS_RW requires the flash-XIP product")
+  endif()
+  if(MAIA_DIAGNOSTIC_C6_IRQ_ONLY AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
+    message(FATAL_ERROR "MAIA_DIAGNOSTIC_C6_IRQ_ONLY requires the flash-XIP product")
   endif()
   if(MAIA_USE_FLASH_PRODUCT_LINKER)
     set(MAIA_LINKER_SCRIPT "${MAIA_F0_PRODUCT_LINKER_SCRIPT}")
@@ -386,6 +391,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       ${MAIA_LWIP_FEATURE_DEFINITIONS})
     target_link_libraries(maia_m0.elf PRIVATE maia_vfs maia_kv maia_tab5_c6_lwip_rx)
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_FATFS=1)
+    if(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+      target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_C6_IRQ_ONLY=1)
+    endif()
     set(MAIA_TAB5_PRODUCT_RISCV_FLAGS
       -march=rv32imafc_zicsr_zifencei
       -mabi=ilp32f

@@ -2402,3 +2402,45 @@ test macro), `tests/host/http_download_vfs_failure_test.cpp`,
 Not implemented: changes to production download/VFS behavior or physical
 fault injection. Next: select another small unchecked P4 checklist item;
 do not treat this host test as hardware acceptance.
+
+## C6 SDIO IRQ-only diagnostic — 2026-12-06
+
+Read the current F7 checklist, status, and C6 SDIO/RPC evidence before testing.
+The task was to make a diagnostic-only P4 image with periodic C6 status polling
+disabled, test `wifi scan`, and retain the normal fallback in the default build.
+No C6 firmware changes were in scope.
+
+The opt-in image and the default image both built and passed image-structure
+validation. Host CTest passed 3/3:
+`tab5_sdio_irq_test`, `tab5_c6_rpc_test`, and `f0_flash_runner_test`. The
+diagnostic marker is present only in the opt-in binary.
+
+In the protected Tab5 test, the IRQ-only image logged the SDIO route and
+diagnostic marker, then `no INIT event after 5 s`; `wifi scan` failed without a
+fatal marker. The standard image with polling found 7 access points and showed
+the C6 link/RPC ready. Both runs restored the same factory app hash and the
+restored `msh>` shell was captured. Raw reports and logs are archived under
+`../../maia-rtos-recovery/tab5-sdio-irq-only-20261206/` and
+`../../maia-rtos-recovery/tab5-sdio-default-control-20261206/`.
+
+**Conclusion:** the A/B shows successful scan only with fallback in this
+execution; it does not isolate whether the IRQ line failed to signal or the
+service path failed later. Keep the 100 ms fallback and leave physical IRQ
+validation unchecked. Details:
+[hardware evidence](hardware/EVIDENCE.md#teste-ab-do-perfil-irq-only-sdio-do-c6--2026-12-06),
+[status](plans/STATUS.md), and
+[checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
+
+Implemented: opt-in diagnostic profile; no default behavior change.
+Not implemented: fallback removal or proof of physical IRQ delivery.
+Files changed: `CMakeLists.txt`, `boards/m5stack/tab5/c6_link.c`, hardware
+evidence, status, checklist, and this handoff.
+Test results: focused CTest 3/3; both images built; IRQ-only scan failed,
+default-polling scan passed; both restorations verified.
+Hardware evidence: Tab5 ESP32-P4 rev v1.3 captures and reports archived in
+`maia-rtos-recovery`.
+Known risk: the missing INIT is not yet localized to IRQ assertion, ISR
+delivery, or service handling.
+Next small task: instrument a bounded IRQ/notification counter in the
+diagnostic path or inspect the existing latch/notification sequence before
+another protected run; keep the production fallback enabled.
