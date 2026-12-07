@@ -1,6 +1,6 @@
 # Project status
 
-Date: 2026-12-06
+Date: 2026-12-07
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
@@ -22,14 +22,21 @@ requisição HTTP. `lwip_http_client_test` e `f0_flash_runner_test` também
 passaram. CTest completo: 129/129. Build `maia_m0_image` para ESP32-P4 passou,
 imagem de 1.229.280 bytes, SHA-256
 `61029a3d49c0ecacfafc9d15f66787d700a20723cf4230668941df77a8685e3e`.
-O teste físico protegido ainda depende de credencial Wi-Fi disponível em
-sessão interativa; não foi gravado firmware nesta unidade.
+
+Tentativa protegida no Tab5 em 2026-12-07: backup validado, imagem gravada e
+hash verificado, mas a captura serial não terminou nem gerou log de boot ou
+resultado HTTPS. O runner foi interrompido após mais de 18 minutos; sua
+restauração verificou o hash do app de fábrica e observou `msh>`. Portanto
+`probe_pass=false`, HTTPS no Tab5 permanece **NOT RUN**, e isso não constitui
+falha do cliente TLS. Artefatos:
+`../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
 
 Limites atuais: TLS 1.2 e GET IPv4 delimitado; sem redirect, chunked,
 persistência ou browser. A qualidade da semente SAR permanece não qualificada
-(UQ-024). Próximo passo: executar `run_f0_flash_probe.py --wifi-sta-test
---https-test` no Tab5, com prompt privado da senha, confirmar HTTP 200/69 bytes
-e restauração do app de fábrica.
+(UQ-024). Próximo passo: diagnosticar a captura serial do runner, depois
+repetir o GET `maiaplatform.org/robots.txt` e testar também `https://example.com/`
+como endpoint independente (o runner atual ainda só solicita MaiaPlatform);
+confirmar os resultados e a restauração antes de marcar qualquer gate físico.
 [Evidência](../hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
 
 ## Serviço de entropia (CTR_DRBG Mbed TLS) no produto — 2026-12-06

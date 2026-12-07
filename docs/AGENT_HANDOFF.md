@@ -2556,13 +2556,20 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   `esp-14.2.0_20241119`; image SHA-256
   `61029a3d49c0ecacfafc9d15f66787d700a20723cf4230668941df77a8685e3e`
   (1,229,280 bytes), structural image validation passed.
-- Hardware: HTTPS acceptance NOT RUN. The USB device is present but no Wi-Fi
-  password is available to the noninteractive host session. Do not mark the
-  feature hardware-tested; run the documented protected runner in
-  `hardware/EVIDENCE.md` from an interactive terminal so it prompts privately
-  and restores the factory app.
+- Hardware attempt 2026-12-07: the protected runner validated the factory
+  backup, flashed the product image and verified its write hash. Serial capture
+  produced no recorded boot or `probe-boot-1.log`; after more than 18 minutes,
+  the runner was interrupted through its guarded restore path. It verified the
+  factory-app hash and observed `msh>`. Report: `boots: []`, `probe_pass: false`,
+  `restore_verified: true`, `restore_shell_seen: true`. HTTPS remains NOT RUN;
+  this is not evidence of a TLS failure. Artifacts:
+  `../../maia-rtos-recovery/tab5-https-20261207-1702/`.
 - Limits: TLS 1.2, IPv4 GET, 2,048-byte shell body cap, 1,024-byte header cap;
   no redirect/chunked/persistent connections. SAR seed quality remains open
-  (UQ-024). Next task: protected Tab5 HTTPS acceptance for
-  `https://www.maiaplatform.org/robots.txt` after SNTP, then record boot,
-  response, and restoration evidence before marking the checklist gate.
+  (UQ-024). Next task: diagnose the serial-capture hang, then repeat the
+  protected Tab5 HTTPS acceptance for
+  `https://www.maiaplatform.org/robots.txt` after SNTP. The owner also suggested
+  `https://example.com/` as an independent endpoint; neither URL has a
+  hardware result yet. Current `--https-test` only requests MaiaPlatform;
+  include `example.com` by extending the runner and its host tests or by issuing
+  a separate controlled request during the same protected session.

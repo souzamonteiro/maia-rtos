@@ -6474,20 +6474,38 @@ exige a resposta `HTTPS status=200 body=69 bytes` após SNTP.
 inclui Mbed TLS PEM/base64 e fornece `mbedtls_ms_time()` pela fonte monotônica
 MaiaRTOS; o timestamp civil para validade X.509 continua sendo SNTP.
 
-**Tab5:** NOT RUN. O dispositivo USB foi detectado, mas não havia credencial
-Wi-Fi no ambiente não interativo usado para esta execução; nenhum firmware foi
-gravado. Procedimento próximo, em terminal interativo para o prompt privado
-da senha:
+**Tab5:** HTTPS permanece NOT RUN. Na tentativa protegida de 2026-12-07,
+o backup da aplicação de fábrica foi validado (2.093.696 bytes;
+SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+A imagem MaiaRTOS foi gravada no offset `0x10000` e o hash da gravação foi
+verificado. Porém, a captura serial não produziu um boot registrado nem
+`probe-boot-1.log`; o runner permaneceu ativo por mais de 18 minutos sem
+relatório e foi interrompido. O caminho protegido de restauração gravou o
+backup, verificou seu hash e observou o shell `msh>`. O relatório final registra
+`boots: []`, `probe_pass: false`, `restore_verified: true` e
+`restore_shell_seen: true`. Não há evidência de que comandos Wi-Fi, SNTP ou
+HTTPS tenham sido executados; não classificar como falha de TLS.
+Artefatos: `../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
+
+Próxima tentativa: diagnosticar por que a captura serial não termina dentro de
+`--capture-seconds`, preservando o caminho de restauração. Depois, repetir o
+GET MaiaPlatform e, como controle independente sugerido pelo owner, testar
+`https://example.com/`; nenhum dos dois GETs tem resultado físico nesta tentativa.
+Atualmente, `--https-test` só solicita o host MaiaPlatform; incluir
+`example.com` requer estender o runner e seus testes host ou executar uma
+segunda requisição controlada na mesma sessão.
+Procedimento protegido, em terminal interativo com prompt privado:
 
 ```sh
 python tests/hardware/run_f0_flash_probe.py \
   --port /dev/cu.usbmodem1301 \
   --image /tmp/maia-https-product-20261206/maia_m0.bin \
-  --out ../maia-rtos-recovery/tab5-https-20261206 \
+  --out ../maia-rtos-recovery/tab5-https-20261207-next \
   --wifi-sta-test --https-test \
   --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300
 ```
 
-Essa execução valida associação, HTTP existente, SNTP, HTTPS e restauração do
-app de fábrica; só o resultado físico poderá marcar o GET como HARDWARE-TESTED.
-A qualidade estatística da semente SAR permanece não qualificada (UQ-024).
+Quando a captura serial estiver corrigida, uma execução completa deverá validar
+associação, HTTP existente, SNTP, HTTPS e restauração do app de fábrica. Só o
+resultado físico completo poderá marcar o GET como HARDWARE-TESTED. A qualidade
+estatística da semente SAR permanece não qualificada (UQ-024).
