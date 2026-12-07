@@ -14,7 +14,7 @@ def run_checked(arguments):
                    stderr=subprocess.DEVNULL)
 
 
-def create_certificates(directory):
+def create_certificates(directory, *, ec_intermediate=False):
     ca_key = os.path.join(directory, "test-ca.key")
     ca_cert = os.path.join(directory, "test-ca.pem")
     leaf_key = os.path.join(directory, "localhost.key")
@@ -33,15 +33,43 @@ def create_certificates(directory):
         "-keyout", ca_key, "-out", ca_cert, "-days", "2", "-sha256",
         "-subj", "/CN=MaiaRTOS test CA",
     ])
+    issuer_cert, issuer_key = ca_cert, ca_key
+    leaf_key_args = ["rsa:2048"]
+    leaf_digest = "-sha256"
+    if ec_intermediate:
+        issuer_key = os.path.join(directory, "intermediate.key")
+        issuer_csr = os.path.join(directory, "intermediate.csr")
+        issuer_cert = os.path.join(directory, "intermediate.pem")
+        issuer_extensions = os.path.join(directory, "intermediate.ext")
+        with open(issuer_extensions, "w", encoding="ascii") as output:
+            output.write(
+                "basicConstraints=critical,CA:TRUE,pathlen:0\n"
+                "keyUsage=critical,keyCertSign\n"
+            )
+        run_checked([
+            "openssl", "req", "-newkey", "ec", "-pkeyopt",
+            "ec_paramgen_curve:secp384r1", "-nodes", "-keyout", issuer_key,
+            "-out", issuer_csr, "-subj", "/CN=MaiaRTOS test intermediate",
+        ])
+        run_checked([
+            "openssl", "x509", "-req", "-in", issuer_csr, "-CA", ca_cert,
+            "-CAkey", ca_key, "-CAcreateserial", "-out", issuer_cert, "-days",
+            "2", "-sha256", "-extfile", issuer_extensions,
+        ])
+        leaf_key_args = ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+        leaf_digest = "-sha384"
     run_checked([
-        "openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout",
+        "openssl", "req", "-newkey", *leaf_key_args, "-nodes", "-keyout",
         leaf_key, "-out", leaf_csr, "-subj", "/CN=localhost",
     ])
     run_checked([
-        "openssl", "x509", "-req", "-in", leaf_csr, "-CA", ca_cert,
-        "-CAkey", ca_key, "-CAcreateserial", "-out", leaf_cert, "-days",
-        "2", "-sha256", "-extfile", extensions,
+        "openssl", "x509", "-req", "-in", leaf_csr, "-CA", issuer_cert,
+        "-CAkey", issuer_key, "-CAcreateserial", "-out", leaf_cert, "-days",
+        "2", leaf_digest, "-extfile", extensions,
     ])
+    if ec_intermediate:
+        with open(issuer_cert, "rb") as issuer, open(leaf_cert, "ab") as chain:
+            chain.write(issuer.read())
     return ca_cert, leaf_cert, leaf_key
 
 
@@ -106,7 +134,9 @@ def main():
         for mode in ("valid", "unknown-ca", "hostname-mismatch",
                      "clock-invalid"):
             run_case(sys.argv[1], mode, ca_cert, leaf_cert, leaf_key)
-    print("https_client_test: PASS (valid chain/host, unknown CA, hostname, clock)")
+    with tempfile.TemporaryDirectory(prefix="maia-https-ecdsa-test-") as directory:
+        run_case(sys.argv[1], "valid", *create_certificates(directory, ec_intermediate=True))
+    print("https_client_test: PASS (RSA and P-384/SHA-384 chains, unknown CA, hostname, clock)")
     return 0
 
 

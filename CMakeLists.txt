@@ -122,6 +122,7 @@ set(MAIA_MBEDTLS_TLS_SOURCES
   third_party/mbedtls/library/rsa_alt_helpers.c
   third_party/mbedtls/library/sha1.c
   third_party/mbedtls/library/sha256.c
+  third_party/mbedtls/library/sha512.c
   third_party/mbedtls/library/ssl_client.c
   third_party/mbedtls/library/ssl_ciphersuites.c
   third_party/mbedtls/library/ssl_debug_helpers_generated.c

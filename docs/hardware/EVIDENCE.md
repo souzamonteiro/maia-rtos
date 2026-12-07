@@ -6529,7 +6529,41 @@ python tests/hardware/run_f0_flash_probe.py \
   --wifi-ssid "<SSID de teste>" --capture-seconds 210
 ```
 
-Próximo passo: reproduzir a falha da cadeia MaiaPlatform com a configuração
-Mbed TLS do firmware. Só um GET com a verificação obrigatória e a resposta
-esperada no Tab5 fecha esse gate. A qualidade estatística da semente SAR
-permanece não qualificada (UQ-024).
+### Suporte a P-384/SHA-384 na cadeia X.509 — 2026-12-07
+
+Observação do Mac (`openssl s_client -tls1_2 -showcerts`, com SNI
+`www.maiaplatform.org` e as cifras TLS 1.2 do produto): o servidor
+entregou a folha P-256, YE1 e Root YE P-384, seguidos por ISRG Root X2
+P-384 assinado por ISRG Root X1. A folha, YE1 e Root YE usam assinaturas
+ECDSA/SHA-384. A configuração anterior só incluía P-256 e SHA-256 entre
+essas curvas e digests. Agora habilita P-384 e SHA-384 na cópia Mbed TLS
+3.6.8 já vendorizada (`library/sha512.c` é o módulo que fornece SHA-384);
+a âncora embarcada, as cifras TLS 1.2 e a verificação obrigatória de
+cadeia, nome e validade permanecem intactas.
+
+**Host:** fixture offline de folha P-256, emissor P-384 e assinatura
+ECDSA/SHA-384, ancorada em uma raiz RSA de teste. Antes da alteração ela
+falhou com `MAIA_HTTP_GET_ERR_TLS_VERIFY` e sem resposta HTTP; depois
+retornou HTTP 200 com o corpo esperado. No macOS arm64, `cmake --build
+--preset maia-host -j8` e `ctest --preset maia-host --output-on-failure -j6`
+passaram, 129/129, inclusive os negativos de CA/nome/relógio.
+
+**P4:** `maia_m0_image` com ESP RISC-V GCC `esp-14.2.0_20241119` e
+esptool 4.12.0 passou a validação de 6 segmentos. Imagem: 1.235.280 bytes
+(+6.000), SHA-256
+`c62b0bf5b15d902f8d757284858ad1d43b9065bf278d72d6f70a2374f88a76fc`.
+
+**Tab5:** mesmo procedimento isolado acima com a imagem nova
+`/tmp/maia-https-p384-product-20261207/maia_m0.bin`. DHCP e SNTP passaram,
+`date` mostrou `2026-12-07 20:52:27 UTC`, MaiaPlatform retornou
+`https-get: timed out`, e `example.com` manteve a recusa de certificado.
+O timeout não indica se o prazo venceu no TCP, no TLS ou no HTTP.
+Sem fatal, desconexão observada, `probe_pass=false`; restauração do
+app de fábrica verificada pelo hash e `msh>`. Artefatos:
+`../../../maia-rtos-recovery/tab5-https-p384-20261207/`
+(`probe-boot-1.log` SHA-256 `0fbd030ab6dec7499583400804f3cfe3dacc0c516e59ef19bd528312ac1d5b62`;
+`report.json` SHA-256 `eddf32c1df62df4c4918022761e779a294cf08be0f95c7698b5c9a59719011e2`).
+
+Próximo passo: medir por fase o prazo do GET no P4 antes de alterar
+timeouts. Só um GET com a verificação obrigatória e a resposta esperada
+no Tab5 fecha esse gate. Entropia SAR ainda não qualificada (UQ-024).

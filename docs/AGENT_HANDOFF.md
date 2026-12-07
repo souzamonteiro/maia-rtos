@@ -2574,8 +2574,15 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   peer. No verified GET reached HTTP. Both runs restored the factory app,
   had its hash verified, and observed `msh>`. See
   [EVIDENCE.md](hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
+- MaiaPlatform's served chain uses P-384 intermediate keys and ECDSA/SHA-384
+  signatures. Enabled both without changing ISRG Root X1, TLS 1.2 suites, or
+  verification policy. A host fixture reproduced the original rejection and
+  now passes (129/129 full host suite); the new P4 image passed structural
+  validation. On Tab5, DHCP and SNTP passed, MaiaPlatform returned
+  `https-get: timed out`, and `example.com` still failed certificate
+  verification. The factory app and `msh>` were restored and verified.
+  [Evidence](hardware/EVIDENCE.md#suporte-a-p-384sha-384-na-cadeia-x509--2026-12-07).
 - Limits: TLS 1.2, IPv4 GET, 2,048-byte shell body cap, 1,024-byte header cap;
   no redirect/chunked/persistent connections. SAR seed quality remains open
-  (UQ-024). Next task: reproduce the MaiaPlatform chain failure with the
-  product Mbed TLS configuration, then repeat protected acceptance with
-  certificate verification still mandatory.
+  (UQ-024). Next task: time TCP, TLS, and HTTP on the P4 to locate the timeout
+  before changing the deadline. HTTPS acceptance remains open.
