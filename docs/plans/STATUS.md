@@ -18,6 +18,9 @@ Os testes host focados passaram 2/2. O relatório original mostrou falso
 negativo porque o parser não aceitava CRLF; corrigido e reanalisado contra a
 captura bruta, preservando o relatório original. O app de referência foi
 restaurado com hash verificado e `msh>` observado.
+OpenSSL 3.6.2 também aceitou a cadeia de `example.com` com TLS 1.2 e
+verificação de hostname no trust store do host; isso não implica confiança
+no Tab5, onde `example.com` permanece o controle negativo esperado.
 [Evidência e dados](../hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
 
 ## Janela de retransmissão SNTP no Tab5 — 2026-12-07

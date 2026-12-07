@@ -6793,3 +6793,20 @@ novo, credencial fornecida por prompt privado e cinco amostras:
   --wifi-sta-test --https-test --https-timing-samples 5 \
   --wifi-ssid "<SSID de teste>" --capture-seconds 540
 ```
+
+**Interpretação do controle `example.com` (host, 2026-12-07):** OpenSSL
+3.6.2 verificou o endpoint com TLS 1.2, SNI e hostname:
+
+```sh
+openssl s_client -tls1_2 -servername example.com \
+  -verify_hostname example.com -verify_return_error -showcerts \
+  -connect example.com:443 </dev/null
+```
+
+O host retornou `Verification: OK`. A cadeia enviada foi leaf
+`example.com` → Cloudflare TLS Issuing ECC CA 3 → SSL.com TLS Transit ECC CA
+R2 → SSL.com TLS ECC Root CA 2022, com o último certificado emitido por
+AAA Certificate Services. Isso confirma a verificação no trust store do host,
+não no Tab5 nem qual trust anchor local foi selecionada. O Tab5 continua
+embarcando apenas ISRG Root X1; portanto, a recusa de `example.com` segue
+sendo um controle negativo esperado, não motivo para ampliar a trust store.

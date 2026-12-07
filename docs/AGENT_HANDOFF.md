@@ -2638,6 +2638,10 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   CRLF. The raw capture and report remain unchanged; `timing-reanalysis.json`
   records hashes and the corrected extraction. Reference app restoration,
   hash and `msh>` were verified.
+- OpenSSL 3.6.2 with TLS 1.2, SNI and hostname verification accepted the
+  separately observed `example.com` chain using the host trust store. This
+  does not establish trust on the Tab5; keep `example.com` as the expected
+  negative control while the device ships only ISRG Root X1.
 - Evidence and complete sample table:
   [hardware/EVIDENCE.md](hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
 - Next small task: use these measurements as a baseline before changing TLS
