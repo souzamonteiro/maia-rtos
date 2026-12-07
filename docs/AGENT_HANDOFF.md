@@ -2444,3 +2444,31 @@ delivery, or service handling.
 Next small task: instrument a bounded IRQ/notification counter in the
 diagnostic path or inspect the existing latch/notification sequence before
 another protected run; keep the production fallback enabled.
+
+## C6 SDIO IRQ counter follow-up — 2026-12-06
+
+The bounded instrumentation and a second protected IRQ-only run are complete.
+Read [hardware evidence](hardware/EVIDENCE.md#contadores-do-perfil-irq-only-sdio-do-c6--2026-12-06)
+and the matching [status](plans/STATUS.md) before further C6 IRQ work.
+
+Implemented: saturating single-writer counters in the opt-in profile, a host
+test for saturation, build-profile isolation, and captured on-device results.
+Not implemented: physical IRQ validation, fallback removal, or a fix for the
+missing INIT event.
+Files changed: `CMakeLists.txt`, `boards/m5stack/tab5/c6_link.c`,
+`boards/m5stack/tab5/c6_irq_diag.h`, `tests/host/tab5_c6_irq_diag_test.c`,
+hardware evidence, `docs/hardware/OPEN_QUESTIONS.md`, status, checklist, and
+this handoff.
+Test results: focused CTest 4/4; default and IRQ-only P4 image builds passed;
+diagnostic marker is present only in the opt-in image; `git diff --check`
+passed.
+Hardware evidence: IRQ-only run had zero callbacks/latches/notifies/wakes and
+484 wait timeouts, while the initial remote `int_raw` read was `0x00484800`.
+The scan failed, with no fatal marker. Protected restoration verified and the
+original shell returned.
+Known risks: this localizes the failure to before the registered callback in
+this run, but does not establish whether the C6 asserted the physical line or
+why the P4 handler was not invoked. Keep the 100 ms polling fallback.
+Next small task: execute UQ-023 by inspecting/recording P4 controller status
+and enable state plus C6 interrupt-enable state using verified references; do
+not infer electrical assertion from remote `int_raw` or invent MMIO values.

@@ -6181,3 +6181,54 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   **NOT VALIDATED**; não remover o fallback. A seção
   [C6 SDIO IRQ encaminhada ao kernel](#c6-sdio-irq-encaminhada-ao-kernel--2026-12-03)
   registra o desenho e os testes host do handler.
+
+## Contadores do perfil IRQ-only SDIO do C6 — 2026-12-06
+
+- **Implementação e validação:** adicionados contadores saturantes limitados a
+  65.535, somente no perfil opt-in `MAIA_DIAGNOSTIC_C6_IRQ_ONLY`. O incremento
+  usa load/store relaxed sem operação RMW; o teste host verifica incremento e
+  saturação sem wrap. A imagem padrão não contém as mensagens `IRQ-DIAG`.
+- **Ambiente e comandos:** macOS arm64, Apple Clang 21.0.0, CMake preset
+  `maia-host`; imagem P4 com GCC Espressif 14.2.0 e empacotamento esptool.py
+  4.12.0. Ambos os builds P4 (`maia_m0_image`, padrão e IRQ-only) passaram;
+  CTest focado (`tab5_sdio_irq_test`, `tab5_c6_irq_diag_test`,
+  `tab5_c6_rpc_test`, `f0_flash_runner_test`) passou **4/4**; `git diff
+  --check` passou. A checagem de strings encontrou `IRQ-DIAG` somente na imagem
+  opt-in.
+
+  ```sh
+  cmake --build --preset maia-host --target \
+    tab5_sdio_irq_test tab5_c6_irq_diag_test tab5_c6_rpc_test -j8
+  ctest --preset maia-host -R \
+    '^(tab5_sdio_irq_test|tab5_c6_irq_diag_test|tab5_c6_rpc_test|f0_flash_runner_test)$' \
+    --output-on-failure
+  cmake --build /tmp/maia-c6-irq-probe-20261206 --target maia_m0_image -j8
+  cmake --build /tmp/maia-c6-irq-default-20261206 --target maia_m0_image -j8
+  git diff --check
+  ```
+
+- **Execução física:** Tab5 ESP32-P4 rev v1.3, `/dev/cu.usbmodem1301`, runner
+  protegido `tests/hardware/run_f0_flash_probe.py`, imagem SHA-256
+  `09ede20bcfeaae92b13fa0dead2e43a30cf88911566813494d7fd46f3dbb52bf`,
+  captura de 45 s. Após `msh>`, foram enviados `wifi scan` e `wifi status`
+  (intervalo de 10 s). Sem marcador fatal, mas sem marcador de link/RPC pronto;
+  `probe_pass=false` (o runner retornou código 1 por esse resultado).
+- **Contadores observados:** serviço no core 0; `irq=0xFFFFFFFF` (sentinela,
+  callback não observado), `callback=0`, `latch=0`, `notify_ok=0`,
+  `notify_err=0`, `wait_ok=0`, `wait_timeout=484`, `wait_err=0`,
+  `task_latch=0`, `polls=0`, `rearm_err=0`. O estado remoto lido uma vez antes
+  da espera foi `int_raw=0x00484800`. `remote_nonzero=0` porque o polling foi
+  intencionalmente desabilitado; não representa uma leitura periódica.
+  `wifi scan` falhou e `wifi status` permaneceu em `waiting init`.
+- **Interpretação limitada:** nesta execução, a callback do handler não foi
+  alcançada; portanto não houve latch/notify/wake da tarefa. O valor inicial de
+  `int_raw` não prova que a linha elétrica SDIO tenha sido assertada. O teste
+  não distingue ausência de sinal do C6, configuração/status da controladora
+  P4 ou outra falha anterior à callback. A IRQ física segue **NOT VALIDATED**;
+  manter o fallback de 100 ms. A verificação pendente está registrada em
+  [UQ-023](OPEN_QUESTIONS.md#uq-023-c6-sdio-irq-delivery-to-p4).
+- **Restauração:** `restore_verified=true`; hash SHA-256 do app salvo
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  O boot restaurado mostrou o shell original `msh>`. Captura UART, relatório,
+  logs do runner e backups:
+  [diagnóstico de contadores](../../../maia-rtos-recovery/tab5-sdio-irq-counters-20261206/).

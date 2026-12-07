@@ -281,6 +281,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Rota da fonte SDIO do P4 para linha CLIC livre; ISR mascara a linha, limpa o latch e notifica `c6_link`.
     - [x] Tarefa drena o estado do C6 e rearma a IRQ; fallback de status permanece a cada 100 ms.
     - [x] Executar teste protegido IRQ-only no Tab5 (06/12): sem evento INIT em 5 s e `wifi scan` falhou; controle com polling encontrou 7 redes. App original restaurado/verificado. [Evidência](../hardware/EVIDENCE.md#teste-ab-do-perfil-irq-only-sdio-do-c6--2026-12-06).
+    - [x] Instrumentar e repetir o perfil diagnóstico (06/12): 0 callbacks, 0 latches/notificações, 484 timeouts; `int_raw` inicial `0x00484800`. Não prova assertion elétrica nem valida a IRQ; fallback mantido. [Evidência](../hardware/EVIDENCE.md#contadores-do-perfil-irq-only-sdio-do-c6--2026-12-06).
     - [ ] Validar a interrupção no Tab5 e avaliar a retirada do fallback.
   - [ ] RPC (protobuf): init, modo, scan, conexão, eventos
     - [x] Confirmado o envelope: TLV `RPCRsp`/`RPCEvt` e campos protobuf `msg_type`, `msg_id`, `uid`.

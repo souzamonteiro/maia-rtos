@@ -625,3 +625,17 @@ pipeline. Keep the entry guards unchanged.
   Update: the same native image associated with `MONTEIRO_GSM BAHIA 2.4G`
   (WPA/WPA2), so the native transport/RPC path is not the cause; what remains
   open is specific to the `Monteiro` mesh (security/PMF negotiation or AP).
+
+- [ ] **UQ-023 (C6 SDIO IRQ delivery to P4):** The protected IRQ-only run
+  observed no registered callback, latch, notification, or service wake, while
+  the initial C6 `int_raw` read was `0x00484800`. This does not establish
+  whether the C6 asserted the physical SDIO line. Determine which layer drops
+  delivery by recording read-only P4 SDMMC/CLIC interrupt status and
+  enable/mask state, and verifying the C6 interrupt-enable state, using only
+  register definitions and source revisions with primary evidence in
+  `EVIDENCE.md`. If a logic-analyzer measurement is needed, first verify the
+  exact board signal from a primary schematic; do not infer a pin or probe a
+  guessed location. Acceptance requires callback, latch/notify/wake, INIT and
+  successful `wifi scan` with polling disabled, no fatal marker, and verified
+  restoration of the original app. Keep the 100 ms fallback until then; see
+  [the captured counter run](EVIDENCE.md#contadores-do-perfil-irq-only-sdio-do-c6--2026-12-06).

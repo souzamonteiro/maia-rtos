@@ -7,6 +7,10 @@
 #include <maia/console.h>
 #include <maia/kernel.h>
 #include <maia/soc/esp32p4_sdio_irq.h>
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+#include <maia/arch/irq.h>
+#include "c6_irq_diag.h"
+#endif
 
 #include "../../../network/c6_sta_rx_queue.h"
 
@@ -82,6 +86,71 @@ static uint16_t g_tx_seq;
 static uint8_t g_throttled;
 static volatile uint32_t g_irq_notify_error;
 static maia_tab5_c6_rx_handler_fn g_rx_handler;
+static void put_hex(uint32_t value, unsigned digits);
+static void put_dec(int32_t value);
+
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+typedef struct c6_irq_diagnostics {
+    volatile uint32_t irq_callbacks;
+    volatile uint32_t irq_latches;
+    volatile uint32_t notify_success;
+    volatile uint32_t notify_errors;
+    volatile uint32_t service_wakes;
+    volatile uint32_t service_timeouts;
+    volatile uint32_t service_wait_errors;
+    volatile uint32_t task_latches;
+    volatile uint32_t poll_calls;
+    volatile uint32_t remote_int_nonzero;
+    volatile uint32_t irq_rearm_errors;
+    volatile uint32_t service_core;
+    volatile uint32_t irq_core;
+    volatile uint32_t last_notify_result;
+    volatile uint32_t initial_remote_int;
+    volatile uint32_t last_remote_int;
+} c6_irq_diagnostics_t;
+
+static c6_irq_diagnostics_t g_irq_diagnostics;
+
+static void irq_diag_store(volatile uint32_t *slot, uint32_t value) {
+    __atomic_store_n(slot, value, __ATOMIC_RELAXED);
+}
+
+static void print_irq_diagnostics(void) {
+    maia_console_puts("[C6] IRQ-DIAG cores service=");
+    put_hex(maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.service_core), 8U);
+    maia_console_puts(" irq=");
+    put_hex(maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.irq_core), 8U);
+    maia_console_puts(" callback=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.irq_callbacks));
+    maia_console_puts(" latch=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.irq_latches));
+    maia_console_puts(" notify_ok=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.notify_success));
+    maia_console_puts(" notify_err=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.notify_errors));
+    maia_console_puts(" notify_last=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.last_notify_result));
+    maia_console_puts("\n[C6] IRQ-DIAG wait_ok=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.service_wakes));
+    maia_console_puts(" wait_timeout=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.service_timeouts));
+    maia_console_puts(" wait_err=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.service_wait_errors));
+    maia_console_puts(" task_latch=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.task_latches));
+    maia_console_puts(" polls=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.poll_calls));
+    maia_console_puts(" remote_nonzero=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.remote_int_nonzero));
+    maia_console_puts(" rearm_err=");
+    put_dec((int32_t)maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.irq_rearm_errors));
+    maia_console_puts(" int_initial=");
+    put_hex(maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.initial_remote_int), 8U);
+    maia_console_puts(" int_last=");
+    put_hex(maia_tab5_c6_irq_diag_read(&g_irq_diagnostics.last_remote_int), 8U);
+    maia_console_puts("\n");
+}
+#endif
 
 static void put_hex(uint32_t value, unsigned digits) {
     char text[11];
@@ -318,6 +387,11 @@ static void poll_slave(void) {
     uint32_t interrupts = 0U, packet_len = 0U;
     maia_sdio_result_t r = read_reg32(REG_INT_RAW, &interrupts);
     if (r != MAIA_SDIO_OK) { fail("INT_RAW read", r); return; }
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    irq_diag_store(&g_irq_diagnostics.last_remote_int, interrupts);
+    if (interrupts != 0U)
+        maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.remote_int_nonzero);
+#endif
     if (interrupts == 0U) return;
     r = write_reg32(REG_INT_CLR, interrupts);
     if (r != MAIA_SDIO_OK) { fail("INT_CLR write", r); return; }
@@ -387,9 +461,29 @@ static void poll_slave(void) {
 
 static void sdio_irq_wake(void *arg) {
     (void)arg;
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.irq_callbacks);
+    irq_diag_store(&g_irq_diagnostics.irq_core, maia_arch_core_id());
+#endif
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    int latched = maia_tab5_sdio_take_irq();
+    if (latched != 0)
+        maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.irq_latches);
+#else
     (void)maia_tab5_sdio_take_irq();
+#endif
     maia_task_id_t task = g_task;
-    if (task < 0 || maia_task_notify(task) != MAIA_OK) g_irq_notify_error = 1U;
+    maia_status_t notify_result =
+        task < 0 ? MAIA_ERR_INVALID : maia_task_notify(task);
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    irq_diag_store(&g_irq_diagnostics.last_notify_result,
+                   (uint32_t)(int32_t)notify_result);
+    if (notify_result == MAIA_OK)
+        maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.notify_success);
+    else
+        maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.notify_errors);
+#endif
+    if (notify_result != MAIA_OK) g_irq_notify_error = 1U;
 }
 
 static int is_throttleable(uint8_t if_type) {
@@ -432,6 +526,9 @@ static void process_queued_tx(void) {
 static void service_entry(void *arg) {
     (void)arg;
     g_task = maia_task_current_id();
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    irq_diag_store(&g_irq_diagnostics.service_core, maia_arch_core_id());
+#endif
     g_status.state = MAIA_TAB5_C6_PROBING;
     maia_tab5_sdio_info_t info = {0};
     maia_sdio_result_t r = maia_tab5_sdio_init(&info);
@@ -489,6 +586,10 @@ static void service_entry(void *arg) {
     (void)read_reg32(REG_TOKEN_RDATA, &token);
     (void)read_reg32(REG_PACKET_LEN, &packet_len);
     (void)read_reg32(REG_INT_RAW, &interrupts);
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    irq_diag_store(&g_irq_diagnostics.initial_remote_int, interrupts);
+    irq_diag_store(&g_irq_diagnostics.last_remote_int, interrupts);
+#endif
     maia_console_puts("[C6] slave token=");
     put_hex(token, 8U);
     maia_console_puts(" packet_len=");
@@ -513,6 +614,14 @@ static void service_entry(void *arg) {
     int timeout_reported = 0;
     for (;;) {
         maia_status_t wake = maia_task_wait_notification(C6_TASK_WAIT_MS);
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+        if (wake == MAIA_OK)
+            maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.service_wakes);
+        else if (wake == MAIA_ERR_TIMEOUT)
+            maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.service_timeouts);
+        else
+            maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.service_wait_errors);
+#endif
         if (wake != MAIA_OK && wake != MAIA_ERR_TIMEOUT) {
             fail("SDIO notification wait", wake);
         }
@@ -527,13 +636,25 @@ static void service_entry(void *arg) {
             should_poll = 1;
 #endif
         if (should_poll) {
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+            maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.poll_calls);
+#endif
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+            int task_latched = maia_tab5_sdio_take_irq();
+            if (task_latched != 0)
+                maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.task_latches);
+#else
             (void)maia_tab5_sdio_take_irq();
+#endif
             poll_slave();
 #if !defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
             last_status_poll = now;
 #endif
             if (g_status.sdio_irq_enabled && !maia_esp32p4_sdio_irq_rearm()) {
                 g_status.sdio_irq_enabled = 0U;
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+                maia_tab5_c6_irq_diag_increment(&g_irq_diagnostics.irq_rearm_errors);
+#endif
                 maia_sdio_result_t disable_result = maia_tab5_sdio_irq_enable(0);
                 if (disable_result != MAIA_SDIO_OK)
                     fail("SDIO IRQ disable after route loss", disable_result);
@@ -544,6 +665,9 @@ static void service_entry(void *arg) {
         if (!timeout_reported && g_status.state == MAIA_TAB5_C6_WAIT_INIT &&
             now - start > C6_INIT_TIMEOUT_MS) {
             maia_console_puts("[C6] no INIT event after 5 s\n");
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+            print_irq_diagnostics();
+#endif
             timeout_reported = 1;
         }
     }
@@ -597,6 +721,11 @@ int maia_tab5_c6_link_start(void) {
     g_status.tx_queued = 0U;
     g_status.sdio_irq_enabled = 0U;
     g_irq_notify_error = 0U;
+#if defined(MAIA_DIAGNOSTIC_C6_IRQ_ONLY)
+    irq_diag_store(&g_irq_diagnostics.irq_core, UINT32_MAX);
+    irq_diag_store(&g_irq_diagnostics.last_notify_result,
+                   (uint32_t)(int32_t)MAIA_ERR_EMPTY);
+#endif
     maia_task_id_t id = -1;
     if (maia_task_create("c6_link", service_entry, NULL, MAIA_PRIO_NORMAL, stack,
                          C6_TASK_STACK_BYTES, &id) != MAIA_OK) {

@@ -1790,6 +1790,10 @@ else()
     target_compile_definitions(tab5_sdio_irq_test PRIVATE MAIA_TAB5_SDIO_IRQ_TEST=1)
     target_compile_options(tab5_sdio_irq_test PRIVATE -Wall -Wextra -Werror)
     add_test(NAME tab5_sdio_irq_test COMMAND tab5_sdio_irq_test)
+    add_executable(tab5_c6_irq_diag_test tests/host/tab5_c6_irq_diag_test.c)
+    target_include_directories(tab5_c6_irq_diag_test PRIVATE boards/m5stack/tab5)
+    target_compile_options(tab5_c6_irq_diag_test PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME tab5_c6_irq_diag_test COMMAND tab5_c6_irq_diag_test)
     add_executable(tab5_c6_rpc_test
       tests/host/tab5_c6_rpc_test.c
       boards/m5stack/tab5/c6_rpc.c)

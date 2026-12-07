@@ -367,6 +367,25 @@ estão nos diretórios `../../../maia-rtos-recovery/tab5-sdio-irq-only-20261206/
 e `../../../maia-rtos-recovery/tab5-sdio-default-control-20261206/`.
 [Evidência detalhada](../hardware/EVIDENCE.md#teste-ab-do-perfil-irq-only-sdio-do-c6--2026-12-06).
 
+### Contadores do perfil IRQ-only do C6 — 2026-12-06
+
+Adicionados contadores saturantes somente à imagem diagnóstica. No novo teste
+protegido, `service_core=0`, callback/latch/notificação/wake ficaram em zero,
+`irq_core=0xFFFFFFFF` (sentinela de callback não observado) e ocorreram 484
+timeouts da espera. `int_raw` remoto inicial era `0x00484800`; a imagem IRQ-only
+não executou polling (`polls=0`) e não recebeu INIT. `wifi scan` falhou e o
+status continuou `waiting init`. Isso localiza o problema antes da callback
+registrada, mas não demonstra se o sinal físico foi assertado nem distingue a
+linha, a controladora P4 ou outra condição de habilitação. A IRQ continua NOT
+VALIDATED e o fallback permanece.
+
+Ambos os builds P4 passaram; a mensagem `IRQ-DIAG` aparece somente na imagem
+opt-in. CTest focado passou **4/4** (`tab5_sdio_irq_test`,
+`tab5_c6_irq_diag_test`, `tab5_c6_rpc_test`, `f0_flash_runner_test`).
+O runner terminou com `probe_pass=false`, sem marcador fatal, mas
+`restore_verified=true`; o shell original `msh>` voltou após restauração.
+[Captura e hashes](../hardware/EVIDENCE.md#contadores-do-perfil-irq-only-sdio-do-c6--2026-12-06).
+
 ### Preparação da pilha IP nativa — 2026-12-03
 
 O caminho de dados STA usa o tipo de interface `ESP_STA_IF=1` no componente
