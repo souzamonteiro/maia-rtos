@@ -40,6 +40,9 @@ STA_PING_REPLY = re.compile(
 STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
 STA_HTTPS_MAIA_COMMAND = "https-get www.maiaplatform.org /robots.txt"
 STA_HTTPS_EXAMPLE_COMMAND = "https-get example.com /"
+# Allow the shell's 10 s DNS lookup and 45 s exchange before sending more input.
+STA_HTTPS_REPLY_DELAY_SECONDS = 60.0
+STA_HTTPS_MIN_CAPTURE_SECONDS = 300.0
 STA_HTTPS_EXAMPLE_OK = re.compile(r"https-get: HTTPS status=200 body=[1-9]\d* bytes")
 STA_HTTPS_CERT_REJECTED = "https-get: certificate verification failed (CA, hostname, or validity)"
 STA_HTTP_DOWNLOAD = re.compile(
@@ -112,7 +115,7 @@ def send_input(ser, data, log, private=False):
 
 def capture(port, seconds, log, marker=None, observe_seconds=0.0,
             input_marker=None, input_data=None, input_line_delay=0.0,
-            private=False):
+            private=False, https_reply_delay=0.0):
     ser = serial.Serial()
     ser.port = port
     ser.baudrate = 115200
@@ -133,8 +136,11 @@ def capture(port, seconds, log, marker=None, observe_seconds=0.0,
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if pending_lines and time.monotonic() >= next_line_at:
-                send_input(ser, pending_lines.pop(0), log, private)
-                next_line_at = time.monotonic() + input_line_delay
+                line = pending_lines.pop(0)
+                send_input(ser, line, log, private)
+                delay = (max(input_line_delay, https_reply_delay)
+                         if line.startswith(b"https-get ") else input_line_delay)
+                next_line_at = time.monotonic() + delay
             try:
                 chunk = ser.read(4096)
             except serial.SerialException:
@@ -399,7 +405,7 @@ def main():
             parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
         minimum_capture = 240.0 if args.wifi_download_edge_test else 300.0
         if args.https_test:
-            minimum_capture = 210.0
+            minimum_capture = STA_HTTPS_MIN_CAPTURE_SECONDS
         if args.capture_seconds < minimum_capture:
             parser.error(f"Wi-Fi test requires --capture-seconds of at least {minimum_capture:g}")
         password = os.environ.pop("MAIA_WIFI_PASSWORD", None)
@@ -520,10 +526,12 @@ def main():
             for boot in range(args.boots):
                 log.write(f"\n[HOST] probe boot {boot + 1}\n")
                 log.flush()
-                privacy = {"private": True} if wifi_test else {}
+                capture_options = {"private": True} if wifi_test else {}
+                if args.https_test:
+                    capture_options["https_reply_delay"] = STA_HTTPS_REPLY_DELAY_SECONDS
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
-                               args.input_line_delay, **privacy)
+                               args.input_line_delay, **capture_options)
                 fatal = any(marker in text for marker in (
                     "MAIA_NATIVE_FATAL", "MAIA_STACK_FAULT", "lwIP assertion failed"))
                 if args.wifi_download_edge_test:

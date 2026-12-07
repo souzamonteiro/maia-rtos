@@ -4549,8 +4549,9 @@ private:
         size_t ca_length = 0U;
         const unsigned char *ca_pem = maia_tab5_https_ca_pem(&ca_length);
         maia_http_response_t response = {0U, 0U};
+        // On Tab5 the verified MaiaPlatform handshake alone took about 28 s.
         rc = maia_https_get_ipv4(address, argv[1], (uint16_t)port, path,
-                                 15000U, 2048U, ca_pem, ca_length, body,
+                                 45000U, 2048U, ca_pem, ca_length, body,
                                  &response);
         if (rc != MAIA_HTTP_GET_OK) {
             if (maia_mem_free(body) != MAIA_OK) {

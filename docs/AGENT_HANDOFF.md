@@ -2584,5 +2584,16 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   [Evidence](hardware/EVIDENCE.md#suporte-a-p-384sha-384-na-cadeia-x509--2026-12-07).
 - Limits: TLS 1.2, IPv4 GET, 2,048-byte shell body cap, 1,024-byte header cap;
   no redirect/chunked/persistent connections. SAR seed quality remains open
-  (UQ-024). Next task: time TCP, TLS, and HTTP on the P4 to locate the timeout
-  before changing the deadline. HTTPS acceptance remains open.
+  (UQ-024).
+- Final protected acceptance: timing isolated the timeout to TLS
+  (28,158 ms inside Mbed TLS vs 223 ms explicit socket wait). Shell budget
+  is now 45 s after DNS; the HTTPS runner waits 60 s after each GET and
+  requires a 300 s capture. Focused host tests passed 4/4 and the final P4
+  image passed the structural gate. The first final-image boot failed
+  closed when SNTP timed out. On retry the same image synchronized,
+  returned HTTP 200/69 bytes from MaiaPlatform, rejected `example.com`,
+  and restored the factory app (verified hash and `msh>`). HTTPS is
+  HARDWARE-TESTED for this limited scope. No timing code is in the product.
+  [Evidence and procedure](hardware/EVIDENCE.md#aceitação-do-get-https-verificado-no-tab5--2026-12-07).
+  Next: isolate SNTP reliability and measure handshake timing variance
+  without changing trust policy.

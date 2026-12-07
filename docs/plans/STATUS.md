@@ -7,8 +7,8 @@ Progress checklist (owner-facing, Portuguese):
 
 ## Cliente HTTPS verificado sobre lwIP — 2026-12-06
 
-**HOST-TESTED; firmware P4 compilado e imagem estruturalmente validada.
-GET verificado no Tab5 ainda não aprovado.** O cliente `https-get` usa Mbed TLS 3.6.8
+**HARDWARE-TESTED, LIMITED: GET verificado da MaiaPlatform e recusa de
+`example.com` no Tab5.** O cliente `https-get` usa Mbed TLS 3.6.8
 TLS 1.2 sobre sockets BSD lwIP, exige relógio SNTP válido, SNI e verificação
 de hostname/cadeia, e usa ISRG Root X1 como âncora do Tab5. O parser HTTP foi
 reutilizado sobre um transporte interno, sem alterar a API HTTP existente.
@@ -35,13 +35,19 @@ A cadeia da MaiaPlatform exige P-384 e SHA-384. A extensão da configuração
 Mbed TLS reproduziu e resolveu a recusa em uma fixture host equivalente;
 129/129 testes passaram. A nova imagem P4 passou a validação estrutural.
 No Tab5, com DHCP e SNTP válidos, MaiaPlatform passou a retornar timeout
-(fase não identificada); `example.com` continuou recusado. O hash do app
-original e `msh>` foram verificados após a restauração.
+e `example.com` continuou recusado. A medição seguinte isolou o timeout
+no TLS: cerca de 28 s nas chamadas ao Mbed TLS contra o orçamento de 15 s.
+Com 45 s no shell e espaçamento dedicado no runner, a 1ª tentativa
+recusou ambos os comandos após timeout SNTP; na 2ª, SNTP e `date` passaram,
+MaiaPlatform respondeu **HTTP 200/69 bytes** e `example.com` teve o
+certificado recusado. CTest focado 4/4; imagem final validada, sem
+instrumentação. O hash do app original e `msh>` foram verificados após
+restauração em ambas as tentativas.
 
 Limites atuais: TLS 1.2 e GET IPv4 delimitado; sem redirect, chunked,
 persistência ou browser. A qualidade da semente SAR permanece não qualificada
-(UQ-024). Próximo passo: medir o tempo de TCP, TLS e HTTP no Tab5 e
-repetir o GET esperado (HTTP 200/69 bytes), sem relaxar a validação.
+(UQ-024). Próximo passo: isolar a intermitência do SNTP e medir a
+variação do tempo de handshake, sem relaxar a validação.
 [Evidência](../hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
 
 ## Serviço de entropia (CTR_DRBG Mbed TLS) no produto — 2026-12-06

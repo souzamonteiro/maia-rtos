@@ -6442,8 +6442,9 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
 
 ## Cliente HTTPS verificado sobre lwIP — 2026-12-06
 
-**Estado: HOST-TESTED; build P4 concluído; Tab5 recusou o certificado
-MaiaPlatform, sem chegar ao GET.**
+**Estado: HARDWARE-TESTED, LIMITED** para o GET MaiaPlatform e a recusa de
+`example.com` com ISRG Root X1 na imagem final. Os ensaios abaixo distinguem
+a implementação inicial, a correção da cadeia e o aceite final.
 `network/lwip_port/https_client.c` implementa GET IPv4 sobre os sockets lwIP
 com Mbed TLS 3.6.8 TLS 1.2. A conexão requer relógio de parede válido de SNTP,
 usa SNI e verificação obrigatória de nome/cadeia, e recebe uma CA PEM explícita.
@@ -6517,18 +6518,6 @@ tentativas subsequentes o hash restaurado correspondeu ao backup e o shell
 (`probe-boot-1.log` SHA-256 `b69c7a034b86aceff5ee43b2b086a932696f4392b336f6e52196a684442454d9`;
 `report.json` SHA-256 `f5483d08cc1ca30783edf20cb7b99e91d6c6a07556f70dda83167a3ca4968276`).
 
-Procedimento protegido, em terminal interativo com prompt privado e
-diretório de saída ainda inexistente:
-
-```sh
-python tests/hardware/run_f0_flash_probe.py \
-  --port /dev/cu.usbmodem1301 \
-  --image /tmp/maia-https-product-20261206/maia_m0.bin \
-  --out ../maia-rtos-recovery/tab5-https-20261207-next \
-  --wifi-sta-test --https-test \
-  --wifi-ssid "<SSID de teste>" --capture-seconds 210
-```
-
 ### Suporte a P-384/SHA-384 na cadeia X.509 — 2026-12-07
 
 Observação do Mac (`openssl s_client -tls1_2 -showcerts`, com SNI
@@ -6553,7 +6542,7 @@ esptool 4.12.0 passou a validação de 6 segmentos. Imagem: 1.235.280 bytes
 (+6.000), SHA-256
 `c62b0bf5b15d902f8d757284858ad1d43b9065bf278d72d6f70a2374f88a76fc`.
 
-**Tab5:** mesmo procedimento isolado acima com a imagem nova
+**Tab5:** perfil isolado `--wifi-sta-test --https-test` com a imagem nova
 `/tmp/maia-https-p384-product-20261207/maia_m0.bin`. DHCP e SNTP passaram,
 `date` mostrou `2026-12-07 20:52:27 UTC`, MaiaPlatform retornou
 `https-get: timed out`, e `example.com` manteve a recusa de certificado.
@@ -6564,6 +6553,63 @@ app de fábrica verificada pelo hash e `msh>`. Artefatos:
 (`probe-boot-1.log` SHA-256 `0fbd030ab6dec7499583400804f3cfe3dacc0c516e59ef19bd528312ac1d5b62`;
 `report.json` SHA-256 `eddf32c1df62df4c4918022761e779a294cf08be0f95c7698b5c9a59719011e2`).
 
-Próximo passo: medir por fase o prazo do GET no P4 antes de alterar
-timeouts. Só um GET com a verificação obrigatória e a resposta esperada
-no Tab5 fecha esse gate. Entropia SAR ainda não qualificada (UQ-024).
+### Aceitação do GET HTTPS verificado no Tab5 — 2026-12-07
+
+**Diagnóstico com o prazo original de 15 s:** imagem temporária de SHA-256
+`b48bca506c9dcd74dc30fb76222551aa4805fa74bae4cbc912644dc70c808013`.
+Para MaiaPlatform, TCP levou 65 ms e o TLS retornou timeout em 28.391 ms.
+Desses, 28.158 ms transcorreram nas chamadas a `mbedtls_ssl_handshake` e
+223 ms nas esperas explícitas de socket; são medidas de tempo de parede,
+não de CPU. Mbed TLS ainda retornava `WANT_READ` quando o orçamento já
+estava esgotado; a fase HTTP não começou. No controle `example.com`,
+a verificação retornou `X509_CERT_VERIFY_FAILED`, flag `0x08`
+(`MBEDTLS_X509_BADCERT_NOT_TRUSTED`). O diagnóstico e o patch temporário
+estão em `../../../maia-rtos-recovery/tab5-https-timing-20261207/`
+(`probe-boot-1.log` SHA-256 `d2eff850cbe669741f130810b3eaf7793616ab696b9f5279b8cc63557f0d2cea`).
+
+**Imagem final:** `https-get` passou a dar 45 s ao TCP+TLS+HTTP após DNS.
+O runner mantém 15 s entre os comandos comuns e, no perfil HTTPS, aguarda
+60 s depois de cada GET para acomodar até 10 s de DNS mais o orçamento da
+troca. A captura mínima é de 300 s. O diagnóstico não está presente na
+imagem final. O orçamento de I/O não preempta operações criptográficas
+síncronas; não é um limite comprovado para o tempo total da tarefa.
+
+**Host/P4:** macOS arm64, CTest focado 4/4 (`https_client_test`,
+`f0_flash_runner_test`, `shell_host_contract`, `native_shell_display_test`),
+incluindo serial simulada ocupada por 55 s e rejeição de janela insuficiente.
+`maia_m0_image` passou a validação de 6 segmentos com ESP RISC-V GCC
+`esp-14.2.0_20241119` e esptool 4.12.0. Imagem de 1.235.280 bytes, SHA-256
+`2f6f73317f6588125126410ef73172d64f88c23686526a2ea284b8acc457fc98`.
+
+**Tab5, sem instrumentação:** na primeira tentativa, `pool.ntp.org` não
+respondeu no prazo, e os dois comandos recusaram prosseguir sem relógio
+SNTP. Nenhum GET sobre TLS foi executado nessa tentativa; o app original
+foi restaurado e verificado. Na repetição com a mesma imagem, houve
+associação, DHCP e SNTP (`2026-12-07 21:07:47 UTC`), `date` válido,
+**HTTP 200/69 bytes para `https://www.maiaplatform.org/robots.txt`** e
+recusa do certificado de `https://example.com/`. O Tab5 desconectou sem
+fatal. `probe_pass=true`, `restore_verified=true` e `restore_shell_seen=true`;
+o hash do app original restaurado correspondeu ao backup `08cee753…`.
+
+- Primeira tentativa: `../../../maia-rtos-recovery/tab5-https-deadline-20261207/`.
+- Repetição aprovada: `../../../maia-rtos-recovery/tab5-https-deadline-retry-20261207/`
+  (`probe-boot-1.log` SHA-256 `86e8eae977d87fdbeeab6b0a852d89b4a6cbe476cb0c5a31578bc82605fd93d8`;
+  `report.json` SHA-256 `db17f3b50c75642f329228d78da34551801c9126f9075a9fa89758f6807500db`).
+
+Reprodução protegida, em terminal interativo com prompt privado e diretório
+de saída ainda inexistente:
+
+```sh
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-https-deadline-product-20261207/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-https-next \
+  --wifi-sta-test --https-test \
+  --wifi-ssid "<SSID de teste>" --capture-seconds 300
+```
+
+**Limites e próximo passo:** a validação cobre os endpoints e a cadeia
+observados, não um conjunto amplo de CAs nem o MaiaBrowser. Entropia SAR
+ainda não qualificada (UQ-024). Isolar a intermitência do SNTP e medir
+a variação do tempo de handshake antes de otimizar ou mudar a política de prazo.

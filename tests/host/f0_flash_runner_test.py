@@ -238,6 +238,35 @@ with patch.object(runner.serial, "Serial", return_value=port, create=True), \
 assert port.writes == [b"wifi status\n", b"wifi disconnect\n"]
 assert text.endswith("Wi-Fi disconnected.\nSTA: disconnected;\n")
 
+
+class HttpsPort(Port):
+    def __init__(self, clock):
+        super().__init__(clock, [b"msh> "])
+        self.running_until = 0.0
+
+    def write(self, data):
+        assert self.clock.now >= self.running_until, "command sent while HTTPS is busy"
+        if data.startswith(b"https-get "):
+            self.running_until = self.clock.now + 55
+        if data == b"wifi disconnect\n":
+            self.chunks.append(b"Wi-Fi disconnected.\nSTA: disconnected;\n")
+        return super().write(data)
+
+
+clock = Clock()
+port = HttpsPort(clock)
+commands = (f"date\n{runner.STA_HTTPS_MAIA_COMMAND}\n"
+            f"{runner.STA_HTTPS_EXAMPLE_COMMAND}\nwifi disconnect\n").encode("ascii")
+with patch.object(runner.serial, "Serial", return_value=port, create=True), \
+     patch.object(runner.time, "monotonic", clock.monotonic), \
+     patch.object(runner.time, "sleep", clock.sleep):
+    text = runner.capture("fake", 145, io.StringIO(), runner.STA_DISCONNECTED,
+                          input_marker="msh>", input_data=commands,
+                          input_line_delay=15.0, private=True,
+                          https_reply_delay=runner.STA_HTTPS_REPLY_DELAY_SECONDS)
+assert port.writes == commands.splitlines(keepends=True)
+assert text.endswith("Wi-Fi disconnected.\nSTA: disconnected;\n")
+
 assert not runner.sta_results("Wi-Fi disconnected.\nSTA: disconnected;\n"
                               "STA: associated;\n")["disconnected_after_association"]
 assert not runner.sta_results("STA: associated;\nSTA: disconnected;\n"
@@ -319,13 +348,15 @@ with tempfile.TemporaryDirectory() as directory:
         return ""
 
     def capture(port, seconds, log, marker=None, observe_seconds=0,
-                input_marker=None, input_data=None, input_line_delay=0.0, private=False):
+                input_marker=None, input_data=None, input_line_delay=0.0,
+                private=False, https_reply_delay=0.0):
         capture_calls.append((marker, observe_seconds, input_marker, input_data, input_line_delay))
         if private:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
                 commands = input_data.splitlines()
                 if commands[5] == b"sntp pool.ntp.org":
+                    assert 55 <= https_reply_delay <= (seconds - 8 * input_line_delay) / 2
                     assert commands == [
                         b"wifi scan", b'wifi connect "Test Net" test-secret',
                         b"wifi status", b"wifi status", b"ifconfig",
@@ -344,6 +375,7 @@ with tempfile.TemporaryDirectory() as directory:
                         f"{runner.STA_HTTPS_CERT_REJECTED}\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\nSTA: disconnected;\n"
                     )
+                assert https_reply_delay == 0.0
                 if commands[6].startswith(b"http-download "):
                     assert commands[:6] == [
                         b"wifi scan", b'wifi connect "Test Net" test-secret',
@@ -476,7 +508,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     https_args = [
         "--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
-        "--capture-seconds", "210",
+        "--capture-seconds", "300",
     ]
     with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
         assert run(https_args, "https") == 0
@@ -533,7 +565,7 @@ with tempfile.TemporaryDirectory() as directory:
          patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
         try:
             run(["--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
-                 "--capture-seconds", "210"], "write-timeout", runner.capture)
+                 "--capture-seconds", "300"], "write-timeout", runner.capture)
         except RuntimeError as error:
             assert str(error) == "serial input write timed out"
             assert error.__suppress_context__
@@ -679,7 +711,7 @@ with tempfile.TemporaryDirectory() as directory:
         ["--capture-seconds", "nan"],
         ["--capture-seconds", "inf"],
         ["--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
-         "--capture-seconds", "209"],
+         "--capture-seconds", "299"],
         ["--observe-seconds", "nan"],
         ["--observe-seconds", "-1"],
         ["--observe-seconds", "661"],
