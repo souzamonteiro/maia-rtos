@@ -14,7 +14,8 @@
 #include <time.h>
 
 #define TAB5_SNTP_SERVER_MAX 255U
-#define TAB5_SNTP_SYNC_TIMEOUT_MS 8000U
+/* A lost reply triggers the first retransmission after both lwIP timers. */
+#define TAB5_SNTP_SYNC_TIMEOUT_MS (SNTP_RECV_TIMEOUT + SNTP_RETRY_TIMEOUT + 10000U)
 
 static maia_mutex_t g_clock_lock;
 static maia_mutex_t g_sync_lock;

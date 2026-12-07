@@ -2595,5 +2595,27 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   and restored the factory app (verified hash and `msh>`). HTTPS is
   HARDWARE-TESTED for this limited scope. No timing code is in the product.
   [Evidence and procedure](hardware/EVIDENCE.md#aceitação-do-get-https-verificado-no-tab5--2026-12-07).
-  Next: isolate SNTP reliability and measure handshake timing variance
-  without changing trust policy.
+
+## SNTP retry window on Tab5 — 2026-12-07
+
+- The BSP stopped waiting after 8 s, before lwIP's receive timer and
+  first retry delay (15 s each) could both expire. It now waits 40 s
+  after DNS, without changing lwIP's backoff or time validation. The
+  private serial runner allows 55 s after `sntp`; capture minimum is
+  340 s for the mixed STA/HTTP/microSD profile and still 300 s for HTTPS.
+- Focused CTest 3/3. The real lwIP client and Tab5 wrapper in the host
+  regression send exactly two requests per case. Loss of both replies
+  leaves the fresh clock invalid; a reply only to the second request
+  sets the expected UTC time. The structural P4 image gate passed.
+- Product image on Tab5: DHCP, public SNTP, UTC `date`, verified
+  MaiaPlatform GET (200/69 B), `example.com` certificate rejection and
+  disconnect. The reference app hash and restored `msh>` were verified.
+- Diagnostic image (UDP 18123): the LAN fixture got no requests. Both SNTP
+  commands timed out, `date` stayed invalid and both GETs refused to
+  start TLS. Reference app hash and shell restoration verified again.
+  The controlled second-reply case is NOT RUN on hardware; repeat only
+  with a fixture reachable from the Tab5.
+- The initial missing or rejected reply in earlier runs is not explained
+  by this fix. Next small task: measure TLS handshake variability
+  without changing the trust policy.
+  [Evidence](hardware/EVIDENCE.md#janela-de-retransmissão-sntp-no-tab5--2026-12-07).

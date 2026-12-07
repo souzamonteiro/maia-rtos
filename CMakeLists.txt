@@ -1925,7 +1925,9 @@ else()
     add_test(NAME tab5_c6_lwip_input_test COMMAND tab5_c6_lwip_input_test)
     add_executable(lwip_sys_arch_test
       tests/host/lwip_sys_arch_test.c
-      network/lwip_port/sys_arch.c)
+      network/lwip_port/sys_arch.c
+      boards/m5stack/tab5/network_time.c
+      third_party/lwip/src/apps/sntp/sntp.c)
     add_library(maia_lwip_core_host STATIC ${MAIA_LWIP_CORE_SOURCES})
     target_include_directories(maia_lwip_core_host PUBLIC
       ${MAIA_LWIP_INCLUDE_DIRS})

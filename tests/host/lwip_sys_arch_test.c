@@ -1,10 +1,16 @@
+#include "lwip/apps/sntp.h"
+#include "lwip/ip4.h"
 #include "lwip/sys.h"
 #include "lwip/tcpip.h"
 #include "lwip/pbuf.h"
 #include "lwip/ip4_addr.h"
+#include "lwip/timeouts.h"
 #include "lwip/udp.h"
 
 #include <maia/arch/irq.h>
+#include <maia/boards/tab5_network_time.h>
+#include <maia/boards/tab5_wifi_netif.h>
+#include <maia/console.h>
 #include <maia/kernel.h>
 
 #include <setjmp.h>
@@ -61,11 +67,35 @@ static struct netif g_ipv4_test_netif;
 static struct udp_pcb *g_ipv4_test_udp;
 static unsigned g_ipv4_udp_received;
 static int g_ipv4_payload_valid;
+static int g_drive_sntp;
+static int g_sntp_reply_on_retry;
+static unsigned g_sntp_requests;
+static uint64_t g_sntp_first_send_us;
+static struct pbuf *g_sntp_response;
 
 #define IPV4_UDP_TEST_PORT 12345U
 #define IPV4_UDP_TEST_SOURCE_PORT 40000U
 #define IPV4_UDP_TEST_FRAME_BYTES 60U
 #define IPV4_UDP_TEST_PAYLOAD_BYTES 4U
+#define SNTP_PACKET_BYTES 48U
+#define SNTP_UDP_OFFSET 20U
+#define SNTP_PAYLOAD_OFFSET (SNTP_UDP_OFFSET + 8U)
+
+int32_t host_sntp_sync(const char *server);
+
+int maia_tab5_wifi_netif_resolve(const char *name, uint32_t *ipv4,
+                                uint32_t timeout_ms) {
+    (void)timeout_ms;
+    ip4_addr_t address;
+    if (!ip4addr_aton(name, &address)) return -1;
+    *ipv4 = ip4_addr_get_u32(&address);
+    return 0;
+}
+
+void maia_console_puts(const char *message) {
+    fprintf(stderr, "Unexpected console output: %s\n", message);
+    exit(EXIT_FAILURE);
+}
 
 static uint16_t ipv4_header_checksum(const uint8_t *header) {
     uint32_t sum = 0U;
@@ -149,6 +179,30 @@ maia_status_t maia_sem_trywait(maia_sem_t *sem) {
 maia_status_t maia_sem_wait(maia_sem_t *sem, uint32_t timeout_ticks) {
     g_wait_timeout = timeout_ticks;
     if (maia_sem_trywait(sem) == MAIA_OK) return MAIA_OK;
+    if (g_drive_sntp) {
+        if (timeout_ticks == MAIA_TASK_WAIT_FOREVER) {
+            CHECK(tcpip_thread_poll_one() == 1);
+            CHECK(maia_sem_trywait(sem) == MAIA_OK);
+            return MAIA_OK;
+        }
+        uint64_t deadline = g_now_us + (uint64_t)timeout_ticks * 1000U;
+        while (g_now_us < deadline) {
+            uint64_t next = g_now_us + (uint64_t)sys_timeouts_sleeptime() * 1000U;
+            if (next >= deadline) {
+                g_now_us = deadline;
+                break;
+            }
+            g_now_us = next;
+            sys_check_timeouts();
+            if (g_sntp_response != NULL) {
+                struct pbuf *reply = g_sntp_response;
+                g_sntp_response = NULL;
+                CHECK(ip4_input(reply, &g_ipv4_test_netif) == ERR_OK);
+            }
+            if (maia_sem_trywait(sem) == MAIA_OK) return MAIA_OK;
+        }
+        return MAIA_ERR_TIMEOUT;
+    }
     if (timeout_ticks != MAIA_TASK_WAIT_FOREVER)
         g_now_us += (uint64_t)timeout_ticks * 1000U;
     return MAIA_ERR_TIMEOUT;
@@ -422,6 +476,73 @@ static void test_tcpip_ethernet_ipv4_input(void) {
     CHECK(tcpip_thread_poll_one() == 1);
 }
 
+static err_t capture_sntp_request(struct netif *netif, struct pbuf *packet,
+                                  const ip4_addr_t *destination) {
+    uint8_t reply[SNTP_PAYLOAD_OFFSET + SNTP_PACKET_BYTES];
+    static const uint8_t ntp_time[8] = {
+        0xed, 0x72, 0xea, 0x00, 0x00, 0x00, 0x00, 0x00,
+    }; /* 2026-03-29 00:00:00 UTC */
+    CHECK(netif == &g_ipv4_test_netif);
+    CHECK(ip4_addr4(destination) == 2U);
+    CHECK(packet->tot_len == sizeof(reply));
+    CHECK(pbuf_copy_partial(packet, reply, sizeof(reply), 0U) == sizeof(reply));
+    CHECK(reply[SNTP_UDP_OFFSET + 2U] == 0U && reply[SNTP_UDP_OFFSET + 3U] == 123U);
+    if (++g_sntp_requests == 1U) {
+        g_sntp_first_send_us = g_now_us;
+        return ERR_OK;
+    }
+    CHECK(g_sntp_requests == 2U);
+    CHECK(g_now_us - g_sntp_first_send_us >= 30000000U);
+    if (!g_sntp_reply_on_retry) return ERR_OK;
+
+    memcpy(reply + 12U, reply + 16U, 4U);
+    reply[19] = 1U;
+    reply[10] = reply[11] = 0U;
+    uint16_t checksum = ipv4_header_checksum(reply);
+    reply[10] = (uint8_t)(checksum >> 8U);
+    reply[11] = (uint8_t)checksum;
+    reply[SNTP_UDP_OFFSET + 2U] = reply[SNTP_UDP_OFFSET];
+    reply[SNTP_UDP_OFFSET + 3U] = reply[SNTP_UDP_OFFSET + 1U];
+    reply[SNTP_UDP_OFFSET] = 0U;
+    reply[SNTP_UDP_OFFSET + 1U] = 123U;
+    reply[SNTP_UDP_OFFSET + 6U] = reply[SNTP_UDP_OFFSET + 7U] = 0U;
+    uint8_t *message = reply + SNTP_PAYLOAD_OFFSET;
+    message[0] = 0x24U;
+    message[1] = 2U;
+    memcpy(message + 24U, message + 40U, 8U);
+    memcpy(message + 32U, ntp_time, sizeof(ntp_time));
+    memcpy(message + 40U, ntp_time, sizeof(ntp_time));
+    g_sntp_response = pbuf_alloc(PBUF_RAW, sizeof(reply), PBUF_RAM);
+    CHECK(g_sntp_response != NULL);
+    CHECK(pbuf_take(g_sntp_response, reply, sizeof(reply)) == ERR_OK);
+    return ERR_OK;
+}
+
+static void test_sntp_receive_retry(void) {
+    uint64_t seconds;
+    setup_ipv4_test_netif(NULL);
+    g_ipv4_test_netif.output = capture_sntp_request;
+    CHECK(maia_tab5_network_time_init() == 0);
+    g_drive_sntp = 1;
+
+    CHECK(host_sntp_sync("192.0.2.2") == -2);
+    CHECK(g_sntp_requests == 2U);
+    CHECK(g_now_us - g_sntp_first_send_us < 45000000U);
+    CHECK(!sntp_enabled());
+    CHECK(maia_tab5_network_time_get_unix_seconds(&seconds) != 0);
+
+    g_sntp_requests = 0U;
+    g_sntp_reply_on_retry = 1;
+    CHECK(host_sntp_sync("192.0.2.2") == 0);
+    CHECK(g_sntp_requests == 2U);
+    CHECK(!sntp_enabled());
+    CHECK(maia_tab5_network_time_get_unix_seconds(&seconds) == 0);
+    CHECK(seconds == UINT64_C(1774742400));
+
+    g_drive_sntp = 0;
+    cleanup_ipv4_test_netif(NULL);
+}
+
 static void test_tcpip_core_sys_arch(void) {
     unsigned tasks_before = g_task_create_count;
     uint32_t random_calls_before = g_random_calls;
@@ -557,6 +678,7 @@ int main(void) {
     CHECK(g_allocations == allocations);
 
     test_tcpip_core_sys_arch();
+    test_sntp_receive_retry();
 
     puts("lwip_sys_arch_test: PASS");
     return 0;

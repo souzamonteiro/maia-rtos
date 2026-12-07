@@ -5899,7 +5899,8 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   and `restore_shell_seen=true`. Raw UART and runner artifacts are in
   `../../../maia-rtos-recovery/tab5-http-download-20261205-1636/`.
 - **Next physical procedure:** after STA association is available, rerun the
-  same command with the interactive password prompt. The runner will download
+  same command with the interactive password prompt (use `--capture-seconds
+  340` with the current runner). The runner will download
   `example.com` to a unique `/sd/maia-http-*.html` path, read it back with
   `cat`, remove it with `rm`, and verify that the file is absent. Its global
   pass also requires the existing SNTP/date checks; report the individual
@@ -6613,3 +6614,99 @@ de saída ainda inexistente:
 observados, não um conjunto amplo de CAs nem o MaiaBrowser. Entropia SAR
 ainda não qualificada (UQ-024). Isolar a intermitência do SNTP e medir
 a variação do tempo de handshake antes de otimizar ou mudar a política de prazo.
+
+### Janela de retransmissão SNTP no Tab5 — 2026-12-07
+
+**Causa identificada:** a espera de 8 s do BSP expirava antes do primeiro
+retry por ausência de resposta. Com um servidor, o lwIP espera 15 s pela
+resposta e mais 15 s antes de retransmitir. A janela agora soma os dois
+timers `SNTP_RECV_TIMEOUT` e `SNTP_RETRY_TIMEOUT` mais 10 s para a segunda
+resposta (40 s no produto, além de até 10 s de DNS). O backoff permanece
+do lwIP, sem alteração dos checks de resposta e sem fallback de relógio
+para TLS. Isso evita cortar a retransmissão; não identifica a causa de
+eventuais perdas ou rejeições da primeira resposta.
+
+Referências: [lwIP Espressif 2.2.0d, revisão `fa4dffd`, `sntp_try_next_server` e `sntp_send_request`](https://github.com/espressif/esp-lwip/blob/fa4dffdfac52587a26c1f29258376df750cf8474/src/apps/sntp/sntp.c)
+e [RFC 4330, §10](https://www.rfc-editor.org/rfc/rfc4330.html#section-10).
+Não há alterações de hardware, C6 nem fontes vendorizadas.
+
+**Host:** macOS arm64, Apple Clang 21, CMake 4.4.4. Com o cliente SNTP
+real do lwIP e o wrapper do Tab5, a regressão por perda falhou na
+assertiva de dois pedidos com o prazo antigo. Com o novo prazo, o teste
+observou dois pedidos por sincronização, a segunda emissão após pelo
+menos 30 s, o timeout sem hora válida quando ambos são descartados e o
+horário UTC esperado quando só o segundo é respondido. O cliente parou
+em ambos os casos. O teste do runner também passou: espera 55 s após
+`sntp` e 60 s após cada `https-get`, sem enviar comandos enquanto o shell
+simulado está ocupado. Captura mínima: 340 s no perfil STA com microSD,
+300 s no HTTPS, 240 s no perfil de borda de download (sem SNTP).
+
+```sh
+cmake --build --preset maia-host --target lwip_sys_arch_test -j8
+ctest --preset maia-host --output-on-failure \
+  -R '^(lwip_sys_arch_test|f0_flash_runner_test|https_client_test)$'
+```
+
+Resultado: 3/3; `git diff --check` passou.
+
+**Imagem de produto:** `cmake --build /tmp/maia-sntp-retry-20261207
+--target maia_m0_image -j8` passou com ESP RISC-V GCC
+`esp-14.2.0_20241119` e esptool 4.12.0. Gate estrutural de seis segmentos
+aprovado. Tamanho de 1.235.280 bytes, SHA-256
+`c16cdc9c6cb194ca256e75d5775f7be3c5e40249c32d9c5411496d5816d5a7bc`.
+
+**Tab5, imagem de produto:** no perfil HTTPS isolado, houve DHCP,
+sincronização com `pool.ntp.org` (`2026-12-07 21:17:22 UTC`), `date`
+válido, **HTTP 200/69 bytes** da MaiaPlatform, recusa do certificado de
+`example.com` e desconexão. `probe_pass=true`, sem fatal. O app de referência
+foi restaurado: `restore_verified=true`, hash `08cee753…` e
+`restore_shell_seen=true`. Não foi observado o número de pedidos da troca
+com o servidor público.
+
+Artefatos em `../../../maia-rtos-recovery/tab5-sntp-retry-20261207/`:
+`probe-boot-1.log` SHA-256
+`95f80962813ae0b66677a5e89791915c19b3f8fa79bc559003e27a141820c353`;
+`report.json` SHA-256
+`e259e54b553b0f0fe642aa365f3e62df7d7e2d3b8735ec1d8fd1c98d714e8abc`.
+Reprodução com saída nova e credencial fornecida em prompt privado:
+
+```sh
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 \
+  --image ../maia-rtos-recovery/tab5-sntp-retry-20261207/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-sntp-product-recheck \
+  --wifi-sta-test --https-test --wifi-ssid "<SSID de teste>" --capture-seconds 300
+```
+
+**Tab5, perda controlada:** imagem diagnóstica com `CFLAGS=-DSNTP_PORT=18123`
+na configuração CMake inicial (mesmas opções de produto e flags do toolchain
+preservadas), SHA-256
+`ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`.
+DHCP passou; ambos os `sntp` para a fixture local terminaram em timeout,
+`date` permaneceu sem hora válida e os dois GETs recusaram iniciar TLS por
+falta de relógio. O listener não recebeu pedidos do Tab5. **Recuperação
+controlada na segunda tentativa: NOT RUN no hardware.** O ensaio confirma
+a recusa sem relógio, mas não o número de envios ou a causa de os pedidos
+não chegarem à fixture. O app de referência foi restaurado, hash e `msh>`
+verificados; sem fatal no probe.
+
+Imagem diagnóstica, script sem credenciais e capturas preservados em
+`../../../maia-rtos-recovery/tab5-sntp-controlled-loss-20261207/`.
+`probe-boot-1.log` SHA-256
+`d6c266e7b5cce9a1e0d16bbfd0dd818d3d852201aad78ef03fff0ae5a4c59f3f`;
+`controlled-report.json` SHA-256
+`2dc493c3c4414ab8c38c0dba96c4207e81d99e9bf84b901b69c9eceb61625b03`.
+Para repetir, usar IPv4 local alcançável pelo Tab5 (UDP 18123), o IPv4
+atribuído ao Tab5 via DHCP, saída nova e fornecimento privado da credencial:
+
+```sh
+F=../maia-rtos-recovery/tab5-sntp-controlled-loss-20261207
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  "$F/sntp_loss_probe.py" "<IPv4 local>" "<IPv4 do Tab5>" "$F/maia_m0.bin" \
+  ../maia-rtos-recovery/tab5-sntp-controlled-recheck "<SSID de teste>"
+```
+
+A fixture deve registrar quatro pedidos (descarta 1 e 2 da primeira
+sincronização, descarta 1 e responde 2 da segunda), com intervalo de
+29–35 s entre os pedidos de cada sincronização. O primeiro `date` deve
+continuar inválido; o segundo deve exibir UTC. Verificar restauração.

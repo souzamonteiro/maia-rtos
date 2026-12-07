@@ -40,6 +40,8 @@ STA_PING_REPLY = re.compile(
 STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
 STA_HTTPS_MAIA_COMMAND = "https-get www.maiaplatform.org /robots.txt"
 STA_HTTPS_EXAMPLE_COMMAND = "https-get example.com /"
+# Allow the shell's 10 s DNS lookup and 40 s SNTP wait before sending date.
+STA_SNTP_REPLY_DELAY_SECONDS = 55.0
 # Allow the shell's 10 s DNS lookup and 45 s exchange before sending more input.
 STA_HTTPS_REPLY_DELAY_SECONDS = 60.0
 STA_HTTPS_MIN_CAPTURE_SECONDS = 300.0
@@ -115,7 +117,7 @@ def send_input(ser, data, log, private=False):
 
 def capture(port, seconds, log, marker=None, observe_seconds=0.0,
             input_marker=None, input_data=None, input_line_delay=0.0,
-            private=False, https_reply_delay=0.0):
+            private=False, reply_delays=None):
     ser = serial.Serial()
     ser.port = port
     ser.baudrate = 115200
@@ -138,8 +140,11 @@ def capture(port, seconds, log, marker=None, observe_seconds=0.0,
             if pending_lines and time.monotonic() >= next_line_at:
                 line = pending_lines.pop(0)
                 send_input(ser, line, log, private)
-                delay = (max(input_line_delay, https_reply_delay)
-                         if line.startswith(b"https-get ") else input_line_delay)
+                delay = input_line_delay
+                if reply_delays:
+                    command = line.split(None, 1)
+                    if command:
+                        delay = max(delay, reply_delays.get(command[0], 0.0))
                 next_line_at = time.monotonic() + delay
             try:
                 chunk = ser.read(4096)
@@ -403,7 +408,7 @@ def main():
                 not " " <= character <= "~" or character in "\"'"
                 for character in args.wifi_ssid):
             parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
-        minimum_capture = 240.0 if args.wifi_download_edge_test else 300.0
+        minimum_capture = 240.0 if args.wifi_download_edge_test else 340.0
         if args.https_test:
             minimum_capture = STA_HTTPS_MIN_CAPTURE_SECONDS
         if args.capture_seconds < minimum_capture:
@@ -527,8 +532,10 @@ def main():
                 log.write(f"\n[HOST] probe boot {boot + 1}\n")
                 log.flush()
                 capture_options = {"private": True} if wifi_test else {}
+                if args.wifi_sta_test:
+                    capture_options["reply_delays"] = {b"sntp": STA_SNTP_REPLY_DELAY_SECONDS}
                 if args.https_test:
-                    capture_options["https_reply_delay"] = STA_HTTPS_REPLY_DELAY_SECONDS
+                    capture_options["reply_delays"][b"https-get"] = STA_HTTPS_REPLY_DELAY_SECONDS
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
                                args.input_line_delay, **capture_options)

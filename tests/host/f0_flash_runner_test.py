@@ -239,31 +239,34 @@ assert port.writes == [b"wifi status\n", b"wifi disconnect\n"]
 assert text.endswith("Wi-Fi disconnected.\nSTA: disconnected;\n")
 
 
-class HttpsPort(Port):
+class NetworkCommandPort(Port):
     def __init__(self, clock):
         super().__init__(clock, [b"msh> "])
         self.running_until = 0.0
 
     def write(self, data):
-        assert self.clock.now >= self.running_until, "command sent while HTTPS is busy"
+        assert self.clock.now >= self.running_until, "command sent while the shell is busy"
         if data.startswith(b"https-get "):
             self.running_until = self.clock.now + 55
+        if data.startswith(b"sntp "):
+            self.running_until = self.clock.now + 50
         if data == b"wifi disconnect\n":
             self.chunks.append(b"Wi-Fi disconnected.\nSTA: disconnected;\n")
         return super().write(data)
 
 
 clock = Clock()
-port = HttpsPort(clock)
-commands = (f"date\n{runner.STA_HTTPS_MAIA_COMMAND}\n"
+port = NetworkCommandPort(clock)
+commands = (f"sntp pool.ntp.org\ndate\n{runner.STA_HTTPS_MAIA_COMMAND}\n"
             f"{runner.STA_HTTPS_EXAMPLE_COMMAND}\nwifi disconnect\n").encode("ascii")
 with patch.object(runner.serial, "Serial", return_value=port, create=True), \
      patch.object(runner.time, "monotonic", clock.monotonic), \
      patch.object(runner.time, "sleep", clock.sleep):
-    text = runner.capture("fake", 145, io.StringIO(), runner.STA_DISCONNECTED,
+    text = runner.capture("fake", 200, io.StringIO(), runner.STA_DISCONNECTED,
                           input_marker="msh>", input_data=commands,
                           input_line_delay=15.0, private=True,
-                          https_reply_delay=runner.STA_HTTPS_REPLY_DELAY_SECONDS)
+                          reply_delays={b"sntp": runner.STA_SNTP_REPLY_DELAY_SECONDS,
+                                        b"https-get": runner.STA_HTTPS_REPLY_DELAY_SECONDS})
 assert port.writes == commands.splitlines(keepends=True)
 assert text.endswith("Wi-Fi disconnected.\nSTA: disconnected;\n")
 
@@ -349,14 +352,20 @@ with tempfile.TemporaryDirectory() as directory:
 
     def capture(port, seconds, log, marker=None, observe_seconds=0,
                 input_marker=None, input_data=None, input_line_delay=0.0,
-                private=False, https_reply_delay=0.0):
+                private=False, reply_delays=None):
         capture_calls.append((marker, observe_seconds, input_marker, input_data, input_line_delay))
         if private:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
                 commands = input_data.splitlines()
+                if reply_delays:
+                    minimum_schedule = sum(
+                        max(input_line_delay, reply_delays.get(command.split()[0], 0))
+                        for command in commands[:-1])
+                    assert minimum_schedule + 20 <= seconds
+                    assert reply_delays[b"sntp"] >= 50
                 if commands[5] == b"sntp pool.ntp.org":
-                    assert 55 <= https_reply_delay <= (seconds - 8 * input_line_delay) / 2
+                    assert reply_delays[b"https-get"] >= 55
                     assert commands == [
                         b"wifi scan", b'wifi connect "Test Net" test-secret',
                         b"wifi status", b"wifi status", b"ifconfig",
@@ -375,8 +384,8 @@ with tempfile.TemporaryDirectory() as directory:
                         f"{runner.STA_HTTPS_CERT_REJECTED}\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\nSTA: disconnected;\n"
                     )
-                assert https_reply_delay == 0.0
                 if commands[6].startswith(b"http-download "):
+                    assert reply_delays is None
                     assert commands[:6] == [
                         b"wifi scan", b'wifi connect "Test Net" test-secret',
                         b"wifi status", b"wifi status", b"ifconfig",
@@ -417,6 +426,7 @@ with tempfile.TemporaryDirectory() as directory:
                         f"'{close_path.decode()}'\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\n"
                         "STA: disconnected;\n")
+                assert set(reply_delays) == {b"sntp"}
                 assert commands[:9] == [
                     b"wifi scan", b'wifi connect "Test Net" test-secret',
                     b"wifi status", b"wifi status", b"ifconfig",
@@ -484,9 +494,9 @@ with tempfile.TemporaryDirectory() as directory:
          patch.object(runner.getpass, "getpass", return_value="test-secret"):
         os.environ.pop("MAIA_WIFI_PASSWORD", None)
         assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
-                "--capture-seconds", "300"], "private") == 0
+                "--capture-seconds", "340"], "private") == 0
         assert run(["--wifi-sta-test", "--wifi-ssid", 'Test"Net',
-                "--capture-seconds", "300"], "bad-ssid") == 2
+                "--capture-seconds", "340"], "bad-ssid") == 2
         assert run(["--https-test", "--capture-seconds", "300"],
                    "https-needs-sta") == 2
     private = directory / "private"
@@ -540,7 +550,7 @@ with tempfile.TemporaryDirectory() as directory:
          patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}), \
          patch.object(runner.getpass, "getpass") as prompt:
         assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
-                     "--capture-seconds", "300"], "private-env") == 0
+                     "--capture-seconds", "340"], "private-env") == 0
         prompt.assert_not_called()
     private_env = directory / "private-env"
     assert json.loads((private_env / "report.json").read_text())["restore_verified"]
@@ -642,7 +652,7 @@ with tempfile.TemporaryDirectory() as directory:
          patch.object(runner.getpass, "getpass") as prompt:
         os.environ.pop("MAIA_WIFI_PASSWORD", None)
         assert run(["--wifi-sta-test", "--wifi-ssid", "Test Net",
-                    "--capture-seconds", "300"], "no-tty") == 2
+                    "--capture-seconds", "340"], "no-tty") == 2
         prompt.assert_not_called()
     assert not writes and not (directory / "no-tty").exists()
 
@@ -712,6 +722,7 @@ with tempfile.TemporaryDirectory() as directory:
         ["--capture-seconds", "inf"],
         ["--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
          "--capture-seconds", "299"],
+        ["--wifi-sta-test", "--wifi-ssid", "Test Net", "--capture-seconds", "339"],
         ["--observe-seconds", "nan"],
         ["--observe-seconds", "-1"],
         ["--observe-seconds", "661"],

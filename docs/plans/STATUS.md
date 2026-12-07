@@ -5,6 +5,25 @@ Date: 2026-12-07
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Janela de retransmissão SNTP no Tab5 — 2026-12-07
+
+A espera de 8 s terminava antes da primeira retransmissão do lwIP, que
+ocorre após cerca de 30 s sem resposta. O BSP agora permite 40 s após DNS,
+sem mudar o backoff, a validação SNTP nem a exigência de relógio válido
+para HTTPS. Teste do cliente SNTP real em host: recupera na segunda
+tentativa ou termina sem inicializar o relógio se nenhuma recebe resposta.
+CTest focado 3/3; imagem P4 passou o gate estrutural.
+
+**HARDWARE-TESTED, LIMITED:** a imagem de produto sincronizou com
+`pool.ntp.org`, fez GET verificado da MaiaPlatform (200/69 bytes)
+e recusou `example.com`. Na imagem diagnóstica, a fixture local não recebeu
+pedidos; o Tab5 reportou timeout, manteve o relógio inválido e não iniciou
+TLS. Recuperação na segunda tentativa permanece **HOST-TESTED**.
+Em ambos os ensaios o app de referência foi restaurado e verificado pelo
+hash e pelo `msh>`. A causa da ausência de uma resposta aceita nos timeouts
+anteriores continua desconhecida.
+[Evidência](../hardware/EVIDENCE.md#janela-de-retransmissão-sntp-no-tab5--2026-12-07).
+
 ## Cliente HTTPS verificado sobre lwIP — 2026-12-06
 
 **HARDWARE-TESTED, LIMITED: GET verificado da MaiaPlatform e recusa de
@@ -46,8 +65,9 @@ restauração em ambas as tentativas.
 
 Limites atuais: TLS 1.2 e GET IPv4 delimitado; sem redirect, chunked,
 persistência ou browser. A qualidade da semente SAR permanece não qualificada
-(UQ-024). Próximo passo: isolar a intermitência do SNTP e medir a
-variação do tempo de handshake, sem relaxar a validação.
+(UQ-024). A janela de retry SNTP foi corrigida na unidade acima. Próximo
+passo no HTTPS: medir a variação do tempo de handshake, sem relaxar a
+validação.
 [Evidência](../hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
 
 ## Serviço de entropia (CTR_DRBG Mbed TLS) no produto — 2026-12-06
