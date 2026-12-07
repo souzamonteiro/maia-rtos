@@ -6302,3 +6302,80 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   exercitados no hardware sem polling periódico. Não foi feita captura com
   analisador lógico do nível elétrico da linha. O fallback padrão permanece
   ligado até a decisão separada de removê-lo.
+
+## Fonte de entropia SAR ADC portada do bootloader ESP-IDF — 2026-12-06
+
+- **Decisão:** para TLS, o owner escolheu portar o procedimento
+  `bootloader_random_enable/disable` do ESP-IDF v5.4.2: coletar uma semente
+  curta pelo SAR ADC e desligar a rota. Isso substitui, apenas para uma futura
+  semente criptográfica, a decisão anterior de não usar a rota SAR (UQ-020). O
+  `LWIP_RAND` continua no gerador pseudoaleatório `maia_esp32p4_random`.
+- **Fontes primárias (ESP-IDF
+  [`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0), Apache-2.0):**
+  [`bootloader_random_esp32p4.c` L48-L101](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_random_esp32p4.c#L48-L101)
+  (enable/disable),
+  [`bootloader_random.c` L41-L83](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_random.c#L41-L83)
+  (laço de preenchimento: espera de 360×16 ciclos por byte, XOR com o LP timer),
+  [`esp_rom_regi2c_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_rom/patches/esp_rom_regi2c_esp32p4.c)
+  (master REGI2C analógico) e os mapas de registradores em
+  `components/soc/esp32p4/register/soc/` (`adc_reg.h`, `hp_sys_clkrst_reg.h`,
+  `i2c_ana_mst_reg.h`, `lp_adc_reg.h`, `lpperi_reg.h`, `pmu_reg.h`) e
+  `components/soc/esp32p4/include/soc/regi2c_saradc.h`. Os campos da rota
+  (`ENT_VDD_GRP1`, `DTEST_VDD_GRP1`) não aparecem no TRM v1.3; o significado
+  elétrico continua apenas como intenção do fornecedor.
+- **Alterações em relação ao upstream:** sem headers/runtime ESP-IDF ou ROM;
+  10 registradores capturados e restaurados em ordem inversa com leitura de
+  confirmação (ANA_CONF1/2 comparados sob `0x00FFFFFF`, pois [31:24] são
+  status RO); registradores SAR REGI2C 0x0/0x1/0x9 restaurados como
+  encontrados; toda espera é limitada; o DONE antigo do SAR1 é limpo antes da
+  espera; escritas REGI2C conferidas (`reg0=0x76`, `reg1&0xF=0x8`,
+  `reg9&0x1F=0x10`); falha de restauração vira `FAULTED` permanente; buffer
+  zerado em qualquer falha. Toda a chamada segura `maia_arch_irq_save()`
+  (lock global e IRQ local), até ~1,2 ms para 64 bytes a 360 MHz. O chamador
+  deve excluir outros usuários de SAR ADC/REGI2C/`PMU_RF_PWC`, inclusive as
+  rotinas PSRAM MPLL.
+- **Host:** macOS arm64, Apple Clang 21.0.0. `esp32p4_entropy_sar_test` (MMIO e
+  REGI2C simulados, `-Werror`) cobre sucesso com restauração completa,
+  argumentos inválidos e master ocupado sem escritas, rota indisponível,
+  timeout de conversão e falha de restauração permanente: **PASS**.
+
+  ```sh
+  cmake -S . -B build && cmake --build build --target esp32p4_entropy_sar_test
+  ctest --test-dir build -R esp32p4_entropy_sar_test --output-on-failure
+  cmake -S . -B /tmp/maia-sar-entropy-p4 \
+    -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+    -DMAIA_NATIVE_PROBE_SAR_ENTROPY=ON
+  cmake --build /tmp/maia-sar-entropy-p4 --target maia_sched_probe_ram
+  python -m esptool --chip esp32p4 elf2image --output sar-entropy.bin \
+    /tmp/maia-sar-entropy-p4/maia_sched_probe_ram.elf
+  python tests/hardware/run_native_scheduler_probe.py --image sar-entropy.bin \
+    --log run-N.log --success-marker MAIA_SAR_ENTROPY_PASS \
+    --failure-marker MAIA_SAR_ENTROPY_FAIL
+  ```
+
+- **Tab5 (ESP32-P4 rev v1.3, esptool 4.12.0, RAM-only, sem gravação de flash):**
+  duas cargas independentes, cada uma com duas coletas de 64 bytes. Gate de
+  dependências nativas do probe: PASS. Estado inicial idêntico nas duas cargas:
+  `20e0b13e 00000009 7fff0000 09000000 80000000 00000000 00001000 403fc120 0000a1fe 00000000`.
+  Em todas as coletas: `result=0 stage=5 div=4 target=100 sar_before=006000
+  sar_active=766810 restored=1 unchanged=1`; `done_cycles` 9534–9638,
+  `collect_cycles` 456212–456380. Bits 1 por 512: 258, 268, 253, 291. Primeiras
+  amostras de 16 bytes: `8e53eb52…`, `d1dc850f…`, `507dc8ec…`, `96a365af…`;
+  todas distintas entre coletas e entre cargas. Marcador final
+  `MAIA_SAR_ENTROPY_PASS entropy=VENDOR_PROCEDURE_UNQUALIFIED`. Após reset, o
+  app da flash voltou ao `msh>`.
+- **Artefatos (SHA-256):** `sar-entropy.bin`
+  `700c7bd9c9fc00745e7734cbd9b0d9da5a7e65e894bbc3445a7e4957ca30a5c8`;
+  `maia_sched_probe_ram.elf`
+  `05b27c4089562529f10a7b708c3b17b94e4a98e1a6ed081d32efb32585fc20ae`;
+  logs `run-1.log` `da56dc41…`, `run-2.log` `46bff450…`. Em
+  [native-sar-entropy-20261206](../../../maia-rtos-recovery/native-sar-entropy-20261206/)
+  com `SHA256SUMS`.
+- **Limites:** comprova no hardware a ativação, a conversão, a coleta e a
+  restauração exata do estado observado, não a qualidade criptográfica. Não houve
+  teste estatístico (NIST SP 800-90B/dieharder), nem medição de min-entropia,
+  boot a frio, temperatura/tensão, comportamento com o ADC em uso ou estado
+  pós-boot do produto. O byte é XOR de leituras repetidas de `WDEV_RND_REG` com
+  o byte baixo do LP timer; parte da variação pode vir do timer. Classificação: VENDOR_PROCEDURE_UNQUALIFIED
+  (UQ-024). A semente só deve alimentar um DRBG padronizado (p. ex. CTR/HMAC
+  DRBG do Mbed TLS), sem expor o fluxo bruto como CSPRNG.

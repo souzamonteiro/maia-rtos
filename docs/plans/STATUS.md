@@ -5,6 +5,25 @@ Date: 2026-12-06
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Semente de entropia SAR ADC no Tab5 — 2026-12-06
+
+**HARDWARE-TESTED (ativação/coleta/restauração); qualidade NÃO qualificada.**
+Primeiro pré-requisito de TLS: `maia_esp32p4_sar_entropy_fill()` porta o
+procedimento `bootloader_random_enable/disable` do ESP-IDF v5.4.2 (Apache-2.0)
+sem runtime ESP-IDF. Captura e restaura 10 registradores e 3 registradores
+SAR REGI2C com leitura de confirmação, limita todas as esperas e segura o lock
+global com IRQ local mascarada por até ~1,2 ms (64 bytes). O chamador deve
+excluir outros usuários de SAR ADC, REGI2C e `PMU_RF_PWC`, como o PSRAM MPLL.
+
+Host: `esp32p4_entropy_sar_test` passou (sucesso e cinco casos negativos).
+Tab5 v1.3, RAM-only: 2 cargas × 2 coletas de 64 bytes, todas com
+`result=0 restored=1 unchanged=1`, amostras distintas e 253–291 bits 1 de 512;
+o app da flash voltou ao `msh>`. Não houve teste estatístico, boot a frio,
+variação de temperatura/tensão nem integração ao produto. A saída serve apenas
+como semente de um DRBG padronizado (UQ-024). O `LWIP_RAND` continua
+pseudoaleatório. Próximo passo: interface `maia_entropy_get_bytes` com DRBG.
+[Evidência](../hardware/EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06).
+
 ## IRQ SDIO do C6 validada no Tab5 — 2026-12-06
 
 **HARDWARE-TESTED.** A causa do IRQ-only sem INIT era a saída global do SDHOST

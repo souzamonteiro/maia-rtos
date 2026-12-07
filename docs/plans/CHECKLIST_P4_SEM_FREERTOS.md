@@ -313,7 +313,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Revisar ESP32-P4 Errata v1.5: v1.3 está na tabela, sem errata ADC/RNG; I2C-308 trata de slave non-FIFO, não do REGI2C analógico. Issue search sem esclarecimento; UQ-020 foi depois fechada pela decisão de não usar SAR.
     - [x] Comparar guias v5.4.2/v6.1.1 com as fontes do bootloader; a afirmação de v6.1.1 sobre manter a entropia ativa conflita com seu código de disable. Sem teste v6.1.1 no Tab5.
     - [x] Consultar TRM geral P4 v1.0 e guias/datasheets por revisão: passos recentes de ADC não explicam a rota de entropia; RNG separado é mudança listada para v3.x. Aplicabilidade ao v1.3 não confirmada.
-    - [x] Por decisão do owner, não habilitar a rota SAR: manter o comportamento de app ESP-IDF v5.4.2 (pseudoaleatório, sem alegação de entropia criptográfica). A qualificação da rota de true entropy fica fora do escopo atual.
+    - [x] Por decisão do owner, não habilitar a rota SAR: manter o comportamento de app ESP-IDF v5.4.2 (pseudoaleatório, sem alegação de entropia criptográfica). A qualificação da rota de true entropy fica fora do escopo atual. Atualização 06/12: para semear TLS, o owner autorizou o porte SAR; ver item TLS/HTTPS abaixo e UQ-024.
   - [ ] Separar quadros STA Ethernet (`if_type=1`) do RPC e alimentar o netif.
     - [x] Roteamento para fila STA independente e limitada a 4 quadros; overflow contabilizado e descarte do quadro novo. Host test e build bare-metal P4 passaram (03/12); sem teste físico.
     - [x] Corrigir identificador do protocolo: `ESP_STA_IF=1`; `if_type=0` é inválido no esp-hosted-mcu 1.4.0. Fonte e validação física pendente registrados em [OPEN_QUESTIONS.md](../hardware/OPEN_QUESTIONS.md).
@@ -331,7 +331,14 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Regressão host do comando real com falhas VFS injetadas: write após conteúdo parcial, sync e close; mensagens explícitas, retries de close e unlink foram verificados. Não simula FatFs/SD real; falhas físicas NOT RUN (06/12). [Evidência](../hardware/EVIDENCE.md#host-injected-http-download-vfs-failures--2026-12-06).
 - [x] Aceitação física do limite de 64 KiB e limpeza após resposta truncada. No novo MaiaRTOS, a fixture recebeu ambas as requisições: 65.537 bytes declarados foram recusados; 1.024 de 2.048 bytes declarados produziram erro de resposta incompleta. `cat` confirmou ambos os destinos ausentes. `probe_pass`, restauração do app de fábrica/hash e shell restaurado passaram. HARDWARE-TESTED, LIMITED; demais falhas não qualificadas. [Evidência](../hardware/EVIDENCE.md#final-image-http-size-limit-and-truncated-body-acceptance--2026-12-05).
 - [x] Overflow HTTP em corpo delimitado por EOF: resposta HTTP/1.0 de 65.537 bytes, sem `Content-Length`/`Transfer-Encoding`. No Tab5, o recebimento excedente retornou o erro de limite de 64 KiB e o arquivo novo foi removido; fixture recebeu `/close`, `probe_pass` e restauração passaram. HARDWARE-TESTED, LIMITED; outras falhas de transporte/VFS ainda não qualificadas. [Evidência](../hardware/EVIDENCE.md#close-delimited-http-body-overflow-on-tab5--2026-12-05).
-- [ ] TLS/HTTPS, redirects, transfer-encoding chunked, persistência de conexão e integração ao MaiaBrowser
+- [ ] TLS/HTTPS
+  - [x] Fonte de entropia SAR ADC portada do `bootloader_random` ESP-IDF v5.4.2, com captura/restauração verificada de 10 registradores, esperas limitadas e falha permanente se a restauração falhar. Host test PASS; Tab5 v1.3: 2 cargas RAM, 4 coletas de 64 bytes, todas restauradas e distintas; app da flash voltou ao `msh>`. Qualidade estatística NÃO qualificada (UQ-024). [Evidência](../hardware/EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06).
+  - [ ] Interface genérica `maia_entropy_get_bytes` nos serviços, semeada pelo SAR após o init da PSRAM, alimentando um DRBG padronizado.
+  - [ ] Biblioteca TLS (Mbed TLS fixado) sobre sockets lwIP, sem ESP-IDF/FreeRTOS.
+  - [ ] Âncoras CA, verificação de hostname e recusa com relógio inválido (SNTP).
+  - [ ] HTTPS GET de `https://www.maiaplatform.org/robots.txt` (200, 69 bytes) no novo firmware.
+  - [ ] Testes negativos: CA desconhecida e hostname divergente.
+- [ ] Redirects, transfer-encoding chunked, persistência de conexão e integração ao MaiaBrowser
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo

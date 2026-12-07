@@ -552,6 +552,8 @@ pipeline. Keep the entry guards unchanged.
   pseudo-random and not for cryptographic keys. See
   [EVIDENCE.md](EVIDENCE.md#rng-nativo-portado-do-esp_random--2026-12-04).
   SAR-backed true entropy remains unqualified; the history below is retained.
+  Update 2026-12-06: the owner authorized a SAR seed port for TLS only;
+  `LWIP_RAND` is unchanged. Qualification is tracked in UQ-024.
   Original text:
   **UQ-020 (Native ESP32-P4 RNG entropy source):** Espressif's ESP-IDF
   v5.4.2 guide documents a P4 hardware RNG, but guarantees true random output
@@ -636,3 +638,15 @@ pipeline. Keep the entry guards unchanged.
   verified. The run did not capture the electrical waveform with a logic
   analyzer. Keep the default 100 ms fallback until its separate removal is
   evaluated. See [gate fix and hardware evidence](EVIDENCE.md#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06).
+
+- [ ] **UQ-024 (qualificação da semente SAR portada do bootloader):** O porte
+  nativo de `bootloader_random_enable/disable` (ESP-IDF v5.4.2) ativa a rota,
+  coleta 64 bytes e restaura exatamente os 10 registradores capturados no Tab5
+  v1.3 (2 cargas RAM, 4 coletas; ver
+  [evidência](EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06)).
+  Continuam abertos: significado elétrico e segurança de `ENT_VDD_GRP1`/
+  `DTEST_VDD_GRP1` no v1.3 (ausentes no TRM); min-entropia por byte e
+  contribuição do LP timer; avaliação estatística NIST SP 800-90B; boot a frio,
+  temperatura e tensão; coexistência com outros usuários do SAR ADC. Até lá,
+  use a saída só como semente de um DRBG padronizado, com o rótulo
+  `VENDOR_PROCEDURE_UNQUALIFIED`; não alegue entropia certificada.

@@ -939,6 +939,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   endif()
   option(MAIA_NATIVE_PROBE_TOUCH "Read-only boot touch identification (no panel init)" OFF)
   option(MAIA_NATIVE_PROBE_RNG_STATE "Read inherited ESP32-P4 RNG and ADC clock gates in RAM" OFF)
+  option(MAIA_NATIVE_PROBE_SAR_ENTROPY "Collect SAR ADC entropy and verify state restoration in RAM" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL_TX_EVENT "Exercise TX worker notifications and quiet waits" OFF)
   option(MAIA_NATIVE_PROBE_NOTIFY "Exercise native notification waits and IRQ wakeups" OFF)
   option(MAIA_NATIVE_PROBE_SMP_SYNC "Exercise cross-core queue, wakeup, and timebase contracts" OFF)
@@ -985,6 +986,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         kernel/ksync.c
         kernel/ksync_wait.c)
     endif()
+  elseif(MAIA_NATIVE_PROBE_SAR_ENTROPY)
+    get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
+    foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
+      if(MAIA_PROBE_VARIABLE MATCHES "^MAIA_NATIVE_PROBE_" AND
+         NOT MAIA_PROBE_VARIABLE STREQUAL "MAIA_NATIVE_PROBE_SAR_ENTROPY")
+        if(${MAIA_PROBE_VARIABLE})
+          message(FATAL_ERROR "SAR entropy requires an isolated diagnostic; conflicts with ${MAIA_PROBE_VARIABLE}")
+        endif()
+      endif()
+    endforeach()
+    set(MAIA_PROBE_APP tests/hardware/native_sar_entropy_probe.c
+      soc/espressif/esp32p4/soc_entropy_sar.c)
   elseif(MAIA_NATIVE_PROBE_RNG_STATE)
     get_cmake_property(MAIA_PROBE_CONFIGURATION_VARIABLES VARIABLES)
     foreach(MAIA_PROBE_VARIABLE IN LISTS MAIA_PROBE_CONFIGURATION_VARIABLES)
@@ -1801,6 +1814,13 @@ else()
     target_compile_options(tab5_sdio_irq_control_test PRIVATE
       -Wall -Wextra -Werror)
     add_test(NAME tab5_sdio_irq_control_test COMMAND tab5_sdio_irq_control_test)
+    add_executable(esp32p4_entropy_sar_test
+      tests/host/esp32p4_entropy_sar_test.c
+      soc/espressif/esp32p4/soc_entropy_sar.c)
+    target_include_directories(esp32p4_entropy_sar_test PRIVATE include)
+    target_compile_definitions(esp32p4_entropy_sar_test PRIVATE MAIA_ENTROPY_TEST=1)
+    target_compile_options(esp32p4_entropy_sar_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME esp32p4_entropy_sar_test COMMAND esp32p4_entropy_sar_test)
     add_executable(tab5_c6_rpc_test
       tests/host/tab5_c6_rpc_test.c
       boards/m5stack/tab5/c6_rpc.c)

@@ -2501,3 +2501,26 @@ and had no IPv4 during this scan. The default polling fallback is intentionally
 retained pending a separate removal decision.
 Next small task: decide whether to remove the 100 ms fallback only after
 reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
+
+## SAR entropy seed port for TLS — 2026-12-06
+
+- Owner chose `sar_port`: port ESP-IDF v5.4.2 `bootloader_random_enable/
+  disable` for a TLS seed. `LWIP_RAND` stays on the pseudo-random
+  `maia_esp32p4_random`.
+- New: `include/maia/soc/esp32p4_entropy.h`,
+  `soc/espressif/esp32p4/soc_entropy_sar.c` (Apache-2.0 attribution in the
+  header), host test `esp32p4_entropy_sar_test`, RAM probe
+  `tests/hardware/native_sar_entropy_probe.c` (CMake option
+  `MAIA_NATIVE_PROBE_SAR_ENTROPY`, run with
+  `run_native_scheduler_probe.py --success-marker MAIA_SAR_ENTROPY_PASS
+  --failure-marker MAIA_SAR_ENTROPY_FAIL` using the ESP-IDF Python env at
+  `~/.espressif/python_env/idf5.4_py3.14_env/bin/python`).
+- Status: HARDWARE-TESTED for enable/collect/exact restore on Tab5 v1.3
+  (2 RAM loads, 4 × 64 bytes). Not statistically qualified (UQ-024). The call
+  holds the global kernel lock for ~1.2 ms and must not overlap PSRAM MPLL or
+  other SAR/REGI2C/`PMU_RF_PWC` users.
+- Next: generic `maia_entropy_get_bytes` service seeded once after PSRAM init
+  and feeding a standard DRBG; then pin Mbed TLS (check entropy macros for the
+  selected major version), CA/hostname/time checks, HTTPS GET of
+  `https://www.maiaplatform.org/robots.txt` (200, 69 bytes), and negative tests.
+  Evidence: [EVIDENCE.md](hardware/EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06).
