@@ -8,6 +8,15 @@ commit `fa4dffdfac52587a26c1f29258376df750cf8474`, under
 [`third_party/lwip/COPYING`](../third_party/lwip/COPYING). The MaiaRTOS port
 uses a project-owned `sys_arch`; ESP-IDF and FreeRTOS adapters are not used.
 
+## Mbed TLS
+
+The entropy service uses the CTR_DRBG and AES modules of upstream Mbed TLS
+3.6.8 LTS (commit `eea50bd0fe804a43caff1ff97318331a5dad28c0`) from
+`third_party/mbedtls/`, under Apache-2.0 (the project is dual-licensed
+Apache-2.0 OR GPL-2.0-or-later). Its license is retained in
+[`third_party/mbedtls/LICENSE`](../third_party/mbedtls/LICENSE) and the per-file
+SPDX headers; see [`third_party/mbedtls/README.md`](../third_party/mbedtls/README.md).
+
 ## Helix MP3 decoder
 
 The Tab5 product includes the Helix fixed-point MP3 decoder developed by

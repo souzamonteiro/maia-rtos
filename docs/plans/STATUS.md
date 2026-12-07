@@ -5,6 +5,27 @@ Date: 2026-12-06
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Serviço de entropia (CTR_DRBG Mbed TLS) no produto — 2026-12-06
+
+**HARDWARE-TESTED (semeadura e geração no boot); semente NÃO qualificada.**
+`maia_entropy_get_bytes()` (serviço genérico, sem registradores de SoC) usa o
+CTR_DRBG AES-256 com função de derivação do Mbed TLS 3.6.8 LTS (vendorizado em
+`third_party/mbedtls`, Apache-2.0, SHA-256 do tarball conferido). A placa
+semeia uma única vez no boot, após o init da PSRAM e antes de criar tarefas ou
+ligar o core 1: 256 bytes SAR (192 entropia + 64 nonce) em 4 chunks de 64, com
+checagens de fonte travada/repetida; o SAR é desligado em seguida. Não há
+reseed em runtime: após `INT_MAX` pedidos ou qualquer falha, o serviço falha
+fechado até reboot. `maia_entropy_mbedtls_rng` é o `f_rng` para o futuro TLS.
+Novo `maia_sched_started()` no kernel: o 1º teste em hardware recusou a
+semeadura (`PERM`) porque `maia_sched_init()` já marca o core 0 online; o
+serviço passou a usar o estado real do escalonador.
+Host 128/128 PASS. Tab5, imagem de produto gravada e restaurada, 2 boots:
+`[SEC] Entropy DRBG seeded from SAR chunks=4`, amostras descartadas distintas,
+`msh>`, sem marcador fatal, app de fábrica restaurado e verificado. Caminho com
+mutex em contexto de tarefa: só HOST-TESTED. `LWIP_RAND` continua
+pseudoaleatório. Próximo passo: cliente TLS do Mbed TLS sobre sockets lwIP.
+[Evidência](../hardware/EVIDENCE.md#drbg-de-entropia-mbed-tls-semeado-pelo-sar-no-produto--2026-12-06).
+
 ## Semente de entropia SAR ADC no Tab5 — 2026-12-06
 
 **HARDWARE-TESTED (ativação/coleta/restauração); qualidade NÃO qualificada.**

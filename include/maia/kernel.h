@@ -274,6 +274,9 @@ void           maia_sched_start(void);
 /* SMP: a secondary core (IRQs off, its trap port ready) joins scheduling once
  * core 0 has started; returns only on core 0 or if it has nothing to run. */
 void           maia_sched_start_secondary(void);
+/* Nonzero once maia_sched_start() dispatched the first task. Any context;
+ * lock-free acquire load. Core 0 counts as online from maia_sched_init(). */
+int            maia_sched_started(void);
 /* Bitmask of cores executing the scheduler. */
 uint32_t       maia_sched_online_cores(void);
 /* Cores a task may run on (bit n = core n). Boot-created tasks default to

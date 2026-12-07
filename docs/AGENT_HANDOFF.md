@@ -2524,3 +2524,21 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   selected major version), CA/hostname/time checks, HTTPS GET of
   `https://www.maiaplatform.org/robots.txt` (200, 69 bytes), and negative tests.
   Evidence: [EVIDENCE.md](hardware/EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06).
+
+## Mbed TLS CTR_DRBG entropy service — 2026-12-06
+
+- Generic service `services/entropy.c` / `include/maia/services/entropy.h`
+  (no SoC registers). Board seeds it once in `boot_main.c`
+  `seed_system_entropy()` right after `maia_display_init` (PSRAM MPLL done,
+  only other REGI2C user) and before task creation/core 1. Use
+  `maia_entropy_mbedtls_rng` as `f_rng` for the TLS client.
+- Mbed TLS 3.6.8 LTS vendored in `third_party/mbedtls` (provenance in its
+  README); CMake helper `maia_add_mbedtls_drbg()` and library
+  `maia_mbedtls_drbg`. Extend the Maia config, not upstream files.
+- Boot-only context test must use `maia_sched_started()`, not
+  `maia_sched_online_cores()` (core 0 is online after `maia_sched_init`).
+- `SRAM_LOW` is tight (~16 KiB stack ends 0xC0 below the limit): new static
+  BSS may overflow it; keep large buffers on stack/heap or high SRAM.
+- Evidence: EVIDENCE.md "DRBG de entropia Mbed TLS semeado pelo SAR no produto".
+- Next small task: Mbed TLS TLS client over lwIP sockets (no ESP-IDF net
+  glue), then CA anchors, hostname check and invalid-clock refusal.

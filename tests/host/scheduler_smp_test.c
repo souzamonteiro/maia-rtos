@@ -26,10 +26,11 @@ int main(void) {
     CHECK(maia_task_set_affinity(9,2U) == MAIA_ERR_INVALID);
     CHECK(maia_task_set_affinity(b,2U) == MAIA_OK);
     CHECK(kicks[0] == 0U && kicks[1] == 0U); /* Not started: nobody to kick. */
+    CHECK(!maia_sched_started() && maia_sched_online_cores() == 1U);
 
     maia_sched_start();
     CHECK(maia_task_current_id() == a && core_of(a) == 0);
-    CHECK(maia_sched_online_cores() == 1U);
+    CHECK(maia_sched_started() && maia_sched_online_cores() == 1U);
     /* Core 0 never runs a core-1-only task: B stays READY, A keeps running. */
     CHECK(maia_sched_select_next_sp(0U) && maia_task_current_id() == a);
 

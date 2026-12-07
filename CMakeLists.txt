@@ -76,6 +76,23 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(maia_kv PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
+# Upstream Mbed TLS 3.6.8 (third_party/mbedtls/README.md): CTR_DRBG subset only.
+set(MAIA_MBEDTLS_DRBG_SOURCES
+  third_party/mbedtls/library/aes.c
+  third_party/mbedtls/library/ctr_drbg.c
+  third_party/mbedtls/library/platform_util.c
+)
+function(maia_add_mbedtls_drbg target)
+  add_library(${target} STATIC ${MAIA_MBEDTLS_DRBG_SOURCES})
+  target_include_directories(${target}
+    PUBLIC third_party/mbedtls/include crypto/mbedtls_port/include
+    PRIVATE third_party/mbedtls/library)
+  target_compile_definitions(${target} PUBLIC
+    MBEDTLS_CONFIG_FILE="maia_mbedtls_config.h" ${ARGN})
+  target_compile_options(${target} PRIVATE -O2)
+endfunction()
+maia_add_mbedtls_drbg(maia_mbedtls_drbg)
+
 add_library(maia_tab5_c6_lwip_rx STATIC boards/m5stack/tab5/c6_netif_input.c)
 target_include_directories(maia_tab5_c6_lwip_rx PUBLIC
   include
@@ -370,7 +387,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       network/lwip_port/sys_arch.c
       network/lwip_port/platform.c
       soc/espressif/esp32p4/soc_random.c
+      soc/espressif/esp32p4/soc_entropy_sar.c
+      services/entropy.c
+      boards/m5stack/tab5/entropy_seed.c
     )
+    target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_ENTROPY=1)
+    target_link_libraries(maia_m0.elf PRIVATE maia_mbedtls_drbg)
     add_library(maia_lwip_core_product OBJECT ${MAIA_LWIP_CORE_SOURCES})
     target_sources(maia_lwip_core_product PRIVATE
       third_party/lwip/src/apps/sntp/sntp.c
@@ -399,7 +421,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       -mabi=ilp32f
     )
     foreach(target maia_m0.elf maia_sd_read maia_usb_msc maia_fatfs maia_vfs maia_kv
-                   maia_tab5_c6_lwip_rx maia_lwip_core_product)
+                   maia_tab5_c6_lwip_rx maia_lwip_core_product maia_mbedtls_drbg)
       target_compile_options(${target} PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
     endforeach()
     target_link_options(maia_m0.elf PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
@@ -1821,6 +1843,15 @@ else()
     target_compile_definitions(esp32p4_entropy_sar_test PRIVATE MAIA_ENTROPY_TEST=1)
     target_compile_options(esp32p4_entropy_sar_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME esp32p4_entropy_sar_test COMMAND esp32p4_entropy_sar_test)
+    maia_add_mbedtls_drbg(maia_mbedtls_drbg_selftest MAIA_MBEDTLS_SELF_TEST=1)
+    add_executable(entropy_service_test
+      tests/host/entropy_service_test.c
+      services/entropy.c)
+    target_include_directories(entropy_service_test PRIVATE include)
+    target_compile_definitions(entropy_service_test PRIVATE MAIA_ENTROPY_SERVICE_TEST=1)
+    target_compile_options(entropy_service_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(entropy_service_test PRIVATE maia_mbedtls_drbg_selftest)
+    add_test(NAME entropy_service_test COMMAND entropy_service_test)
     add_executable(tab5_c6_rpc_test
       tests/host/tab5_c6_rpc_test.c
       boards/m5stack/tab5/c6_rpc.c)

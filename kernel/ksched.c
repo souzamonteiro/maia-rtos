@@ -650,7 +650,7 @@ void maia_sched_start(void) {
     uintptr_t irq = maia_arch_irq_save();
     if (g_started) { maia_arch_irq_restore(irq); return; }
     uintptr_t first_sp = select_next_locked(0U);
-    if (first_sp != 0U) g_started = 1;
+    if (first_sp != 0U) __atomic_store_n(&g_started, 1, __ATOMIC_RELEASE);
 #if defined(__riscv)
     /* Native start never returns: drop the kernel lock but keep MIE off; the
      * selected frame enables interrupts at mret. */
@@ -680,6 +680,10 @@ void maia_sched_start_secondary(void) {
         }
         maia_arch_irq_restore(irq);
     }
+}
+
+int maia_sched_started(void) {
+    return __atomic_load_n(&g_started, __ATOMIC_ACQUIRE);
 }
 
 uint32_t maia_sched_online_cores(void) {

@@ -650,3 +650,8 @@ pipeline. Keep the entry guards unchanged.
   temperatura e tensão; coexistência com outros usuários do SAR ADC. Até lá,
   use a saída só como semente de um DRBG padronizado, com o rótulo
   `VENDOR_PROCEDURE_UNQUALIFIED`; não alegue entropia certificada.
+  Atualização 2026-12-06: o produto agora semeia o CTR_DRBG do Mbed TLS com
+  256 bytes SAR no boot ([evidência](EVIDENCE.md#drbg-de-entropia-mbed-tls-semeado-pelo-sar-no-produto--2026-12-06));
+  as checagens de fonte travada/repetida não estimam min-entropia e não
+  fecham esta questão. Também aberto: fonte de reseed em runtime que não
+  conflite com SAR/REGI2C/PSRAM MPLL.

@@ -11,6 +11,9 @@
 #include <maia/boards/tab5_maiascript_fs.h>
 #endif
 #include <maia/kernel.h>
+#ifdef MAIA_PRODUCT_ENTROPY
+#include <maia/boards/tab5_entropy.h>
+#endif
 #include <maia/runtime/newlib_locks.h>
 #ifdef MAIA_PRODUCT_FATFS
 #include <maia/services/fatfs.h>
@@ -876,6 +879,36 @@ static void start_core1(void) {
 }
 #endif
 
+#ifdef MAIA_PRODUCT_ENTROPY
+static void seed_system_entropy(void) {
+    maia_entropy_seed_report_t report;
+    maia_entropy_result_t result = maia_tab5_entropy_seed(&report);
+    uint32_t sample[2] = {0U, 0U};
+    if (result == MAIA_ENTROPY_OK)
+        result = maia_entropy_get_bytes(sample, sizeof(sample));
+    if (result == MAIA_ENTROPY_OK) {
+        /* Discarded output; shows the seed differs across boots. */
+        maia_console_puts("[SEC] Entropy DRBG seeded from SAR chunks=");
+        print_u32(report.chunks);
+        maia_console_puts(" sample=");
+        print_hex32(sample[0]);
+        maia_console_puts(" ");
+        print_hex32(sample[1]);
+        maia_console_puts(" (discarded)\n");
+        return;
+    }
+    maia_console_puts("[SEC] Entropy DRBG unavailable (error=-");
+    print_u32((uint32_t)(-(int32_t)result));
+    maia_console_puts(", chunks=");
+    print_u32(report.chunks);
+    maia_console_puts(", source=");
+    print_u32((uint32_t)(-report.source_error));
+    maia_console_puts(", drbg=-");
+    print_u32((uint32_t)(-report.drbg_error));
+    maia_console_puts("); TLS will fail closed\n");
+}
+#endif
+
 void maia_boot_main(void) {
     uint32_t mhartid = 0U;
     uint32_t misa    = 0U;
@@ -1002,6 +1035,11 @@ void maia_boot_main(void) {
 
     /* Initialize MIPI-DSI 720x1280 screen */
     maia_display_init(maia_tab5_get_detected_panel());
+
+#ifdef MAIA_PRODUCT_ENTROPY
+    /* PSRAM MPLL setup is done and no SAR/REGI2C user or task runs yet. */
+    seed_system_entropy();
+#endif
 
     maia_console_puts("[M1] SYSTIMER configured; trap handling is verified by scheduler execution\n");
 

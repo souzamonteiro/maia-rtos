@@ -6379,3 +6379,63 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
   o byte baixo do LP timer; parte da variação pode vir do timer. Classificação: VENDOR_PROCEDURE_UNQUALIFIED
   (UQ-024). A semente só deve alimentar um DRBG padronizado (p. ex. CTR/HMAC
   DRBG do Mbed TLS), sem expor o fluxo bruto como CSPRNG.
+
+## DRBG de entropia Mbed TLS semeado pelo SAR no produto — 2026-12-06
+
+- **Escopo:** interface genérica `maia_entropy_seed/get_bytes/mbedtls_rng/state`
+  (`include/maia/services/entropy.h`, `services/entropy.c`), binding da placa
+  `maia_tab5_entropy_seed` (`boards/m5stack/tab5/entropy_seed.c`), chamada em
+  `boot_main.c` logo após `maia_display_init` (PSRAM MPLL pronto) e antes da
+  criação de tarefas e do core 1, e `maia_sched_started()` no kernel.
+- **Biblioteca:** Mbed TLS 3.6.8 LTS, tag `v3.6.8`, commit
+  `eea50bd0fe804a43caff1ff97318331a5dad28c0`, tarball SHA-256
+  `bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b`
+  (igual ao publicado no release
+  <https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8>), Apache-2.0.
+  Só `aes.c`, `ctr_drbg.c`, `platform_util.c` são ligados; config
+  `crypto/mbedtls_port/include/maia_mbedtls_config.h` com
+  `MBEDTLS_NO_PLATFORM_ENTROPY`, sem `MBEDTLS_ENTROPY_C`.
+- **Desenho:** CTR_DRBG AES-256 com função de derivação (NIST SP 800-90A),
+  entropy_len 192, nonce_len 64, personalização "MaiaRTOS entropy service v1",
+  reseed interval `INT_MAX`. O pool bruto fica na pilha do boot e é zerado; um
+  descritor estático vazio faz qualquer reseed falhar fechado. Chunks totalmente
+  constantes ou iguais ao anterior são rejeitados (HEALTH). Uma tentativa por
+  boot; falhas são persistentes até reboot. `mbedtls_hardware_poll` não é usado:
+  polling SAR em runtime conflitaria com a exclusão SAR/REGI2C/PSRAM MPLL.
+- **Host:**
+  ```sh
+  cmake -S . -B build && cmake --build build -j8 && ctest --test-dir build -j8
+  ```
+  128/128 PASS, incluindo `entropy_service_test` (self-tests NIST AES/CTR_DRBG,
+  saída idêntica a um CTR_DRBG de referência com os mesmos bytes, pedido de
+  2500 bytes fatiado, PERM/ALREADY/INVALID/SOURCE/HEALTH, falha fechada por
+  esgotamento de reseed e balanço do mutex) e `scheduler_smp_test`
+  (`maia_sched_started()` falso após init com core 0 online, verdadeiro após
+  `maia_sched_start`).
+- **Build P4:** `cmake -S . -B /tmp/maia-entropy-product-20261206
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake
+  -DMAIA_ESPTOOL_EXECUTABLE=<esptool.py>` e `--target maia_m0_image`.
+  `__bss_end` 0x4FF23F40, `__stack_top` 0x4FF27F40 (limite 0x4FF28000).
+- **Tab5 (P4 v1.3), execução negativa (1ª imagem):** `run_f0_flash_probe.py
+  --boots 2 --marker "[M2] Created 3 RTOS tasks" --observe-seconds 6
+  --capture-seconds 20`. Ambos os boots: `[SEC] Entropy DRBG unavailable
+  (error=-3, ...)`. Causa: o serviço usava `maia_sched_online_cores()!=0` como
+  "escalonador iniciado", mas `maia_sched_init()` marca o core 0 online. O
+  serviço falhou fechado como projetado; corrigido com `maia_sched_started()`.
+  Arquivo: `../maia-rtos-recovery/tab5-entropy-drbg-product-20261206-perm-fail/`.
+- **Tab5, execução final (mesmo comando):** imagem `maia_m0.bin` SHA-256
+  `097990fae58407c14678118d22962b71b2be608099d1fdeda7a160c421224976`.
+  Boot 1: `[SEC] Entropy DRBG seeded from SAR chunks=4 sample=0x49870FD0
+  0xD9FDF303 (discarded)`; boot 2: `... sample=0xF96A296D 0x5489BBE1
+  (discarded)`; ambos chegaram a `[M2] Created 3 RTOS tasks` e `msh>`, sem
+  marcador fatal nem linhas de falha. `probe_pass=true`,
+  `restore_verified=true`, app de fábrica `08cee753…` restaurado.
+  Arquivo: `../maia-rtos-recovery/tab5-entropy-drbg-product-20261206/` com
+  `SHA256SUMS` (logs `probe-boot-1.log` `b651ebeb…`, `probe-boot-2.log`
+  `cdd9a453…`, `report.json` `981bb5cf…`, `maia_m0.elf` `6a3c2937…`).
+- **Limites:** semente SAR segue `VENDOR_PROCEDURE_UNQUALIFIED` (UQ-024); as
+  checagens só detectam fonte travada. Hardware exercitou semeadura e geração
+  no contexto de boot; o caminho com mutex em tarefas, concorrência SMP e
+  esgotamento de reseed são só HOST-TESTED. Sem reseed em runtime (comprometer
+  o estado exige reboot para recuperar). Duas amostras distintas não medem
+  qualidade. `LWIP_RAND` continua pseudoaleatório. TLS ainda não integrado.
