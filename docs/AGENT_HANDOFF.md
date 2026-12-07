@@ -2646,3 +2646,19 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   [hardware/EVIDENCE.md](hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
 - Next small task: use these measurements as a baseline before changing TLS
   timeout or crypto behavior; keep the trust policy unchanged.
+
+## SNTP controlled retry recheck — 2026-12-07
+
+- Reused the validated UDP-18123 diagnostic image with a new recovery
+  directory. Tab5 associated and got DHCP `192.168.1.25`; the host fixture
+  bound `192.168.1.16:18123`, but received zero requests. Both SNTP commands
+  timed out, `date` stayed invalid, TLS correctly refused to start, and the
+  reference app/hash/`msh>` were restored.
+- A host Wi-Fi query after the run showed it was not on the SSID observed by
+  the Tab5. This is a plausible reachability issue, not a proven root cause;
+  no host firewall or network settings were changed.
+- Controlled recovery remains **NOT RUN on hardware**. Raw logs and hashes:
+  [SNTP recheck evidence](hardware/EVIDENCE.md#janela-de-retransmissão-sntp-no-tab5--2026-12-07).
+- Do not repeat this fixture until the host is on a network confirmed reachable
+  by the Tab5. Continue with a separate P4 checklist item if that prerequisite
+  is unavailable.

@@ -36,7 +36,11 @@ CTest focado 3/3; imagem P4 passou o gate estrutural.
 `pool.ntp.org`, fez GET verificado da MaiaPlatform (200/69 bytes)
 e recusou `example.com`. Na imagem diagnóstica, a fixture local não recebeu
 pedidos; o Tab5 reportou timeout, manteve o relógio inválido e não iniciou
-TLS. Recuperação na segunda tentativa permanece **HOST-TESTED**.
+TLS. A rechecagem de 07/12 repetiu o resultado: fixture com zero pedidos,
+`date` inválido e restauração verificada. O host de teste estava em outro
+SSID segundo consulta feita após a execução; isso pode explicar a falta de
+caminho local, mas a causa não foi confirmada. Recuperação na segunda tentativa
+permanece **HOST-TESTED; NOT RUN no hardware**.
 Em ambos os ensaios o app de referência foi restaurado e verificado pelo
 hash e pelo `msh>`. A causa da ausência de uma resposta aceita nos timeouts
 anteriores continua desconhecida.

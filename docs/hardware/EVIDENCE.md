@@ -6711,6 +6711,31 @@ sincronização, descarta 1 e responde 2 da segunda), com intervalo de
 29–35 s entre os pedidos de cada sincronização. O primeiro `date` deve
 continuar inválido; o segundo deve exibir UTC. Verificar restauração.
 
+**Rechecagem 2026-12-07:** a mesma imagem diagnóstica foi executada novamente.
+O Tab5 associou-se e recebeu `192.168.1.25`; o host serviu UDP 18123 em
+`192.168.1.16`. O fixture registrou zero pedidos; ambos os comandos SNTP
+deram timeout, `date` permaneceu inválido e os GETs não iniciaram TLS.
+`controlled_pass=false`, sem erro do servidor; restauração do app de
+referência e `msh>` verificados, com o hash já registrado acima. A consulta
+do host após a execução mostrou que seu Wi-Fi não correspondia ao SSID
+observado no Tab5. Isso pode explicar a falta de caminho local, mas não
+estabelece a causa; não foram alterados firewall nem configuração de rede.
+**Recuperação controlada continua NOT RUN no hardware.**
+
+Artefatos da rechecagem em
+`../../../maia-rtos-recovery/tab5-sntp-controlled-retry-20261207-1852/`:
+
+- `probe-boot-1.log`, SHA-256
+  `b4bd2da18544ab5c188b293fecf73dea6c47b51b935f49f2b9fd700c07b95bd5`.
+- `fixture.log`, SHA-256
+  `dc4a8a0973712e02c956ef8e89d6acbb95dc94f684f3653c5d7fc04bddbfd21d`.
+- `report.json`, SHA-256
+  `cb2dde5d95cc7ac115abfa96e5afca9fbe3d26e3d578d1fcbb93a1eda65e2d12`.
+- `controlled-report.json`, SHA-256
+  `2dc493c3c4414ab8c38c0dba96c4207e81d99e9bf84b901b69c9eceb61625b03`.
+- `run.log`, SHA-256
+  `275dfbbd1c74fde983de6e27e3deb2ad0f87c00f4151d5f93eec4ec46906d8a6`.
+
 ### Variabilidade do handshake TLS no Tab5 — 2026-12-07
 
 **Escopo:** instrumentação opt-in `MAIA_DIAGNOSTIC_HTTPS_TIMING`, desligada
