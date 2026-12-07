@@ -2561,15 +2561,21 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   produced no recorded boot or `probe-boot-1.log`; after more than 18 minutes,
   the runner was interrupted through its guarded restore path. It verified the
   factory-app hash and observed `msh>`. Report: `boots: []`, `probe_pass: false`,
-  `restore_verified: true`, `restore_shell_seen: true`. HTTPS remains NOT RUN;
-  this is not evidence of a TLS failure. Artifacts:
+  `restore_verified: true`, `restore_shell_seen: true`. HTTPS was NOT RUN
+  in this attempt. Artifacts:
   `../../maia-rtos-recovery/tab5-https-20261207-1702/`.
+- Follow-up: the runner bounds serial writes and no longer drains the tty.
+  The mixed profile reached plain HTTP 200/577 bytes but stopped at the
+  echo of `http-download`; the cause is unknown. The dedicated
+  `--wifi-sta-test --https-test` profile removes the HTTP/SD prerequisite,
+  requires DHCP, SNTP, `date`, the exact MaiaPlatform response, and
+  disconnect, and reports `example.com` separately. In the dedicated Tab5
+  run, DHCP and SNTP passed, but both TLS certificate checks rejected the
+  peer. No verified GET reached HTTP. Both runs restored the factory app,
+  had its hash verified, and observed `msh>`. See
+  [EVIDENCE.md](hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
 - Limits: TLS 1.2, IPv4 GET, 2,048-byte shell body cap, 1,024-byte header cap;
   no redirect/chunked/persistent connections. SAR seed quality remains open
-  (UQ-024). Next task: diagnose the serial-capture hang, then repeat the
-  protected Tab5 HTTPS acceptance for
-  `https://www.maiaplatform.org/robots.txt` after SNTP. The owner also suggested
-  `https://example.com/` as an independent endpoint; neither URL has a
-  hardware result yet. Current `--https-test` only requests MaiaPlatform;
-  include `example.com` by extending the runner and its host tests or by issuing
-  a separate controlled request during the same protected session.
+  (UQ-024). Next task: reproduce the MaiaPlatform chain failure with the
+  product Mbed TLS configuration, then repeat protected acceptance with
+  certificate verification still mandatory.

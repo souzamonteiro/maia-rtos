@@ -8,7 +8,7 @@ Progress checklist (owner-facing, Portuguese):
 ## Cliente HTTPS verificado sobre lwIP — 2026-12-06
 
 **HOST-TESTED; firmware P4 compilado e imagem estruturalmente validada.
-HTTPS no Tab5: NOT RUN.** O cliente `https-get` agora usa Mbed TLS 3.6.8
+No Tab5, TLS executado, mas GET verificado não aprovado.** O cliente `https-get` usa Mbed TLS 3.6.8
 TLS 1.2 sobre sockets BSD lwIP, exige relógio SNTP válido, SNI e verificação
 de hostname/cadeia, e usa ISRG Root X1 como âncora do Tab5. O parser HTTP foi
 reutilizado sobre um transporte interno, sem alterar a API HTTP existente.
@@ -23,20 +23,19 @@ passaram. CTest completo: 129/129. Build `maia_m0_image` para ESP32-P4 passou,
 imagem de 1.229.280 bytes, SHA-256
 `61029a3d49c0ecacfafc9d15f66787d700a20723cf4230668941df77a8685e3e`.
 
-Tentativa protegida no Tab5 em 2026-12-07: backup validado, imagem gravada e
-hash verificado, mas a captura serial não terminou nem gerou log de boot ou
-resultado HTTPS. O runner foi interrompido após mais de 18 minutos; sua
-restauração verificou o hash do app de fábrica e observou `msh>`. Portanto
-`probe_pass=false`, HTTPS no Tab5 permanece **NOT RUN**, e isso não constitui
-falha do cliente TLS. Artefatos:
-`../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
+Em 2026-12-07, a primeira captura foi interrompida após mais de 18 min sem
+resultado. Com escrita serial limitada, a sequência longa parou no eco de
+`http-download`, sem causa isolada. O perfil dedicado `--wifi-sta-test
+--https-test`, sem download ou microSD, confirmou associação, DHCP, SNTP, `date`
+e desconexão. O Tab5 recusou os certificados de `www.maiaplatform.org` e
+`example.com` separadamente; `probe_pass=false`. Nas três tentativas o hash
+do app original foi verificado após restauração e `msh>` foi observado.
 
 Limites atuais: TLS 1.2 e GET IPv4 delimitado; sem redirect, chunked,
 persistência ou browser. A qualidade da semente SAR permanece não qualificada
-(UQ-024). Próximo passo: diagnosticar a captura serial do runner, depois
-repetir o GET `maiaplatform.org/robots.txt` e testar também `https://example.com/`
-como endpoint independente (o runner atual ainda só solicita MaiaPlatform);
-confirmar os resultados e a restauração antes de marcar qualquer gate físico.
+(UQ-024). Próximo passo: reproduzir a verificação da cadeia MaiaPlatform
+com a configuração Mbed TLS do produto, corrigir a causa e repetir o GET
+esperado (HTTP 200/69 bytes), sem relaxar a validação.
 [Evidência](../hardware/EVIDENCE.md#cliente-https-verificado-sobre-lwip--2026-12-06).
 
 ## Serviço de entropia (CTR_DRBG Mbed TLS) no produto — 2026-12-06

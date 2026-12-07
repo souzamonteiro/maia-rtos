@@ -6442,7 +6442,8 @@ Procedimento e limitações: [auditoria do probe lwIP/sys_arch](../audits/native
 
 ## Cliente HTTPS verificado sobre lwIP — 2026-12-06
 
-**Estado: HOST-TESTED; build P4 concluído; HTTPS no Tab5: NOT RUN.**
+**Estado: HOST-TESTED; build P4 concluído; Tab5 recusou o certificado
+MaiaPlatform, sem chegar ao GET.**
 `network/lwip_port/https_client.c` implementa GET IPv4 sobre os sockets lwIP
 com Mbed TLS 3.6.8 TLS 1.2. A conexão requer relógio de parede válido de SNTP,
 usa SNI e verificação obrigatória de nome/cadeia, e recebe uma CA PEM explícita.
@@ -6464,8 +6465,6 @@ Fingerprint SHA-256 do certificado X.509:
 TLS 1.2 local passou nos casos de certificado/nome válidos, CA desconhecida,
 hostname divergente e relógio inválido; nos três negativos não recebeu
 requisição HTTP. `lwip_http_client_test` e `f0_flash_runner_test` passaram.
-O runner protegido agora aceita `--https-test` junto com `--wifi-sta-test` e
-exige a resposta `HTTPS status=200 body=69 bytes` após SNTP.
 
 **P4:** ESP RISC-V GCC `esp-14.2.0_20241119`, esptool 4.12.0. O alvo
 `maia_m0_image` passou e gerou 1.229.280 bytes, SHA-256
@@ -6474,7 +6473,7 @@ exige a resposta `HTTPS status=200 body=69 bytes` após SNTP.
 inclui Mbed TLS PEM/base64 e fornece `mbedtls_ms_time()` pela fonte monotônica
 MaiaRTOS; o timestamp civil para validade X.509 continua sendo SNTP.
 
-**Tab5:** HTTPS permanece NOT RUN. Na tentativa protegida de 2026-12-07,
+**Tab5, primeira tentativa (2026-12-07):** HTTPS NOT RUN. Nessa tentativa,
 o backup da aplicação de fábrica foi validado (2.093.696 bytes;
 SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
 A imagem MaiaRTOS foi gravada no offset `0x10000` e o hash da gravação foi
@@ -6487,14 +6486,39 @@ backup, verificou seu hash e observou o shell `msh>`. O relatório final registr
 HTTPS tenham sido executados; não classificar como falha de TLS.
 Artefatos: `../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
 
-Próxima tentativa: diagnosticar por que a captura serial não termina dentro de
-`--capture-seconds`, preservando o caminho de restauração. Depois, repetir o
-GET MaiaPlatform e, como controle independente sugerido pelo owner, testar
-`https://example.com/`; nenhum dos dois GETs tem resultado físico nesta tentativa.
-Atualmente, `--https-test` só solicita o host MaiaPlatform; incluir
-`example.com` requer estender o runner e seus testes host ou executar uma
-segunda requisição controlada na mesma sessão.
-Procedimento protegido, em terminal interativo com prompt privado:
+**Runner e ensaios seguintes (2026-12-07):** No macOS arm64, pySerial 3.5,
+o runner passou a limitar a escrita a 2 s e não chama mais o dreno serial.
+Uma regressão host verificou restauração após timeout de escrita. No
+primeiro ensaio com essa mudança, associação, DHCP, DNS, ping e HTTP
+simples (200/577 bytes) passaram. A captura terminou no eco de
+`http-download`, sem constatar a causa nem se houve escrita parcial.
+SNTP e HTTPS não foram observados. Artefatos:
+`../../../maia-rtos-recovery/tab5-https-bounded-20261207/`.
+
+O perfil dedicado `--wifi-sta-test --https-test` não depende de HTTP simples
+nem de microSD. Exige DHCP, SNTP, `date`, HTTP 200/69 bytes **de MaiaPlatform**
+e desconexão; reporta `example.com` separadamente. A sequência STA normal e o
+perfil de borda do download permanecem separados. CTest focado
+`ctest --preset maia-host --output-on-failure -R '^(f0_flash_runner_test|https_client_test)$'`:
+2/2, incluindo ausência de SNTP e resposta de controle que não mascara falha
+de MaiaPlatform.
+
+Tab5, com a mesma imagem P4: associação e DHCP passaram, SNTP sincronizou
+às 20:46:10 UTC, `date` confirmou o relógio e os dois `https-get` retornaram
+`certificate verification failed (CA, hostname, or validity)`. Não se conclui
+a causa específica pela mensagem. No Mac, a verificação TLS 1.2 de
+MaiaPlatform com apenas ISRG Root X1 passou (HTTP 200, 69 bytes);
+`example.com` não encadeou a essa âncora. O resultado do Mac não substitui
+o do Tab5. O Tab5 desconectou sem fatal, `probe_pass=false`,
+`https_get=false`, `https_example_result=certificate_rejected`. Nas duas
+tentativas subsequentes o hash restaurado correspondeu ao backup e o shell
+`msh>` foi observado. Captura sanitizada e relatório:
+`../../../maia-rtos-recovery/tab5-https-isolated-20261207/`
+(`probe-boot-1.log` SHA-256 `b69c7a034b86aceff5ee43b2b086a932696f4392b336f6e52196a684442454d9`;
+`report.json` SHA-256 `f5483d08cc1ca30783edf20cb7b99e91d6c6a07556f70dda83167a3ca4968276`).
+
+Procedimento protegido, em terminal interativo com prompt privado e
+diretório de saída ainda inexistente:
 
 ```sh
 python tests/hardware/run_f0_flash_probe.py \
@@ -6502,10 +6526,10 @@ python tests/hardware/run_f0_flash_probe.py \
   --image /tmp/maia-https-product-20261206/maia_m0.bin \
   --out ../maia-rtos-recovery/tab5-https-20261207-next \
   --wifi-sta-test --https-test \
-  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300
+  --wifi-ssid "<SSID de teste>" --capture-seconds 210
 ```
 
-Quando a captura serial estiver corrigida, uma execução completa deverá validar
-associação, HTTP existente, SNTP, HTTPS e restauração do app de fábrica. Só o
-resultado físico completo poderá marcar o GET como HARDWARE-TESTED. A qualidade
-estatística da semente SAR permanece não qualificada (UQ-024).
+Próximo passo: reproduzir a falha da cadeia MaiaPlatform com a configuração
+Mbed TLS do firmware. Só um GET com a verificação obrigatória e a resposta
+esperada no Tab5 fecha esse gate. A qualidade estatística da semente SAR
+permanece não qualificada (UQ-024).

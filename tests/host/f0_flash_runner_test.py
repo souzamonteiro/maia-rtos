@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 root = Path(__file__).resolve().parents[2]
 serial = types.ModuleType("serial")
 serial.SerialException = type("SerialException", (Exception,), {})
+serial.SerialTimeoutException = type("SerialTimeoutException", (serial.SerialException,), {})
 with patch.dict(sys.modules, {"serial": serial}):
     spec = importlib.util.spec_from_file_location(
         "f0_flash_runner", root / "tests/hardware/run_f0_flash_probe.py"
@@ -41,7 +42,6 @@ class Port:
         self.chunks = list(chunks)
         self.closed = False
         self.writes = []
-        self.flush_count = 0
 
     def open(self):
         self.closed = False
@@ -61,7 +61,7 @@ class Port:
         return len(data)
 
     def flush(self):
-        self.flush_count += 1
+        raise AssertionError("serial output must not wait for an unbounded drain")
 
 
 def run_capture(chunks, seconds=2, marker="msh> ", observe_seconds=0):
@@ -96,7 +96,7 @@ with patch.object(runner.serial, "Serial", return_value=port, create=True), \
         "MAIA_F1_RUNTIME_INPUT_READY", b"Maia"
     )
 assert "MAIA_F1_RUNTIME_PASS" in text
-assert port.writes == [b"Maia"] and port.flush_count == 1
+assert port.writes == [b"Maia"]
 assert "SENT_INPUT bytes=4 hex=4d616961" in log.getvalue()
 
 clock = Clock()
@@ -113,6 +113,7 @@ assert runner.sta_results(text) == {
     "associated": True, "disconnected_after_association": True,
     "ipv4_bound": False, "dns_resolved": False, "ping_reply": False,
     "http_get": False, "https_get": False, "http_download": False,
+    "https_example_result": "no_result",
     "download_readback": False,
     "download_collision_refused": False,
     "download_preserved_after_collision": False, "download_removed": False,
@@ -199,17 +200,23 @@ https_response = (
     "STA: associated;\n"
     "msh> https-get www.maiaplatform.org /robots.txt\n"
     "https-get: HTTPS status=200 body=69 bytes\n"
-    "Wi-Fi disconnected.\nSTA: disconnected;\n"
+    "msh> https-get example.com /\n"
+    f"{runner.STA_HTTPS_CERT_REJECTED}\n"
+    "msh> wifi disconnect\nWi-Fi disconnected.\nSTA: disconnected;\n"
 )
 assert runner.sta_results(https_response)["https_get"]
+assert runner.sta_results(https_response)["https_example_result"] == "certificate_rejected"
 assert not runner.sta_results(
     https_response.replace("body=69", "body=68"))["https_get"]
 assert not runner.sta_results(
     https_response.replace("status=200", "status=301"))["https_get"]
 assert not runner.sta_results(
-    https_response.replace("Wi-Fi disconnected.\n", "Wi-Fi disconnected.\n")
-    .replace("https-get: HTTPS status=200 body=69 bytes\n", "")
-    + "https-get: HTTPS status=200 body=69 bytes\n")["https_get"]
+    https_response.replace("https-get: HTTPS status=200 body=69 bytes\n", "")
+    .replace(runner.STA_HTTPS_CERT_REJECTED, "https-get: HTTPS status=200 body=69 bytes")
+)["https_get"]
+assert runner.sta_results(https_response.replace(
+    runner.STA_HTTPS_CERT_REJECTED, "https-get: HTTPS status=200 body=577 bytes"
+))["https_example_result"] == "http_200"
 assert runner.sta_results(
     "STA: associated;\nWi-Fi disconnected.\n"
     "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
@@ -295,6 +302,7 @@ with tempfile.TemporaryDirectory() as directory:
     restore_hash = True
 
     def esptool(port, *args, log):
+        assert "MAIA_WIFI_PASSWORD" not in os.environ
         if "read_flash" in args:
             Path(args[-1]).write_bytes(backup_bytes())
         elif "image_info" in args:
@@ -317,6 +325,25 @@ with tempfile.TemporaryDirectory() as directory:
             if marker is not None:
                 assert marker == runner.STA_DISCONNECTED
                 commands = input_data.splitlines()
+                if commands[5] == b"sntp pool.ntp.org":
+                    assert commands == [
+                        b"wifi scan", b'wifi connect "Test Net" test-secret',
+                        b"wifi status", b"wifi status", b"ifconfig",
+                        b"sntp pool.ntp.org", b"date",
+                        b"https-get www.maiaplatform.org /robots.txt",
+                        b"https-get example.com /",
+                        b"wifi disconnect", b"wifi status",
+                    ]
+                    return (
+                        "STA: associated; IPv4 192.168.1.34 (DHCP bound)\n"
+                        "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
+                        "msh> date\n2026-12-05 18:20:31 UTC\n"
+                        "msh> https-get www.maiaplatform.org /robots.txt\n"
+                        "https-get: HTTPS status=200 body=69 bytes\n"
+                        "msh> https-get example.com /\n"
+                        f"{runner.STA_HTTPS_CERT_REJECTED}\n"
+                        "msh> wifi disconnect\nWi-Fi disconnected.\nSTA: disconnected;\n"
+                    )
                 if commands[6].startswith(b"http-download "):
                     assert commands[:6] == [
                         b"wifi scan", b'wifi connect "Test Net" test-secret',
@@ -371,23 +398,9 @@ with tempfile.TemporaryDirectory() as directory:
                 assert commands[12] == b"cat " + download_path
                 assert commands[13] == b"rm " + download_path
                 assert commands[14] == b"cat " + download_path
-                https_test = commands[-3] == b"https-get www.maiaplatform.org /robots.txt"
-                if https_test:
-                    assert commands[15:] == [
-                        b"sntp pool.ntp.org", b"date",
-                        b"https-get www.maiaplatform.org /robots.txt",
-                        b"wifi disconnect", b"wifi status",
-                    ]
-                else:
-                    assert commands[15:] == [
-                        b"sntp pool.ntp.org", b"date", b"wifi disconnect",
-                        b"wifi status",
-                    ]
-                https_line = (
-                    "msh> https-get www.maiaplatform.org /robots.txt\n"
-                    "https-get: HTTPS status=200 body=69 bytes\n"
-                    if https_test else ""
-                )
+                assert commands[15:] == [
+                    b"sntp pool.ntp.org", b"date", b"wifi disconnect", b"wifi status",
+                ]
                 return ("wifi connect \"Test Net\" test-secret\nSTA: associated;\n"
                         "192.168.1.1: icmp_seq=1 time=4.125 ms\n"
                         "http-get: HTTP status=200 body=42 bytes\n"
@@ -402,8 +415,7 @@ with tempfile.TemporaryDirectory() as directory:
                         f"cat: cannot open '{download_path.decode()}'\n"
                         "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
                         "msh> date\n2026-12-05 18:20:31 UTC\n"
-                        f"{https_line}"
-                        "Wi-Fi disconnected.\nSTA: disconnected;\n")
+                        "msh> wifi disconnect\nWi-Fi disconnected.\nSTA: disconnected;\n")
             return "test-secret\nmsh> "
         if marker is not None:
             if fail_capture:
@@ -411,10 +423,10 @@ with tempfile.TemporaryDirectory() as directory:
             return "msh> " + ("MAIA_NATIVE_FATAL\n" if fatal else "")
         return "restored\n"
 
-    def run(arguments, name):
+    def run(arguments, name, capture_fn=capture):
         argv = ["runner", "--image", str(image), "--out", str(directory / name), *arguments]
         with patch.object(sys, "argv", argv), patch.object(runner, "esptool", esptool), \
-             patch.object(runner, "capture", capture), contextlib.redirect_stderr(io.StringIO()), \
+             patch.object(runner, "capture", capture_fn), contextlib.redirect_stderr(io.StringIO()), \
              contextlib.redirect_stdout(io.StringIO()):
             try:
                 return runner.main()
@@ -462,14 +474,35 @@ with tempfile.TemporaryDirectory() as directory:
     assert "test-secret" not in (private / "run.log").read_text()
     assert "test-secret" not in (private / "report.json").read_text()
 
+    https_args = [
+        "--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
+        "--capture-seconds", "210",
+    ]
     with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
-        assert run([
-            "--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
-            "--capture-seconds", "300",
-        ], "https") == 0
+        assert run(https_args, "https") == 0
     https_report = json.loads((directory / "https/report.json").read_text())
     assert https_report["probe_pass"] and https_report["https_test"]
+    assert "download_path" not in https_report
     assert https_report["boots"][0]["https_get"]
+    assert https_report["boots"][0]["https_example_result"] == "certificate_rejected"
+
+    def capture_without_sntp(*args, **kwargs):
+        return capture(*args, **kwargs).replace(
+            "Time synchronized successfully: 2026-12-05 18:20:30 UTC",
+            "sntp: timeout")
+
+    def capture_example_only(*args, **kwargs):
+        return capture(*args, **kwargs).replace(
+            "https-get: HTTPS status=200 body=69 bytes", "https-get: TLS failed"
+        ).replace(runner.STA_HTTPS_CERT_REJECTED, "https-get: HTTPS status=200 body=69 bytes")
+
+    for name, capture_fn in (
+        ("https-no-sntp", capture_without_sntp), ("https-example-only", capture_example_only)
+    ):
+        with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+            assert run(https_args, name, capture_fn) == 1
+        rejected = json.loads((directory / name / "report.json").read_text())
+        assert not rejected["probe_pass"] and rejected["restore_verified"]
 
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}), \
@@ -481,6 +514,39 @@ with tempfile.TemporaryDirectory() as directory:
     assert json.loads((private_env / "report.json").read_text())["restore_verified"]
     assert "test-secret" not in (private_env / "run.log").read_text()
     assert "test-secret" not in (private_env / "report.json").read_text()
+
+    class BlockedPort(Port):
+        def write(self, data):
+            if data.startswith(b"wifi connect "):
+                assert 0 < self.write_timeout <= 2.0
+                raise serial.SerialTimeoutException("test-secret")
+            return super().write(data)
+
+    clock = Clock()
+    blocked_port = BlockedPort(clock, [b"msh> "])
+    restore_port = Port(clock, [b"msh> "])
+    writes.clear()
+    with patch.object(runner.serial, "Serial", side_effect=[blocked_port, restore_port],
+                      create=True), \
+         patch.object(runner.time, "monotonic", clock.monotonic), \
+         patch.object(runner.time, "sleep", clock.sleep), \
+         patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        try:
+            run(["--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
+                 "--capture-seconds", "210"], "write-timeout", runner.capture)
+        except RuntimeError as error:
+            assert str(error) == "serial input write timed out"
+            assert error.__suppress_context__
+        else:
+            raise AssertionError("a serial write timeout must fail the probe")
+    assert blocked_port.closed and restore_port.closed
+    assert writes == ["probe.bin", "factory-backup-app.bin"]
+    timeout_out = directory / "write-timeout"
+    timeout_report = json.loads((timeout_out / "report.json").read_text())
+    assert not timeout_report["probe_pass"] and timeout_report["restore_verified"]
+    assert timeout_report["restore_shell_seen"]
+    timeout_log = (timeout_out / "run.log").read_text()
+    assert "serial input write timed out" in timeout_log and "test-secret" not in timeout_log
 
     with patch.object(sys.stdin, "isatty", return_value=True), \
          patch.dict(os.environ), \
@@ -612,6 +678,8 @@ with tempfile.TemporaryDirectory() as directory:
         ["--marker", ""],
         ["--capture-seconds", "nan"],
         ["--capture-seconds", "inf"],
+        ["--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "209"],
         ["--observe-seconds", "nan"],
         ["--observe-seconds", "-1"],
         ["--observe-seconds", "661"],

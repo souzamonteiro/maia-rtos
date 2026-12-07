@@ -27,6 +27,7 @@ import serial
 ESPTOOL = "/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
 FACTORY_OFFSET = 0x10000
 PROBE_MARKER = "MAIA_F0_FLASH_PROBE"
+SERIAL_WRITE_TIMEOUT_SECONDS = 2.0
 STA_ASSOCIATED = "STA: associated;"
 STA_DHCP_BOUND = "(DHCP bound)"
 STA_DISCONNECT_REPLY = "Wi-Fi disconnected."
@@ -37,7 +38,10 @@ STA_PING_HOST = "192.168.1.1"
 STA_PING_REPLY = re.compile(
     re.escape(STA_PING_HOST) + r": icmp_seq=\d+ time=\d+\.\d{3} ms")
 STA_HTTP_GET = re.compile(r"http-get: HTTP status=\d+ body=\d+ bytes")
-STA_HTTPS_GET = re.compile(r"https-get: HTTPS status=200 body=69 bytes")
+STA_HTTPS_MAIA_COMMAND = "https-get www.maiaplatform.org /robots.txt"
+STA_HTTPS_EXAMPLE_COMMAND = "https-get example.com /"
+STA_HTTPS_EXAMPLE_OK = re.compile(r"https-get: HTTPS status=200 body=[1-9]\d* bytes")
+STA_HTTPS_CERT_REJECTED = "https-get: certificate verification failed (CA, hostname, or validity)"
 STA_HTTP_DOWNLOAD = re.compile(
     r"http-download: HTTP status=\d+ saved \d+ bytes to "
     r"(?P<path>/sd/maia-http-[0-9a-f]+\.html)")
@@ -91,10 +95,16 @@ def image_length(data):
 
 
 def send_input(ser, data, log, private=False):
-    written = ser.write(data)
+    try:
+        written = ser.write(data)
+    except serial.SerialTimeoutException:
+        message = "serial input write timed out"
+        log.write(f"\n[HOST] {message}\n")
+        log.flush()
+        raise RuntimeError(message) from None
     if written != len(data):
         raise RuntimeError(f"short serial input write: {written}/{len(data)} bytes")
-    ser.flush()
+    # The device response confirms delivery; a tty drain can block indefinitely.
     if not private:
         log.write(f"\n[HOST] SENT_INPUT bytes={len(data)} hex={data.hex()}\n")
         log.flush()
@@ -107,6 +117,7 @@ def capture(port, seconds, log, marker=None, observe_seconds=0.0,
     ser.port = port
     ser.baudrate = 115200
     ser.timeout = 0.1
+    ser.write_timeout = SERIAL_WRITE_TIMEOUT_SECONDS
     ser.dtr = False
     ser.rts = False
     text = ""
@@ -190,6 +201,24 @@ def interrupt_probe(signum, _frame):
     raise InterruptedError(f"probe interrupted by signal {signum}")
 
 
+def sta_https_results(text):
+    maia = shell_command_output(text, STA_HTTPS_MAIA_COMMAND, STA_HTTPS_EXAMPLE_COMMAND)
+    example = shell_command_output(text, STA_HTTPS_EXAMPLE_COMMAND, "wifi disconnect")
+    if example is None:
+        example_result = "no_result"
+    elif STA_HTTPS_EXAMPLE_OK.search(example):
+        example_result = "http_200"
+    elif STA_HTTPS_CERT_REJECTED in example:
+        example_result = "certificate_rejected"
+    else:
+        example_result = "failed"
+    return {
+        "https_get": maia is not None and "https-get: HTTPS status=200 body=69 bytes"
+        in maia.splitlines(),
+        "https_example_result": example_result,
+    }
+
+
 def sta_results(text):
     associated = text.find(STA_ASSOCIATED)
     reply = text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
@@ -225,8 +254,7 @@ def sta_results(text):
             text, associated, reply if reply >= 0 else len(text)) is not None,
         "http_get": associated >= 0 and STA_HTTP_GET.search(
             text, associated, result_end) is not None,
-        "https_get": associated >= 0 and STA_HTTPS_GET.search(
-            text, associated, result_end) is not None,
+        **sta_https_results(text[associated:result_end] if associated >= 0 else ""),
         "http_download": download is not None,
         "download_readback": baseline is not None and
         "Example Domain" in baseline,
@@ -311,7 +339,7 @@ def main():
     parser.add_argument("--wifi-sta-test", action="store_true",
                         help="prompt privately for a native shell Wi-Fi command and record only STA results")
     parser.add_argument("--https-test", action="store_true",
-                        help="include verified HTTPS GET of maiaplatform.org after SNTP sync")
+                        help="run SNTP and both HTTPS checks instead of the HTTP/SD regression")
     parser.add_argument("--wifi-ssid",
                         help="SSID for --wifi-sta-test (not a secret)")
     parser.add_argument("--wifi-download-edge-test", action="store_true",
@@ -370,9 +398,11 @@ def main():
                 for character in args.wifi_ssid):
             parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
         minimum_capture = 240.0 if args.wifi_download_edge_test else 300.0
+        if args.https_test:
+            minimum_capture = 210.0
         if args.capture_seconds < minimum_capture:
             parser.error(f"Wi-Fi test requires --capture-seconds of at least {minimum_capture:g}")
-        password = os.environ.get("MAIA_WIFI_PASSWORD")
+        password = os.environ.pop("MAIA_WIFI_PASSWORD", None)
         if password is None:
             if not sys.stdin.isatty():
                 parser.error("Wi-Fi tests require MAIA_WIFI_PASSWORD or an interactive terminal")
@@ -406,9 +436,15 @@ def main():
                 f"cat {close_path}",
                 "wifi disconnect", "wifi status",
             ]
-            if max(map(len, commands)) > 62:
-                parser.error("Wi-Fi command exceeds the 62-character shell line limit")
-            input_data = ("\n".join(commands) + "\n").encode("ascii")
+        elif args.https_test:
+            commands = [
+                "wifi scan",
+                f'wifi connect "{args.wifi_ssid}" {password}',
+                "wifi status", "wifi status", "ifconfig",
+                "sntp pool.ntp.org", "date",
+                STA_HTTPS_MAIA_COMMAND, STA_HTTPS_EXAMPLE_COMMAND,
+                "wifi disconnect", "wifi status",
+            ]
         else:
             download_path = f"/sd/maia-http-{time.time_ns():x}.html"
             download_command = f"http-download example.com / {download_path}"
@@ -423,10 +459,10 @@ def main():
                 download_command, cat_command, download_command, cat_command,
                 remove_command, cat_command, "sntp pool.ntp.org", "date",
             ]
-            if args.https_test:
-                commands.append("https-get www.maiaplatform.org /robots.txt")
             commands.extend(("wifi disconnect", "wifi status"))
-            input_data = ("\n".join(commands) + "\n").encode("ascii")
+        if (args.wifi_download_edge_test or args.https_test) and max(map(len, commands)) > 62:
+            parser.error("Wi-Fi command exceeds the 62-character shell line limit")
+        input_data = ("\n".join(commands) + "\n").encode("ascii")
         wifi_secret = password
         del password
         args.input_marker = "msh>"
@@ -445,7 +481,7 @@ def main():
     if wifi_test:
         report["wifi_test"] = "download_edge" if args.wifi_download_edge_test else "sta"
         report["https_test"] = args.https_test
-    if args.wifi_sta_test:
+    if args.wifi_sta_test and not args.https_test:
         report["download_path"] = download_path
     if args.wifi_download_edge_test:
         report["http_fixture_host"] = args.http_fixture_host
@@ -483,6 +519,7 @@ def main():
                     hex(FACTORY_OFFSET), str(args.image), log=log)
             for boot in range(args.boots):
                 log.write(f"\n[HOST] probe boot {boot + 1}\n")
+                log.flush()
                 privacy = {"private": True} if wifi_test else {}
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
@@ -511,15 +548,15 @@ def main():
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
                     reached = (result["disconnected_after_association"] and
-                               result["ping_reply"] and result["http_get"] and
-                               result["http_download"] and
-                               result["download_readback"] and
-                               result["download_collision_refused"] and
-                               result["download_preserved_after_collision"] and
-                               result["download_removed"] and
-                               result["sntp_synced"] and
-                               result["date_reported"] and
-                               (not args.https_test or result["https_get"]))
+                               result["sntp_synced"] and result["date_reported"])
+                    if args.https_test:
+                        reached = reached and result["ipv4_bound"] and result["https_get"]
+                    else:
+                        reached = reached and all(
+                            result[name] for name in (
+                                "ping_reply", "http_get", "http_download", "download_readback",
+                                "download_collision_refused", "download_preserved_after_collision",
+                                "download_removed"))
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
                 else:
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(text)
