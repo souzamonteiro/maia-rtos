@@ -5,6 +5,21 @@ Date: 2026-12-07
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Variabilidade do handshake TLS no Tab5 — 2026-12-07
+
+**HARDWARE-TESTED, LIMITED:** cinco handshakes verificados para a
+MaiaPlatform concluíram em 28,053–33,807 ms (mediana 28,213 ms), todos para
+o mesmo endereço observado. Cada GET retornou HTTP 200/69 bytes e o controle
+`example.com` foi recusado. A segunda amostra teve 4,631 ms de espera
+explícita de socket; as outras, menos de 0,413 ms. Não é limite de pior caso.
+
+A instrumentação é opt-in; a imagem de produto não contém o marcador.
+Os testes host focados passaram 2/2. O relatório original mostrou falso
+negativo porque o parser não aceitava CRLF; corrigido e reanalisado contra a
+captura bruta, preservando o relatório original. O app de referência foi
+restaurado com hash verificado e `msh>` observado.
+[Evidência e dados](../hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
+
 ## Janela de retransmissão SNTP no Tab5 — 2026-12-07
 
 A espera de 8 s terminava antes da primeira retransmissão do lwIP, que

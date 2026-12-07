@@ -6710,3 +6710,86 @@ A fixture deve registrar quatro pedidos (descarta 1 e 2 da primeira
 sincronização, descarta 1 e responde 2 da segunda), com intervalo de
 29–35 s entre os pedidos de cada sincronização. O primeiro `date` deve
 continuar inválido; o segundo deve exibir UTC. Verificar restauração.
+
+### Variabilidade do handshake TLS no Tab5 — 2026-12-07
+
+**Escopo:** instrumentação opt-in `MAIA_DIAGNOSTIC_HTTPS_TIMING`, desligada
+por padrão e restrita ao linker do produto flash-XIP. Mede o tempo de parede
+total do handshake, o tempo de parede dentro das chamadas
+`mbedtls_ssl_handshake()` e as esperas explícitas de socket. A parcela
+`mbedtls_us` inclui o tempo gasto em callbacks de socket chamados por Mbed TLS;
+não é tempo de CPU. A janela não inclui DNS, conexão TCP nem preparação do
+contexto TLS. Nenhuma política de confiança foi alterada.
+
+**Host/P4:** em macOS arm64, `https_client_test` e `f0_flash_runner_test`
+passaram (2/2). O runner exige a quantidade pedida de handshakes válidos e
+GETs 200/69, além de rejeitar o controle negativo `example.com`; a regressão
+cobre linhas seriais CRLF. `maia_m0_image` foi validada estruturalmente com
+ESP RISC-V GCC `esp-14.2.0_20241119` e esptool 4.12.0. A imagem normal
+(1.236.176 bytes, SHA-256
+`51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`)
+não contém `[TLS_TIMING]`. A imagem diagnóstica (1.235.776 bytes, SHA-256
+`e8199088a88045119fc7541f5c9b843a8a350567cd2905c146b5942c2eb8ffd2`)
+contém a instrumentação.
+
+**Tab5:** imagem diagnóstica, SNTP válido, cinco conexões GET independentes
+para `https://www.maiaplatform.org/robots.txt`, seguidas pelo controle
+`https://example.com/`. O DNS apontou as cinco amostras para o mesmo endereço
+registrado (`server_addr=16c862c8`). Todos os cinco handshakes retornaram
+sucesso e cada GET recebeu HTTP 200/69 bytes. O controle foi rejeitado por
+verificação de certificado (`result=-12`). A medição de parede foi:
+
+| GET | Handshake total (ms) | Dentro de Mbed TLS (ms) | Espera explícita de socket (ms) |
+|---:|---:|---:|---:|
+| 1 | 28.053 | 27.711 | 0.343 |
+| 2 | 33.807 | 29.176 | 4.631 |
+| 3 | 28.104 | 27.741 | 0.362 |
+| 4 | 28.644 | 28.285 | 0.359 |
+| 5 | 28.213 | 27.801 | 0.412 |
+
+Resumo das cinco amostras para esse endereço: mínimo 28,053 ms, mediana
+28,213 ms, máximo 33,807 ms e amplitude 5,754 ms. A segunda amostra teve
+4,631 ms de espera explícita de socket; as demais ficaram entre 0,343 e
+0,412 ms. Cinco medições de uma única execução não caracterizam pior caso,
+não estabelecem limite temporal e não justificam alegação de garantia de
+tempo real.
+
+O primeiro `report.json` marcou `probe_pass=false` porque a expressão regular
+original não aceitava `\r\n` da serialização do Tab5; as cinco linhas
+`[TLS_TIMING]` estavam no log bruto. Corrigi o parser para aceitar CRLF,
+adicionei regressão host e reanalisei o log sem alterar a captura original
+ou o relatório original. A reanálise validou cinco amostras, cinco respostas
+positivas, a recusa do certificado, a restauração e o shell. O app de
+referência foi restaurado com SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`;
+`msh>` foi observado.
+
+Captura protegida em `../../../maia-rtos-recovery/tab5-https-timing-repeat-20261207/`:
+
+- `probe-boot-1.log`, SHA-256
+  `fce1e58ac98af22ad78e4c1238b2bb602dfe40b489fd120bb6b8e8f4c06826cc`.
+- `report.json` original (preserva o falso negativo do parser), SHA-256
+  `0648f107001e417de2465a9f5e069cd1888e81fb7933d0a4a7aed247953de1c7`.
+- `timing-reanalysis.json`, com os hashes dos dados de origem e amostras
+  reextraídas, SHA-256
+  `97193e19f502fa96a649fcafe04af2707e840737af2219a36b592f5bd488fad8`.
+
+Regressão focada após a correção do parser:
+
+```sh
+ctest --preset maia-host --output-on-failure \
+  -R '^(https_client_test|f0_flash_runner_test)$'
+```
+
+Resultado: 2/2. Repetir a medição requer imagem diagnóstica, diretório de saída
+novo, credencial fornecida por prompt privado e cinco amostras:
+
+```sh
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-https-timing-diag-20261207/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-https-timing-next \
+  --wifi-sta-test --https-test --https-timing-samples 5 \
+  --wifi-ssid "<SSID de teste>" --capture-seconds 540
+```

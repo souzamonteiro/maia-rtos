@@ -226,6 +226,12 @@ assert runner.sta_results("STA: associated; IPv4 10.0.0.2 mask 255.0.0.0 gw 10.0
                           )["ipv4_bound"]
 assert not runner.sta_results("STA: associated;\nWi-Fi disconnected.\n"
                               "STA: disconnected; (DHCP bound)\n")["ipv4_bound"]
+timing_crlf = (
+    "[TLS_TIMING] host=www.maiaplatform.org server_addr=16c862c8 result=0 "
+    "wall_us=28053175 mbedtls_us=27710567 wait_us=342588 "
+    "want_read=3 want_write=0\r\n"
+)
+assert len(runner.STA_HTTPS_TIMING.findall(timing_crlf)) == 1
 clock = Clock()
 port = Port(clock, [b"msh>", b"STA: disconnected;\n", b"", b"", b"",
                     b"Wi-Fi disconnected.\nSTA: disconnected;\n"])
@@ -366,21 +372,39 @@ with tempfile.TemporaryDirectory() as directory:
                     assert reply_delays[b"sntp"] >= 50
                 if commands[5] == b"sntp pool.ntp.org":
                     assert reply_delays[b"https-get"] >= 55
-                    assert commands == [
+                    fixed_commands = [
                         b"wifi scan", b'wifi connect "Test Net" test-secret',
                         b"wifi status", b"wifi status", b"ifconfig",
                         b"sntp pool.ntp.org", b"date",
-                        b"https-get www.maiaplatform.org /robots.txt",
+                    ]
+                    timing_samples = commands.count(
+                        b"https-get www.maiaplatform.org /robots.txt")
+                    assert 1 <= timing_samples <= runner.STA_HTTPS_TIMING_MAX_SAMPLES
+                    assert commands == fixed_commands + [
+                        b"https-get www.maiaplatform.org /robots.txt"
+                    ] * timing_samples + [
                         b"https-get example.com /",
                         b"wifi disconnect", b"wifi status",
                     ]
-                    return (
+                    output = (
                         "STA: associated; IPv4 192.168.1.34 (DHCP bound)\n"
                         "Time synchronized successfully: 2026-12-05 18:20:30 UTC\n"
                         "msh> date\n2026-12-05 18:20:31 UTC\n"
-                        "msh> https-get www.maiaplatform.org /robots.txt\n"
-                        "https-get: HTTPS status=200 body=69 bytes\n"
+                    )
+                    for sample in range(timing_samples):
+                        output += (
+                            "msh> https-get www.maiaplatform.org /robots.txt\n"
+                            f"[TLS_TIMING] host=www.maiaplatform.org "
+                            f"server_addr=7f000001 result=0 "
+                            f"wall_us={1000000 + sample} mbedtls_us=800000 "
+                            "wait_us=100000 want_read=2 want_write=1\r\n"
+                            "https-get: HTTPS status=200 body=69 bytes\n"
+                        )
+                    return output + (
                         "msh> https-get example.com /\n"
+                        f"[TLS_TIMING] host=example.com server_addr=7f000001 "
+                        f"result=-5 wall_us=900000 "
+                        "mbedtls_us=700000 wait_us=100000 want_read=1 want_write=1\r\n"
                         f"{runner.STA_HTTPS_CERT_REJECTED}\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\nSTA: disconnected;\n"
                     )
@@ -527,6 +551,59 @@ with tempfile.TemporaryDirectory() as directory:
     assert "download_path" not in https_report
     assert https_report["boots"][0]["https_get"]
     assert https_report["boots"][0]["https_example_result"] == "certificate_rejected"
+
+    https_timing_args = [
+        "--wifi-sta-test", "--https-test", "--https-timing-samples", "5",
+        "--wifi-ssid", "Test Net", "--capture-seconds", "540",
+    ]
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run(https_timing_args, "https-timing") == 0
+    timing_report = json.loads((directory / "https-timing/report.json").read_text())
+    assert timing_report["probe_pass"] and timing_report["restore_verified"]
+    assert timing_report["https_timing_samples_requested"] == 5
+    assert timing_report["boots"][0]["https_handshake_samples_valid"]
+    assert len(timing_report["boots"][0]["https_handshake_samples"]) == 5
+    assert timing_report["boots"][0]["https_timing_gets"] == 5
+    assert timing_report["boots"][0]["https_example_result"] == "certificate_rejected"
+
+    def capture_missing_timing_sample(*args, **kwargs):
+        text = capture(*args, **kwargs)
+        line = ("[TLS_TIMING] host=www.maiaplatform.org server_addr=7f000001 "
+                "result=0 wall_us=1000000 ")
+        return text.replace(line, "", 1)
+
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run(https_timing_args, "https-timing-missing",
+                   capture_missing_timing_sample) == 1
+    missing_timing_report = json.loads(
+        (directory / "https-timing-missing/report.json").read_text())
+    assert not missing_timing_report["probe_pass"]
+    assert not missing_timing_report["boots"][0]["https_handshake_samples_valid"]
+
+    def capture_missing_verified_get(*args, **kwargs):
+        return capture(*args, **kwargs).replace(
+            "https-get: HTTPS status=200 body=69 bytes\n", "", 1)
+
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run(https_timing_args, "https-timing-missing-get",
+                   capture_missing_verified_get) == 1
+    missing_get_report = json.loads(
+        (directory / "https-timing-missing-get/report.json").read_text())
+    assert not missing_get_report["probe_pass"]
+    assert missing_get_report["boots"][0]["https_timing_gets"] == 4
+
+    def capture_control_does_not_reject(*args, **kwargs):
+        return capture(*args, **kwargs).replace(
+            runner.STA_HTTPS_CERT_REJECTED,
+            "https-get: TLS failed")
+
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run(https_timing_args, "https-timing-bad-control",
+                   capture_control_does_not_reject) == 1
+    bad_control_report = json.loads(
+        (directory / "https-timing-bad-control/report.json").read_text())
+    assert not bad_control_report["probe_pass"]
+    assert bad_control_report["boots"][0]["https_example_result"] == "failed"
 
     def capture_without_sntp(*args, **kwargs):
         return capture(*args, **kwargs).replace(
@@ -722,6 +799,14 @@ with tempfile.TemporaryDirectory() as directory:
         ["--capture-seconds", "inf"],
         ["--wifi-sta-test", "--https-test", "--wifi-ssid", "Test Net",
          "--capture-seconds", "299"],
+        ["--wifi-sta-test", "--https-test", "--https-timing-samples", "5",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "539"],
+        ["--wifi-sta-test", "--https-test", "--https-timing-samples", "2",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "540"],
+        ["--wifi-sta-test", "--https-test", "--https-timing-samples", "6",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "600"],
+        ["--wifi-sta-test", "--https-timing-samples", "5",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "540"],
         ["--wifi-sta-test", "--wifi-ssid", "Test Net", "--capture-seconds", "339"],
         ["--observe-seconds", "nan"],
         ["--observe-seconds", "-1"],

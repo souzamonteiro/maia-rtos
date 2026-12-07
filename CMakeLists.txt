@@ -244,6 +244,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "Product SMP: core mask for maia_shell and the apps it starts (1=core0, 2=core1, 3=any)")
   option(MAIA_DIAGNOSTIC_MODULE_TIMING
     "DIAGNOSTIC ONLY: report MNM loader and directory-list timings" OFF)
+  option(MAIA_DIAGNOSTIC_HTTPS_TIMING
+    "DIAGNOSTIC ONLY: report per-handshake Mbed TLS and socket-wait timings" OFF)
   option(MAIA_DIAGNOSTIC_AUDIO_PROBE
     "DIAGNOSTIC ONLY: play one bounded Tab5 speaker tone after native audio init" OFF)
   option(MAIA_DIAGNOSTIC_AUDIO_CAPTURE
@@ -272,6 +274,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_DIAGNOSTIC_AUDIO_CAPTURE AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR NOT MAIA_PRODUCT_HIGH_SRAM))
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_AUDIO_CAPTURE requires the flash-XIP product with high SRAM")
+  endif()
+  if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
+    message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
   endif()
   add_executable(maia_m0.elf
     arch/riscv/start.S
@@ -374,6 +379,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     endif()
     if(MAIA_DIAGNOSTIC_AUDIO_CAPTURE)
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_AUDIO_CAPTURE=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_HTTPS_TIMING)
+      target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_HTTPS_TIMING=1)
     endif()
     target_include_directories(maia_m0.elf PRIVATE
       platforms/tab5/components/sensor_bmi270/include)
@@ -1970,6 +1978,8 @@ else()
       LWIP_NETCONN=1
       LWIP_SOCKET=1
       LWIP_TIMEVAL_PRIVATE=0)
+    target_compile_definitions(https_client_host_test PRIVATE
+      MAIA_DIAGNOSTIC_HTTPS_TIMING=1)
     target_compile_options(https_client_host_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(https_client_host_test PRIVATE maia_mbedtls_tls)

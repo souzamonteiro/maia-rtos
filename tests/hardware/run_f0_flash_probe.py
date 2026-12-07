@@ -47,6 +47,14 @@ STA_HTTPS_REPLY_DELAY_SECONDS = 60.0
 STA_HTTPS_MIN_CAPTURE_SECONDS = 300.0
 STA_HTTPS_EXAMPLE_OK = re.compile(r"https-get: HTTPS status=200 body=[1-9]\d* bytes")
 STA_HTTPS_CERT_REJECTED = "https-get: certificate verification failed (CA, hostname, or validity)"
+STA_HTTPS_TIMING = re.compile(
+    r"^\[TLS_TIMING\] host=(?P<host>[A-Za-z0-9.-]+) "
+    r"server_addr=(?P<server_addr>[0-9a-fA-F]{8}) result=(?P<result>-?\d+) "
+    r"wall_us=(?P<wall_us>\d+) mbedtls_us=(?P<mbedtls_us>\d+) "
+    r"wait_us=(?P<wait_us>\d+) want_read=(?P<want_read>\d+) "
+    r"want_write=(?P<want_write>\d+)\r?$", re.MULTILINE)
+STA_HTTPS_TIMING_HOST = "www.maiaplatform.org"
+STA_HTTPS_TIMING_MAX_SAMPLES = 5
 STA_HTTP_DOWNLOAD = re.compile(
     r"http-download: HTTP status=\d+ saved \d+ bytes to "
     r"(?P<path>/sd/maia-http-[0-9a-f]+\.html)")
@@ -351,6 +359,8 @@ def main():
                         help="prompt privately for a native shell Wi-Fi command and record only STA results")
     parser.add_argument("--https-test", action="store_true",
                         help="run SNTP and both HTTPS checks instead of the HTTP/SD regression")
+    parser.add_argument("--https-timing-samples", type=int, default=0,
+                        help="diagnostic only: repeat the trusted HTTPS GET 3-5 times")
     parser.add_argument("--wifi-ssid",
                         help="SSID for --wifi-sta-test (not a secret)")
     parser.add_argument("--wifi-download-edge-test", action="store_true",
@@ -386,6 +396,11 @@ def main():
         parser.error("choose either --wifi-sta-test or --wifi-download-edge-test")
     if args.https_test and not args.wifi_sta_test:
         parser.error("--https-test requires --wifi-sta-test")
+    if args.https_timing_samples and not args.https_test:
+        parser.error("--https-timing-samples requires --https-test")
+    if args.https_timing_samples and not (
+            3 <= args.https_timing_samples <= STA_HTTPS_TIMING_MAX_SAMPLES):
+        parser.error("--https-timing-samples must be between 3 and 5")
     if args.http_fixture_host is not None and not args.wifi_download_edge_test:
         parser.error("--http-fixture-host requires --wifi-download-edge-test")
     if args.http_fixture_port != 18080 and not args.wifi_download_edge_test:
@@ -410,7 +425,8 @@ def main():
             parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
         minimum_capture = 240.0 if args.wifi_download_edge_test else 340.0
         if args.https_test:
-            minimum_capture = STA_HTTPS_MIN_CAPTURE_SECONDS
+            minimum_capture = STA_HTTPS_MIN_CAPTURE_SECONDS + max(
+                0, args.https_timing_samples - 1) * STA_HTTPS_REPLY_DELAY_SECONDS
         if args.capture_seconds < minimum_capture:
             parser.error(f"Wi-Fi test requires --capture-seconds of at least {minimum_capture:g}")
         password = os.environ.pop("MAIA_WIFI_PASSWORD", None)
@@ -453,9 +469,11 @@ def main():
                 f'wifi connect "{args.wifi_ssid}" {password}',
                 "wifi status", "wifi status", "ifconfig",
                 "sntp pool.ntp.org", "date",
-                STA_HTTPS_MAIA_COMMAND, STA_HTTPS_EXAMPLE_COMMAND,
-                "wifi disconnect", "wifi status",
             ]
+            commands.extend([STA_HTTPS_MAIA_COMMAND] *
+                            (args.https_timing_samples or 1))
+            commands.extend((STA_HTTPS_EXAMPLE_COMMAND,
+                             "wifi disconnect", "wifi status"))
         else:
             download_path = f"/sd/maia-http-{time.time_ns():x}.html"
             download_command = f"http-download example.com / {download_path}"
@@ -492,6 +510,8 @@ def main():
     if wifi_test:
         report["wifi_test"] = "download_edge" if args.wifi_download_edge_test else "sta"
         report["https_test"] = args.https_test
+    if args.https_timing_samples:
+        report["https_timing_samples_requested"] = args.https_timing_samples
     if args.wifi_sta_test and not args.https_test:
         report["download_path"] = download_path
     if args.wifi_download_edge_test:
@@ -560,12 +580,38 @@ def main():
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
                 elif args.wifi_sta_test:
                     result = sta_results(text)
+                    if args.https_timing_samples:
+                        timing = []
+                        for match in STA_HTTPS_TIMING.finditer(text):
+                            sample = {
+                                key: (int(value) if key not in ("host", "server_addr")
+                                      else value)
+                                for key, value in match.groupdict().items()
+                            }
+                            if sample["host"] == STA_HTTPS_TIMING_HOST:
+                                timing.append(sample)
+                        result["https_handshake_samples"] = timing
+                        result["https_handshake_samples_valid"] = (
+                            len(timing) == args.https_timing_samples and
+                            all(sample["result"] == 0 and sample["wall_us"] > 0 and
+                                sample["mbedtls_us"] <= sample["wall_us"] and
+                                sample["wait_us"] <= sample["wall_us"] and
+                                sample["mbedtls_us"] + sample["wait_us"] <= sample["wall_us"]
+                                for sample in timing))
+                        result["https_timing_gets"] = text.count(
+                            "https-get: HTTPS status=200 body=69 bytes")
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
                     reached = (result["disconnected_after_association"] and
                                result["sntp_synced"] and result["date_reported"])
                     if args.https_test:
                         reached = reached and result["ipv4_bound"] and result["https_get"]
+                        if args.https_timing_samples:
+                            reached = (reached and result["https_handshake_samples_valid"] and
+                                       result["https_timing_gets"] ==
+                                       args.https_timing_samples and
+                                       result["https_example_result"] ==
+                                       "certificate_rejected")
                     else:
                         reached = reached and all(
                             result[name] for name in (

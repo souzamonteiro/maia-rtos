@@ -2619,3 +2619,26 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
   by this fix. Next small task: measure TLS handshake variability
   without changing the trust policy.
   [Evidence](hardware/EVIDENCE.md#janela-de-retransmissão-sntp-no-tab5--2026-12-07).
+
+## TLS handshake variability on Tab5 — 2026-12-07
+
+- Added opt-in `MAIA_DIAGNOSTIC_HTTPS_TIMING`; default product image remains
+  free of the `[TLS_TIMING]` marker. The diagnostic image is
+  `e8199088a88045119fc7541f5c9b843a8a350567cd2905c146b5942c2eb8ffd2`;
+  normal image is `51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`.
+- Focused host tests pass 2/2. Runner now validates exact requested samples,
+  exact positive GET count, the certificate-negative control and CRLF serial
+  timing lines.
+- Tab5 produced five verified MaiaPlatform GETs, all 200/69 bytes, and
+  rejected the `example.com` certificate control. One raw DNS address was
+  observed. Handshake wall time: min 28,053 ms, median 28,213 ms, max
+  33,807 ms; one sample had 4,631 ms explicit socket wait. This is a five-run
+  observation, not a worst-case bound.
+- Original runner report was false-negative because its first parser rejected
+  CRLF. The raw capture and report remain unchanged; `timing-reanalysis.json`
+  records hashes and the corrected extraction. Reference app restoration,
+  hash and `msh>` were verified.
+- Evidence and complete sample table:
+  [hardware/EVIDENCE.md](hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
+- Next small task: use these measurements as a baseline before changing TLS
+  timeout or crypto behavior; keep the trust policy unchanged.

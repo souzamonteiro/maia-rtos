@@ -11,6 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(MAIA_DIAGNOSTIC_HTTPS_TIMING)
+#include <maia/console.h>
+#include <stdio.h>
+#endif
+
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/platform_time.h>
@@ -222,7 +227,8 @@ static void https_session_free(https_session_t *session) {
     free(session);
 }
 
-static int https_handshake(https_session_t *session, const char *host,
+static int https_handshake(https_session_t *session, uint32_t server_ipv4,
+                           const char *host,
                            const unsigned char *ca_pem,
                            size_t ca_pem_length) {
     int result = mbedtls_x509_crt_parse(&session->ca, ca_pem, ca_pem_length);
@@ -254,24 +260,64 @@ static int https_handshake(https_session_t *session, const char *host,
     mbedtls_ssl_set_bio(&session->ssl, session, https_ssl_send, https_ssl_recv,
                         NULL);
 
+    uint64_t handshake_start_us = maia_time_us();
+    uint64_t mbedtls_time_us = 0U;
+    uint64_t socket_wait_us = 0U;
+    uint32_t want_read_count = 0U;
+    uint32_t want_write_count = 0U;
+    int handshake_result = MAIA_HTTP_GET_OK;
     for (;;) {
+        uint64_t call_start_us = maia_time_us();
         result = mbedtls_ssl_handshake(&session->ssl);
+        uint64_t call_end_us = maia_time_us();
+        if (call_end_us >= call_start_us)
+            mbedtls_time_us += call_end_us - call_start_us;
         if (result == 0) break;
         if (result == MBEDTLS_ERR_SSL_WANT_READ ||
             result == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            if (result == MBEDTLS_ERR_SSL_WANT_READ)
+                ++want_read_count;
+            else
+                ++want_write_count;
+            uint64_t wait_start_us = maia_time_us();
             int ready = https_wait(session,
                                    result == MBEDTLS_ERR_SSL_WANT_WRITE);
+            uint64_t wait_end_us = maia_time_us();
+            if (wait_end_us >= wait_start_us)
+                socket_wait_us += wait_end_us - wait_start_us;
             if (ready > 0) continue;
-            return ready == 0 ? MAIA_HTTP_GET_ERR_TIMEOUT
-                              : MAIA_HTTP_GET_ERR_TLS;
+            handshake_result = ready == 0 ? MAIA_HTTP_GET_ERR_TIMEOUT
+                                          : MAIA_HTTP_GET_ERR_TLS;
+            break;
         }
         if (mbedtls_ssl_get_verify_result(&session->ssl) != 0U)
-            return MAIA_HTTP_GET_ERR_TLS_VERIFY;
-        return MAIA_HTTP_GET_ERR_TLS;
+            handshake_result = MAIA_HTTP_GET_ERR_TLS_VERIFY;
+        else
+            handshake_result = MAIA_HTTP_GET_ERR_TLS;
+        break;
     }
-    if (mbedtls_ssl_get_verify_result(&session->ssl) != 0U)
-        return MAIA_HTTP_GET_ERR_TLS_VERIFY;
-    return MAIA_HTTP_GET_OK;
+    if (handshake_result == MAIA_HTTP_GET_OK &&
+        mbedtls_ssl_get_verify_result(&session->ssl) != 0U)
+        handshake_result = MAIA_HTTP_GET_ERR_TLS_VERIFY;
+#if defined(MAIA_DIAGNOSTIC_HTTPS_TIMING)
+    uint64_t handshake_end_us = maia_time_us();
+    uint64_t wall_time_us = handshake_end_us >= handshake_start_us
+        ? handshake_end_us - handshake_start_us : 0U;
+    char line[384];
+    int length = snprintf(
+        line, sizeof(line),
+        "[TLS_TIMING] host=%s server_addr=%08lx result=%d "
+        "wall_us=%llu mbedtls_us=%llu "
+        "wait_us=%llu want_read=%lu want_write=%lu\n",
+        host, (unsigned long)server_ipv4, handshake_result,
+        (unsigned long long)wall_time_us,
+        (unsigned long long)mbedtls_time_us,
+        (unsigned long long)socket_wait_us,
+        (unsigned long)want_read_count, (unsigned long)want_write_count);
+    if (length > 0 && (size_t)length < sizeof(line))
+        maia_console_puts(line);
+#endif
+    return handshake_result;
 }
 
 static int https_arguments_valid(
@@ -315,7 +361,7 @@ maia_http_get_result_t maia_https_get_ipv4_stream(
         https_socket_connect(session, server_ipv4, port);
     if (result == MAIA_HTTP_GET_OK)
         result = (maia_http_get_result_t)https_handshake(
-            session, host, ca_pem, ca_pem_length);
+            session, server_ipv4, host, ca_pem, ca_pem_length);
     if (result != MAIA_HTTP_GET_OK) {
         https_session_free(session);
         return result;

@@ -40,6 +40,25 @@ int lwip_close(int socket_fd);
 static int g_clock_valid = 1;
 static uint8_t g_body[128];
 static size_t g_body_length;
+static unsigned g_timing_records;
+static int g_timing_format_valid = 1;
+static char g_timing_line[384];
+
+void maia_console_puts(const char *text) {
+    if (text == NULL || strncmp(text, "[TLS_TIMING] ", 13U) != 0) return;
+    ++g_timing_records;
+    if (strlen(text) >= sizeof(g_timing_line) ||
+    strstr(text, " server_addr=") == NULL ||
+        strstr(text, " wall_us=") == NULL ||
+        strstr(text, " mbedtls_us=") == NULL ||
+        strstr(text, " wait_us=") == NULL ||
+        strstr(text, " want_read=") == NULL ||
+        strstr(text, " want_write=") == NULL) {
+        g_timing_format_valid = 0;
+        return;
+    }
+    memcpy(g_timing_line, text, strlen(text) + 1U);
+}
 
 uint64_t maia_time_us(void) {
     struct timespec now;
@@ -192,6 +211,22 @@ int main(int argc, char **argv) {
         failed = result != MAIA_HTTP_GET_ERR_TLS_VERIFY ||
                  response.status_code != 0U || response.body_length != 0U;
     }
+#if defined(MAIA_DIAGNOSTIC_HTTPS_TIMING)
+    unsigned expected_timing_records =
+        strcmp(mode, "clock-invalid") == 0 ? 0U : 1U;
+    if (g_timing_records != expected_timing_records || !g_timing_format_valid)
+        failed = 1;
+    if (strcmp(mode, "valid") == 0 &&
+        (strstr(g_timing_line, "host=localhost server_addr=") == NULL ||
+         strstr(g_timing_line, "result=0") == NULL ||
+         strstr(g_timing_line, "wall_us=0") != NULL))
+        failed = 1;
+    if ((strcmp(mode, "unknown-ca") == 0 ||
+         strcmp(mode, "hostname-mismatch") == 0) &&
+        (strstr(g_timing_line, "result=0") != NULL ||
+         strstr(g_timing_line, "wall_us=0") != NULL))
+        failed = 1;
+#endif
     free(owned_ca);
     if (failed) {
         fprintf(stderr, "mode=%s result=%d status=%u body=%lu\n", mode,
