@@ -1,4 +1,5 @@
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
@@ -8,6 +9,7 @@ import signal
 import struct
 import sys
 import tempfile
+import threading
 import types
 from unittest.mock import patch
 
@@ -23,6 +25,34 @@ with patch.dict(sys.modules, {"serial": serial}):
     )
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)
+
+    fixture_spec = importlib.util.spec_from_file_location(
+        "http_download_fixture", root / "tests/hardware/http_download_fixture.py"
+    )
+    fixture = importlib.util.module_from_spec(fixture_spec)
+    fixture_spec.loader.exec_module(fixture)
+
+    fixture_server = fixture.create_server("127.0.0.1", 0)
+    fixture_thread = threading.Thread(target=fixture_server.serve_forever, daemon=True)
+    fixture_thread.start()
+    try:
+        connection = http.client.HTTPConnection(*fixture_server.server_address)
+        connection.request("GET", "/redirect")
+        response = connection.getresponse()
+        assert response.status == 302 and response.getheader("Location") == "/final"
+        assert response.read() == fixture.REDIRECT_INTERMEDIATE_BODY
+        connection.close()
+
+        connection = http.client.HTTPConnection(*fixture_server.server_address)
+        connection.request("GET", "/final")
+        response = connection.getresponse()
+        assert response.status == 200
+        assert response.read() == fixture.REDIRECT_FINAL_BODY
+        connection.close()
+    finally:
+        fixture_server.shutdown()
+        fixture_server.server_close()
+        fixture_thread.join(timeout=3)
 
 
 class Clock:
@@ -450,6 +480,25 @@ with tempfile.TemporaryDirectory() as directory:
                         f"'{close_path.decode()}'\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\n"
                         "STA: disconnected;\n")
+                if commands[6].startswith(b"http-get "):
+                    assert reply_delays is None
+                    assert commands == [
+                        b"wifi scan", b'wifi connect "Test Net" test-secret',
+                        b"wifi status", b"wifi status", b"ifconfig",
+                        b"ping 192.168.1.16 1",
+                        b"http-get 192.168.1.16 /redirect 18080",
+                        b"wifi disconnect", b"wifi status",
+                    ]
+                    assert max(map(len, commands)) <= 62
+                    return (
+                        "STA: associated; IPv4 192.168.1.34 mask "
+                        "255.255.255.0 gw 192.168.1.1 (DHCP bound)\n"
+                        "192.168.1.16: icmp_seq=1 time=4.125 ms\n"
+                        f"msh> {commands[6].decode()}\n"
+                        "http-get: HTTP status=200 body=23 bytes\n"
+                        f"{runner.STA_HTTP_REDIRECT_BODY.decode()}"
+                        "msh> wifi disconnect\nWi-Fi disconnected.\n"
+                        "STA: disconnected;\n")
                 assert set(reply_delays) == {b"sntp"}
                 assert commands[:9] == [
                     b"wifi scan", b'wifi connect "Test Net" test-secret',
@@ -723,6 +772,36 @@ with tempfile.TemporaryDirectory() as directory:
         edge_report["download_close_path"])
     assert missing_close_error["download_close_oversize_rejected"] is False
 
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run([
+            "--wifi-http-redirect-test", "--wifi-ssid", "Test Net",
+            "--http-fixture-host", "192.168.1.16", "--capture-seconds", "180",
+        ], "http-redirect") == 0
+    redirect = directory / "http-redirect"
+    redirect_report = json.loads((redirect / "report.json").read_text())
+    assert redirect_report["probe_pass"] and redirect_report["restore_verified"]
+    assert redirect_report["restore_shell_seen"]
+    assert redirect_report["wifi_test"] == "http_redirect"
+    assert redirect_report["http_fixture_host"] == "192.168.1.16"
+    assert redirect_report["http_fixture_port"] == 18080
+    assert redirect_report["boots"][0]["redirect_final_response"]
+    assert redirect_report["boots"][0]["redirect_intermediate_body_hidden"]
+    redirect_text = (redirect / "probe-boot-1.log").read_text()
+    assert "test-secret" not in redirect_text
+    assert "test-secret" not in (redirect / "run.log").read_text()
+    assert "test-secret" not in (redirect / "report.json").read_text()
+    changed_redirect = runner.wifi_http_redirect_results(
+        redirect_text.replace("HTTP status=200 body=23 bytes",
+                              "HTTP status=301 body=23 bytes"),
+        "192.168.1.16", 18080)
+    assert changed_redirect["redirect_final_response"] is False
+    leaked_intermediate = runner.wifi_http_redirect_results(
+        redirect_text.replace(
+            "redirect-final-fixture\n",
+            "redirect-final-fixture\nintermediate-body-must-not-leak\n"),
+        "192.168.1.16", 18080)
+    assert leaked_intermediate["redirect_intermediate_body_hidden"] is False
+
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ), \
@@ -820,6 +899,18 @@ with tempfile.TemporaryDirectory() as directory:
          "--input-marker", "READY", "--input-hex", "4d"],
         ["--wifi-download-edge-test", "--wifi-ssid", "Test Net",
          "--capture-seconds", "239", "--http-fixture-host", "192.168.1.16"],
+        ["--wifi-http-redirect-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "179", "--http-fixture-host", "192.168.1.16"],
+        ["--wifi-http-redirect-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180", "--http-fixture-host", "example.com"],
+        ["--wifi-http-redirect-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180"],
+        ["--wifi-http-redirect-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180", "--http-fixture-host", "192.168.1.16",
+         "--http-fixture-port", "65536"],
+        ["--wifi-http-redirect-test", "--wifi-download-edge-test",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "240",
+         "--http-fixture-host", "192.168.1.16"],
         ["--wifi-download-edge-test", "--wifi-ssid", "Test Net",
          "--capture-seconds", "240", "--http-fixture-host", "example.com"],
         ["--wifi-download-edge-test", "--wifi-ssid", "Test Net",
@@ -831,4 +922,4 @@ with tempfile.TemporaryDirectory() as directory:
         assert not writes
 
 print("PASS: bounded capture, download collision preservation, fatal detection, "
-      "download edge runner, backup coverage, and restoration")
+      "HTTP redirect/download fixtures, backup coverage, and restoration")

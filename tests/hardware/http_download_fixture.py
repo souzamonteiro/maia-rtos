@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve bounded HTTP responses for the Tab5 download edge test."""
+"""Serve bounded HTTP responses for Tab5 download-edge and redirect tests."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -10,6 +10,8 @@ TRUNCATED_LENGTH = 2048
 TRUNCATED_BODY = (b"partial-download-fixture-" * 64)[:1024]
 HEALTH_BODY = b"fixture-ready\n"
 CLOSE_DELIMITED_BODY = b"x" * OVERSIZE_LENGTH
+REDIRECT_INTERMEDIATE_BODY = b"intermediate-body-must-not-leak\n"
+REDIRECT_FINAL_BODY = b"redirect-final-fixture\n"
 
 
 class FixtureServer(ThreadingHTTPServer):
@@ -21,7 +23,19 @@ class FixtureHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
     def do_GET(self):
-        if self.path == "/oversize":
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/final")
+            self.send_header("Content-Length",
+                             str(len(REDIRECT_INTERMEDIATE_BODY)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(REDIRECT_INTERMEDIATE_BODY)
+            self.wfile.flush()
+            return
+        if self.path == "/final":
+            content_length, body = len(REDIRECT_FINAL_BODY), REDIRECT_FINAL_BODY
+        elif self.path == "/oversize":
             content_length, body = OVERSIZE_LENGTH, b""
         elif self.path == "/truncated":
             content_length, body = TRUNCATED_LENGTH, TRUNCATED_BODY

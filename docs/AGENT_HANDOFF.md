@@ -2757,9 +2757,37 @@ connections. P4 `maia_m0_image` passed the structural image gate: 1,239,328
 bytes, SHA-256
 `d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
 
-Tab5 redirect behavior was **NOT RUN**. The protected runner currently has no
-dedicated redirect-fixture profile. Acceptance requires a same-network fixture
-that returns `302 Location: /final` then a known final body; send
-`http-get <fixture-ip> /start <port>`, verify both requests at the fixture and
-only the final response in the shell, then verify factory-app restoration.
-Persistent connections and MaiaBrowser integration remain separate work.
+The protected `--wifi-http-redirect-test` runner profile and the local
+`http_download_fixture.py` are implemented. The host runner test passed 1/1,
+including the `/redirect` to `/final` flow, intermediate-body exclusion,
+credential redaction, and factory-app restoration checks.
+
+Tab5 redirect behavior is still **NOT RUN**. At the attempted preflight,
+`networksetup` reported that `en1` was not associated with an AirPort network;
+`en0` was on Ethernet `192.168.0.8`. Since the host could not be confirmed on
+the Tab5 Wi-Fi, do not flash until that network is available. Once the host is
+connected, start the fixture on its active LAN address:
+
+```sh
+python tests/hardware/http_download_fixture.py --bind-address <host-ip> --port 18080
+```
+
+Then run the protected runner with the existing validated image and private
+`MAIA_WIFI_PASSWORD` environment:
+
+```sh
+python tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-netif-p4/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-http-redirect-20261208 \
+  --wifi-http-redirect-test \
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" \
+  --http-fixture-host <host-ip> \
+  --http-fixture-port 18080 \
+  --capture-seconds 180
+```
+
+Acceptance requires fixture logs for `GET /redirect` and `GET /final`, the
+final body and no intermediate body in the captured shell output, and
+`restore_verified` plus `restore_shell_seen` in the report. Persistent
+connections and MaiaBrowser integration remain separate work.

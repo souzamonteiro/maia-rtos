@@ -40,12 +40,18 @@ conexões. O build P4 `maia_m0_image` passou a validação estrutural; imagem de
 1.239.328 bytes, SHA-256
 `d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
 
-**NOT RUN no dispositivo:** falta uma fixture HTTP acessível na mesma rede que
-responda `302 Location: /final` e depois um corpo final conhecido. A aceitação
-deve gravar a imagem pelo runner protegido, enviar
-`http-get <fixture-ip> /start <porta>`, confirmar no servidor os dois GETs e no
-shell apenas o status/corpo finais, e restaurar/verificar o app original. O
-runner atual não possui um perfil dedicado para essa fixture.
+O perfil protegido `--wifi-http-redirect-test` e a fixture local agora estão
+implementados; `f0_flash_runner_test` passou 1/1, incluindo resposta final,
+ocultação do corpo intermediário, segredo redigido e fluxo de restauração.
+**Aceitação física NOT RUN:** no momento da validação, `en1` não estava
+associada a uma rede AirPort; `en0` estava em Ethernet `192.168.0.8`. Não
+gravei a imagem sem confirmar que host e Tab5 estão na mesma rede. Depois de
+conectar o host à rede do Tab5, iniciar
+`python tests/hardware/http_download_fixture.py --bind-address <host-ip> --port 18080`
+e executar o runner com `--wifi-http-redirect-test`, verificar no log da
+fixture `GET /redirect` e `GET /final`, a resposta final na shell, e
+`restore_verified`/`restore_shell_seen` no relatório. O comando completo e
+as limitações estão no [handoff](../AGENT_HANDOFF.md).
 
 ## Decodificação HTTP chunked — 2026-12-08
 

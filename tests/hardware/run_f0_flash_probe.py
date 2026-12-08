@@ -64,6 +64,8 @@ STA_HTTP_DOWNLOAD_REMOVED = re.compile(
 STA_HTTP_EDGE_LIMIT_ERROR = "http-download: response body exceeds 64 KiB"
 STA_HTTP_EDGE_TRUNCATED_ERROR = "http-download: malformed or incomplete HTTP response"
 STA_HTTP_EDGE_MISSING = "cat: cannot open"
+STA_HTTP_REDIRECT_BODY = b"redirect-final-fixture\n"
+STA_HTTP_REDIRECT_INTERMEDIATE = b"intermediate-body-must-not-leak\n"
 STA_SNTP_SYNCED = re.compile(
     r"Time synchronized successfully: \d{4}-\d{2}-\d{2} "
     r"\d{2}:\d{2}:\d{2} UTC")
@@ -337,6 +339,35 @@ def wifi_download_edge_results(text, fixture_host, fixture_port,
     }
 
 
+def wifi_http_redirect_results(text, fixture_host, fixture_port):
+    associated = text.find(STA_ASSOCIATED)
+    reply = (text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
+             if associated >= 0 else -1)
+    result_end = reply if reply >= 0 else len(text)
+    command = f"http-get {fixture_host} /redirect {fixture_port}"
+    exchange = shell_command_output(
+        text, command, "wifi disconnect", associated) if associated >= 0 else None
+    expected_status = (
+        f"http-get: HTTP status=200 body={len(STA_HTTP_REDIRECT_BODY)} bytes")
+    return {
+        "associated": associated >= 0,
+        "ipv4_bound": associated >= 0 and
+        STA_DHCP_BOUND in text[associated:result_end],
+        "fixture_host_ping_reply": associated >= 0 and re.search(
+            re.escape(fixture_host) + r": icmp_seq=\d+ time=\d+\.\d{3} ms",
+            text[associated:result_end]) is not None,
+        "redirect_final_response": exchange is not None and
+        expected_status in exchange.splitlines() and
+        STA_HTTP_REDIRECT_BODY.rstrip(b"\n").decode("ascii") in
+        exchange.splitlines(),
+        "redirect_intermediate_body_hidden": exchange is not None and
+        STA_HTTP_REDIRECT_INTERMEDIATE.rstrip(b"\n").decode("ascii") not in
+        exchange,
+        "disconnected_after_association": associated >= 0 and reply >= 0 and
+        STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path)
@@ -365,6 +396,8 @@ def main():
                         help="SSID for --wifi-sta-test (not a secret)")
     parser.add_argument("--wifi-download-edge-test", action="store_true",
                         help="test HTTP download size rejection and partial-file cleanup against a local fixture")
+    parser.add_argument("--wifi-http-redirect-test", action="store_true",
+                        help="test a same-origin HTTP redirect against a local fixture")
     parser.add_argument("--http-fixture-host",
                         help="specific IPv4 address hosting the local HTTP fixture")
     parser.add_argument("--http-fixture-port", type=int, default=18080,
@@ -392,8 +425,10 @@ def main():
     if input_data == b"":
         parser.error("--input-hex must contain at least one byte")
 
-    if args.wifi_sta_test and args.wifi_download_edge_test:
-        parser.error("choose either --wifi-sta-test or --wifi-download-edge-test")
+    wifi_profiles = (args.wifi_sta_test, args.wifi_download_edge_test,
+                     args.wifi_http_redirect_test)
+    if sum(wifi_profiles) > 1:
+        parser.error("choose only one Wi-Fi test profile")
     if args.https_test and not args.wifi_sta_test:
         parser.error("--https-test requires --wifi-sta-test")
     if args.https_timing_samples and not args.https_test:
@@ -401,14 +436,15 @@ def main():
     if args.https_timing_samples and not (
             3 <= args.https_timing_samples <= STA_HTTPS_TIMING_MAX_SAMPLES):
         parser.error("--https-timing-samples must be between 3 and 5")
-    if args.http_fixture_host is not None and not args.wifi_download_edge_test:
-        parser.error("--http-fixture-host requires --wifi-download-edge-test")
-    if args.http_fixture_port != 18080 and not args.wifi_download_edge_test:
-        parser.error("--http-fixture-port requires --wifi-download-edge-test")
-    wifi_test = args.wifi_sta_test or args.wifi_download_edge_test
-    if args.wifi_download_edge_test:
+    has_http_fixture = args.wifi_download_edge_test or args.wifi_http_redirect_test
+    if args.http_fixture_host is not None and not has_http_fixture:
+        parser.error("--http-fixture-host requires an HTTP fixture test")
+    if args.http_fixture_port != 18080 and not has_http_fixture:
+        parser.error("--http-fixture-port requires an HTTP fixture test")
+    wifi_test = args.wifi_sta_test or has_http_fixture
+    if has_http_fixture:
         if args.http_fixture_host is None:
-            parser.error("--wifi-download-edge-test requires --http-fixture-host")
+            parser.error("HTTP fixture tests require --http-fixture-host")
         try:
             args.http_fixture_host = str(ipaddress.IPv4Address(args.http_fixture_host))
         except ipaddress.AddressValueError:
@@ -423,7 +459,8 @@ def main():
                 not " " <= character <= "~" or character in "\"'"
                 for character in args.wifi_ssid):
             parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
-        minimum_capture = 240.0 if args.wifi_download_edge_test else 340.0
+        minimum_capture = (240.0 if args.wifi_download_edge_test else
+                           180.0 if args.wifi_http_redirect_test else 340.0)
         if args.https_test:
             minimum_capture = STA_HTTPS_MIN_CAPTURE_SECONDS + max(
                 0, args.https_timing_samples - 1) * STA_HTTPS_REPLY_DELAY_SECONDS
@@ -463,6 +500,16 @@ def main():
                 f"cat {close_path}",
                 "wifi disconnect", "wifi status",
             ]
+        elif args.wifi_http_redirect_test:
+            commands = [
+                "wifi scan",
+                f'wifi connect "{args.wifi_ssid}" {password}',
+                "wifi status", "wifi status", "ifconfig",
+                f"ping {args.http_fixture_host} 1",
+                f"http-get {args.http_fixture_host} /redirect "
+                f"{args.http_fixture_port}",
+                "wifi disconnect", "wifi status",
+            ]
         elif args.https_test:
             commands = [
                 "wifi scan",
@@ -489,7 +536,8 @@ def main():
                 remove_command, cat_command, "sntp pool.ntp.org", "date",
             ]
             commands.extend(("wifi disconnect", "wifi status"))
-        if (args.wifi_download_edge_test or args.https_test) and max(map(len, commands)) > 62:
+        if (args.wifi_download_edge_test or args.wifi_http_redirect_test or
+                args.https_test) and max(map(len, commands)) > 62:
             parser.error("Wi-Fi command exceeds the 62-character shell line limit")
         input_data = ("\n".join(commands) + "\n").encode("ascii")
         wifi_secret = password
@@ -508,15 +556,18 @@ def main():
         "restore_verified": False,
     }
     if wifi_test:
-        report["wifi_test"] = "download_edge" if args.wifi_download_edge_test else "sta"
+        report["wifi_test"] = (
+            "http_redirect" if args.wifi_http_redirect_test else
+            "download_edge" if args.wifi_download_edge_test else "sta")
         report["https_test"] = args.https_test
     if args.https_timing_samples:
         report["https_timing_samples_requested"] = args.https_timing_samples
     if args.wifi_sta_test and not args.https_test:
         report["download_path"] = download_path
-    if args.wifi_download_edge_test:
+    if has_http_fixture:
         report["http_fixture_host"] = args.http_fixture_host
         report["http_fixture_port"] = args.http_fixture_port
+    if args.wifi_download_edge_test:
         report["download_limit_path"] = limit_path
         report["download_partial_path"] = partial_path
         report["download_close_path"] = close_path
@@ -575,6 +626,18 @@ def main():
                         result["download_close_oversize_file_removed"],
                         result["disconnected_after_association"],
                     ))
+                    (args.out / f"probe-boot-{boot + 1}.log").write_text(
+                        text.replace(wifi_secret, "***"))
+                    report["boots"].append({"marker": reached, "fatal": fatal, **result})
+                elif args.wifi_http_redirect_test:
+                    result = wifi_http_redirect_results(
+                        text, args.http_fixture_host, args.http_fixture_port)
+                    reached = all(
+                        result[name] for name in (
+                            "associated", "ipv4_bound", "fixture_host_ping_reply",
+                            "redirect_final_response",
+                            "redirect_intermediate_body_hidden",
+                            "disconnected_after_association"))
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))
                     report["boots"].append({"marker": reached, "fatal": fatal, **result})
