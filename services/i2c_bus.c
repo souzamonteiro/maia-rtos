@@ -25,6 +25,14 @@ maia_i2c_result_t maia_i2c_bus_read16(maia_i2c_bus_t *b,uint8_t address,uint16_t
     maia_i2c_result_t r=begin(b);if(r!=MAIA_I2C_OK)return r;
     return end(b,maia_i2c_read_register16_block(b->lines,address,reg,out,count));
 }
+maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *b,uint8_t address,uint16_t reg,uint8_t *out){
+    maia_i2c_result_t r=begin(b);if(r!=MAIA_I2C_OK)return r;
+    return end(b,maia_i2c_read_register16_repeated(b->lines,address,reg,out));
+}
+maia_i2c_result_t maia_i2c_bus_write16(maia_i2c_bus_t *b,uint8_t address,uint16_t reg,uint8_t value){
+    maia_i2c_result_t r=begin(b);if(r!=MAIA_I2C_OK)return r;
+    return end(b,maia_i2c_write_register16(b->lines,address,reg,value));
+}
 maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *b,uint8_t address,uint8_t reg,uint8_t *out,uint32_t count){
     maia_i2c_result_t r=begin(b);if(r!=MAIA_I2C_OK)return r;
     return end(b,maia_i2c_read_register8_block(b->lines,address,reg,out,count));

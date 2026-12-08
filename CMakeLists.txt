@@ -376,6 +376,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       services/ina226.c
       services/rtc_rx8130.c
       services/touch_input.c
+      drivers/camera/sc2356.c
       drivers/input/st712x.c
       )
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_NATIVE_LCD_DISPLAY=1)
@@ -2300,6 +2301,10 @@ else()
     target_include_directories(i2c_bus_test PRIVATE include)
     target_compile_options(i2c_bus_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME i2c_bus_test COMMAND i2c_bus_test)
+    add_executable(sc2356_test tests/host/sc2356_test.c drivers/camera/sc2356.c)
+    target_include_directories(sc2356_test PRIVATE include)
+    target_compile_options(sc2356_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME sc2356_test COMMAND sc2356_test)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)

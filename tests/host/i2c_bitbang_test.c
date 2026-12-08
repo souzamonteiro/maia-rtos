@@ -75,6 +75,48 @@ int main(void) {
     CHECK(out == 0x81U && s.bytes == 4U && s.starts == 2U && s.stops == 2U && s.master_nacks == 1U);
     const uint8_t expected[]={0xAAU,0x12U,0x34U,0xABU};CHECK(!memcmp(expected,s.wire,4));
     CHECK(s.master == MAIA_I2C_BOTH);
+    b=setup(&s);s.reply=0xEBU;out=0xCCU;
+    CHECK(maia_i2c_read_register16_repeated(&b,0x36U,0x3107U,&out)==MAIA_I2C_OK);
+    const uint8_t expected_repeated[]={0x6CU,0x31U,0x07U,0x6DU};
+    CHECK(out==0xEBU&&s.bytes==4U&&!memcmp(expected_repeated,s.wire,4));
+    CHECK(s.starts==2U&&s.stops==1U&&s.master_nacks==1U);
+    unsigned repeated_read_pauses=s.pauses;
+    b=setup(&s);
+    CHECK(maia_i2c_write_register16(&b,0x36U,0x3107U,0xEBU)==MAIA_I2C_OK);
+    const uint8_t expected_write16[]={0x6CU,0x31U,0x07U,0xEBU};
+    CHECK(s.bytes==4U&&!memcmp(expected_write16,s.wire,4));
+    CHECK(s.starts==1U&&s.stops==1U);
+    unsigned repeated_write_pauses=s.pauses;
+    for(unsigned n=1U;n<=repeated_read_pauses;++n){
+        b=setup(&s);s.reply=0xEBU;s.fail_pause=n;out=0xCCU;
+        CHECK(maia_i2c_read_register16_repeated(&b,0x36U,0x3107U,&out)==MAIA_I2C_TIMEOUT);
+        CHECK(out==0xCCU&&s.master==MAIA_I2C_BOTH);
+    }
+    for(unsigned n=1U;n<=4U;++n){
+        b=setup(&s);s.nack_byte=n;out=0xCCU;
+        CHECK(maia_i2c_read_register16_repeated(&b,0x36U,0x3107U,&out)==MAIA_I2C_NACK);
+        CHECK(out==0xCCU&&s.master==MAIA_I2C_BOTH&&s.stops==1U);
+        b=setup(&s);s.nack_byte=n;
+        CHECK(maia_i2c_write_register16(&b,0x36U,0x3107U,0xEBU)==MAIA_I2C_NACK);
+        CHECK(s.master==MAIA_I2C_BOTH&&s.stops==1U);
+    }
+    for(unsigned n=1U;n<=repeated_write_pauses;++n){
+        b=setup(&s);s.fail_pause=n;
+        CHECK(maia_i2c_write_register16(&b,0x36U,0x3107U,0xEBU)==MAIA_I2C_TIMEOUT);
+        CHECK(s.master==MAIA_I2C_BOTH);
+    }
+    b=setup(&s);s.fail_stop=1U;out=0xCCU;
+    CHECK(maia_i2c_read_register16_repeated(&b,0x36U,0x3107U,&out)==MAIA_I2C_BUSY);
+    CHECK(out==0xCCU&&s.master==MAIA_I2C_BOTH);
+    b=setup(&s);s.fail_stop=1U;
+    CHECK(maia_i2c_write_register16(&b,0x36U,0x3107U,0xEBU)==MAIA_I2C_BUSY);
+    CHECK(s.master==MAIA_I2C_BOTH);
+    b=setup(&s);
+    CHECK(maia_i2c_read_register16_repeated(&b,0x36U,0x3107U,NULL)==MAIA_I2C_INVALID&&!s.pauses);
+    CHECK(maia_i2c_write_register16(&b,0x36U,0x3107U,0xEBU)==MAIA_I2C_OK);
+    b=setup(&s);
+    CHECK(maia_i2c_write_register16(&b,0x80U,0x3107U,0xEBU)==MAIA_I2C_INVALID&&!s.pauses);
+    printf("PASS: 16-bit SCCB address order, repeated START, write and bounded failure cleanup\n");
     uint8_t block[70],expected_block[70];
     for(unsigned count=1;count<=70;++count){
         b=setup(&s);s.response_bytes=count;

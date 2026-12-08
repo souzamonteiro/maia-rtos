@@ -5,6 +5,24 @@ Date: 2026-12-08
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Native read-only SCCB and SC2356 probe (2026-12-08)
+
+**HOST-TESTED; P4 image structurally built; camera hardware NOT RUN.** The
+Maia I2C bit-bang layer supports a combined 16-bit register-address read with
+repeated START and one-byte register writes, surfaced through the serialized
+system-I2C service. `maia_sc2356_probe()` only reads ID registers `0x3107` and
+`0x3108` at SCCB address `0x36`; it recognizes PID `0xEB52` and performs no
+sensor writes, reset/power sequencing or clock setup.
+
+The focused I2C/service/sensor tests and full host suite passed (131/131).
+AddressSanitizer/UndefinedBehaviorSanitizer checks and the public-header C++98
+compile passed. The P4 image passed the structural build gate, SHA-256
+`66b99935173d505ecc175d5ab636aee4f63e863e1e67a3f651825c3f7929fcac`; it was
+not flashed to test this probe. No physical ID read or CSI/ISP/capture test
+occurred. Camera-to-schematic match and electrical preconditions remain open
+in UQ-027; the probe is not yet exposed through shell/product diagnostics.
+[Evidence and test scope](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+
 ## Servidor HTTP nativo somente leitura — 2026-12-08
 
 **HARDWARE-TESTED, LIMITED:** entrega aprovada de painel/status, listagem

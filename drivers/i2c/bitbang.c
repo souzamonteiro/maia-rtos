@@ -113,8 +113,6 @@ maia_i2c_result_t maia_i2c_read_register16_block(const maia_i2c_lines_t *b,
     return r;
 }
 
-/* Unlike the touch protocol, an 8-bit-pointer register read retains bus
- * ownership through a repeated START. SDA is released while SCL is low. */
 static maia_i2c_result_t restart(const maia_i2c_lines_t *b) {
     drive(b, MAIA_I2C_SDA, 1U);
     maia_i2c_result_t r = b->pause(b->context);
@@ -126,6 +124,36 @@ static maia_i2c_result_t restart(const maia_i2c_lines_t *b) {
     drive(b, MAIA_I2C_SCL, 0U);
     return r;
 }
+
+maia_i2c_result_t maia_i2c_read_register16_repeated(
+    const maia_i2c_lines_t *b, uint8_t address, uint16_t reg, uint8_t *out) {
+    if (!valid(b, address) || !out) return MAIA_I2C_INVALID;
+    maia_i2c_result_t r = start(b);
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)(address << 1U));
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)(reg >> 8U));
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)reg);
+    if (r == MAIA_I2C_OK) r = restart(b);
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)((address << 1U) | 1U));
+    uint8_t value = 0U;
+    if (r == MAIA_I2C_OK) r = receive_byte(b, &value, 0U);
+    r = finish(b, r);
+    if (r == MAIA_I2C_OK) *out = value;
+    return r;
+}
+
+maia_i2c_result_t maia_i2c_write_register16(
+    const maia_i2c_lines_t *b, uint8_t address, uint16_t reg, uint8_t value) {
+    if (!valid(b, address)) return MAIA_I2C_INVALID;
+    maia_i2c_result_t r = start(b);
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)(address << 1U));
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)(reg >> 8U));
+    if (r == MAIA_I2C_OK) r = send(b, (uint8_t)reg);
+    if (r == MAIA_I2C_OK) r = send(b, value);
+    return finish(b, r);
+}
+
+/* Unlike the touch protocol, an 8-bit-pointer register read retains bus
+ * ownership through a repeated START. SDA is released while SCL is low. */
 maia_i2c_result_t maia_i2c_read_register8(const maia_i2c_lines_t *b,
                                        uint8_t address, uint8_t reg, uint8_t *out) {
     return maia_i2c_read_register8_block(b, address, reg, out, 1U);

@@ -2919,3 +2919,26 @@ are in `tab5-http-server-20261208-01/`.
 Next small unit: research/port licensed SCCB/sensor support before CSI/ISP;
 camera remains unimplemented. UQ-026b remains deferred, not resolved.
 [Evidence](hardware/EVIDENCE.md#servidor-http-nativo-somente-leitura--2026-12-08).
+
+## Native read-only SCCB and SC2356 probe (2026-12-08)
+
+The current unit adds 16-bit register-address reads with repeated START and
+one-byte register writes to the native bit-banged I2C transport, exposes them
+through the serialized system-I2C service, and adds
+`maia_sc2356_probe()`. The probe reads `0x3107`/`0x3108` at `0x36`, expects
+`0xEB52`, and never writes sensor registers or sequences power, reset, MCLK or
+CSI. The Espressif SC202CS/SC2356 reference snapshot is version 0.7.1 and
+Apache-2.0; no vendor source or ESP-IDF/FreeRTOS dependency was added.
+
+Focused I2C/service/sensor tests, the complete host suite (131/131),
+ASan/UBSan, public C++98 header compilation and the P4 structural image gate
+passed. The image was not flashed for a camera test. Physical identification
+is **NOT RUN**, and the function is not yet wired to a shell/product
+diagnostic. Do not infer sensor power/reset/MCLK conditions from GPIO pin
+mapping alone.
+
+Read [camera evidence](hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08)
+and locate UQ-027 in [OPEN_QUESTIONS.md](hardware/OPEN_QUESTIONS.md).
+Next small unit: resolve those electrical preconditions from primary sources,
+then add a bounded opt-in ID diagnostic. Keep CSI/ISP/capture out of scope
+until the physical ID has been confirmed.

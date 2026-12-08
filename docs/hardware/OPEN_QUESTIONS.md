@@ -715,3 +715,18 @@ pipeline. Keep the entry guards unchanged.
   dono para implementar servidor HTTP e depois câmera; Mac vs. AP não
   distinguido.
   [Evidência](EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
+
+- [ ] **UQ-027 (SC2356 electrical preconditions and physical identification):**
+  MaiaRTOS now has a host-tested read-only SCCB probe, but it has not been
+  invoked on the Tab5. Confirm that the camera assembly on the documented
+  Tab5 rev. v1.3 matches the B08 schematic, and establish the sensor power,
+  CAM_RST polarity/timing and required MCLK conditions from primary
+  documentation before adding an opt-in diagnostic. The M5Stack
+  PinMap identifies GPIO32/GPIO31/GPIO36 as CAM_SCL/CAM_SDA/CAM_MCLK and
+  expander 1 at `0x43`, E1.P6 as CAM_RST; it does not establish a safe
+  initialization sequence. After those conditions and serialized system-I2C
+  ownership are verified, the bounded test must only read ID registers
+  `0x3107`/`0x3108` at SCCB address `0x36`, record the result and observed ID,
+  and leave CSI disabled. **Hardware test: NOT RUN**; do not flash/run the
+  probe until the electrical preconditions and diagnostic path are reviewed.
+  See [evidence](EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).

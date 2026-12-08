@@ -1,5 +1,103 @@
 # Hardware evidence register
 
+## Native read-only SCCB and SC2356 probe (2026-12-08)
+
+### Primary references and provenance
+
+The [official M5Stack Tab5 documentation](https://docs.m5stack.com/en/core/Tab5)
+identifies the camera as SC2356 over MIPI-CSI under **Description** and
+**Specifications → Camera**. Its **PinMap → CAM** table maps CAM_SCL to GPIO32,
+CAM_SDA to GPIO31 and CAM_MCLK to GPIO36; the CSI lanes are dedicated P4 pins.
+**PinMap → PI4IOE5V6408** maps CAM_RST to E1.P6 of expander 1 at `0x43`.
+The webpage publishes no revision or update date; it was consulted on
+2026-12-08. The linked [Tab5 schematic PDF](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/Tab5_Schematics_PDF.pdf)
+is presented with five B08 sheet previews (`sch_tab5_b08_page_01.webp` through
+`page_05.webp`); its PDF metadata reports creation date 2025-06-09. No
+power-up sequence, reset polarity/timing, or required input-clock settings
+were inferred from the pin map.
+
+The preserved Espressif reference snapshot is in
+`platforms/tab5/components/esp_cam_sensor` and
+`platforms/tab5/components/esp_sccb_intf`, as imported by MaiaRTOS commit
+`1775c0d` (2026-11-09). Their manifests identify `esp_cam_sensor` 0.7.1 and
+`esp_sccb_intf` 0.0.4; both carry Apache-2.0 licenses. The SC202CS (SC2356)
+reference identifies SCCB address `0x36`, ID registers `0x3107`/`0x3108`, and
+PID `0xEB52` (`sensors/sc202cs/include/sc202cs.h`,
+`private_include/sc202cs_regs.h`, `sc202cs.c`). The vendor component itself
+requires ESP-IDF; this implementation imports no vendor source and has no
+ESP-IDF or FreeRTOS dependency. The imported project snapshot is identified;
+the upstream component commit hash was not separately recorded. Upstream project:
+[esp_cam_sensor](https://github.com/espressif/esp-video-components/tree/master/esp_cam_sensor),
+[esp_sccb_intf](https://github.com/espressif/esp-video-components/tree/master/esp_sccb_intf).
+
+### Native change and validation
+
+The Maia bit-banged I2C driver now supports a 16-bit register-address read
+using a repeated START and a one-byte register write. The serialized
+`maia_i2c_bus` service exposes these transactions. `maia_sc2356_probe()` reads
+the two ID bytes at `0x36`, returns the observed ID, and reports
+`MAIA_I2C_VERIFY` for anything other than `0xEB52`; it performs no sensor
+writes or power/reset/clock sequencing.
+
+Host tests cover transaction ordering, ACK/NACK, timeout and output behavior,
+bus-service delegation/serialization, and correct/wrong sensor ID and bus
+failures.
+
+Validation on macOS arm64 (AppleClang 21.0.0; ESP32-P4 toolchain GNU
+14.2.0_20241119; esptool 4.12.0):
+
+```sh
+cmake --preset maia-host
+cmake --build --preset maia-host
+ctest --preset maia-host
+```
+
+Result: 131/131 host tests passed.
+
+```sh
+cmake -S . -B build/sc2356-asan-20261208 -DCMAKE_BUILD_TYPE=Debug \
+  -DMAIA_BUILD_HOST_TESTS=ON \
+  -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' \
+  -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address,undefined'
+cmake --build build/sc2356-asan-20261208 \
+  --target i2c_bitbang_test i2c_bus_test sc2356_test -j 4
+ctest --test-dir build/sc2356-asan-20261208 --output-on-failure \
+  -R '^(i2c_bitbang_test|i2c_bus_test|sc2356_test)$'
+```
+
+Result: 3/3 focused ASan/UBSan tests passed.
+
+```sh
+printf '#include <maia/drivers/sc2356.h>\nint main() { return 0; }\n' |
+  c++ -std=c++98 -Wall -Wextra -Werror -Iinclude -x c++ -fsyntax-only -
+```
+
+Result: public header compiled successfully.
+
+```sh
+cmake -S . -B build/maia-p4-sc2356-20261208 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_ESPTOOL_EXECUTABLE=/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
+cmake --build build/maia-p4-sc2356-20261208 --target maia_m0_image -j 4
+```
+
+Result: `maia_m0_image` built and passed the image structural gate; image
+SHA-256 `66b99935173d505ecc175d5ab636aee4f63e863e1e67a3f651825c3f7929fcac`.
+These are software/build results only. The image was not flashed for this
+probe, no physical camera ID was read, and no camera functionality is claimed.
+
+### Exact next hardware gate and limitations
+
+**NOT RUN on hardware.** There is no shell/product diagnostic invoking this
+probe yet. First resolve UQ-027 in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md):
+confirm that the camera assembly on the documented Tab5 rev. v1.3 matches the
+B08 schematic, and establish the sensor's power, reset and MCLK preconditions
+from primary documentation. Only then add a bounded diagnostic that calls
+`maia_sc2356_probe()` through the serialized system-I2C service, records both
+the result and observed ID, and performs no register writes or CSI activation.
+If any prerequisite is unknown, do not run the physical test. CSI/ISP,
+capture, image output and video remain out of scope.
+
 ## Native Tab5 USB-A EP0 descriptors — 2026-11-29
 
 The [EP0 profile](../../tests/hardware/native_usb_host_port_probe.c) reuses the

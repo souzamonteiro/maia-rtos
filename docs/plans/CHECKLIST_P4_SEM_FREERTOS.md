@@ -363,7 +363,10 @@ boot frio e recuperação segura de falhas continuam pendentes.
 
 ## F8 — Câmera e vídeo
 
-- [ ] SCCB e sensor
+- [x] Transporte SCCB nativo: leitura com endereço de registrador de 16 bits e repeated START, mais escrita de byte; serviço de I2C serializado. HOST-TESTED.
+- [x] API de identificação somente leitura SC2356/SC202CS (`0x36`, PID `0xEB52`), testes host e build estrutural P4. **Câmera física: NOT RUN**; sem integração a shell/produto. [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+- [ ] Confirmar correspondência da câmera da Tab5 v1.3 com o esquema B08 e precondições de alimentação/reset/MCLK antes da identificação física (UQ-027).
+- [ ] Identificação física do sensor e integração do driver SCCB
 - [ ] MIPI CSI e ISP
 - [ ] PPA
 - [ ] JPEG por hardware
