@@ -683,8 +683,12 @@ pipeline. Keep the entry guards unchanged.
   abrir HTTP: o Tab5 obteve DHCP, porém ping e TCP ao host fixture expiraram
   tanto na porta 18080 como na 8080 (três ensaios). Os únicos snapshots finais
   foram 379/0, 366/0 e 382/0 (frames/erros); não são amostras staged válidas.
-  A aplicação original foi restaurada em todos. Hipótese não verificada: host
-  e Tab5 em pontos de acesso diferentes, sem tráfego entre clientes. Com ambos
-  no mesmo AP (ou host cabeado no roteador), repetir com status antes/depois de cada GET e após
-  desconectar, correlacionando qualquer aumento com os logs de transporte/IRQ
-  antes de concluir a causa. [Tentativas](EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).
+  A aplicação original foi restaurada em todos. Um quarto ensaio, com o Mac
+  pingando o Tab5 durante a execução, obteve as amostras staged: 2 erros RX
+  surgiram entre DHCP bound e o primeiro ping, antes de HTTP; GETs keep-alive
+  e desconexão não adicionaram erros. Pendências: (a) identificar o tipo de
+  quadro rejeitado nos erros pós-associação/DHCP, correlacionando com logs de
+  transporte/IRQ; (b) verificar por que o Tab5 não alcançou o host sem tráfego
+  iniciado pelo Mac (hipótese: resolução ARP de saída), com captura ARP no host.
+  [Tentativas](EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08);
+  [amostras](EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).

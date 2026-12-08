@@ -7280,5 +7280,41 @@ na mesma sessão: Application Firewall desativado (sem stealth/block-all), `pf`
 `report.json` `6ebb5c7d275aac8c58c8675a42154f79e26635be93017381900a58d5d38b5e35`,
 `run.log` `ad5e09d26fc3f3ade0fe0fb3f204ec464f7a519a56b04d00a32ed637c38f91c3`.
 
-Próximo passo: repetir quando Tab5 e host estiverem comprovadamente no mesmo
-ponto de acesso (ou com o host por Ethernet no roteador principal).
+A hipótese de APs diferentes foi **refutada** depois: o ping do Mac ao Tab5
+(`.25`, MAC `98:a3:16:b8:6e:94`, TTL 255) respondeu manualmente pelo dono e no
+ensaio seguinte.
+
+## UQ-026 — amostragem staged obtida — 2026-12-08
+
+**HARDWARE-TESTED (uma execução).** Mesma imagem (`109d34b2…f8ff072`), fixture
+`192.168.1.31:18080`, com o Mac executando ping/ARP a `192.168.1.25` uma vez por
+segundo durante o ensaio. O ARP do Mac passou de `incomplete` (17:10:54) para
+`98:a3:16:b8:6e:94` (17:10:56) e o ping respondeu dali em diante (86–316 ms).
+No Tab5: `ping 192.168.1.31` respondeu (658 ms), `http-seq` retornou 200/27 e
+200/28 bytes com `connection reused`; `probe_pass=true`,
+`rx_counter_samples_complete=true`; app original restaurado (`msh>` visto).
+
+| Etapa | frames RX | erros RX | TX |
+| --- | ---: | ---: | ---: |
+| DHCP em andamento | 48 | 0 | 5 |
+| DHCP bound | 130 | 0 | 7 |
+| status seguinte (antes do ping) | 217 | 2 | 25 |
+| antes do GET 1 | 389 | 2 | 59 |
+| após GET 1 | 400 | 2 | 64 |
+| após GET 2 | 408 | 2 | 68 |
+| após desconectar | 586 | 2 | 99 |
+
+Resultado: nesta execução os 2 erros RX ocorreram entre DHCP bound e o ping,
+antes de qualquer HTTP; os GETs keep-alive e a desconexão não incrementaram
+erros. Não reproduz os 32 erros anteriores e não identifica o tipo de quadro
+rejeitado. Observação não explicada: nos três ensaios anteriores o Tab5 não
+alcançou o host sem tráfego iniciado pelo Mac; aqui, com o Mac enviando ARP/ICMP
+continuamente, alcançou. Hipótese não verificada: falha na resolução ARP de
+saída do Tab5 (ou na entrega de broadcast ARP do AP ao Mac); exige teste
+dedicado sem o ping do Mac, com captura de ARP no host.
+
+Artefatos em `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-macping/`:
+`probe-boot-1.log` `541dc91841e6fb4c36f072df92ac18dd62eeb788fea23d8bd0f60dac67b317b5`,
+`report.json` `13700dbfe1eadab08d1d29919c9e208ea2495cf4756fb44240af7f05dfb150d4`,
+`run.log` `ca7f878f626775a83d7bc6c3d697b05fb89d0ed46664d348be694b747980f564`,
+`mac-side.log` `0b794a072fe554143b1c8eebe4f13411bf2288a3f1c2680cf4ec530e48f19094`.

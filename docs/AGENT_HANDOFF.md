@@ -2814,6 +2814,12 @@ snapshots showed 379/0 and 366/0 frames/errors; they do not explain the earlier
 32 RX errors. Do not attribute the prior errors to HTTP or SDIO IRQ from these
 attempts. Unverified hypothesis: host and Tab5 sit on different access points
 without client-to-client forwarding (the owner's router is on another floor).
-Repeat only with both on the same AP or the host wired to the router;
-details and hashes are in
+Superseded: the different-AP hypothesis was refuted (Mac→Tab5 ping works). A
+fourth run with the Mac pinging the Tab5 passed with complete staged samples:
+2 RX errors appeared between DHCP bound and the first ping, none during the
+keep-alive GETs or disconnect. Open: frame type of those errors, and why the
+Tab5 reached the host only while the Mac initiated traffic (suspect outbound
+ARP; unverified). Details in
+[staged samples](hardware/EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08);
+earlier attempts in
 [hardware evidence](hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).

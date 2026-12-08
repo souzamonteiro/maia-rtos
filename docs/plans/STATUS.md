@@ -99,19 +99,17 @@ registrou `frames rx 523 err 32`; a origem desses erros não foi isolada
 (UQ-026).
 [Evidência e artefatos](../hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
 
-## Amostragem UQ-026 — fixture sem alcance do Tab5 — 2026-12-08
+## Amostragem UQ-026 — amostras staged obtidas — 2026-12-08
 
-**HOST-TESTED; captura física inconclusiva.** Snapshots de contadores foram
-adicionados antes/depois dos dois GETs e após desconectar, com regressões host
-e build/gate P4 aprovados. Três ensaios no Tab5 obtiveram DHCP, mas ping e
-conexão TCP ao host fixture expiraram (portas 18080 e 8080); nenhum GET chegou
-à fixture, então não houve amostras staged. Os relatórios registram somente
-379/0, 366/0 e 382/0 frames/erros após desconectar. A restauração do app
-original foi verificada em todos. Hipótese não verificada: host e Tab5 em
-pontos de acesso diferentes sem tráfego entre clientes (o RSSI -80 é similar
-ao -82 do ensaio bem-sucedido). UQ-026 continua aberta e não bloqueia os demais
-itens; repetir com ambos no mesmo AP ou host cabeado no roteador.
-[Evidência e artefatos](../hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).
+**HARDWARE-TESTED (uma execução).** Snapshots de contadores antes/depois dos
+dois GETs e após desconectar. Três ensaios iniciais não alcançaram o host
+(DHCP ok, ping/TCP expirados); a hipótese de APs diferentes foi refutada pelo
+ping Mac→Tab5. No quarto ensaio, com o Mac pingando o Tab5, `probe_pass=true`:
+erros RX 0 em DHCP bound, 2 antes do GET 1 e 2 após GET 1, GET 2 e desconexão.
+Os erros ocorreram antes do HTTP; keep-alive não os incrementou. Abertos:
+tipo de quadro desses erros e por que o Tab5 só alcançou o host com tráfego
+iniciado pelo Mac (hipótese ARP de saída, não verificada).
+[Evidência e artefatos](../hardware/EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
 
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 
