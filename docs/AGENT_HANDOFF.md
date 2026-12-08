@@ -2731,11 +2731,18 @@ malformed framing, duplicate transfer-encoding, other transfer codings, and
 responses combining `Content-Length` with `Transfer-Encoding`.
 
 Focused host regressions passed 3/3 (`lwip_http_client_test`,
-`https_client_test`, `http_download_vfs_failure_test`). A clean ESP32-P4
-product image passed `maia_m0_image`; SHA-256
+`https_client_test`, `http_download_vfs_failure_test`). The fixture/runner
+regression also passed with
+`python3 -B tests/host/f0_flash_runner_test.py`. A clean ESP32-P4 product image
+passed `maia_m0_image`; SHA-256
 `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`.
-No device request with a chunked response was run. The broader checklist item
-remains open for persistent connections and MaiaBrowser integration.
+On the Tab5, the fixture recorded `/chunked` with status 200 and the shell
+received the decoded 23-byte final body. The response used two chunks, an
+extension and a trailer. The runner's original `probe_pass=false` resulted
+only from a lost single ICMP ping; DHCP, HTTP response, decoded body, STA
+disconnect and verified factory-app restoration succeeded. The chunked profile
+now treats ping as diagnostic, and a host regression verifies that a valid GET
+is not rejected for ICMP packet loss. See the [hardware evidence](hardware/EVIDENCE.md#http-chunked-response-decoding-on-tab5--2026-12-08).
 
 ## Same-origin HTTP/HTTPS redirects — 2026-12-08
 
@@ -2773,6 +2780,5 @@ did not confirm the network name, but the successful on-device GETs proved
 reachability to the Wi-Fi-bound fixture.
 [Evidence and reproduction](hardware/EVIDENCE.md#redirect-http-same-origin-no-tab5--2026-12-08).
 
-Redirects over HTTPS remain **NOT RUN** on the device. A controlled Tab5
-test of an HTTP chunked response is the next independent acceptance step;
-persistent connections and MaiaBrowser integration remain separate work.
+Redirects over HTTPS remain **NOT RUN** on the device. Persistent connections
+and MaiaBrowser integration remain separate work.

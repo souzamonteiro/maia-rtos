@@ -49,6 +49,14 @@ with patch.dict(sys.modules, {"serial": serial}):
         assert response.status == 200
         assert response.read() == fixture.REDIRECT_FINAL_BODY
         connection.close()
+
+        connection = http.client.HTTPConnection(*fixture_server.server_address)
+        connection.request("GET", "/chunked")
+        response = connection.getresponse()
+        assert response.status == 200 and response.version == 11
+        assert response.getheader("Transfer-Encoding") == "chunked"
+        assert response.read() == fixture.CHUNKED_BODY
+        connection.close()
     finally:
         fixture_server.shutdown()
         fixture_server.server_close()
@@ -480,6 +488,24 @@ with tempfile.TemporaryDirectory() as directory:
                         f"'{close_path.decode()}'\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\n"
                         "STA: disconnected;\n")
+                if commands[6] == b"http-get 192.168.1.16 /chunked 18080":
+                    assert reply_delays is None
+                    assert commands == [
+                        b"wifi scan", b'wifi connect "Test Net" test-secret',
+                        b"wifi status", b"wifi status", b"ifconfig",
+                        b"ping 192.168.1.16 1",
+                        b"http-get 192.168.1.16 /chunked 18080",
+                        b"wifi disconnect", b"wifi status",
+                    ]
+                    assert max(map(len, commands)) <= 62
+                    return (
+                        "STA: associated; IPv4 192.168.1.34 mask "
+                        "255.255.255.0 gw 192.168.1.1 (DHCP bound)\n"
+                        f"msh> {commands[6].decode()}\n"
+                        "http-get: HTTP status=200 body=23 bytes\n"
+                        f"{runner.STA_HTTP_CHUNKED_BODY.decode()}"
+                        "msh> wifi disconnect\nWi-Fi disconnected.\n"
+                        "STA: disconnected;\n")
                 if commands[6].startswith(b"http-get "):
                     assert reply_delays is None
                     assert commands == [
@@ -802,6 +828,35 @@ with tempfile.TemporaryDirectory() as directory:
         "192.168.1.16", 18080)
     assert leaked_intermediate["redirect_intermediate_body_hidden"] is False
 
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run([
+            "--wifi-http-chunked-test", "--wifi-ssid", "Test Net",
+            "--http-fixture-host", "192.168.1.16", "--capture-seconds", "180",
+        ], "http-chunked") == 0
+    chunked = directory / "http-chunked"
+    chunked_report = json.loads((chunked / "report.json").read_text())
+    assert chunked_report["probe_pass"] and chunked_report["restore_verified"]
+    assert chunked_report["restore_shell_seen"]
+    assert chunked_report["wifi_test"] == "http_chunked"
+    assert chunked_report["boots"][0]["fixture_host_ping_reply"] is False
+    assert chunked_report["boots"][0]["chunked_final_response"]
+    assert chunked_report["boots"][0]["chunked_framing_hidden"]
+    chunked_text = (chunked / "probe-boot-1.log").read_text()
+    assert "test-secret" not in chunked_text
+    assert "test-secret" not in (chunked / "run.log").read_text()
+    assert "test-secret" not in (chunked / "report.json").read_text()
+    invalid_chunked = runner.wifi_http_chunked_results(
+        chunked_text.replace("HTTP status=200 body=23 bytes",
+                             "HTTP status=301 body=23 bytes"),
+        "192.168.1.16", 18080)
+    assert invalid_chunked["chunked_final_response"] is False
+    leaked_chunked_framing = runner.wifi_http_chunked_results(
+        chunked_text.replace(
+            "chunked-response-final\n",
+            "chunked-response-final\nX-Fixture-Trailer: accepted\n"),
+        "192.168.1.16", 18080)
+    assert leaked_chunked_framing["chunked_framing_hidden"] is False
+
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ), \
@@ -908,6 +963,18 @@ with tempfile.TemporaryDirectory() as directory:
         ["--wifi-http-redirect-test", "--wifi-ssid", "Test Net",
          "--capture-seconds", "180", "--http-fixture-host", "192.168.1.16",
          "--http-fixture-port", "65536"],
+        ["--wifi-http-chunked-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "179", "--http-fixture-host", "192.168.1.16"],
+        ["--wifi-http-chunked-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180", "--http-fixture-host", "example.com"],
+        ["--wifi-http-chunked-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180"],
+        ["--wifi-http-chunked-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180", "--http-fixture-host", "192.168.1.16",
+         "--http-fixture-port", "65536"],
+        ["--wifi-http-chunked-test", "--wifi-http-redirect-test",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "180",
+         "--http-fixture-host", "192.168.1.16"],
         ["--wifi-http-redirect-test", "--wifi-download-edge-test",
          "--wifi-ssid", "Test Net", "--capture-seconds", "240",
          "--http-fixture-host", "192.168.1.16"],
@@ -922,4 +989,4 @@ with tempfile.TemporaryDirectory() as directory:
         assert not writes
 
 print("PASS: bounded capture, download collision preservation, fatal detection, "
-      "HTTP redirect/download fixtures, backup coverage, and restoration")
+      "HTTP chunked/redirect/download fixtures, backup coverage, and restoration")

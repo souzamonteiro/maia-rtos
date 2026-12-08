@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve bounded HTTP responses for Tab5 download-edge and redirect tests."""
+"""Serve bounded HTTP responses for Tab5 download-edge, redirect, and chunked tests."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -12,6 +12,7 @@ HEALTH_BODY = b"fixture-ready\n"
 CLOSE_DELIMITED_BODY = b"x" * OVERSIZE_LENGTH
 REDIRECT_INTERMEDIATE_BODY = b"intermediate-body-must-not-leak\n"
 REDIRECT_FINAL_BODY = b"redirect-final-fixture\n"
+CHUNKED_BODY = b"chunked-response-final\n"
 
 
 class FixtureServer(ThreadingHTTPServer):
@@ -23,6 +24,19 @@ class FixtureHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
     def do_GET(self):
+        if self.path == "/chunked":
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b"11;fixture=first\r\nchunked-response-\r\n")
+            self.wfile.flush()
+            self.wfile.write(b"6\r\nfinal\n\r\n")
+            self.wfile.flush()
+            self.wfile.write(b"0\r\nX-Fixture-Trailer: accepted\r\n\r\n")
+            self.wfile.flush()
+            return
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/final")

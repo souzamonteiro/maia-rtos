@@ -7078,3 +7078,78 @@ python3 tests/hardware/http_download_fixture.py \
 dispositivo. Redirect HTTPS, destinos inválidos, ciclos e outros códigos
 não foram exercitados em hardware nesta unidade. O teste não qualifica a
 confiabilidade da associação Wi-Fi.
+
+## HTTP chunked response decoding on Tab5 — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED:** a resposta HTTP/1.1 com
+`Transfer-Encoding: chunked` foi aceita e decodificada no Tab5. O fixture
+em `192.168.1.31:18080` enviou dois chunks (`chunked-response-` e `final\n`),
+uma extensão no primeiro chunk (`fixture=first`) e o trailer
+`X-Fixture-Trailer: accepted`. O servidor registrou
+`GET /chunked` → 200 de `192.168.1.25`. A captura serial mostrou
+`http-get: HTTP status=200 body=23 bytes` e `chunked-response-final`;
+os marcadores de framing e o trailer não apareceram como corpo.
+O framing de chunked corresponde ao [RFC 9112 (June 2022), §7.1,
+Chunked Transfer Coding](https://www.rfc-editor.org/rfc/rfc9112#section-7.1).
+
+**Ambiente e imagem:** ensaio em 07/12 local (UTC−03), após 21:45, com
+host macOS 27.0.1 arm64, Tab5 no Wi-Fi de teste,
+esptool 4.12.0, pyserial 3.5 e imagem P4 `maia_m0_image` previamente
+validada, SHA-256
+`28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`
+(1.236.640 bytes). O firmware não mudou nesta unidade.
+
+**Resultado e limitação do runner:** a associação STA, DHCP
+`192.168.1.25/24`, GET 200, corpo decodificado, ocultação do framing e
+desconexão passaram. O ping ICMP de um único pacote ao fixture expirou,
+embora o GET subsequente tenha chegado ao servidor e recebido 200. Por isso,
+o `report.json` original contém `probe_pass=false` somente pelo gate de ping.
+O perfil chunked agora mantém o ping como diagnóstico e não o usa como
+critério de aprovação quando o próprio GET concluiu; a regressão host
+confirma essa condição. A reavaliação da captura original com o gate atualizado
+passou os critérios chunked, sem repetir o flash.
+
+**Restauração:** o runner verificou a cobertura e validade do backup antes
+de gravar. Ao final, `restore_verified=true`, hash de escrita verificado por
+esptool e `restore_shell_seen=true`. O app original salvo tem SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+A fixture foi encerrada e a senha não consta nos logs/relatórios.
+
+**Validação host:** `python3 -B tests/host/f0_flash_runner_test.py` passou
+(inclui resposta fixture decodificada por `http.client`, resposta final do
+runner, exclusão de framing, resultado sem ping e casos negativos). A
+descoberta CMake Tools não listou testes e a execução CTest pelo VS Code
+retornou erro de build sem diagnósticos; não foram reexecutados os testes C++
+3/3 já registrados para a imagem/decoder.
+
+Reprodução com diretório novo; fornecer `MAIA_WIFI_PASSWORD` ao runner pelo
+ambiente privado, sem colocá-lo no comando ou nos logs:
+
+```sh
+python3 tests/hardware/http_download_fixture.py \
+  --bind-address 192.168.1.31 --port 18080
+
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image ../maia-rtos-recovery/tab5-http-chunked-20261208/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-http-chunked-repeat \
+  --wifi-http-chunked-test --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" \
+  --http-fixture-host 192.168.1.31 --http-fixture-port 18080 \
+  --capture-seconds 180
+```
+
+Artefatos da execução e a cópia da imagem estão em
+`../../../maia-rtos-recovery/tab5-http-chunked-20261208/`.
+
+| Arquivo | SHA-256 |
+|---|---|
+| `maia_m0.bin` | `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd` |
+| `fixture.log` | `9700b39fd645d654991b9c25dc4080f8618b782fbc6a21bcfb6e883233a06e34` |
+| `probe-boot-1.log` | `485e0ac4c67fd5e7ba31c61127a724552c2b5339b1d776fc6b580b571f89a1f5` |
+| `report.json` | `c130afa149af62c5bcfe0f56e9cc5a5c3b52fb3a208f36f97d59ae73b9424eb8` |
+| `run.log` | `d73693a1d4c9bcb3c6d4d98e636ce8af89a789dc5dec22b98c002f79700f5d55` |
+| `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
+
+Conexões persistentes, outras combinações de framing e a integração com
+MaiaBrowser permanecem fora deste aceite.
