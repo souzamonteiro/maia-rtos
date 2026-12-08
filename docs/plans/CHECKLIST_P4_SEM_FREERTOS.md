@@ -344,6 +344,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Testes host negativos: CA desconhecida, hostname divergente e relógio inválido; o servidor fixture confirmou zero requisições HTTP nesses casos.
   - [x] Instrumentação TLS opt-in e cinco amostras no Tab5: 28,053–33,807 ms, mediana 28,213 ms; cinco GETs verificados e controle de certificado recusado. Corrigido falso negativo do parser serial CRLF; imagem normal sem marcador, restauração/hash e `msh>` verificados. **HARDWARE-TESTED, LIMITED; não é medida de pior caso.** [Evidência](../hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
 - [ ] Redirects, transfer-encoding chunked, persistência de conexão e integração ao MaiaBrowser
+  - [x] Decodificar resposta HTTP/1.1 `Transfer-Encoding: chunked` com limite do corpo, extensions e trailers; regressões positivas/negativas e imagem P4 passaram. HOST-TESTED; resposta chunked em hardware não exercitada (08/12).
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo

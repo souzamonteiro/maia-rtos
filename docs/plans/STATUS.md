@@ -22,6 +22,26 @@ local (UDP 18123) foi repetida com a imagem trace e o host no SSID do Tab5:
 desconhecida. Não remover o fallback de status; seguir a pendência UQ-025.
 [Evidência](../hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
 
+## Decodificação HTTP chunked — 2026-12-08
+
+**HOST-TESTED:** o cliente HTTP compartilhado decodifica uma resposta com um
+único `Transfer-Encoding: chunked`, respeitando o limite configurado do corpo.
+Aceita chunks fragmentados, extensions visíveis e trailers validados/ignorados;
+rejeita framing malformado, trailers que tentem redefinir
+`Content-Length`/`Transfer-Encoding`, `Content-Length` junto com
+`Transfer-Encoding`, campos `Transfer-Encoding` duplicados e outras
+codificações. O status e o tamanho da resposta só são publicados após o
+terminador final válido. Os limites existentes de cabeçalho, deadline e corpo
+continuam aplicados.
+
+No macOS arm64, `ctest --test-dir build --output-on-failure -R
+'^(lwip_http_client_test|https_client_test|http_download_vfs_failure_test)$'`
+passou 3/3. Build limpo P4 com ESP RISC-V GCC do toolchain e esptool 4.12.0:
+`maia_m0_image` passou a validação estrutural; SHA-256
+`28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`.
+Não houve teste físico com resposta chunked. Redirects, conexão persistente e
+integração ao MaiaBrowser continuam pendentes.
+
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 
 **HARDWARE-TESTED, LIMITED:** cinco handshakes verificados para a

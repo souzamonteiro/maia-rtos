@@ -2721,3 +2721,21 @@ line appeared. The failure remains unreproduced and its cause unknown.
 Next: keep F7 fallback removal pending; if the route loss recurs under the
 trace image, compare `armed` versus `rearm-failure` snapshots. Otherwise select
 another independent P4 checklist item.
+
+## HTTP chunked response decoding — 2026-12-08
+
+Implemented strict HTTP/1.1 chunked body decoding in the shared HTTP client.
+The parser bounds decoded bytes by `max_body_bytes`, supports fragmented
+chunks, visible chunk extensions and bounded/validated trailers, and rejects
+malformed framing, duplicate transfer-encoding, other transfer codings, and
+responses combining `Content-Length` with `Transfer-Encoding`.
+
+Focused host regressions passed 3/3 (`lwip_http_client_test`,
+`https_client_test`, `http_download_vfs_failure_test`). A clean ESP32-P4
+product image passed `maia_m0_image`; SHA-256
+`28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`.
+No device request with a chunked response was run. The broader checklist item
+remains open for redirects, persistent connections and MaiaBrowser integration.
+
+Next: take redirects as a separate HTTP-client unit; keep connection reuse and
+browser integration out of that change.

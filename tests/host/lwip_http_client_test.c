@@ -314,7 +314,90 @@ int main(void) {
     reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
                "5\r\nHello\r\n0\r\n\r\n", 64U);
     CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 5U &&
+          memcmp(body, "Hello", 5U) == 0);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked \r\n\r\n"
+               "4;name=value\r\nWiki\r\n5\r\npedia\r\n0\r\n"
+               "X-Checksum: ok\r\n\r\n", 1U);
+    capture.length = 0U;
+    capture.calls = 0U;
+    CHECK(get_stream("example.com", "/", 80U, 16U, capture_body, &capture,
+                     &response) == MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 9U);
+    CHECK(capture.length == 9U &&
+          memcmp(capture.bytes, "Wikipedia", 9U) == 0);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "0\r\n\r\n", 3U);
+    capture.length = 0U;
+    capture.calls = 0U;
+    CHECK(get_stream("example.com", "/", 80U, 0U, capture_body, &capture,
+                     &response) == MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 0U &&
+          capture.length == 0U && capture.calls == 0U);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "9\r\n", 64U);
+    capture.length = 0U;
+    capture.calls = 0U;
+    CHECK(get_stream("example.com", "/", 80U, 8U, capture_body, &capture,
+                     &response) == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE);
+    CHECK(capture.length == 0U && response.status_code == 0U &&
+          response.body_length == 0U && g_close_calls == 1U);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "z\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+    CHECK(response.status_code == 0U && response.body_length == 0U);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "fffffffffffffffff\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "1\r\nxX\n0\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+    CHECK(response.status_code == 0U && response.body_length == 0U);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "0\r\nContent-Length: 0\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "0\r\n invalid trailer\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n",
+               64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
           MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING);
+
+    reset_test("HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "0\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
+               "transfer-encoding: chunked\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+               "1\r\nx\r\n0\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n"
+               "Transfer-Encoding: chunked\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
 
     reset_test("HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n", 64U);
     CHECK(get("example.com", "/", body, sizeof(body), &response) ==

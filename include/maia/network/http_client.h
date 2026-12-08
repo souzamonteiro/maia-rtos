@@ -45,9 +45,12 @@ typedef int (*maia_http_body_sink_fn)(void *context, const uint8_t *data,
  * operation, subject to scheduler/mailbox delays. The stream function enforces
  * max_body_bytes and calls body_sink with binary chunks; the buffering wrapper
  * writes to caller-owned body and does not NUL-terminate it.
- * Content-Length and connection-close framing are supported; transfer
- * encodings (including chunked), TLS, and redirects are not. Final HTTP status
- * lines from 200 through 599 are returned as successful exchanges.
+ * Content-Length, connection-close framing, and a single
+ * Transfer-Encoding: chunked are supported. Other transfer encodings,
+ * duplicate Transfer-Encoding fields, and responses combining
+ * Transfer-Encoding with Content-Length are rejected. Chunk trailers are
+ * validated and ignored. TLS and redirects are not supported. Final HTTP
+ * status lines from 200 through 599 are returned as successful exchanges.
  *
  * Task context only; not ISR-safe. Returns MAIA_HTTP_GET_OK or a negative
  * maia_http_get_result_t value. After arguments validate, response is zeroed

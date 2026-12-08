@@ -103,9 +103,68 @@ static int http_parse_content_length(const char *value, size_t length,
     return 1;
 }
 
+static int http_parse_chunk_size(const char *line, size_t length,
+                                 size_t *chunk_size) {
+    size_t i = 0U;
+    size_t parsed = 0U;
+    while (i < length) {
+        unsigned char ch = (unsigned char)line[i];
+        size_t digit;
+        if (ch >= '0' && ch <= '9') {
+            digit = (size_t)(ch - '0');
+        } else if (ch >= 'a' && ch <= 'f') {
+            digit = (size_t)(ch - 'a') + 10U;
+        } else if (ch >= 'A' && ch <= 'F') {
+            digit = (size_t)(ch - 'A') + 10U;
+        } else {
+            break;
+        }
+        if (parsed > (SIZE_MAX - digit) / 16U) return 0;
+        parsed = parsed * 16U + digit;
+        ++i;
+    }
+    if (i == 0U) return 0;
+    if (i < length) {
+        if (line[i++] != ';' || i == length) return 0;
+        for (; i < length; ++i) {
+            unsigned char ch = (unsigned char)line[i];
+            if (ch < 0x20U || ch > 0x7EU) return 0;
+        }
+    }
+    *chunk_size = parsed;
+    return 1;
+}
+
+static int http_token_char(unsigned char ch) {
+    return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') ||
+           (ch >= 'a' && ch <= 'z') || ch == '!' || ch == '#' ||
+           ch == '$' || ch == '%' || ch == '&' || ch == '\'' ||
+           ch == '*' || ch == '+' || ch == '-' || ch == '.' ||
+           ch == '^' || ch == '_' || ch == '`' || ch == '|' || ch == '~';
+}
+
+static int http_validate_trailer(const char *line, size_t length) {
+    if (length == 0U) return 1;
+    if (line[0] == ' ' || line[0] == '\t') return 0;
+    size_t colon = 0U;
+    while (colon < length && line[colon] != ':') {
+        if (!http_token_char((unsigned char)line[colon])) return 0;
+        ++colon;
+    }
+    if (colon == 0U || colon == length ||
+        http_name_equals(line, colon, "content-length") ||
+        http_name_equals(line, colon, "transfer-encoding"))
+        return 0;
+    for (size_t i = colon + 1U; i < length; ++i) {
+        unsigned char ch = (unsigned char)line[i];
+        if ((ch < 0x20U && ch != '\t') || ch == 0x7FU) return 0;
+    }
+    return 1;
+}
+
 static int http_parse_headers(const char *header, size_t length,
                               uint16_t *status_code, int *has_content_length,
-                              size_t *content_length) {
+                              size_t *content_length, int *is_chunked) {
     size_t status_end = http_find_crlf(header, 0U, length);
     if (status_end == SIZE_MAX || status_end < 12U ||
         (memcmp(header, "HTTP/1.0 ", 9U) != 0 &&
@@ -116,11 +175,14 @@ static int http_parse_headers(const char *header, size_t length,
         (status_end > 12U && header[12] != ' '))
         return MAIA_HTTP_GET_ERR_RESPONSE;
 
+    int is_http_1_1 = memcmp(header, "HTTP/1.1 ", 9U) == 0;
     *status_code = (uint16_t)((uint16_t)(header[9] - '0') * 100U +
                               (uint16_t)(header[10] - '0') * 10U +
                               (uint16_t)(header[11] - '0'));
     *has_content_length = 0;
     *content_length = 0U;
+    *is_chunked = 0;
+    int has_transfer_encoding = 0;
 
     size_t position = status_end + 2U;
     while (position < length) {
@@ -151,10 +213,25 @@ static int http_parse_headers(const char *header, size_t length,
             *content_length = parsed_length;
         } else if (http_name_equals(header + position, colon - position,
                                     "transfer-encoding")) {
-            return MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING;
+            if (has_transfer_encoding) return MAIA_HTTP_GET_ERR_RESPONSE;
+            has_transfer_encoding = 1;
+            if (!is_http_1_1)
+                return MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING;
+            size_t value_end = line_end;
+            while (value_end > value_start &&
+                   (header[value_end - 1U] == ' ' ||
+                    header[value_end - 1U] == '\t'))
+                --value_end;
+            size_t encoding_length = value_end - value_start;
+            if (!http_name_equals(header + value_start, encoding_length,
+                                  "chunked"))
+                return MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING;
+            *is_chunked = 1;
         }
         position = line_end + 2U;
     }
+    if (*is_chunked && *has_content_length)
+        return MAIA_HTTP_GET_ERR_RESPONSE;
     return MAIA_HTTP_GET_OK;
 }
 
@@ -182,7 +259,19 @@ static maia_http_get_result_t http_receive(
     size_t expected_body_length = 0U;
     uint16_t status_code = 0U;
     int has_content_length = 0;
+    int is_chunked = 0;
     int headers_complete = 0;
+    enum {
+        HTTP_CHUNK_SIZE,
+        HTTP_CHUNK_DATA,
+        HTTP_CHUNK_DATA_CRLF,
+        HTTP_CHUNK_TRAILERS
+    } chunk_state = HTTP_CHUNK_SIZE;
+    size_t chunk_remaining = 0U;
+    size_t chunk_crlf_position = 0U;
+    size_t trailer_bytes = 0U;
+    char chunk_line[HTTP_HEADER_MAX_BYTES];
+    size_t chunk_line_length = 0U;
 
     for (;;) {
         int ready = transport->wait(transport->context, 0, deadline_us);
@@ -199,6 +288,7 @@ static maia_http_get_result_t http_receive(
         }
         if (count == 0) {
             if (!headers_complete ||
+                is_chunked ||
                 (has_content_length && body_length != expected_body_length))
                 return MAIA_HTTP_GET_ERR_RESPONSE;
             response->status_code = status_code;
@@ -220,7 +310,7 @@ static maia_http_get_result_t http_receive(
 
                 int parse_result = http_parse_headers(
                     header, header_length - 2U, &status_code,
-                    &has_content_length, &expected_body_length);
+                    &has_content_length, &expected_body_length, &is_chunked);
                 if (parse_result != MAIA_HTTP_GET_OK)
                     return (maia_http_get_result_t)parse_result;
                 if (has_content_length &&
@@ -232,6 +322,75 @@ static maia_http_get_result_t http_receive(
                     response->body_length = 0U;
                     return MAIA_HTTP_GET_OK;
                 }
+                continue;
+            }
+
+            if (is_chunked) {
+                if (chunk_state == HTTP_CHUNK_DATA) {
+                    size_t body_count = (size_t)count - i;
+                    if (body_count > chunk_remaining)
+                        body_count = chunk_remaining;
+                    maia_http_get_result_t sink_result = http_deliver_body(
+                        received + i, body_count, max_body_bytes, &body_length,
+                        body_sink, body_sink_context);
+                    if (sink_result != MAIA_HTTP_GET_OK) return sink_result;
+                    chunk_remaining -= body_count;
+                    i += body_count;
+                    if (maia_time_us() >= deadline_us)
+                        return MAIA_HTTP_GET_ERR_TIMEOUT;
+                    if (chunk_remaining == 0U) {
+                        chunk_state = HTTP_CHUNK_DATA_CRLF;
+                        chunk_crlf_position = 0U;
+                    }
+                    continue;
+                }
+                if (chunk_state == HTTP_CHUNK_DATA_CRLF) {
+                    unsigned char expected =
+                        chunk_crlf_position == 0U ? '\r' : '\n';
+                    if (received[i++] != expected)
+                        return MAIA_HTTP_GET_ERR_RESPONSE;
+                    ++chunk_crlf_position;
+                    if (chunk_crlf_position == 2U) {
+                        chunk_state = HTTP_CHUNK_SIZE;
+                        chunk_line_length = 0U;
+                    }
+                    continue;
+                }
+
+                unsigned char ch = received[i++];
+                if (trailer_bytes >= HTTP_HEADER_MAX_BYTES)
+                    return MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE;
+                if (chunk_state == HTTP_CHUNK_TRAILERS) ++trailer_bytes;
+                if (chunk_line_length == sizeof(chunk_line))
+                    return MAIA_HTTP_GET_ERR_HEADER_TOO_LARGE;
+                chunk_line[chunk_line_length++] = (char)ch;
+                if (ch != '\n') continue;
+                if (chunk_line_length < 2U ||
+                    chunk_line[chunk_line_length - 2U] != '\r')
+                    return MAIA_HTTP_GET_ERR_RESPONSE;
+
+                size_t line_length = chunk_line_length - 2U;
+                if (chunk_state == HTTP_CHUNK_SIZE) {
+                    if (!http_parse_chunk_size(chunk_line, line_length,
+                                               &chunk_remaining))
+                        return MAIA_HTTP_GET_ERR_RESPONSE;
+                    if (chunk_remaining > max_body_bytes - body_length)
+                        return MAIA_HTTP_GET_ERR_BODY_TOO_LARGE;
+                    chunk_state = chunk_remaining == 0U
+                                      ? HTTP_CHUNK_TRAILERS
+                                      : HTTP_CHUNK_DATA;
+                } else if (chunk_state == HTTP_CHUNK_TRAILERS) {
+                    if (line_length == 0U) {
+                        response->status_code = status_code;
+                        response->body_length = body_length;
+                        return MAIA_HTTP_GET_OK;
+                    }
+                    if (!http_validate_trailer(chunk_line, line_length))
+                        return MAIA_HTTP_GET_ERR_RESPONSE;
+                } else {
+                    return MAIA_HTTP_GET_ERR_RESPONSE;
+                }
+                chunk_line_length = 0U;
                 continue;
             }
 
