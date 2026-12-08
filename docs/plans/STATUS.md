@@ -111,6 +111,17 @@ tipo de quadro desses erros e por que o Tab5 só alcançou o host com tráfego
 iniciado pelo Mac (hipótese ARP de saída, não verificada).
 [Evidência e artefatos](../hardware/EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
 
+## Prioridade da thread tcpip — `ping` não trava mais (UQ-026b) — 2026-12-08
+
+**HOST-TESTED + HARDWARE-TESTED, LIMITED.** O shell congelava em `ping`
+porque `tcpip_thread` rodava em LOW (padrão lwIP) sob escalonamento de
+prioridade estrita, abaixo das tarefas NORMAL. `TCPIP_THREAD_PRIO 3` (HIGH)
+corrigiu: no Tab5, `ping 192.168.1.1` 3/3 sem tráfego do Mac e o comando
+sempre retorna. Tab5→Mac ainda falha até o Mac fazer ARP/ping primeiro
+(depois 3/3); suspeita: broadcast ARP não entregue AP→Mac. Uma sessão por
+ensaio; app de fábrica restaurado.
+[Evidência](../hardware/EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
+
 ## `wifi ps` e alcance Tab5→Mac (UQ-026b) — 2026-12-08
 
 **HOST-TESTED + HARDWARE-OBSERVED.** Novo comando `wifi ps [none|min|max]`

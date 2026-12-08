@@ -551,7 +551,8 @@ static void test_tcpip_core_sys_arch(void) {
     CHECK(g_random_calls > random_calls_before);
     CHECK(g_created_entry != NULL);
     CHECK(g_created_stack != NULL);
-    CHECK(g_created_priority == MAIA_PRIO_LOW);
+    /* Below HIGH, NORMAL application tasks starve tcpip (UQ-026b). */
+    CHECK(g_created_priority == MAIA_PRIO_HIGH);
 
     CHECK(tcpip_callback(record_tcpip_callback,
                         (void *)(uintptr_t)0x1234U) == ERR_OK);

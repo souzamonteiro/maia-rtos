@@ -5,6 +5,9 @@
 #define SYS_LIGHTWEIGHT_PROT 1
 #define LWIP_TCPIP_CORE_LOCKING 0
 #define LWIP_TIMEVAL_PRIVATE 0
+/* Maps to MAIA_PRIO_HIGH in sys_arch.c. The scheduler is strict-priority, so
+ * the default (1, LOW) let NORMAL application tasks starve the tcpip thread. */
+#define TCPIP_THREAD_PRIO 3
 
 #define LWIP_DHCP 1
 #define LWIP_DNS 1

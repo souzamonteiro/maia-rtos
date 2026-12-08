@@ -7376,3 +7376,58 @@ ao lwIP do Tab5, o que explica o ensaio aprovado. Não foi distinguido se o AP
 não retransmite broadcast de cliente para cliente ou se o Mac os descarta;
 isso exige captura em modo monitor ou outro cliente. Não é evidência de defeito
 no caminho netif→C6→SDIO.
+
+## UQ-026b — prioridade da thread tcpip e travamento do `ping` — 2026-12-08
+
+**Sintoma (sessão interativa, imagem `ca319446…af3`).** `ping 192.168.1.31`
+digitado no Tab5 congelou o shell antes de imprimir `PING …`; `mem` enviado
+depois também não respondeu. `ps` mostrou `tcpip_thread` com PRIO 1 (LOW),
+enquanto shell, `c6_link`, `wifi_netif`, touch, telemetry, audio e
+usb_storage estão em 2 (NORMAL) e o LCD em 3/4. O escalonador do MaiaRTOS
+(`select_next_locked`, `kernel/ksched.c`) escolhe estritamente a tarefa READY
+de maior prioridade; `lwipopts.h` não definia `TCPIP_THREAD_PRIO`, logo o
+padrão lwIP (1) virava `MAIA_PRIO_LOW` em `map_priority` (`sys_arch.c`).
+`maia_tab5_wifi_netif_resolve` usa `tcpip_callback` e espera o semáforo; com
+a thread tcpip faminta o shell bloqueou. Uma segunda sessão automatizada
+reproduziu o congelamento com `ping 192.168.1.31 2` (nenhum `ps` posterior
+respondeu).
+
+**Correção.** `#define TCPIP_THREAD_PRIO 3` (→ `MAIA_PRIO_HIGH`, abaixo do
+serviço LCD em HIGH+1, como o ESP-IDF põe tcpip acima das tarefas de
+aplicação). Teste host `lwip_sys_arch_test` atualizado para exigir HIGH;
+`ctest -R "lwip|tab5_c6"` 6/6 PASS. Imagem P4 `maia_m0.bin` 1.243.712 bytes,
+SHA-256 `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`.
+
+**Resultado no Tab5 (sem tráfego iniciado pelo Mac):**
+- `ping 192.168.1.1 3`: 3/3 respostas, 4,678–13,135 ms; `ps` mostrou
+  `tcpip_thread` PRIO 3, BLOCK, 1195 trocas. O shell não travou mais.
+- `ping 192.168.1.31 3`: 0/3, mas o comando retornou normalmente. Os
+  contadores ICMP do Mac (`netstat -s -p icmp`, `echo: 11`) não mudaram:
+  nenhum echo do Tab5 chegou ao Mac.
+- Após o Mac executar `ping -c 1 192.168.1.25` (1/1, 172,8 ms), `ping
+  192.168.1.31 3` no Tab5 obteve 3/3, 11,6–23,3 ms.
+
+**Interpretação.** O travamento do shell era fome de CPU da thread tcpip,
+agora corrigido. A falha restante Tab5→Mac é a resolução ARP de saída: o
+unicast funciona nos dois sentidos assim que o Tab5 aprende o MAC do Mac pelo
+ARP deste; o broadcast `who-has .31` do Tab5 não é atendido. Como o broadcast
+DHCP do Tab5 chega ao roteador e o Mac não viu nenhum ARP broadcast de outros
+clientes, a suspeita continua sendo a entrega de broadcast AP→Mac (não
+distinguido entre AP e Mac). A captura tcpdump deste ensaio não foi feita
+(prompt sudo cancelado). App de fábrica restaurado em todas as sessões
+(`restore_verified=true`, `restore_shell_seen=true`, backup app
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+
+Artefatos em `maia-rtos-recovery/`:
+- `tab5-manual-ping-20261208/`: `live.log`
+  `fad5c1aa3d7fa877bfe6c5a12eefde0679e99c321a23549bf89ad2c1bc0d677d`,
+  `run.log` `217273dd9276e48f21be0a61a7a5a00a21565fc84e67d3bb2e4ed7859e876fec`,
+  `report.json` `05722f9e1348efc9f2a7e272b716e6483d1c270cbd13be929cd761be2130ee75`.
+- `tab5-tcpip-starvation-20261208/`: `live.log`
+  `1dbaa37d12657e4905e4a14779220916f0eddbc49bb757f376f19880e567a8ea`,
+  `run.log` `ba3ad07044759a3468d0c40a4c21e819e2a40ba9e50c4a196c05010ef0091829`,
+  `report.json` `05722f9e1348efc9f2a7e272b716e6483d1c270cbd13be929cd761be2130ee75`.
+- `tab5-tcpip-prio-20261208/`: `live.log`
+  `512ecb26054b257cce45f91412351aa6993367c3751d9ab2563af2d2fc5efd73`,
+  `run.log` `acdab1d2df1fd1ccb75e7768727a968174382b4f69d9ccd2381e2e09529c9281`,
+  `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.

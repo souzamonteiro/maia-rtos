@@ -2839,3 +2839,17 @@ this. Next: distinguish AP vs. Mac broadcast delivery (monitor mode or another
 client). For fixture tests, have the Mac ARP/ping `.25` once after DHCP as a
 documented environmental workaround. Evidence:
 [UQ-026b](hardware/EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
+
+## UQ-026b — tcpip thread starvation fixed — 2026-12-08
+
+`ping` froze the shell because `tcpip_thread` ran at lwIP's default priority 1
+(`MAIA_PRIO_LOW`) while the shell, C6 link, netif and most services run at
+NORMAL; the Maia scheduler is strict-priority, so `tcpip_callback` work
+(DNS/resolve, ping) waited indefinitely. `lwipopts.h` now sets
+`TCPIP_THREAD_PRIO 3` (HIGH, below the LCD service at HIGH+1);
+`lwip_sys_arch_test` asserts HIGH. On the Tab5 without Mac-initiated traffic,
+gateway ping passed 3/3 and the shell no longer hangs. Tab5→Mac still needs the
+Mac to ARP/ping `.25` first (then 3/3): the Tab5's ARP broadcast is not
+answered. Keep new lwIP/network tasks at or below NORMAL unless they must
+preempt application work, and never leave tcpip below its clients. Evidence:
+[tcpip priority](hardware/EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
