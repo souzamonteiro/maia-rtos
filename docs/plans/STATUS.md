@@ -51,7 +51,10 @@ conectar o host à rede do Tab5, iniciar
 e executar o runner com `--wifi-http-redirect-test`, verificar no log da
 fixture `GET /redirect` e `GET /final`, a resposta final na shell, e
 `restore_verified`/`restore_shell_seen` no relatório. O comando completo e
-as limitações estão no [handoff](../AGENT_HANDOFF.md).
+as limitações estão no [handoff](../AGENT_HANDOFF.md). Em nova verificação,
+`en1` tinha rota para `192.168.1.1` e o gateway respondeu ao ping, mas
+`networksetup` continuou sem associação e o System Profiler não confirmou o
+SSID solicitado; isso não basta para autorizar o flash.
 
 ## Decodificação HTTP chunked — 2026-12-08
 

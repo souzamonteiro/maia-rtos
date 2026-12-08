@@ -2768,6 +2768,11 @@ Tab5 redirect behavior is still **NOT RUN**. At the attempted preflight,
 the Tab5 Wi-Fi, do not flash until that network is available. Once the host is
 connected, start the fixture on its active LAN address:
 
+On recheck, the route to the default gateway was via `en1` and `192.168.1.1`
+answered ping, but `networksetup` still reported no AirPort association and
+System Profiler did not confirm the requested SSID. This does not establish
+that the host is on `MONTEIRO_GSM BAHIA 2.4G`; no flash was started.
+
 ```sh
 python tests/hardware/http_download_fixture.py --bind-address <host-ip> --port 18080
 ```
