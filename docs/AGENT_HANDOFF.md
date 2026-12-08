@@ -2735,7 +2735,7 @@ Focused host regressions passed 3/3 (`lwip_http_client_test`,
 product image passed `maia_m0_image`; SHA-256
 `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`.
 No device request with a chunked response was run. The broader checklist item
-remains open for redirects, persistent connections and MaiaBrowser integration.
+remains open for persistent connections and MaiaBrowser integration.
 
 ## Same-origin HTTP/HTTPS redirects — 2026-12-08
 
@@ -2762,37 +2762,17 @@ The protected `--wifi-http-redirect-test` runner profile and the local
 including the `/redirect` to `/final` flow, intermediate-body exclusion,
 credential redaction, and factory-app restoration checks.
 
-Tab5 redirect behavior is still **NOT RUN**. At the attempted preflight,
-`networksetup` reported that `en1` was not associated with an AirPort network;
-`en0` was on Ethernet `192.168.0.8`. Since the host could not be confirmed on
-the Tab5 Wi-Fi, do not flash until that network is available. Once the host is
-connected, start the fixture on its active LAN address:
+Tab5 acceptance is **HARDWARE-TESTED, LIMITED** for one HTTP 302 redirect.
+The owner confirmed the SSID and unplugged Ethernet; the host could reach
+the gateway via `en1`. The first attempt stopped before HTTP (STA reason
+201). The repeat with the same image associated and obtained DHCP. The
+fixture logged `/redirect` (302) then `/final` (200) from the Tab5;
+the shell showed HTTP 200/23 bytes and the final body only.
+Both attempts verified restoration and observed `msh>`. macOS SSID tools
+did not confirm the network name, but the successful on-device GETs proved
+reachability to the Wi-Fi-bound fixture.
+[Evidence and reproduction](hardware/EVIDENCE.md#redirect-http-same-origin-no-tab5--2026-12-08).
 
-On recheck, the route to the default gateway was via `en1` and `192.168.1.1`
-answered ping, but `networksetup` still reported no AirPort association and
-System Profiler did not confirm the requested SSID. This does not establish
-that the host is on `MONTEIRO_GSM BAHIA 2.4G`; no flash was started.
-
-```sh
-python tests/hardware/http_download_fixture.py --bind-address <host-ip> --port 18080
-```
-
-Then run the protected runner with the existing validated image and private
-`MAIA_WIFI_PASSWORD` environment:
-
-```sh
-python tests/hardware/run_f0_flash_probe.py \
-  --port /dev/cu.usbmodem1301 \
-  --image /tmp/maia-netif-p4/maia_m0.bin \
-  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-http-redirect-20261208 \
-  --wifi-http-redirect-test \
-  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" \
-  --http-fixture-host <host-ip> \
-  --http-fixture-port 18080 \
-  --capture-seconds 180
-```
-
-Acceptance requires fixture logs for `GET /redirect` and `GET /final`, the
-final body and no intermediate body in the captured shell output, and
-`restore_verified` plus `restore_shell_seen` in the report. Persistent
-connections and MaiaBrowser integration remain separate work.
+Redirects over HTTPS remain **NOT RUN** on the device. A controlled Tab5
+test of an HTTP chunked response is the next independent acceptance step;
+persistent connections and MaiaBrowser integration remain separate work.

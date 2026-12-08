@@ -24,9 +24,9 @@ desconhecida. Não remover o fallback de status; seguir a pendência UQ-025.
 
 ## Redirects HTTP/HTTPS same-origin — 2026-12-08
 
-**HOST-TESTED; Tab5 NOT RUN:** os clientes HTTP e HTTPS seguem apenas 301,
-302, 303, 307 e 308, com no máximo cinco saltos. O destino deve permanecer no
-mesmo protocolo, hostname e porta efetiva; URLs relativas, absolutas e
+**HOST-TESTED; HARDWARE-TESTED, LIMITED para HTTP 302:** os clientes HTTP e
+HTTPS seguem apenas 301, 302, 303, 307 e 308, com no máximo cinco saltos. O
+destino deve permanecer no mesmo protocolo, hostname e porta efetiva; URLs relativas, absolutas e
 protocol-relative válidas são resolvidas sem novo DNS, reutilizando o IPv4
 original e um único deadline. Caminhos com segmentos `.`/`..` são
 normalizados. Corpos intermediários não chegam ao sink; cada salto HTTPS abre
@@ -40,21 +40,14 @@ conexões. O build P4 `maia_m0_image` passou a validação estrutural; imagem de
 1.239.328 bytes, SHA-256
 `d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
 
-O perfil protegido `--wifi-http-redirect-test` e a fixture local agora estão
-implementados; `f0_flash_runner_test` passou 1/1, incluindo resposta final,
-ocultação do corpo intermediário, segredo redigido e fluxo de restauração.
-**Aceitação física NOT RUN:** no momento da validação, `en1` não estava
-associada a uma rede AirPort; `en0` estava em Ethernet `192.168.0.8`. Não
-gravei a imagem sem confirmar que host e Tab5 estão na mesma rede. Depois de
-conectar o host à rede do Tab5, iniciar
-`python tests/hardware/http_download_fixture.py --bind-address <host-ip> --port 18080`
-e executar o runner com `--wifi-http-redirect-test`, verificar no log da
-fixture `GET /redirect` e `GET /final`, a resposta final na shell, e
-`restore_verified`/`restore_shell_seen` no relatório. O comando completo e
-as limitações estão no [handoff](../AGENT_HANDOFF.md). Em nova verificação,
-`en1` tinha rota para `192.168.1.1` e o gateway respondeu ao ping, mas
-`networksetup` continuou sem associação e o System Profiler não confirmou o
-SSID solicitado; isso não basta para autorizar o flash.
+O perfil protegido `--wifi-http-redirect-test` e a fixture local passaram
+`f0_flash_runner_test` (1/1). No Tab5, a primeira tentativa não se associou
+ao Wi-Fi (`reason=201`) e não chegou ao HTTP. A repetição com a mesma imagem
+passou: a fixture registrou `GET /redirect` (302) e `GET /final` (200);
+o shell exibiu somente a resposta final (HTTP 200, 23 bytes). O app original
+foi restaurado nas duas tentativas, com hash verificado e `msh>` observado.
+Redirect HTTPS no Tab5 permanece **NOT RUN**.
+[Evidência e reprodução](../hardware/EVIDENCE.md#redirect-http-same-origin-no-tab5--2026-12-08).
 
 ## Decodificação HTTP chunked — 2026-12-08
 
@@ -73,8 +66,8 @@ No macOS arm64, `ctest --test-dir build --output-on-failure -R
 passou 3/3. Build limpo P4 com ESP RISC-V GCC do toolchain e esptool 4.12.0:
 `maia_m0_image` passou a validação estrutural; SHA-256
 `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`.
-Não houve teste físico com resposta chunked. Redirects, conexão persistente e
-integração ao MaiaBrowser continuam pendentes.
+Não houve teste físico com resposta chunked. Conexão persistente e integração
+ao MaiaBrowser continuam pendentes.
 
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 

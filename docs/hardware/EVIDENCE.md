@@ -7007,3 +7007,74 @@ F=../maia-rtos-recovery/tab5-c6-trace-sntp-fixture-20261208
 - `run/report.json` `b1e863b67d5c9db7987549356efb41f21d90d6c4c57b13e7d2071b6e795192df`;
   `run/controlled-report.json` `f5be30c3acd9ce52eba686b64a00cf7533121ce6d82c78a29b68c63620c775ab`;
   `run/run.log` `e9b654a5ed8abbb3b4c7455c4a2f8b8551cf0473160128b2fc05376b0878d0a2`.
+
+## Redirect HTTP same-origin no Tab5 — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED:** um GET HTTP seguiu `302 Location: /final`
+na mesma origem e entregou somente o corpo final. Ensaio em 07/12, entre
+21:34 e 21:43 UTC−03 (08/12 UTC), no Tab5 ESP32-P4 rev v1.3, macOS 27.0.1
+arm64, esptool 4.12.0 e pyserial 3.5. O host estava com o cabo Ethernet
+desconectado, rota pelo Wi-Fi `en1` e fixture em `192.168.1.31:18080`.
+A imagem nativa do commit `77ccb5f`, sem mudanças de firmware para este ensaio, passou
+o gate `maia_m0_image` e tinha 1.239.328 bytes, SHA-256
+`d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
+As regressões de cliente HTTP/TLS e download passaram 3/3 anteriormente;
+o teste host do runner/fixture passou 1/1, incluindo resposta final inválida
+e vazamento do corpo intermediário.
+
+Primeira tentativa: o scan encontrou o SSID de teste a −80 dBm, mas a
+associação não concluiu (`reason=201`, `WIFI_REASON_NO_AP_FOUND` no
+[ESP-IDF v5.4, esp_wifi_types_generic.h, enum de motivos, linha 160](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L160)).
+Não houve DHCP, nem GET do Tab5 na fixture; somente o health check local.
+Não foi determinada a causa da falha de associação.
+
+Na repetição com a mesma imagem, SSID e fixture, o Tab5 obteve
+`192.168.1.25/24` via DHCP e recebeu resposta ao ping da fixture.
+O log do servidor registrou, na ordem, `GET /redirect` → 302 e
+`GET /final` → 200, ambos de `192.168.1.25`. O shell exibiu
+`http-get: HTTP status=200 body=23 bytes` e `redirect-final-fixture`,
+sem o marcador `intermediate-body-must-not-leak` na captura, e confirmou
+a desconexão. O relatório registrou `probe_pass=true`, sem marcador fatal.
+
+**Restauração:** nas duas tentativas, o runner validou o backup antes da
+gravação, restaurou o app original e registrou `restore_verified=true`
+(hash da gravação verificado por esptool) e `restore_shell_seen=true`.
+O SHA-256 do app salvo foi
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+A fixture foi encerrada após cada teste; a senha não consta nos logs/relatórios
+das duas tentativas.
+
+**Reprodução:** com o host no mesmo Wi-Fi do Tab5, executar a fixture
+e o runner em terminais separados. Definir `TEST_SSID` com o nome da rede,
+fornecer `MAIA_WIFI_PASSWORD` somente pelo ambiente privado ao runner e usar
+um diretório de saída novo:
+
+```sh
+python3 tests/hardware/http_download_fixture.py \
+  --bind-address 192.168.1.31 --port 18080
+
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image ../maia-rtos-recovery/tab5-http-redirect-20261208-02/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-http-redirect-repeat \
+  --wifi-http-redirect-test --wifi-ssid "$TEST_SSID" \
+  --http-fixture-host 192.168.1.31 --http-fixture-port 18080 \
+  --capture-seconds 180
+```
+
+**Artefatos locais:** `../../../maia-rtos-recovery/tab5-http-redirect-20261208/`
+(sem associação) e `../../../maia-rtos-recovery/tab5-http-redirect-20261208-02/`
+(PASS), com imagem, backup, logs e relatório. SHA-256 da repetição:
+
+| Arquivo | SHA-256 |
+|---|---|
+| `fixture.log` | `302ca8b3b922be3f576e5cf1e6d9bb0cef4cd851213faf5b24ecd6b1af8aef0f` |
+| `probe-boot-1.log` | `613f961becf9c78d82c38a95b30b4f6c0bc5426b05d611e68f138fb7f25dff8c` |
+| `report.json` | `de35f8b8a7c8210163c455fd81e8a6b4a2a16fc1becfa3a4c7ae026f16561981` |
+| `run.log` | `3fcace3ed301f6d23f8e9adf0c2956a2079a68dca41e039261a94d7deb146443` |
+
+**Limites:** somente um redirect HTTP relativo com 302 exercitado no
+dispositivo. Redirect HTTPS, destinos inválidos, ciclos e outros códigos
+não foram exercitados em hardware nesta unidade. O teste não qualifica a
+confiabilidade da associação Wi-Fi.

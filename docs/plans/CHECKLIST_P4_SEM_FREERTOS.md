@@ -345,7 +345,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Instrumentação TLS opt-in e cinco amostras no Tab5: 28,053–33,807 ms, mediana 28,213 ms; cinco GETs verificados e controle de certificado recusado. Corrigido falso negativo do parser serial CRLF; imagem normal sem marcador, restauração/hash e `msh>` verificados. **HARDWARE-TESTED, LIMITED; não é medida de pior caso.** [Evidência](../hardware/EVIDENCE.md#variabilidade-do-handshake-tls-no-tab5--2026-12-07).
 - [ ] Redirects, transfer-encoding chunked, persistência de conexão e integração ao MaiaBrowser
   - [x] Decodificar resposta HTTP/1.1 `Transfer-Encoding: chunked` com limite do corpo, extensions e trailers; regressões positivas/negativas e imagem P4 passaram. HOST-TESTED; resposta chunked em hardware não exercitada (08/12).
-  - [x] Seguir 301/302/303/307/308 apenas na mesma origem, com até cinco saltos, deadline único, sem novo DNS e com nova verificação TLS por salto. Regressões HTTP/TLS e imagem P4 passaram; perfil protegido e fixture passaram teste host 1/1. Tab5 NOT RUN: host sem associação Wi-Fi confirmada; procedimento em [STATUS.md](./STATUS.md) e [AGENT_HANDOFF.md](../AGENT_HANDOFF.md) (08/12).
+  - [x] Seguir 301/302/303/307/308 apenas na mesma origem, com até cinco saltos, deadline único, sem novo DNS e com nova verificação TLS por salto. Regressões HTTP/TLS e imagem P4 passaram. **HARDWARE-TESTED, LIMITED:** Tab5 seguiu HTTP 302 → 200 com corpo final de 23 B, sem o intermediário; hash e `msh>` do app restaurado verificados. Redirect HTTPS em hardware: NOT RUN. [Evidência](../hardware/EVIDENCE.md#redirect-http-same-origin-no-tab5--2026-12-08).
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo
