@@ -2805,13 +2805,15 @@ integration remain untested.
 
 ## UQ-026 staged sampling attempt — 2026-12-08
 
-The RX-counter snapshots are implemented and host-tested. Two protected Tab5
-runs restored the original application, but neither reached the host fixture:
+The RX-counter snapshots are implemented and host-tested. Three protected Tab5
+runs (third: after-disconnect 382/0, RSSI -80) restored the original application, but neither reached the host fixture:
 the STA associated and acquired DHCP, while ping and TCP connection attempts
 to `192.168.1.31` timed out on ports 18080 and 8080. No HTTP GET reached either
 fixture, so the staged snapshots around GETs remain unavailable. After-disconnect
 snapshots showed 379/0 and 366/0 frames/errors; they do not explain the earlier
 32 RX errors. Do not attribute the prior errors to HTTP or SDIO IRQ from these
-attempts. Re-establish Tab5-to-host TCP reachability and repeat the capture;
+attempts. Unverified hypothesis: host and Tab5 sit on different access points
+without client-to-client forwarding (the owner's router is on another floor).
+Repeat only with both on the same AP or the host wired to the router;
 details and hashes are in
 [hardware evidence](hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).

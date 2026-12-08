@@ -7265,5 +7265,20 @@ Artefatos da repetição na porta 8080:
 Em ambos os diretórios, `maia_m0.bin` tem o SHA-256 acima e
 `factory-backup-app.bin` tem SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
-Próximo passo: restabelecer e confirmar alcance TCP do Tab5 ao host fixture;
-depois repetir a captura staged antes/depois de cada GET e após desconectar.
+**Terceira tentativa (mesma imagem, porta 18080):** mesmo resultado — DHCP,
+ping e TCP expirados, BSSID `C8:3A:35:62:95:B5`, RSSI -80, snapshot final
+382/0; restauração verificada. O RSSI não explica a diferença: a aceitação
+bem-sucedida anterior registrou -82 e ping respondido. Neste momento, o Mac
+estava em Wi-Fi 2,4 GHz canal 11 com -57 dBm, alcançando o gateway; o dono
+informou que o roteador fica em outro andar e que não há rede 2,4 GHz no andar
+do Tab5. Hipótese não verificada: o Mac e o Tab5 estão em pontos de acesso
+diferentes e o caminho entre clientes está bloqueado. Firewall do Mac excluído
+na mesma sessão: Application Firewall desativado (sem stealth/block-all), `pf`
+`Status: Disabled` e nenhuma extensão de filtro de rede listada. Artefatos em
+`../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-retry3/`:
+`probe-boot-1.log` `ed965458bc1fa8c96554b0fc37d5e33baecf56e0e8b11a8bdbe8044630aef4df`,
+`report.json` `6ebb5c7d275aac8c58c8675a42154f79e26635be93017381900a58d5d38b5e35`,
+`run.log` `ad5e09d26fc3f3ade0fe0fb3f204ec464f7a519a56b04d00a32ed637c38f91c3`.
+
+Próximo passo: repetir quando Tab5 e host estiverem comprovadamente no mesmo
+ponto de acesso (ou com o host por Ethernet no roteador principal).

@@ -103,12 +103,14 @@ registrou `frames rx 523 err 32`; a origem desses erros não foi isolada
 
 **HOST-TESTED; captura física inconclusiva.** Snapshots de contadores foram
 adicionados antes/depois dos dois GETs e após desconectar, com regressões host
-e build/gate P4 aprovados. Dois ensaios no Tab5 obtiveram DHCP, mas ping e
+e build/gate P4 aprovados. Três ensaios no Tab5 obtiveram DHCP, mas ping e
 conexão TCP ao host fixture expiraram (portas 18080 e 8080); nenhum GET chegou
 à fixture, então não houve amostras staged. Os relatórios registram somente
-379/0 e 366/0 frames/erros após desconectar. A restauração do app original foi
-verificada em ambos. UQ-026 continua aberta; próximo passo é restabelecer e
-confirmar alcance TCP Tab5→host e repetir a medição.
+379/0, 366/0 e 382/0 frames/erros após desconectar. A restauração do app
+original foi verificada em todos. Hipótese não verificada: host e Tab5 em
+pontos de acesso diferentes sem tráfego entre clientes (o RSSI -80 é similar
+ao -82 do ensaio bem-sucedido). UQ-026 continua aberta e não bloqueia os demais
+itens; repetir com ambos no mesmo AP ou host cabeado no roteador.
 [Evidência e artefatos](../hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).
 
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
