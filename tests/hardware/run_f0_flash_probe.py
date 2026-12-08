@@ -399,6 +399,27 @@ def wifi_http_chunked_results(text, fixture_host, fixture_port):
     }
 
 
+def http_rx_counter_sample(text):
+    match = re.search(r"frames rx (\d+) err (\d+)", text)
+    if match is None:
+        return None
+    return {
+        "frames": int(match.group(1)),
+        "errors": int(match.group(2)),
+    }
+
+
+def http_seq_rx_counter_sample(exchange, stage):
+    if exchange is None:
+        return None
+    marker = f"http-seq: wifi status {stage}:"
+    marker_index = exchange.find(marker)
+    if marker_index < 0:
+        return None
+    line = exchange[marker_index:].splitlines()[0]
+    return http_rx_counter_sample(line)
+
+
 def wifi_http_keepalive_results(text, fixture_host, fixture_port):
     associated = text.find(STA_ASSOCIATED)
     reply = (text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
@@ -413,6 +434,14 @@ def wifi_http_keepalive_results(text, fixture_host, fixture_port):
     second_body = (re.search(
         re.escape(STA_HTTP_KEEPALIVE_BODY_PREFIX) + r"(\d+) second",
         exchange) if exchange is not None else None)
+    after_disconnect = (text[reply + len(STA_DISCONNECT_REPLY):]
+                        if reply >= 0 else "")
+    rx_counter_samples = {
+        "before_get_1": http_seq_rx_counter_sample(exchange, "before GET 1"),
+        "after_get_1": http_seq_rx_counter_sample(exchange, "after GET 1"),
+        "after_get_2": http_seq_rx_counter_sample(exchange, "after GET 2"),
+        "after_disconnect": http_rx_counter_sample(after_disconnect),
+    }
     return {
         "associated": associated >= 0,
         "ipv4_bound": associated >= 0 and
@@ -428,6 +457,9 @@ def wifi_http_keepalive_results(text, fixture_host, fixture_port):
         "http-seq: connection reused" in exchange,
         "fixture_confirmed_same_connection": first_body is not None and
         second_body is not None and first_body.group(1) == second_body.group(1),
+        "rx_counter_samples": rx_counter_samples,
+        "rx_counter_samples_complete": all(
+            sample is not None for sample in rx_counter_samples.values()),
         "disconnected_after_association": associated >= 0 and reply >= 0 and
         STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
     }
@@ -757,6 +789,7 @@ def main():
                             "associated", "ipv4_bound", "first_response_received",
                             "second_response_received", "client_reused_connection",
                             "fixture_confirmed_same_connection",
+                            "rx_counter_samples_complete",
                             "disconnected_after_association"))
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))

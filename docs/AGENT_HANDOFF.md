@@ -2801,7 +2801,17 @@ restored with its verified hash and `msh>`. The final Wi-Fi status reported
 Artifacts and command details are in
 [hardware evidence](hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
 HTTPS persistence, concurrent sessions, idle-timeout behavior and MaiaBrowser
-integration remain untested. The next small task is to sample C6 RX counters
-between the two requests and after disconnect to resolve
-[UQ-026](hardware/OPEN_QUESTIONS.md), then review session lifecycle against the
-browser's intended request pattern.
+integration remain untested.
+
+## UQ-026 staged sampling attempt — 2026-12-08
+
+The RX-counter snapshots are implemented and host-tested. Two protected Tab5
+runs restored the original application, but neither reached the host fixture:
+the STA associated and acquired DHCP, while ping and TCP connection attempts
+to `192.168.1.31` timed out on ports 18080 and 8080. No HTTP GET reached either
+fixture, so the staged snapshots around GETs remain unavailable. After-disconnect
+snapshots showed 379/0 and 366/0 frames/errors; they do not explain the earlier
+32 RX errors. Do not attribute the prior errors to HTTP or SDIO IRQ from these
+attempts. Re-establish Tab5-to-host TCP reachability and repeat the capture;
+details and hashes are in
+[hardware evidence](hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).

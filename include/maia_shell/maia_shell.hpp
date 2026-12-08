@@ -4521,6 +4521,30 @@ private:
         return 0;
     }
 
+    void print_http_seq_wifi_status(const char *stage) {
+        char status[384];
+        char line[512];
+        if (host_wifi_status(status, sizeof(status)) != 0) {
+            (void)snprintf(line, sizeof(line),
+                           "http-seq: Wi-Fi status sample failed at %s", stage);
+            println(line);
+            return;
+        }
+        size_t status_length = strlen(status);
+        while (status_length != 0U &&
+               (status[status_length - 1U] == '\r' ||
+                status[status_length - 1U] == '\n'))
+            status[--status_length] = '\0';
+        int written = snprintf(line, sizeof(line),
+                               "http-seq: wifi status %s: %s",
+                               stage, status);
+        if (written < 0 || (size_t)written >= sizeof(line)) {
+            println("http-seq: Wi-Fi status sample could not be formatted");
+            return;
+        }
+        println(line);
+    }
+
     int cmd_http_seq(int argc, char **argv) {
         if (argc != 4 && argc != 5) {
             println("Usage: http-seq <host> <path1> <path2> [port]");
@@ -4562,6 +4586,7 @@ private:
         }
 
         maia_http_response_t response = {0U, 0U};
+        print_http_seq_wifi_status("before GET 1");
         rc = maia_http_session_get(&session, argv[2], 10000U, body, 2048U,
                                    &response);
         if (rc != MAIA_HTTP_GET_OK) {
@@ -4606,6 +4631,7 @@ private:
         else
             println("(empty body)");
         println("http-seq: connection reused");
+        print_http_seq_wifi_status("after GET 1");
 
         rc = maia_http_session_get(&session, argv[3], 10000U, body, 2048U,
                                    &response);
@@ -4622,6 +4648,7 @@ private:
                 println("http-seq: could not release response buffer");
             return 1;
         }
+        print_http_seq_wifi_status("after GET 2");
         for (size_t i = 0U; i < response.body_length; ++i) {
             uint8_t byte = body[i];
             if (byte == '\r') body[i] = ' ';

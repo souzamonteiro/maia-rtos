@@ -7221,3 +7221,49 @@ contador RX com 32 erros permanece sem causa identificada.
 | `report.json` | `465ed52e3ef0edf61755ddf216592ef0c8576fb90de96f7d00fba58bff71edc1` |
 | `run.log` | `bccdc280535f777ae89e4083f88e7c7b4c050c077907257df04184215395f1e2` |
 | `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
+
+## UQ-026 — tentativas de amostragem sem alcance ao host — 2026-12-08
+
+**Estado: HARDWARE-TESTED, INCONCLUSIVO.** A imagem instrumentada
+`maia_m0_image` (1.242.960 bytes, SHA-256
+`109d34b28e2f7ae2e34503f96023152aa689770712bebc418a95238e8f8ff072`)
+foi carregada em dois ensaios protegidos no ESP32-P4 v1.3. Em ambos, o STA
+associou e obteve DHCP (`192.168.1.25`), mas não alcançou o host fixture
+`192.168.1.31`: o ping diagnóstico expirou e `http-seq` terminou com
+`connection timed out`, sem GET recebido pela fixture. A segunda tentativa
+usou a porta alternativa 8080; o resultado foi igual. As fixtures responderam
+ao `/health` local no host, cujo firewall de aplicação estava desativado.
+Isso não determina se há isolamento/rota no enlace ou outra causa de
+conectividade.
+
+Como a conexão HTTP não abriu, não houve amostra antes/durante dos GETs. O
+único snapshot disponível em cada relatório foi após desconectar: 379 frames /
+0 erros na porta 18080 (RSSI -80) e 366 frames / 0 erros na porta 8080
+(RSSI -81). Os logs também mostram 118 e 149 frames / 0 erros em `ifconfig`,
+respectivamente; esses valores não substituem os snapshots staged. Nenhuma
+amostra completa foi obtida e UQ-026 permanece aberta. Os dois relatórios
+confirmam restauração verificada do app original e observação de `msh>`.
+
+Artefatos da primeira tentativa:
+`../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208/`.
+
+| Arquivo | SHA-256 |
+|---|---|
+| `probe-boot-1.log` | `6b0bad2162a65cc57ba34778d582c9aeb81073ff79005f7c37f587c24bbb864f` |
+| `report.json` | `41b68498c4771f24aa531f40512cfbc43eba0b4c5470dd76787c4a318ea0b041` |
+| `run.log` | `b78d25e87fb5c2ef73ded2082d8027ac99a10e6b75c648286272d68526623f6e` |
+
+Artefatos da repetição na porta 8080:
+`../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-retry8080/`.
+
+| Arquivo | SHA-256 |
+|---|---|
+| `probe-boot-1.log` | `e40578b6c746ecce9fd79f403723aa0f316ecd3510f475b0fef07b0869e9f94e` |
+| `report.json` | `e2abf13f3b9c791c01a2de7ae0ef79f91b9aec702a39eab65c3ea388a86298ab` |
+| `run.log` | `d221eb5bb64676696e27bce0bf2cbfed61d6d766be0b3d71c693fa6e01eeb083` |
+
+Em ambos os diretórios, `maia_m0.bin` tem o SHA-256 acima e
+`factory-backup-app.bin` tem SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Próximo passo: restabelecer e confirmar alcance TCP do Tab5 ao host fixture;
+depois repetir a captura staged antes/depois de cada GET e após desconectar.

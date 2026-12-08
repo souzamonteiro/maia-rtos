@@ -99,6 +99,18 @@ registrou `frames rx 523 err 32`; a origem desses erros não foi isolada
 (UQ-026).
 [Evidência e artefatos](../hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
 
+## Amostragem UQ-026 — fixture sem alcance do Tab5 — 2026-12-08
+
+**HOST-TESTED; captura física inconclusiva.** Snapshots de contadores foram
+adicionados antes/depois dos dois GETs e após desconectar, com regressões host
+e build/gate P4 aprovados. Dois ensaios no Tab5 obtiveram DHCP, mas ping e
+conexão TCP ao host fixture expiraram (portas 18080 e 8080); nenhum GET chegou
+à fixture, então não houve amostras staged. Os relatórios registram somente
+379/0 e 366/0 frames/erros após desconectar. A restauração do app original foi
+verificada em ambos. UQ-026 continua aberta; próximo passo é restabelecer e
+confirmar alcance TCP Tab5→host e repetir a medição.
+[Evidência e artefatos](../hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).
+
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 
 **HARDWARE-TESTED, LIMITED:** cinco handshakes verificados para a

@@ -523,13 +523,21 @@ with tempfile.TemporaryDirectory() as directory:
                         "STA: associated; IPv4 192.168.1.34 mask "
                         "255.255.255.0 gw 192.168.1.1 (DHCP bound)\n"
                         f"msh> {commands[6].decode()}\n"
+                        "http-seq: wifi status before GET 1: C6 link: ready; "
+                        "STA: associated; frames rx 100 err 3 tx 10 err 0\n"
                         "http-seq: first HTTP status=200 body=27 bytes\n"
                         "fixture-connection=4 first\n"
                         "http-seq: connection reused\n"
+                        "http-seq: wifi status after GET 1: C6 link: ready; "
+                        "STA: associated; frames rx 108 err 3 tx 12 err 0\n"
                         "http-seq: second HTTP status=200 body=28 bytes\n"
                         "fixture-connection=4 second\n"
+                        "http-seq: wifi status after GET 2: C6 link: ready; "
+                        "STA: associated; frames rx 116 err 4 tx 14 err 0\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\n"
-                        "STA: disconnected;\n")
+                        "STA: disconnected;\n"
+                        "msh> wifi status\nC6 link: ready; STA: disconnected; "
+                        "IPv4 unavailable; frames rx 120 err 7 tx 15 err 0\n")
                 if commands[6].startswith(b"http-get "):
                     assert reply_delays is None
                     assert commands == [
@@ -896,6 +904,13 @@ with tempfile.TemporaryDirectory() as directory:
     assert keepalive_report["boots"][0]["second_response_received"]
     assert keepalive_report["boots"][0]["client_reused_connection"]
     assert keepalive_report["boots"][0]["fixture_confirmed_same_connection"]
+    assert keepalive_report["boots"][0]["rx_counter_samples_complete"]
+    assert keepalive_report["boots"][0]["rx_counter_samples"] == {
+        "before_get_1": {"frames": 100, "errors": 3},
+        "after_get_1": {"frames": 108, "errors": 3},
+        "after_get_2": {"frames": 116, "errors": 4},
+        "after_disconnect": {"frames": 120, "errors": 7},
+    }
     keepalive_text = (keepalive / "probe-boot-1.log").read_text()
     assert "test-secret" not in keepalive_text
     assert "test-secret" not in (keepalive / "run.log").read_text()
@@ -908,6 +923,12 @@ with tempfile.TemporaryDirectory() as directory:
         keepalive_text.replace("fixture-connection=4 second",
                                "fixture-connection=5 second"),
         "192.168.1.16", 18080)["fixture_confirmed_same_connection"] is False
+    missing_counter_sample = runner.wifi_http_keepalive_results(
+        keepalive_text.replace(
+            "http-seq: wifi status after GET 1:", "http-seq: Wi-Fi status"),
+        "192.168.1.16", 18080)
+    assert missing_counter_sample["rx_counter_samples_complete"] is False
+    assert missing_counter_sample["rx_counter_samples"]["after_get_1"] is None
 
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \

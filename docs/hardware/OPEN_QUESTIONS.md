@@ -678,6 +678,12 @@ pipeline. Keep the entry guards unchanged.
   dos GETs e `frames rx 523 err 32` depois da desconexão. As duas respostas
   HTTP passaram e nenhum `SDIO IRQ route lost` foi observado, mas não houve
   amostra entre as requisições; não é possível localizar quando os erros
-  ocorreram nem atribuí-los a HTTP ou à rota IRQ. Repetir com status amostrado
-  antes/depois de cada GET e após desconectar; correlacionar qualquer aumento
-  com os logs de transporte/IRQ antes de concluir a causa.
+  ocorreram nem atribuí-los a HTTP ou à rota IRQ. A instrumentação host e o
+  build P4 passaram, mas dois ensaios protegidos posteriores não chegaram a
+  abrir HTTP: o Tab5 obteve DHCP, porém ping e TCP ao host fixture expiraram
+  tanto na porta 18080 como na 8080. Os únicos snapshots finais foram 379/0 e
+  366/0 (frames/erros); não são amostras staged válidas. A aplicação original
+  foi restaurada nos dois ensaios. Restabelecer e confirmar o alcance TCP do
+  Tab5 ao host; então repetir com status antes/depois de cada GET e após
+  desconectar, correlacionando qualquer aumento com os logs de transporte/IRQ
+  antes de concluir a causa. [Tentativas](EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).
