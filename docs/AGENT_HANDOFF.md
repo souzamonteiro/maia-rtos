@@ -2711,6 +2711,13 @@ the cause from this non-reproduction or remove the fallback. See [UQ-025](hardwa
 [hardware evidence](hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08),
 [status](plans/STATUS.md), and the [F7 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
 
-Next: repeat the controlled fixture with the trace image only when the host is
-confirmed reachable from the Tab5 SSID; capture `armed` versus
-`rearm-failure` snapshots. Until then, keep F7 fallback removal pending.
+Follow-up (same day): the exact UDP-18123 SNTP fixture was repeated with a
+trace image built with `-DSNTP_PORT=18123` (SHA-256 `d1cc632d…f684fe`), host
+`192.168.1.31` on the Tab5 SSID. Four requests (drop, drop, drop, reply at
+100.888 s); `controlled_pass=true`, `probe_pass=true`, HTTPS 200/69 B,
+`example.com` rejected, factory app restored. No `rearm-failure` or route-loss
+line appeared. The failure remains unreproduced and its cause unknown.
+
+Next: keep F7 fallback removal pending; if the route loss recurs under the
+trace image, compare `armed` versus `rearm-failure` snapshots. Otherwise select
+another independent P4 checklist item.

@@ -663,10 +663,12 @@ pipeline. Keep the entry guards unchanged.
   rota não possuído, mapa de fonte divergente, configuração CLIC divergente
   ou bit IE que não permanece habilitado após a escrita. O trace opt-in, com
   polling padrão mantido, foi exercitado no Tab5 por 300 s com associação,
-  SNTP e HTTPS: 2 callbacks e `rearm_err=0`; a falha não se reproduziu. A
-  fixture exata não foi repetida porque o host não estava no SSID do Tab5, e
-  nenhuma configuração de rede foi alterada. Quando a fixture estiver
-  alcançável, repetir com a imagem trace e comparar snapshots
-  `armed`/`rearm-failure` de mapa e controle CLIC; se ocorrer nova falha sem
-  diferença visível, instrumentar o motivo específico no HAL. Manter o
-  fallback padrão até então. [Evidência](EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
+  SNTP e HTTPS: 2 callbacks e `rearm_err=0`; a falha não se reproduziu. Em
+  2026-12-08 a fixture local exata (UDP 18123, quatro pedidos, resposta só ao
+  quarto) foi repetida com a imagem trace: `controlled_pass=true`, sem
+  `rearm-failure` nem `SDIO IRQ route lost`. A falha segue não reproduzida e
+  sem causa identificada. Se voltar a ocorrer, comparar snapshots
+  `armed`/`rearm-failure` de mapa e controle CLIC; se não houver diferença
+  visível, instrumentar o motivo específico no HAL. Manter o fallback padrão
+  até haver captura da falha ou evidência suficiente para removê-lo.
+  [Evidência](EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).

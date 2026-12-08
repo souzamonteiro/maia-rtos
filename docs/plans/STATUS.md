@@ -15,10 +15,11 @@ existe somente na imagem opt-in.
 
 No Tab5, a captura protegida de 300 s concluiu associação, SNTP e HTTPS, com
 2 callbacks e `rearm_err=0`; a perda anterior não se reproduziu. App original
-restaurado com hash verificado e `msh>` observado. A fixture local não foi
-repetida porque o host não estava no SSID do Tab5; nenhuma configuração de
-rede foi alterada. A causa da perda ainda é desconhecida. Não remover o
-fallback de status; seguir a pendência UQ-025.
+restaurado com hash verificado e `msh>` observado. Em seguida, a fixture SNTP
+local (UDP 18123) foi repetida com a imagem trace e o host no SSID do Tab5:
+`controlled_pass=true`, HTTPS 200/69 B, `example.com` recusado, sem
+`rearm-failure` nem perda de rota. A causa da perda anterior segue
+desconhecida. Não remover o fallback de status; seguir a pendência UQ-025.
 [Evidência](../hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
 
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07

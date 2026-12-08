@@ -6954,3 +6954,56 @@ A captura está em `../../../maia-rtos-recovery/tab5-c6-route-trace-20261208/`:
   `a385dcfbbe2109d68fe9dfd9866445fa597c53e40ec2417d6e2a8153e8675ef0`.
 - `factory-backup-app.bin`, SHA-256
   `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+#### Trace com a fixture SNTP local — 2026-12-08
+
+**Imagem:** mesma configuração trace (`MAIA_DIAGNOSTIC_C6_IRQ_TRACE=ON`,
+flash-XIP, SMP, high SRAM) com `CFLAGS=-DSNTP_PORT=18123` na configuração
+inicial, SHA-256
+`d1cc632d36a8d5033407995141be7cf4cf7f71d35d645785bafe61c079f684fe`;
+`maia_m0_image` passou. Os avisos de compilação são os já existentes
+(formato `%x`/`uint32_t` e parâmetros não usados); nenhum código mudou.
+
+**Tab5:** host em `192.168.1.31:18123`, no mesmo SSID
+`MONTEIRO_GSM BAHIA 2.4G`; Tab5 com DHCP `192.168.1.25`. A fixture recebeu
+quatro pedidos: descarte em 0,000 s, descarte em 29,991 s, descarte em
+70,030 s e resposta em 100,888 s. O primeiro `sntp` expirou e `date` ficou
+inválido; o segundo sincronizou. MaiaPlatform retornou 200/69 bytes e
+`example.com` foi recusado na verificação de certificado.
+`controlled_pass=true`, `probe_pass=true`, sem fatal, app original
+restaurado com hash `08cee753…abc06` e `msh>` observado.
+
+O snapshot armado repetiu SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
+`CCCR_INT_ENABLE=0x03`, linha CLIC 19, mapa `0x00000013` e controle
+`0x3FC00100`; contadores no boot: 2 callbacks, 1 latch, 2 notificações,
+2 wakes, `rearm_err=0`. Durante toda a captura não houve `rearm-failure`
+nem `SDIO IRQ route lost`; o status final registrou 1 erro RX acumulado.
+
+**Limite:** a condição em que a perda foi observada (primeiro `sntp` para a
+fixture local) foi reproduzida sem a falha. Uma não reprodução não identifica
+causa nem prova ausência; o fallback de 100 ms continua no build padrão.
+
+```sh
+CFLAGS=-DSNTP_PORT=18123 cmake -S . -B /tmp/maia-c6-trace-sntp18123-20261208 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_SMP=ON \
+  -DMAIA_PRODUCT_HIGH_SRAM=ON -DMAIA_DIAGNOSTIC_C6_IRQ_TRACE=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
+cmake --build /tmp/maia-c6-trace-sntp18123-20261208 --target maia_m0_image -j8
+F=../maia-rtos-recovery/tab5-c6-trace-sntp-fixture-20261208
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" "$F/sntp_loss_probe.py" \
+  192.168.1.31 192.168.1.25 "$F/maia_m0.bin" "$F/run" "MONTEIRO_GSM BAHIA 2.4G"
+```
+
+`MAIA_WIFI_PASSWORD` foi carregado em processo a partir de
+`~/.config/maia-rtos/wifi.env`; o valor não aparece nos logs. Artefatos em
+`../../../maia-rtos-recovery/tab5-c6-trace-sntp-fixture-20261208/`:
+
+- `maia_m0.bin` `d1cc632d36a8d5033407995141be7cf4cf7f71d35d645785bafe61c079f684fe`;
+  `sntp_loss_probe.py` (só o digest esperado difere do helper de 2026-12-07)
+  `e3cfb068cf6dc4c5042ca904705db84e61a56a452fab6b0af05371cd3b2e6f5e`.
+- `run/probe-boot-1.log` `84ab19b1d8ba48c05e9d2c40b73849b7e28e20b8e09d3787ebc1e6d191e46bc3`;
+  `run/fixture.log` `942a07dc48a2dd28c151069d3fb37e720c04c487bee1135e807f83b03208a093`.
+- `run/report.json` `b1e863b67d5c9db7987549356efb41f21d90d6c4c57b13e7d2071b6e795192df`;
+  `run/controlled-report.json` `f5be30c3acd9ce52eba686b64a00cf7533121ce6d82c78a29b68c63620c775ab`;
+  `run/run.log` `e9b654a5ed8abbb3b4c7455c4a2f8b8551cf0473160128b2fc05376b0878d0a2`.
