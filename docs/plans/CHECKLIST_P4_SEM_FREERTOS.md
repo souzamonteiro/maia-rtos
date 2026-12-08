@@ -356,7 +356,10 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Captura ampla no Mac: nenhum quadro do Tab5 (nem broadcast DHCP aceito pelo roteador) e nenhum ARP broadcast de terceiros chegou ao Mac.
     - [ ] Distinguir AP vs. Mac na entrega de broadcast (modo monitor ou outro cliente na mesma rede).
     - [x] Testar outro roteador da LAN sem ping prévio do Mac: `.2` 5/6, `.1` 3/3, Mac `.31` 0/3; app original restaurado. Investigação restante adiada pelo dono para servidor HTTP e câmera. [Evidência](../hardware/EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
-- [ ] Servidor HTTP
+- [x] Servidor HTTP — **escopo aprovado somente leitura; HARDWARE-TESTED, LIMITED**.
+  - [x] Painel/status, listagem da raiz `/sd` (até 32 entradas/8 KiB) e download binário até 1 MiB, com start/status/stop nativos. Sem upload, exclusão, TLS, autenticação ou câmera.
+  - [x] Host: 7/7 relacionados, cinco repetições do teste HTTP, ASan/UBSan, C++98 e imagem P4 passaram. Tab5: 22 casos na imagem final, incluindo dez rejeições 431 completas, arquivo preservado, stop/restart na mesma tarefa e restauração verificada. [Evidência](../hardware/EVIDENCE.md#servidor-http-nativo-somente-leitura--2026-12-08).
+  - [ ] Qualificar estabilidade: antes da bateria bem-sucedida, três downloads do dashboard foram truncados em 1.072/2.671 bytes e geraram erro explícito. Causa não determinada; não bloqueia o próximo porte SCCB/sensor, mas impede declarar estabilidade do servidor.
 
 ## F8 — Câmera e vídeo
 

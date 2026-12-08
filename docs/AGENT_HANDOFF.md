@@ -2879,3 +2879,43 @@ while reference `platforms/tab5/main/app_main.cpp` uses ESP-IDF httpd and
 combines dashboard, VFS download/upload/delete, snapshot and MJPEG. Do not
 claim those functions ported or pull ESP-IDF runtime into the native server.
 [Evidence](hardware/EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
+
+## Native read-only HTTP server — 2026-12-08
+
+Owner selected dashboard plus `/sd` listing/download only. Native
+`httpd [status|start [port]|stop]` (existing `web`/`webcam` aliases) now
+uses `network/lwip_port/http_server.c`, lwIP sockets, one reusable Maia
+NORMAL task and the public VFS. The ESP/reference command branch is unchanged;
+no new vendor source or foreign OS runtime was imported, and C6 firmware
+was not changed. Default port 80; bind is all available IPv4 interfaces.
+
+**HARDWARE-TESTED, LIMITED:** 7/7 related host tests, five HTTP-test repeats,
+ASan/UBSan, C++98 public header and P4 image gate passed. Sanitizers exposed
+truncated rejection responses when POSIX close discarded unread input;
+the service now half-closes output and drains at most 4 KiB/100 ms before
+close. Complete response framing remains asserted in the socket test.
+
+Final native image SHA-256
+`8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f`:
+22 physical HTTP cases passed, including ten oversized-header responses,
+exact 9-byte binary download, path/method/body rejection and preservation of
+the fixture. Stop refused connection; same-port restart reused task ID 2,
+priority 2, 16 KiB stack. Three earlier dashboard attempts in that session
+were incomplete (1,072/2,671 bytes), with explicit exchange errors; cause
+unproved. Final status was stopped, requests 31, errors 3. Do not erase those
+failures or claim stable LAN delivery from the later successful batch.
+
+No upload/delete, directory browsing, TLS/authentication or camera. Root
+listing is limited to 32 entries/8 KiB; nested file downloads are supported
+up to 1 MiB. One client at a time, 1 KiB request-header limit, 5 s exchange
+deadline subject to scheduling/VFS; workspace remains allocated when stopped.
+The owner-controlled server exposes read-only `/sd` files to reachable clients.
+
+Controlled `/sd/hs20261208b` fixture was removed; absence was checked by
+`hexread` and `ls`. Original application restored with hash verification
+and `msh>` observed. Final logs, JSON results and tested image are in
+`../maia-rtos-recovery/tab5-http-server-20261208-02/`; first delivery tests
+are in `tab5-http-server-20261208-01/`.
+Next small unit: research/port licensed SCCB/sensor support before CSI/ISP;
+camera remains unimplemented. UQ-026b remains deferred, not resolved.
+[Evidence](hardware/EVIDENCE.md#servidor-http-nativo-somente-leitura--2026-12-08).

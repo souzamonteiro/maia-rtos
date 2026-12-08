@@ -447,6 +447,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       boards/m5stack/tab5/c6_netif.c
       boards/m5stack/tab5/network_time.c
       network/lwip_port/http_client.c
+      network/lwip_port/http_server.c
       network/lwip_port/https_client.c
       boards/m5stack/tab5/https_ca.c
       network/lwip_port/sys_arch.c
@@ -1973,6 +1974,19 @@ else()
     target_compile_options(lwip_http_client_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME lwip_http_client_test COMMAND lwip_http_client_test)
+    find_package(Threads REQUIRED)
+    add_executable(http_server_test
+      tests/host/http_server_test.c
+      network/lwip_port/http_server.c
+      third_party/lwip/src/core/def.c)
+    target_include_directories(http_server_test PRIVATE
+      include network/lwip_port/include third_party/lwip/src/include)
+    target_compile_definitions(http_server_test PRIVATE
+      LWIP_NETCONN=1 LWIP_SOCKET=1 LWIP_TIMEVAL_PRIVATE=0 MEMP_NUM_NETCONN=64)
+    target_link_libraries(http_server_test PRIVATE Threads::Threads)
+    target_compile_options(http_server_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME http_server_test COMMAND http_server_test)
     add_executable(https_client_host_test
       tests/host/https_client_test.c
       network/lwip_port/http_client.c

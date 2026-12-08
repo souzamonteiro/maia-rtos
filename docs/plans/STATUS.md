@@ -5,6 +5,33 @@ Date: 2026-12-08
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Servidor HTTP nativo somente leitura — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED:** entrega aprovada de painel/status, listagem
+limitada de `/sd` e download binário. `httpd start [port]`, `httpd status`
+e `httpd stop` usam sockets lwIP, tarefa Maia e VFS nativos, sem runtime
+FreeRTOS/ESP-IDF no P4; o firmware do C6 não foi alterado.
+
+Host: 7/7 testes relacionados, cinco repetições do novo teste, ASan/UBSan,
+header C++98 e build/gate da imagem P4 passaram. O fechamento agora faz
+half-close e drenagem limitada para não truncar respostas de rejeição com
+dados de requisição pendentes.
+
+Tab5: a imagem final passou 22 casos HTTP, incluindo dez respostas 431
+completas, arquivo binário exato e rejeição de escrita/traversal. Stop recusou
+nova conexão; restart reutilizou a mesma tarefa. Antes dessa bateria,
+três respostas do dashboard terminaram incompletas (1.072/2.671 bytes),
+com erro explícito no servidor; a causa ainda não foi determinada.
+Não há garantia de estabilidade sob a rede atual.
+
+Sem upload, exclusão, TLS, autenticação ou câmera. Um cliente por vez;
+arquivos até 1 MiB; listagem apenas da raiz, até 32 entradas/8 KiB;
+deadline de troca 5 s e drenagem de encerramento até 100 ms/4 KiB,
+sujeitos ao scheduler/VFS. O servidor é opt-in e expõe arquivos `/sd`
+a clientes alcançáveis na LAN. Fixtures removidas e app original
+restaurado/verificado. Próxima unidade: SCCB/sensor da câmera.
+[Evidência e reprodução](../hardware/EVIDENCE.md#servidor-http-nativo-somente-leitura--2026-12-08).
+
 ## Diagnóstico da rota IRQ SDIO do C6 — 2026-12-08
 
 **HARDWARE-TESTED, LIMITED — instrumentação apenas:** novo perfil

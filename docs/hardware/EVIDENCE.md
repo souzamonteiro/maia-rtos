@@ -7432,6 +7432,134 @@ Artefatos em `maia-rtos-recovery/`:
   `run.log` `acdab1d2df1fd1ccb75e7768727a968174382b4f69d9ccd2381e2e09529c9281`,
   `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
 
+  ## Servidor HTTP nativo somente leitura — 2026-12-08
+
+  **HARDWARE-TESTED, LIMITED.** O dono aprovou painel/status e listagem/download
+  de `/sd`, excluindo upload/exclusão e deixando câmera para a próxima unidade.
+  A nova implementação C11 em `network/lwip_port/http_server.c` usa sockets
+  lwIP, tarefa/mutex/notificações/heap Maia e VFS público. Não importa o
+  `httpd` ESP-IDF da referência, não adiciona runtime FreeRTOS/Arduino/ESP-IDF
+  no P4 e não modifica o firmware do C6. Não introduz MMIO, pinout ou outro
+  fato de hardware; as evidências anteriores de lwIP/SDIO/VFS permanecem válidas.
+
+  ### Interface e limites
+
+  - `httpd [status|start [port]|stop]`; aliases existentes `web`/`webcam`.
+    Opt-in, porta padrão 80, IPv4 em todas as interfaces disponíveis.
+  - `GET /`: painel com uptime/contador e até 32 entradas da raiz `/sd`,
+    limitado a uma página de 8 KiB, com aviso explícito de truncamento.
+    Nomes HTML escapados e URLs percent-encoded; diretórios não navegáveis.
+  - `GET /health`: `MaiaRTOS HTTP server ready\n`.
+  - `GET /download?file=/sd/...`: caminhos aninhados, abertura READ-only,
+    binário até 1 MiB. Rejeita escapes inválidos, traversal e raízes externas.
+  - Somente GET; métodos incompatíveis 405, rotas ausentes 404. Sem upload,
+    exclusão, TLS, autenticação, snapshot ou MJPEG.
+  - Uma tarefa NORMAL reutilizável, stack de 16 KiB e workspace no heap
+    retidos após stop; um cliente por vez. Headers até 1 KiB; uma requisição
+    por conexão, `Content-Length` e `Connection: close`.
+  - Deadline de troca 5 s; half-close seguido de drenagem até 4 KiB/100 ms.
+    Stop interrompe waits de sockets e espera cleanup por até 2 s; timeout
+    retorna erro, não sucesso. Tempos sujeitos ao scheduler/VFS, não WCET.
+    Handles cujo fechamento falha permanecem sob ownership para retry.
+  - Sem controle de acesso: ao iniciar, arquivos `/sd` ficam legíveis por
+    clientes alcançáveis na LAN. Não expor a redes não confiáveis.
+
+  ### Host e build
+
+  macOS arm64, Apple Clang, preset `maia-host`: testes usam TCP loopback real,
+  pthread como adaptador do kernel e VFS mock, fragmentando send em até 37 B e
+  recv em até 17 B. Cobrem binário com NUL, framing completo, escaping, paths,
+  methods/headers inválidos, limites, storage BUSY, leitura truncada, retry de
+  close, stop com cliente parcial e restart sem criar outra tarefa.
+
+  ```sh
+  cmake --preset maia-host
+  cmake --build build --target http_server_test lwip_sys_arch_test \
+    lwip_http_client_test tab5_c6_lwip_input_test tab5_c6_rpc_test \
+    tab5_c6_sta_rx_test -j8
+  ctest --test-dir build -R 'lwip|tab5_c6|http_server' --output-on-failure
+  ctest --test-dir build -R '^http_server_test$' --repeat until-fail:5 --output-on-failure
+  cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    -fsanitize=address,undefined -pthread \
+    -Iinclude -Inetwork/lwip_port/include -Ithird_party/lwip/src/include \
+    -DLWIP_NETCONN=1 -DLWIP_SOCKET=1 -DLWIP_TIMEVAL_PRIVATE=0 \
+    -DMEMP_NUM_NETCONN=64 tests/host/http_server_test.c \
+    network/lwip_port/http_server.c third_party/lwip/src/core/def.c \
+    -o /tmp/maia-httpd-asan
+  /tmp/maia-httpd-asan
+  printf '#include <maia/network/http_server.h>\nint main() { return 0; }\n' | \
+    c++ -std=c++98 -Wall -Wextra -Wpedantic -Werror -Iinclude -x c++ -fsyntax-only -
+  cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8
+  ```
+
+  Resultado: 7/7 testes relacionados, cinco repetições HTTP, ASan/UBSan e
+  header C++98 passaram. Mensagens negativas de VFS/client exchange no host
+  são do caso de leitura truncada injetada. Inicialmente o teste ASan falhou
+  em framing (sem diagnóstico de memória): resposta 431 cortada em 37 B por
+  close POSIX com input pendente. Half-close/drenagem corrigiu a causa sem
+  enfraquecer a asserção de resposta completa.
+
+  Perfil P4 existente: `MAIA_USE_FLASH_PRODUCT_LINKER=ON`,
+  `MAIA_PRODUCT_SMP=ON`, `MAIA_PRODUCT_HIGH_SRAM=ON`; demais probes desligados.
+  Build ESP RISC-V GCC passou o gate estrutural, 1.256.080 B; imagem final
+  SHA-256 `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f`.
+
+  ### Tab5 físico e restauração
+
+  Porta `/dev/cu.usbmodem1301`; Wi-Fi/DHCP `192.168.1.25`, Mac `.31`,
+  servidor 8080. App original validado/backed up antes de cada gravação.
+  Não houve ping de priming separado antes do primeiro GET `/health`.
+
+  Primeira imagem (`2c14463e0a8e05fd60ec05d0bc982cdd0138ea7c3011ae875000ab7fe59bef19`)
+  passou dez casos HTTP e lifecycle, antes da correção de half-close.
+  Na imagem final, a bateria passou **22 casos**: painel, health, download,
+  traversal, raiz externa, missing file, POST, DELETE e rotas upload/delete
+  ausentes (dez); oversized header → 431 completo repetido dez vezes;
+  body de 4 KiB e Host duplicado → 400. Framing/Content-Length verificados.
+  Download de `/sd/hs20261208b/probe.bin`: nove bytes
+  `00017FFF3C260D0A2A`, SHA-256
+  `015d459ae64b9d29c1ee8fab8d7de8620704e3f93ae16020d4a41885b8f6bc65`.
+  Novo download após rejeições confirmou preservação byte a byte.
+
+  **Falhas preservadas:** antes da bateria final bem-sucedida, três GETs do
+  dashboard terminaram em 1.072/2.671 B e geraram `[HTTPD] client exchange
+  failed (-1)`. Dois curls mediram 7,772 s e 9,093 s; outro GET completo,
+  2.671 B, levou 1,475 s. `ifconfig` então mostrou RX 658/erros 0/TX 79.
+  O deadline pode encerrar transferência incompleta; o tempo total também
+  inclui teardown. A causa desses três stalls não foi determinada. Não
+  atribuir ao Mac/AP/C6 sem evidência, nem declarar entrega estável.
+
+  Porta 0 rejeitada; start 8081 com 8080 ativa retornou -2. Stop reconhecido
+  e curl recebeu conexão recusada. Restart 8080 serviu health; `ps` mostrou
+  a mesma tarefa ID 2/prioridade 2/stack 16.384 antes/depois. Estado final:
+  stopped, requests 31, errors 3. Fixture removida com `rm`/`rmdir`;
+  `hexread` recusou abrir o arquivo e `ls` confirmou diretório ausente.
+  Ambas as sessões restauraram o app original, `restore_verified=true`,
+  `restore_shell_seen=true`; SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+  Artefatos finais em `maia-rtos-recovery/tab5-http-server-20261208-02/`:
+
+  | Arquivo | SHA-256 |
+  |---|---|
+  | `native-http-server.bin` | `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f` |
+  | `live.log` | `57c2a24d51dd90f13846c02f55a82ffd570ee72cd28d17f2c883bb702b437f44` |
+  | `run.log` | `ec4a1637ae12a1f9c6316afd41ce8217094747c608ac08ba88110470c568b9c3` |
+  | `report.json` | `ba0e783aafb0dff3d30dca241e966c8b5c2518c267df64d068a58d7da5ab1376` |
+  | `http-results.json` | `7c9c048ab623b3fa8281077cd6873c3871d16cdcba11c0d2732788db4c2e90dc` |
+
+  Primeira sessão em `tab5-http-server-20261208-01/`: `live.log`
+  `abff0faff9b146f2ece803ebd41734e9bd09bf2c6d8f40ec8007a4cc062b5579`,
+  `report.json` `577505223f75f194492ff306c42f589f3af7c80628bcbb92db3a8b22fc3e705f`,
+  `http-results.json` `4d76a210a927651b72f4fba6740ba77dd8d13899056436c66112f24b17f9dc6e`.
+
+  Reprodução física: backup/validação do app → gravação apenas da aplicação
+  nativa → conexão Wi-Fi/DHCP → diretório novo e `hexwrite` do fixture acima
+  → `httpd start 8080` → requests listados (curl ou sockets reais) → validar
+  hash/preservação → stop/conexão recusada/restart/`ps` → remover somente
+  fixture controlado → restaurar/verificar app. Credenciais fora de logs.
+  Câmera e estabilidade prolongada: **NOT RUN**; próximo porte SCCB/sensor.
+
 ## HTTP keep-alive after tcpip priority fix — 2026-12-08
 
 **HARDWARE-TESTED, LIMITED (uma execução, com workaround de ARP).** Imagem

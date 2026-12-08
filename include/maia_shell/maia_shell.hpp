@@ -113,6 +113,7 @@ static inline int32_t host_get_volume(void) { return -1; }
 #include <maia/boards/tab5_wifi_netif.h>
 #include <maia/boards/tab5_https_ca.h>
 #include <maia/network/http_client.h>
+#include <maia/network/http_server.h>
 #include <maia/network/https_client.h>
 extern "C" int32_t host_sntp_sync(const char *server);
 extern "C" int32_t host_get_datetime(char *buf, size_t max_len);
@@ -2096,7 +2097,11 @@ private:
         println("  camera [init|snap|view] - MIPI CSI camera control, photo capture and live preview");
         println("  vidrec <file> [s] - Record camera video to .mvid file with hardware PPA");
         println("  vidplay <file>    - Playback video stream on display with hardware PPA");
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        println("  httpd [status|start [port]|stop] - Read-only HTTP /sd file server");
+#else
         println("  webcam [start|stop]- Web server HTTP MJPEG live stream & VFS Explorer");
+#endif
         println("  touch / write     - Create empty files or append lines of text");
         println("  hexwrite / hexread- Binary file hex transfer and raw inspection");
         println("  hexdump [-n N]    - Canonical hex + ASCII dump");
@@ -5343,6 +5348,48 @@ private:
     }
 
     int cmd_webcam(int argc, char **argv) {
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        int32_t result;
+        if (argc == 1 || (argc == 2 && strcmp(argv[1], "status") == 0)) {
+            char status[256];
+            result = maia_http_server_status(status, sizeof(status));
+            if (result == 0) {
+                println(status);
+                return 0;
+            }
+        } else if ((argc == 2 || argc == 3) && strcmp(argv[1], "start") == 0) {
+            unsigned long port = 80U;
+            if (argc == 3) {
+                char *end = NULL;
+                port = strtoul(argv[2], &end, 10);
+                if (argv[2][0] < '0' || argv[2][0] > '9' || *end != '\0' ||
+                    port == 0U || port > 65535U) {
+                    println("httpd: port must be between 1 and 65535");
+                    return 1;
+                }
+            }
+            result = maia_http_server_start((uint16_t)port);
+            if (result == 0) {
+                println("HTTP read-only file server active. Use 'ifconfig' for the Tab5 IP.");
+                println("GET /, /health and /download?file=/sd/...; no upload, deletion or camera.");
+                return 0;
+            }
+        } else if (argc == 2 && strcmp(argv[1], "stop") == 0) {
+            result = maia_http_server_stop();
+            if (result == 0) {
+                println("HTTP file server stopped.");
+                return 0;
+            }
+        } else {
+            println("Usage: httpd [status | start [port] | stop]");
+            return 1;
+        }
+        char error[96];
+        snprintf(error, sizeof(error), "httpd: operation failed (result=%ld)",
+                 (long)result);
+        println(error);
+        return 1;
+#else
         if (argc < 2 || strcmp(argv[1], "status") == 0) {
             char st[256];
             host_webserver_status(st, sizeof(st));
@@ -5376,6 +5423,7 @@ private:
 
         println("Usage: webcam [status | start [port] | stop]");
         return 1;
+#endif
     }
 
     int cmd_write(int argc, char **argv) {

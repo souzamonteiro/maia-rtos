@@ -8,6 +8,7 @@
 /* Maps to MAIA_PRIO_HIGH in sys_arch.c. The scheduler is strict-priority, so
  * the default (1, LOW) let NORMAL application tasks starve the tcpip thread. */
 #define TCPIP_THREAD_PRIO 3
+#define SO_REUSE 1
 
 #define LWIP_DHCP 1
 #define LWIP_DNS 1
