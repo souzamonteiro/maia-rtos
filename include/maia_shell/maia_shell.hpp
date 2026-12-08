@@ -2071,7 +2071,7 @@ private:
         println("  play <file.wav|mp3> - Playback WAV or MP3 audio from storage");
         println("  rec <file> [sec]  - Record stereo audio from ES7210 microphone array");
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
-        println("  wifi [scan|connect|status|disconnect|mac] - Manage Wi-Fi via ESP32-C6 Hosted");
+        println("  wifi [scan|connect|status|disconnect|mac|ps] - Manage Wi-Fi via ESP32-C6 Hosted");
 #else
         println("  wifi [scan|connect|status|disconnect] - Manage Wi-Fi via ESP32-C6 Hosted");
 #endif
@@ -4277,6 +4277,31 @@ private:
             println(msg);
             return 0;
         }
+
+        if (strcmp(argv[1], "ps") == 0) {
+            static const char *const names[] = {"none", "min", "max"};
+            if (argc == 3) {
+                int32_t requested = -1;
+                for (int32_t i = 0; i < 3; ++i)
+                    if (strcmp(argv[2], names[i]) == 0) requested = i;
+                if (requested < 0 || host_wifi_set_ps(requested) != 0) {
+                    println(requested < 0 ? "Usage: wifi ps [none|min|max]"
+                                          : "wifi: power-save update failed");
+                    return 1;
+                }
+            } else if (argc != 2) {
+                println("Usage: wifi ps [none|min|max]");
+                return 1;
+            }
+            int32_t current;
+            if (host_wifi_get_ps(&current) != 0) {
+                println("wifi: failed to read power-save mode");
+                return 1;
+            }
+            print("Wi-Fi power save: ");
+            println(names[current]);
+            return 0;
+        }
 #endif
 
         if (strcmp(argv[1], "scan") == 0) {
@@ -4320,7 +4345,7 @@ private:
         }
 
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
-        println("Usage: wifi [scan | connect <ssid> [pwd] | status | disconnect | mac]");
+        println("Usage: wifi [scan | connect <ssid> [pwd] | status | disconnect | mac | ps [none|min|max]]");
 #else
         println("Usage: wifi [scan | connect <ssid> [pwd] | status | disconnect]");
 #endif

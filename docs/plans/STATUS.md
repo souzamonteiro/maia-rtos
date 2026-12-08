@@ -111,6 +111,18 @@ tipo de quadro desses erros e por que o Tab5 só alcançou o host com tráfego
 iniciado pelo Mac (hipótese ARP de saída, não verificada).
 [Evidência e artefatos](../hardware/EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
 
+## `wifi ps` e alcance Tab5→Mac (UQ-026b) — 2026-12-08
+
+**HOST-TESTED + HARDWARE-OBSERVED.** Novo comando `wifi ps [none|min|max]`
+(RPC ESP-Hosted `WifiSetPs`/`WifiGetPs`, IDs 270/271). No Tab5, `wifi ps none`
+foi aplicado e lido de volta em dois ensaios. Mesmo assim ping/TCP ao Mac
+expiraram sem tráfego iniciado por ele; a captura no Mac não recebeu nenhum
+quadro do Tab5 (nem o broadcast DHCP aceito pelo roteador) nem ARP broadcast
+de outros dispositivos. Modem-sleep não é a causa; suspeita: broadcast não
+entregue AP→Mac (não verificado se AP ou Mac). TX do Tab5 via gateway segue
+funcionando. App de fábrica restaurado em todos.
+[Evidência](../hardware/EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
+
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 
 **HARDWARE-TESTED, LIMITED:** cinco handshakes verificados para a

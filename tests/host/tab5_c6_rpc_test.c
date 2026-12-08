@@ -35,7 +35,8 @@ typedef struct queued_packet {
 static queued_packet_t g_packets[RPC_MAX_QUEUED];
 static size_t g_packet_count;
 static size_t g_packet_read;
-static uint32_t g_sent_ids[16];
+static uint32_t g_sent_ids[24];
+static uint32_t g_ps_mode = 1U;
 static size_t g_sent_count;
 static int g_malformed_next_scan;
 static int g_fail_next_response;
@@ -199,7 +200,9 @@ static void queue_response_for(uint32_t request_id, uint32_t uid) {
         put_field_uint(&body, 1U, (uint64_t)(int64_t)-1);
         g_fail_next_response = 0;
     }
-    if (request_id == 288U) {
+    if (request_id == 271U) {
+        put_field_uint(&body, 2U, g_ps_mode);
+    } else if (request_id == 288U) {
         put_field_uint(&body, 2U, 2U);
     } else if (request_id == 289U) {
         put_field_uint(&body, 2U, 2U);
@@ -516,6 +519,18 @@ maia_tab5_c6_result_t maia_tab5_c6_send(
         CHECK(mode == 1U);
     }
     if (request_id == 286U) verify_scan_start(request_body, request_length);
+    if (request_id == 270U) {
+        size_t body_offset = 0U;
+        uint32_t mode = 99U;
+        while (next_field(request_body, request_length, &body_offset, &field,
+                          &wire_type, &value, &bytes, &bytes_length) > 0) {
+            if (field == 1U && wire_type == 0U) mode = (uint32_t)value;
+        }
+        /* proto3 omits zero, so WIFI_PS_NONE arrives as an empty body. */
+        if (mode == 99U) mode = 0U;
+        g_ps_mode = mode;
+    }
+    if (request_id == 271U) CHECK(request_length == 0U);
     if (request_id == 289U) {
         size_t body_offset = 0U;
         uint32_t number = 0U;
@@ -638,6 +653,24 @@ int main(void) {
         {0x02U, 0xA1U, 0xB2U, 0xC3U, 0xD4U, 0xE5U};
     CHECK(memcmp(station_mac, expected_mac, sizeof(station_mac)) == 0);
     CHECK(g_sent_count == 16U && g_sent_ids[15] == 257U);
+
+    int32_t ps_mode = -1;
+    CHECK(host_wifi_set_ps(3) == -1);
+    CHECK(host_wifi_set_ps(-1) == -1);
+    CHECK(host_wifi_get_ps(NULL) == -1);
+    CHECK(g_sent_count == 16U);
+    CHECK(host_wifi_get_ps(&ps_mode) == 0 && ps_mode == 1);
+    CHECK(host_wifi_set_ps(0) == 0 && g_ps_mode == 0U);
+    CHECK(host_wifi_get_ps(&ps_mode) == 0 && ps_mode == 0);
+    CHECK(host_wifi_set_ps(2) == 0 && g_ps_mode == 2U);
+    g_fail_next_response = 1;
+    CHECK(host_wifi_set_ps(1) == -1);
+    g_ps_mode = 7U;
+    ps_mode = -1;
+    CHECK(host_wifi_get_ps(&ps_mode) == -1 && ps_mode == -1);
+    CHECK(g_sent_ids[16] == 271U && g_sent_ids[17] == 270U &&
+          g_sent_ids[19] == 270U && g_sent_ids[20] == 270U &&
+          g_sent_ids[21] == 271U);
     puts("Tab5 C6 hosted Wi-Fi RPC tests passed");
     return 0;
 }

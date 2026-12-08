@@ -2823,3 +2823,19 @@ ARP; unverified). Details in
 [staged samples](hardware/EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08);
 earlier attempts in
 [hardware evidence](hardware/EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08).
+
+## UQ-026b — C6 power save and Tab5→Mac reachability — 2026-12-08
+
+Added `host_wifi_set_ps`/`host_wifi_get_ps` (ESP-Hosted `Req_WifiSetPs`/`GetPs`,
+IDs 270/271, field `type`; values from ESP-IDF `wifi_ps_type_t`) and the shell
+command `wifi ps [none|min|max]`; host test `tab5_c6_rpc_test` covers encoding,
+range rejection, remote failure and invalid GetPs replies. Runner option
+`--wifi-ps` inserts the command after `wifi scan`. Two Tab5 runs confirmed
+`Wi-Fi power save: none`, yet Tab5→Mac ping/TCP still timed out without
+Mac-initiated traffic. A broad Mac `en1` capture saw no Tab5 frame at all (not
+even the DHCP broadcast the router accepted) and no third-party ARP broadcast.
+Modem sleep is ruled out; do not patch lwIP ARP or the C6 TX path based on
+this. Next: distinguish AP vs. Mac broadcast delivery (monitor mode or another
+client). For fixture tests, have the Mac ARP/ping `.25` once after DHCP as a
+documented environmental workaround. Evidence:
+[UQ-026b](hardware/EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).

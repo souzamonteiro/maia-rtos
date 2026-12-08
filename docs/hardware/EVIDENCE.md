@@ -7318,3 +7318,61 @@ Artefatos em `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-macpin
 `report.json` `13700dbfe1eadab08d1d29919c9e208ea2495cf4756fb44240af7f05dfb150d4`,
 `run.log` `ca7f878f626775a83d7bc6c3d697b05fb89d0ed46664d348be694b747980f564`,
 `mac-side.log` `0b794a072fe554143b1c8eebe4f13411bf2288a3f1c2680cf4ec530e48f19094`.
+
+## UQ-026b — power save do C6 e alcance Tab5→Mac — 2026-12-08
+
+**Fontes primárias do RPC.** esp-hosted-mcu 1.4.0, commit
+`6040085eefe908de68fcd3438bf10b8ecd6de0c6` (mesmo pin da seção do transporte
+SDIO):
+[`esp_hosted_rpc.proto`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L314-L315)
+define `Req_WifiSetPs = 270` e `Req_WifiGetPs = 271`;
+[`Rpc_Req_SetPs`/`Rpc_Resp_GetPs`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L1005-L1019)
+usam `type` no campo 1 (request) e 2 (resposta GetPs);
+[`slave_control.c`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/slave_control.c#L331-L353)
+encaminha para `esp_wifi_set_ps`/`esp_wifi_get_ps`. Os valores de
+`wifi_ps_type_t` (`NONE=0`, `MIN_MODEM=1`, `MAX_MODEM=2`) vêm de ESP-IDF v5.4
+[`esp_wifi_types_generic.h`](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L367-L371).
+
+**Ensaio sem ping do Mac (imagem `109d34b2…`).** Associação e DHCP `.25` ok;
+`ping 192.168.1.31` e `http-seq` expiraram; app original restaurado (`msh>`).
+Captura `tcpdump` no `en1` do Mac (modo cliente, filtro ARP/host) não viu ARP
+nem IP de `.25`. Artefatos em
+`maia-rtos-recovery/tab5-http-keepalive-rx-20261208-no-mac-ping/`:
+`probe-boot-1.log` `65b7b3317ff292c9bc783ce0b17ff92bed4c96909af041e24a4dc2bec0aa26d8`,
+`report.json` `2c2dead6aac747c484a72237d4d6eb5094e9ba65d349d5f10353fdf5d4904897`,
+`run.log` `ce0db571f5587f76ba70d8d480759b23d256e43889fa529184c478e6205dfe9d`,
+`mac-traffic.txt` `299d18c76ed713208326fd5fc022e1c1db70308a93ce75e589e04261c1a6ae3f`.
+
+**Ensaios com `wifi ps none`.** Imagem `/tmp/maia-netif-p4/maia_m0.bin`,
+1.243.712 bytes, SHA-256
+`ca319446caeacec3ab6f23e4fcc3b461b34ef9c2f725c408ed88541c7d932af3`; runner
+com `--wifi-ps none` (comando inserido após `wifi scan`, antes de `wifi connect`).
+Nos dois ensaios o Tab5 imprimiu `Wi-Fi power save: none` (valor lido de volta
+via `GetPs` após `SetPs`, remote status 0), associou, obteve `.25` e **ainda
+assim** ping e TCP para `192.168.1.31` expiraram. `probe_pass=false`,
+`restore_verified=true`, `restore_shell_seen=true` em ambos.
+
+- `tab5-wifi-ps-none-20261208/`: `probe-boot-1.log`
+  `79fd6d9284e2b389e9e099e1986462cf7e6f77246d2ea153af01129b319344bd`,
+  `report.json` `214af30d5927c864104f7fd98b91ac3bd25dee9c4f164cfaaea3decf3b732f41`,
+  `run.log` `c852c58b6bc72611a659a3cc022aaf989dcb40202cb1b0bdc25c148ffc86f190`.
+- `tab5-wifi-ps-none-capture-20261208/`: `probe-boot-1.log`
+  `d45d87fdc0ba3aa44d9c8223820a3b07867298e88184ee38b7843bacb1944a41`,
+  `report.json` `ad128a4980104c6822fd05a57db91d5f157fa04172ced157ad56c7cb32f88203`,
+  `run.log` `11b287a603d4777eeff7e030aa383ee1634958beb36b10b593f42b2472dc1634`,
+  `mac-traffic.txt` `62cad10fbf74c0b59ad8119a2c29a09400e8a4af669f150ec9cb75dade842b0a`.
+
+A captura do segundo ensaio usou `(ether host 98:a3:16:b8:6e:94) or arp or
+udp port 67/68` em `en1` (Mac em 2,4 GHz, canal 11, mesma rede). Durante toda
+a execução o Mac **não recebeu nenhum quadro do MAC do Tab5 — nem o broadcast
+DHCP, que o roteador comprovadamente recebeu (DHCP bound)** — nem ARP broadcast
+de nenhum outro dispositivo; só ARP unicast roteador↔Mac.
+
+**Interpretação (limitada).** Desligar o modem-sleep do C6 não resolveu o caso.
+O TX do Tab5 chega ao AP (DHCP; histórico de DNS/ping/HTTPS via gateway). O
+lado ausente é a entrega de quadros broadcast ao Mac: o ARP `who-has .31` do
+Tab5 nunca é respondido. Quando o Mac pinga primeiro, o ARP dele ensina o MAC
+ao lwIP do Tab5, o que explica o ensaio aprovado. Não foi distinguido se o AP
+não retransmite broadcast de cliente para cliente ou se o Mac os descarta;
+isso exige captura em modo monitor ou outro cliente. Não é evidência de defeito
+no caminho netif→C6→SDIO.

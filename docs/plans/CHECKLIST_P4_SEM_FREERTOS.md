@@ -349,7 +349,10 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [x] Reutilizar a mesma conexão HTTP/1.1 em GETs sequenciais pela sessão caller-owned (`http-seq`). Regressões de cliente, runner, fixture e HTTPS passaram; build P4 passou o gate estrutural. **HARDWARE-TESTED, LIMITED:** `/ka1` e `/ka2` retornaram 200 e o mesmo ID de conexão no Tab5; app original restaurado/verificado. HTTPS persistente, concorrência e integração ao MaiaBrowser não testados. [Evidência](../hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
   - [x] Amostrar erros RX antes/depois de cada GET keep-alive (UQ-026): no Tab5, 2 erros surgiram entre DHCP e o primeiro ping, antes de HTTP; os GETs e a desconexão não adicionaram erros (uma execução). [Evidência](../hardware/EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
   - [ ] Identificar o tipo de quadro dos erros RX pós-DHCP (UQ-026a).
-  - [ ] Investigar por que o Tab5 só alcança o host quando o Mac inicia tráfego (hipótese: ARP de saída; UQ-026b).
+  - [ ] Investigar por que o Tab5 só alcança o host quando o Mac inicia tráfego (UQ-026b).
+    - [x] Expor power save do C6 (`wifi ps none|min|max`) e testar com `none`: não resolveu; modem-sleep descartado. [Evidência](../hardware/EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
+    - [x] Captura ampla no Mac: nenhum quadro do Tab5 (nem broadcast DHCP aceito pelo roteador) e nenhum ARP broadcast de terceiros chegou ao Mac.
+    - [ ] Distinguir AP vs. Mac na entrega de broadcast (modo monitor ou outro cliente na mesma rede).
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo

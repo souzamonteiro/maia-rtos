@@ -16,6 +16,11 @@ int32_t host_wifi_connect(const char *ssid, const char *pass);
 int32_t host_wifi_disconnect(void);
 int32_t host_wifi_status(char *buffer, size_t max_length);
 
+/* C6 esp_wifi power-save mode via ESP-Hosted Req_WifiSetPs/GetPs:
+ * 0 = none, 1 = min modem, 2 = max modem. Returns 0 or -1. Task context. */
+int32_t host_wifi_set_ps(int32_t type);
+int32_t host_wifi_get_ps(int32_t *type);
+
 /* Nonblocking apart from the short Wi-Fi state mutex; returns 1 while the C6
  * reports STA association. Task context only. */
 int maia_tab5_wifi_rpc_is_associated(void);

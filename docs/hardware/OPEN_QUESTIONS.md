@@ -692,3 +692,10 @@ pipeline. Keep the entry guards unchanged.
   iniciado pelo Mac (hipótese: resolução ARP de saída), com captura ARP no host.
   [Tentativas](EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08);
   [amostras](EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
+  Atualização (b): com `wifi ps none` confirmado no C6, o Tab5 ainda não
+  alcançou o Mac sem tráfego iniciado por ele; a captura no Mac não viu nenhum
+  quadro do Tab5, nem o broadcast DHCP que o roteador recebeu, nem ARP broadcast
+  de outros dispositivos. Modem-sleep descartado como causa; suspeita passou a
+  ser entrega de broadcast AP→Mac (não distinguido entre AP e Mac; requer modo
+  monitor ou outro cliente).
+  [Power save e alcance](EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).

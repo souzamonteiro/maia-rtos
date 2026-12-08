@@ -499,6 +499,8 @@ def main():
                         help="test HTTP/1.1 chunked decoding against a local fixture")
     parser.add_argument("--wifi-http-keepalive-test", action="store_true",
                         help="test two sequential GETs on one HTTP/1.1 connection")
+    parser.add_argument("--wifi-ps", choices=("none", "min", "max"),
+                        help="set the C6 Wi-Fi power-save mode before association")
     parser.add_argument("--http-fixture-host",
                         help="specific IPv4 address hosting the local HTTP fixture")
     parser.add_argument("--http-fixture-port", type=int, default=18080,
@@ -662,6 +664,8 @@ def main():
                 remove_command, cat_command, "sntp pool.ntp.org", "date",
             ]
             commands.extend(("wifi disconnect", "wifi status"))
+        if args.wifi_ps:
+            commands[1:1] = [f"wifi ps {args.wifi_ps}"]
         if (has_http_fixture or args.https_test) and max(map(len, commands)) > 62:
             parser.error("Wi-Fi command exceeds the 62-character shell line limit")
         input_data = ("\n".join(commands) + "\n").encode("ascii")
@@ -687,6 +691,7 @@ def main():
             "http_redirect" if args.wifi_http_redirect_test else
             "download_edge" if args.wifi_download_edge_test else "sta")
         report["https_test"] = args.https_test
+        report["wifi_ps"] = args.wifi_ps
     if args.https_timing_samples:
         report["https_timing_samples_requested"] = args.https_timing_samples
     if args.wifi_sta_test and not args.https_test:

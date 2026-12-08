@@ -21,6 +21,8 @@
 #define RPC_ID_WIFI_INIT 278U
 #define RPC_ID_GET_MAC_ADDRESS 257U
 #define RPC_ID_WIFI_SET_MODE 260U
+#define RPC_ID_WIFI_SET_PS 270U
+#define RPC_ID_WIFI_GET_PS 271U
 #define RPC_ID_WIFI_START 280U
 #define RPC_ID_WIFI_CONNECT 282U
 #define RPC_ID_WIFI_DISCONNECT 283U
@@ -940,6 +942,49 @@ int32_t host_wifi_disconnect(void) {
     if (result == 0) {
         result = set_wifi_connection_state(WIFI_CONNECTION_DISCONNECTED,
                                            NULL, 0U);
+    }
+    (void)maia_mutex_unlock(&g_rpc_mutex, maia_task_current_id());
+    return result;
+}
+
+int32_t host_wifi_set_ps(int32_t type) {
+    if (type < 0 || type > 2 || !g_mutex_ready ||
+        maia_mutex_lock(&g_rpc_mutex, MAIA_TASK_WAIT_FOREVER) != MAIA_OK)
+        return -1;
+    int result = wifi_initialize_locked();
+    uint8_t request[8];
+    uint8_t response[32];
+    size_t response_length;
+    pb_writer_t writer = {request, sizeof(request), 0U, 0};
+    pb_put_uint(&writer, 1U, (uint32_t)type);
+    if (result == 0 && (writer.failed ||
+        rpc_call(RPC_ID_WIFI_SET_PS, request, writer.length, response,
+                 sizeof(response), &response_length) != 0)) result = -1;
+    (void)maia_mutex_unlock(&g_rpc_mutex, maia_task_current_id());
+    return result;
+}
+
+int32_t host_wifi_get_ps(int32_t *type) {
+    if (type == NULL || !g_mutex_ready ||
+        maia_mutex_lock(&g_rpc_mutex, MAIA_TASK_WAIT_FOREVER) != MAIA_OK)
+        return -1;
+    int result = wifi_initialize_locked();
+    uint8_t response[32];
+    size_t response_length = 0U;
+    if (result == 0 &&
+        rpc_call(RPC_ID_WIFI_GET_PS, NULL, 0U, response, sizeof(response),
+                 &response_length) != 0) result = -1;
+    if (result == 0) {
+        pb_reader_t reader = {response, response_length, 0U};
+        pb_field_t field;
+        int32_t parsed = 0;
+        int next;
+        while ((next = pb_next(&reader, &field)) > 0) {
+            if (field.number == 2U && field.wire_type == 0U)
+                parsed = (int32_t)(uint32_t)field.value;
+        }
+        if (next < 0 || parsed < 0 || parsed > 2) result = -1;
+        else *type = parsed;
     }
     (void)maia_mutex_unlock(&g_rpc_mutex, maia_task_current_id());
     return result;
