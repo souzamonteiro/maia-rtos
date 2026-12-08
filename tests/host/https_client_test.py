@@ -84,10 +84,18 @@ class HttpsHandler(socketserver.BaseRequestHandler):
                     if not chunk:
                         return
                     request.extend(chunk)
-                conn.sendall(
-                    b"HTTP/1.0 200 OK\r\nContent-Length: 13\r\n"
-                    b"Connection: close\r\n\r\nHTTPS_TEST_OK"
-                )
+                request_line = request.split(b"\r\n", 1)[0]
+                if (self.server.mode == "valid-redirect" and
+                        request_line.startswith(b"GET / HTTP/")):
+                    conn.sendall(
+                        b"HTTP/1.0 302 Found\r\nLocation: /final\r\n"
+                        b"Content-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                else:
+                    conn.sendall(
+                        b"HTTP/1.0 200 OK\r\nContent-Length: 13\r\n"
+                        b"Connection: close\r\n\r\nHTTPS_TEST_OK"
+                    )
                 self.server.requests += 1
         except (ssl.SSLError, ConnectionError, OSError):
             pass
@@ -107,6 +115,7 @@ def run_case(executable, mode, ca_cert, leaf_cert, leaf_key):
     server = HttpsServer(("127.0.0.1", 0), HttpsHandler)
     server.context = context
     server.requests = 0
+    server.mode = mode
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -118,7 +127,8 @@ def run_case(executable, mode, ca_cert, leaf_cert, leaf_key):
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
-    expected_requests = 1 if mode == "valid" else 0
+    expected_requests = (2 if mode == "valid-redirect" else
+                         1 if mode == "valid" else 0)
     if server.requests != expected_requests:
         raise AssertionError(
             f"{mode}: expected {expected_requests} HTTP requests, "
@@ -131,12 +141,13 @@ def main():
         return 2
     with tempfile.TemporaryDirectory(prefix="maia-https-test-") as directory:
         ca_cert, leaf_cert, leaf_key = create_certificates(directory)
-        for mode in ("valid", "unknown-ca", "hostname-mismatch",
+        for mode in ("valid", "valid-redirect", "unknown-ca", "hostname-mismatch",
                      "clock-invalid"):
             run_case(sys.argv[1], mode, ca_cert, leaf_cert, leaf_key)
     with tempfile.TemporaryDirectory(prefix="maia-https-ecdsa-test-") as directory:
         run_case(sys.argv[1], "valid", *create_certificates(directory, ec_intermediate=True))
-    print("https_client_test: PASS (RSA and P-384/SHA-384 chains, unknown CA, hostname, clock)")
+    print("https_client_test: PASS (verified TLS, same-origin redirect, "
+          "RSA and P-384/SHA-384 chains, negative verification cases)")
     return 0
 
 

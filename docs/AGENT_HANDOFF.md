@@ -2737,5 +2737,29 @@ product image passed `maia_m0_image`; SHA-256
 No device request with a chunked response was run. The broader checklist item
 remains open for redirects, persistent connections and MaiaBrowser integration.
 
-Next: take redirects as a separate HTTP-client unit; keep connection reuse and
-browser integration out of that change.
+## Same-origin HTTP/HTTPS redirects — 2026-12-08
+
+The shared HTTP client now follows 301/302/303/307/308 for at most five hops.
+Only the same protocol, hostname and effective port are accepted. Relative,
+absolute and protocol-relative references are resolved and dot segments are
+normalized without another DNS lookup; the original IPv4 and one deadline are
+retained. Intermediate bodies are not sent to the sink. HTTPS creates a fresh
+connection and repeats certificate verification at each hop. Missing,
+duplicate, malformed, cross-origin and protocol-changing Locations return
+explicit redirect errors; shell commands report these and redirect-limit
+failures.
+
+Focused host regressions passed 3/3 (`lwip_http_client_test`,
+`https_client_test`, `http_download_vfs_failure_test`), including path/query
+resolution, redirect bodies excluded from the sink, unsupported origins,
+missing/duplicate Location, loop/limit, and a verified TLS redirect with two
+connections. P4 `maia_m0_image` passed the structural image gate: 1,239,328
+bytes, SHA-256
+`d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
+
+Tab5 redirect behavior was **NOT RUN**. The protected runner currently has no
+dedicated redirect-fixture profile. Acceptance requires a same-network fixture
+that returns `302 Location: /final` then a known final body; send
+`http-get <fixture-ip> /start <port>`, verify both requests at the fixture and
+only the final response in the shell, then verify factory-app restoration.
+Persistent connections and MaiaBrowser integration remain separate work.

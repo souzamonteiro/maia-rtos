@@ -22,7 +22,9 @@ typedef enum {
     MAIA_HTTP_GET_ERR_SINK = -10,
     MAIA_HTTP_GET_ERR_TLS = -11,
     MAIA_HTTP_GET_ERR_TLS_VERIFY = -12,
-    MAIA_HTTP_GET_ERR_CLOCK = -13
+    MAIA_HTTP_GET_ERR_CLOCK = -13,
+    MAIA_HTTP_GET_ERR_REDIRECT = -14,
+    MAIA_HTTP_GET_ERR_REDIRECT_LIMIT = -15
 } maia_http_get_result_t;
 
 typedef struct {
@@ -38,7 +40,7 @@ typedef struct {
 typedef int (*maia_http_body_sink_fn)(void *context, const uint8_t *data,
                                       size_t length);
 
-/* Performs one bounded HTTP/1.0 GET over a nonblocking IPv4 lwIP socket.
+/* Performs a bounded HTTP/1.0 GET over a nonblocking IPv4 lwIP socket.
  * server_ipv4 is in network byte order; host is used in the Host header.
  * path must be origin-form (start with '/') and contain printable ASCII
  * without spaces or fragments. timeout_ms (1..60000) bounds the socket
@@ -49,8 +51,11 @@ typedef int (*maia_http_body_sink_fn)(void *context, const uint8_t *data,
  * Transfer-Encoding: chunked are supported. Other transfer encodings,
  * duplicate Transfer-Encoding fields, and responses combining
  * Transfer-Encoding with Content-Length are rejected. Chunk trailers are
- * validated and ignored. TLS and redirects are not supported. Final HTTP
- * status lines from 200 through 599 are returned as successful exchanges.
+ * validated and ignored. Same-origin redirects (301, 302, 303, 307, 308) are
+ * followed for at most five hops; cross-origin/protocol redirects, invalid or
+ * missing Location fields, and excess hops return redirect errors. TLS is not
+ * supported. Other final HTTP status lines from 200 through 599 are returned
+ * as successful exchanges.
  *
  * Task context only; not ISR-safe. Returns MAIA_HTTP_GET_OK or a negative
  * maia_http_get_result_t value. After arguments validate, response is zeroed

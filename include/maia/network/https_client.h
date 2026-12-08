@@ -7,11 +7,14 @@
 extern "C" {
 #endif
 
-/* Performs one bounded HTTP/1.0 GET over a verified TLS 1.2 IPv4 connection.
+/* Performs a bounded HTTP/1.0 GET over verified TLS 1.2 IPv4 connections.
  * ca_pem must contain one or more trusted PEM certificates, including the
  * terminating NUL byte. The host is used for SNI, hostname verification, and
  * the Host header. A synchronized wall clock is mandatory. The same HTTP
  * framing, body limits, and sink contract as maia_http_get_ipv4_stream apply.
+ * Same-origin redirects are followed for at most five hops, with a new TLS
+ * connection and certificate verification for each hop. Cross-origin and
+ * protocol-changing redirects are rejected.
  * Returns MAIA_HTTP_GET_ERR_CLOCK if SNTP time is unavailable,
  * MAIA_HTTP_GET_ERR_TLS_VERIFY for an untrusted/invalid peer certificate, or
  * MAIA_HTTP_GET_ERR_TLS for other TLS failures. Task context only.

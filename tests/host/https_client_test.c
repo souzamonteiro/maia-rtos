@@ -200,7 +200,8 @@ int main(int argc, char **argv) {
         sizeof(g_body), ca_pem, ca_length, body_sink, NULL, &response);
 
     int failed = 0;
-    if (strcmp(mode, "valid") == 0) {
+    if (strcmp(mode, "valid") == 0 ||
+        strcmp(mode, "valid-redirect") == 0) {
         failed = result != MAIA_HTTP_GET_OK || response.status_code != 200U ||
                  g_body_length != 13U ||
                  memcmp(g_body, "HTTPS_TEST_OK", 13U) != 0;
@@ -213,10 +214,12 @@ int main(int argc, char **argv) {
     }
 #if defined(MAIA_DIAGNOSTIC_HTTPS_TIMING)
     unsigned expected_timing_records =
-        strcmp(mode, "clock-invalid") == 0 ? 0U : 1U;
+        strcmp(mode, "clock-invalid") == 0 ? 0U
+        : strcmp(mode, "valid-redirect") == 0 ? 2U : 1U;
     if (g_timing_records != expected_timing_records || !g_timing_format_valid)
         failed = 1;
-    if (strcmp(mode, "valid") == 0 &&
+    if ((strcmp(mode, "valid") == 0 ||
+         strcmp(mode, "valid-redirect") == 0) &&
         (strstr(g_timing_line, "host=localhost server_addr=") == NULL ||
          strstr(g_timing_line, "result=0") == NULL ||
          strstr(g_timing_line, "wall_us=0") != NULL))

@@ -1,5 +1,6 @@
 #include <maia/network/http_client.h>
 
+#include "http_client_internal.h"
 #include "lwip/sockets.h"
 
 #include <errno.h>
@@ -8,6 +9,7 @@
 #include <string.h>
 
 #define HTTP_REQUEST_TEST_CAPACITY 768U
+#define HTTP_RESPONSE_SEQUENCE_CAPACITY 8U
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -19,6 +21,9 @@
 static const uint8_t *g_response;
 static size_t g_response_length;
 static size_t g_response_position;
+static const uint8_t *g_responses[HTTP_RESPONSE_SEQUENCE_CAPACITY];
+static size_t g_response_lengths[HTTP_RESPONSE_SEQUENCE_CAPACITY];
+static unsigned g_response_count;
 static size_t g_receive_chunk;
 static char g_request[HTTP_REQUEST_TEST_CAPACITY];
 static size_t g_request_length;
@@ -36,6 +41,10 @@ int lwip_socket(int domain, int type, int protocol) {
     CHECK(domain == AF_INET);
     CHECK(type == SOCK_STREAM);
     CHECK(protocol == IPPROTO_TCP);
+    CHECK(g_socket_calls < g_response_count);
+    g_response = g_responses[g_socket_calls];
+    g_response_length = g_response_lengths[g_socket_calls];
+    g_response_position = 0U;
     ++g_socket_calls;
     return 3;
 }
@@ -119,8 +128,13 @@ int lwip_close(int socket_fd) {
 }
 
 static void reset_test(const char *response, size_t receive_chunk) {
-    g_response = (const uint8_t *)response;
-    g_response_length = response == NULL ? 0U : strlen(response);
+    memset(g_responses, 0, sizeof(g_responses));
+    memset(g_response_lengths, 0, sizeof(g_response_lengths));
+    g_responses[0] = (const uint8_t *)response;
+    g_response_lengths[0] = response == NULL ? 0U : strlen(response);
+    g_response_count = 1U;
+    g_response = g_responses[0];
+    g_response_length = g_response_lengths[0];
     g_response_position = 0U;
     g_receive_chunk = receive_chunk == 0U ? 1U : receive_chunk;
     g_request_length = 0U;
@@ -134,6 +148,11 @@ static void reset_test(const char *response, size_t receive_chunk) {
 
 static void reset_test_bytes(const uint8_t *response, size_t response_length,
                             size_t receive_chunk) {
+    memset(g_responses, 0, sizeof(g_responses));
+    memset(g_response_lengths, 0, sizeof(g_response_lengths));
+    g_responses[0] = response;
+    g_response_lengths[0] = response_length;
+    g_response_count = 1U;
     g_response = response;
     g_response_length = response_length;
     g_response_position = 0U;
@@ -145,6 +164,13 @@ static void reset_test_bytes(const uint8_t *response, size_t response_length,
     g_timeout_reads = 0;
     g_close_calls = 0U;
     g_socket_calls = 0U;
+}
+
+static void set_sequence_response(unsigned index, const char *response) {
+    CHECK(index < HTTP_RESPONSE_SEQUENCE_CAPACITY);
+    g_responses[index] = (const uint8_t *)response;
+    g_response_lengths[index] = strlen(response);
+    if (g_response_count <= index) g_response_count = index + 1U;
 }
 
 typedef struct {
@@ -207,6 +233,44 @@ int main(void) {
         "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n";
     uint8_t binary_response[sizeof(binary_prefix) - 1U + 5U];
     body_capture_t capture = {{0U}, 0U, 0U};
+    char resolved_path[MAIA_HTTP_PATH_MAX_BYTES + 1U];
+
+    CHECK(maia_http_status_is_redirect(301U));
+    CHECK(maia_http_status_is_redirect(302U));
+    CHECK(maia_http_status_is_redirect(303U));
+    CHECK(maia_http_status_is_redirect(307U));
+    CHECK(maia_http_status_is_redirect(308U));
+    CHECK(!maia_http_status_is_redirect(300U));
+    CHECK(!maia_http_status_is_redirect(200U));
+    CHECK(maia_http_redirect_resolve(
+        "http", "example.com", 80U, "/dir/sub/start?old=1",
+        "../final?x=1", resolved_path, sizeof(resolved_path)));
+    CHECK(strcmp(resolved_path, "/dir/final?x=1") == 0);
+    CHECK(maia_http_redirect_resolve(
+        "http", "example.com", 80U, "/start",
+        "http://EXAMPLE.com:80/a/../final", resolved_path,
+        sizeof(resolved_path)));
+    CHECK(strcmp(resolved_path, "/final") == 0);
+    CHECK(maia_http_redirect_resolve(
+        "https", "example.com", 443U, "/dir/start?old=1", "?new=2",
+        resolved_path, sizeof(resolved_path)));
+    CHECK(strcmp(resolved_path, "/dir/start?new=2") == 0);
+    CHECK(maia_http_redirect_resolve(
+        "http", "example.com", 80U, "/dir/start?old=1", "#fragment",
+        resolved_path, sizeof(resolved_path)));
+    CHECK(strcmp(resolved_path, "/dir/start?old=1") == 0);
+    CHECK(!maia_http_redirect_resolve(
+        "http", "example.com", 80U, "/", "http://other.example/",
+        resolved_path, sizeof(resolved_path)));
+    CHECK(!maia_http_redirect_resolve(
+        "http", "example.com", 8080U, "/", "http://example.com/",
+        resolved_path, sizeof(resolved_path)));
+    CHECK(!maia_http_redirect_resolve(
+        "https", "example.com", 443U, "/", "http://example.com/",
+        resolved_path, sizeof(resolved_path)));
+    CHECK(!maia_http_redirect_resolve(
+        "http", "example.com", 80U, "/", "//user@example.com/",
+        resolved_path, sizeof(resolved_path)));
 
     reset_test("HTTP/1.1 200 OK\r\ncOnTeNt-LeNgTh: 5\r\n"
                "Content-Type: text/plain\r\n\r\nHello", 2U);
@@ -219,6 +283,65 @@ int main(void) {
     CHECK(strstr(g_request, "Host: example.com\r\n") != NULL);
     CHECK(strstr(g_request, "Accept-Encoding: identity\r\n") != NULL);
     CHECK(g_close_calls == 1U);
+
+    reset_test("HTTP/1.1 302 Found\r\nLocation: ../final?x=1\r\n"
+               "Content-Length: 3\r\n\r\nBAD", 64U);
+    set_sequence_response(
+        1U, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK");
+    capture.length = 0U;
+    capture.calls = 0U;
+    CHECK(get_stream("example.com", "/dir/sub/start?old=1", 80U, 16U,
+                     capture_body, &capture, &response) == MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 2U);
+    CHECK(capture.length == 2U && memcmp(capture.bytes, "OK", 2U) == 0);
+    CHECK(g_socket_calls == 2U && g_close_calls == 2U);
+    g_request[g_request_length] = '\0';
+    CHECK(strstr(g_request, "GET /dir/sub/start?old=1 HTTP/1.0\r\n") ==
+          g_request);
+    CHECK(strstr(g_request, "GET /dir/final?x=1 HTTP/1.0\r\n") != NULL);
+
+    reset_test("HTTP/1.1 301 Moved Permanently\r\n"
+               "Location: http://EXAMPLE.com:80/a/../final\r\n\r\n",
+               64U);
+    set_sequence_response(
+        1U, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+    CHECK(get("example.com", "/start", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 204U && response.body_length == 0U);
+    CHECK(g_socket_calls == 2U && g_close_calls == 2U);
+    g_request[g_request_length] = '\0';
+    CHECK(strstr(g_request, "GET /final HTTP/1.0\r\n") != NULL);
+
+    reset_test("HTTP/1.1 302 Found\r\nLocation: https://example.com/\r\n"
+               "\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_REDIRECT);
+    CHECK(response.status_code == 0U && g_socket_calls == 1U &&
+          g_close_calls == 1U);
+    reset_test("HTTP/1.1 302 Found\r\nLocation: http://other.example/\r\n"
+               "\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_REDIRECT);
+    reset_test("HTTP/1.1 302 Found\r\nLocation: http://example.com:81/\r\n"
+               "\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_REDIRECT);
+    reset_test("HTTP/1.1 302 Found\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_REDIRECT);
+    reset_test("HTTP/1.1 302 Found\r\nLocation: /one\r\n"
+               "Location: /two\r\n\r\n", 64U);
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_REDIRECT);
+
+    reset_test("HTTP/1.1 302 Found\r\nLocation: /\r\n\r\n", 64U);
+    for (unsigned i = 1U; i < HTTP_RESPONSE_SEQUENCE_CAPACITY; ++i)
+        set_sequence_response(i, "HTTP/1.1 302 Found\r\nLocation: /\r\n\r\n");
+    CHECK(get("example.com", "/", body, sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_REDIRECT_LIMIT);
+    CHECK(response.status_code == 0U &&
+          g_socket_calls == MAIA_HTTP_MAX_REDIRECTS + 1U &&
+          g_close_calls == MAIA_HTTP_MAX_REDIRECTS + 1U);
 
     reset_test("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n", 64U);
     CHECK(get_port("example.com", "/", 8080U, body, sizeof(body), &response) ==
@@ -233,6 +356,8 @@ int main(void) {
     CHECK(response.status_code == 404U && response.body_length == 8U);
     CHECK(memcmp(body, "no route", 8U) == 0);
 
+    capture.length = 0U;
+    capture.calls = 0U;
     memcpy(binary_response, binary_prefix, sizeof(binary_prefix) - 1U);
     binary_response[sizeof(binary_prefix) - 1U] = 0x00U;
     binary_response[sizeof(binary_prefix)] = 0x01U;

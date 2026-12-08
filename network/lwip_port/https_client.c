@@ -349,31 +349,65 @@ maia_http_get_result_t maia_https_get_ipv4_stream(
 
     uint64_t deadline_us =
         maia_time_us() + (uint64_t)timeout_ms * UINT64_C(1000);
-    https_session_t *session = calloc(1U, sizeof(*session));
-    if (session == NULL) return MAIA_HTTP_GET_ERR_TLS;
-    session->socket_fd = -1;
-    session->deadline_us = deadline_us;
-    mbedtls_ssl_init(&session->ssl);
-    mbedtls_ssl_config_init(&session->config);
-    mbedtls_x509_crt_init(&session->ca);
+    char current_path[MAIA_HTTP_PATH_MAX_BYTES + 1U];
+    char next_path[MAIA_HTTP_PATH_MAX_BYTES + 1U];
+    char redirect_location[MAIA_HTTP_LOCATION_MAX_BYTES];
+    memcpy(current_path, path, strlen(path) + 1U);
+    unsigned redirects = 0U;
+    maia_http_get_result_t result = MAIA_HTTP_GET_ERR_TLS;
 
-    maia_http_get_result_t result =
-        https_socket_connect(session, server_ipv4, port);
-    if (result == MAIA_HTTP_GET_OK)
-        result = (maia_http_get_result_t)https_handshake(
-            session, server_ipv4, host, ca_pem, ca_pem_length);
-    if (result != MAIA_HTTP_GET_OK) {
-        https_session_free(session);
-        return result;
+    for (;;) {
+        https_session_t *session = calloc(1U, sizeof(*session));
+        if (session == NULL) {
+            result = MAIA_HTTP_GET_ERR_TLS;
+            break;
+        }
+        session->socket_fd = -1;
+        session->deadline_us = deadline_us;
+        mbedtls_ssl_init(&session->ssl);
+        mbedtls_ssl_config_init(&session->config);
+        mbedtls_x509_crt_init(&session->ca);
+
+        result = (maia_http_get_result_t)https_socket_connect(
+            session, server_ipv4, port);
+        if (result == MAIA_HTTP_GET_OK)
+            result = (maia_http_get_result_t)https_handshake(
+                session, server_ipv4, host, ca_pem, ca_pem_length);
+        if (result != MAIA_HTTP_GET_OK) {
+            https_session_free(session);
+            break;
+        }
+
+        maia_http_transport_t transport = {
+            session, https_transport_wait, https_transport_send,
+            https_transport_recv, https_transport_close
+        };
+        result = maia_http_get_over_transport(
+            &transport, host, port, current_path, timeout_ms, deadline_us,
+            max_body_bytes, body_sink, body_sink_context, response,
+            redirect_location, sizeof(redirect_location));
+        if (result != MAIA_HTTP_GET_OK ||
+            !maia_http_status_is_redirect(response->status_code))
+            break;
+        if (redirects == MAIA_HTTP_MAX_REDIRECTS) {
+            result = MAIA_HTTP_GET_ERR_REDIRECT_LIMIT;
+            break;
+        }
+        if (!maia_http_redirect_resolve(
+                "https", host, port, current_path, redirect_location,
+                next_path, sizeof(next_path))) {
+            result = MAIA_HTTP_GET_ERR_REDIRECT;
+            break;
+        }
+        memcpy(current_path, next_path, strlen(next_path) + 1U);
+        ++redirects;
     }
 
-    maia_http_transport_t transport = {
-        session, https_transport_wait, https_transport_send,
-        https_transport_recv, https_transport_close
-    };
-    return maia_http_get_over_transport(
-        &transport, host, port, path, timeout_ms, deadline_us, max_body_bytes,
-        body_sink, body_sink_context, response);
+    if (result != MAIA_HTTP_GET_OK) {
+        response->status_code = 0U;
+        response->body_length = 0U;
+    }
+    return result;
 }
 
 typedef struct {

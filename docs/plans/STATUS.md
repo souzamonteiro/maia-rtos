@@ -22,6 +22,31 @@ local (UDP 18123) foi repetida com a imagem trace e o host no SSID do Tab5:
 desconhecida. Não remover o fallback de status; seguir a pendência UQ-025.
 [Evidência](../hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
 
+## Redirects HTTP/HTTPS same-origin — 2026-12-08
+
+**HOST-TESTED; Tab5 NOT RUN:** os clientes HTTP e HTTPS seguem apenas 301,
+302, 303, 307 e 308, com no máximo cinco saltos. O destino deve permanecer no
+mesmo protocolo, hostname e porta efetiva; URLs relativas, absolutas e
+protocol-relative válidas são resolvidas sem novo DNS, reutilizando o IPv4
+original e um único deadline. Caminhos com segmentos `.`/`..` são
+normalizados. Corpos intermediários não chegam ao sink; cada salto HTTPS abre
+uma nova conexão e repete handshake e verificação de certificado. Location
+ausente, duplicado, inválido ou fora da origem é recusado explicitamente.
+
+Regressões focadas passaram 3/3 (`lwip_http_client_test`, `https_client_test`,
+`http_download_vfs_failure_test`), incluindo redirects HTTP relativos e
+absolutos, rejeições, limite/ciclo e um redirect TLS verificado em duas
+conexões. O build P4 `maia_m0_image` passou a validação estrutural; imagem de
+1.239.328 bytes, SHA-256
+`d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
+
+**NOT RUN no dispositivo:** falta uma fixture HTTP acessível na mesma rede que
+responda `302 Location: /final` e depois um corpo final conhecido. A aceitação
+deve gravar a imagem pelo runner protegido, enviar
+`http-get <fixture-ip> /start <porta>`, confirmar no servidor os dois GETs e no
+shell apenas o status/corpo finais, e restaurar/verificar o app original. O
+runner atual não possui um perfil dedicado para essa fixture.
+
 ## Decodificação HTTP chunked — 2026-12-08
 
 **HOST-TESTED:** o cliente HTTP compartilhado decodifica uma resposta com um

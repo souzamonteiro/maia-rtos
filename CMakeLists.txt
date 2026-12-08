@@ -1963,6 +1963,7 @@ else()
       third_party/lwip/src/core/def.c)
     target_include_directories(lwip_http_client_test PRIVATE
       include
+      network/lwip_port
       network/lwip_port/include
       third_party/lwip/src/include)
     target_compile_definitions(lwip_http_client_test PRIVATE

@@ -4489,6 +4489,8 @@ private:
                      : rc == MAIA_HTTP_GET_ERR_BODY_TOO_LARGE ? "http-get: response body exceeds 2048 bytes"
                      : rc == MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING ? "http-get: transfer encoding is unsupported"
                      : rc == MAIA_HTTP_GET_ERR_CLOSE ? "http-get: socket close failed"
+                     : rc == MAIA_HTTP_GET_ERR_REDIRECT ? "http-get: redirect is invalid or not same-origin"
+                     : rc == MAIA_HTTP_GET_ERR_REDIRECT_LIMIT ? "http-get: redirect limit exceeded"
                      : "http-get: malformed or incomplete HTTP response");
             return 1;
         }
@@ -4574,6 +4576,10 @@ private:
                         ? "https-get: transfer encoding is unsupported"
                     : rc == MAIA_HTTP_GET_ERR_CLOSE
                         ? "https-get: socket close failed"
+                    : rc == MAIA_HTTP_GET_ERR_REDIRECT
+                        ? "https-get: redirect is invalid or not same-origin"
+                    : rc == MAIA_HTTP_GET_ERR_REDIRECT_LIMIT
+                        ? "https-get: redirect limit exceeded"
                         : "https-get: TLS or HTTP exchange failed");
             return 1;
         }
@@ -4738,6 +4744,8 @@ private:
                      : rc == MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING ? "http-download: transfer encoding is unsupported"
                      : rc == MAIA_HTTP_GET_ERR_CLOSE ? "http-download: socket close failed"
                      : rc == MAIA_HTTP_GET_ERR_SINK ? "http-download: storage sink failed"
+                     : rc == MAIA_HTTP_GET_ERR_REDIRECT ? "http-download: redirect is invalid or not same-origin"
+                     : rc == MAIA_HTTP_GET_ERR_REDIRECT_LIMIT ? "http-download: redirect limit exceeded"
                      : "http-download: malformed or incomplete HTTP response");
             remove_partial();
             return 1;
