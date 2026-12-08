@@ -7467,3 +7467,26 @@ Artefatos em `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
 `mac-prime.log` `0bc3927fa96f2b0183bafc6a66d7c5ac6e8b1e39eb24b82d09bf8a6a8409ad96`,
 `factory-backup-app.bin` `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`,
 `factory-backup-raw.bin` `e168d6028ce5afa3a4c83353f2f644f22486efa09d57d60080ac8cc4efdc70d1`.
+
+## Tab5 ping to second router — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED.** Na mesma imagem nativa
+`3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`,
+com DHCP `.25` e sem ping iniciado pelo Mac ao Tab5, o destino `192.168.1.2`
+(outro roteador, identificado pelo dono) respondeu 3/3 e depois 2/3:
+5/6 respostas, 7,282–118,168 ms, uma perda. O controle `192.168.1.1`
+respondeu 3/3; o Mac `192.168.1.31` respondeu 0/3 na mesma sessão. Todos os
+comandos retornaram ao shell. Antes do ping ao Mac, `ifconfig` registrou
+247 frames RX, zero erros RX e 19 TX.
+
+Isso demonstra alcance a outro destino da LAN sem assistência do Mac, mas
+não distingue filtragem no Mac de tratamento de tráfego pelo AP. UQ-026b
+permanece aberta, adiada pelo dono para prosseguir com servidor HTTP e câmera.
+O app original foi restaurado: `restore_verified=true`,
+`restore_shell_seen=true`, SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+Artefatos em `maia-rtos-recovery/tab5-ping-router2-20261208/`:
+`live.log` `989bea340ce435599da333c4139f598d82ddc61cb17c33e06506b29ab859f9e3`,
+`run.log` `2bf17f5e29125c058f6d37b6a5bea7846220dbe811fbb8370e62e532981effce`,
+`report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.

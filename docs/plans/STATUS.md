@@ -124,6 +124,12 @@ ensaio; app de fábrica restaurado.
 
 ## HTTP keep-alive revalidated after tcpip priority fix — 2026-12-08
 
+Teste subsequente sem ping prévio do Mac: o segundo roteador `.2` respondeu
+5/6 (uma perda), `.1` respondeu 3/3 e o Mac `.31` 0/3. App original restaurado.
+A investigação de alcance ao Mac foi adiada pelo dono para servidor HTTP e
+câmera; não há causa definitiva atribuída ao Mac ou AP.
+[Evidência](../hardware/EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
+
 **HARDWARE-TESTED, LIMITED.** Repetido `http-seq` na imagem com
 `tcpip_thread` em HIGH. O Mac pingou o Tab5 após DHCP para resolver ARP; o
 ping Tab5→fixture respondeu. `/ka1` e `/ka2` retornaram HTTP 200 na mesma

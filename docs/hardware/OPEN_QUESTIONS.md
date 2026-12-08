@@ -710,3 +710,8 @@ pipeline. Keep the entry guards unchanged.
   e `/ka2` retornaram 200 sobre a mesma conexão, sem novos erros RX. O
   broadcast ARP entre clientes segue sem causa determinada.
   [Evidência](EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).
+  Atualização 4: sem ping prévio do Mac, o segundo roteador `.2` respondeu
+  5/6, o controle `.1` 3/3 e o Mac `.31` 0/3. A investigação foi adiada pelo
+  dono para implementar servidor HTTP e depois câmera; Mac vs. AP não
+  distinguido.
+  [Evidência](EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).

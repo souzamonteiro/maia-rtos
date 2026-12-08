@@ -2867,3 +2867,15 @@ through both GETs and disconnect. Original app hash restored:
 This validates the networking path with `tcpip_thread` at HIGH but does not
 resolve peer broadcast delivery; keep UQ-026b open. Full report and log hashes:
 [hardware evidence](hardware/EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).
+
+## Second-router ping and owner redirection — 2026-12-08
+
+Without Mac-originated ping to Tab5, native Tab5 `.25` reached router `.2`
+(3/3 then 2/3), gateway `.1` (3/3), but not Mac `.31` (0/3). Original app
+restored and verified. This is not proof of Mac vs. AP responsibility.
+Owner deferred UQ-026b investigation: implement native HTTP server, then
+camera. Existing `httpd` aliases `webcam`; its native host functions are stubs,
+while reference `platforms/tab5/main/app_main.cpp` uses ESP-IDF httpd and
+combines dashboard, VFS download/upload/delete, snapshot and MJPEG. Do not
+claim those functions ported or pull ESP-IDF runtime into the native server.
+[Evidence](hardware/EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).

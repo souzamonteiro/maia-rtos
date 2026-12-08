@@ -355,6 +355,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
     - [x] Expor power save do C6 (`wifi ps none|min|max`) e testar com `none`: não resolveu; modem-sleep descartado. [Evidência](../hardware/EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
     - [x] Captura ampla no Mac: nenhum quadro do Tab5 (nem broadcast DHCP aceito pelo roteador) e nenhum ARP broadcast de terceiros chegou ao Mac.
     - [ ] Distinguir AP vs. Mac na entrega de broadcast (modo monitor ou outro cliente na mesma rede).
+    - [x] Testar outro roteador da LAN sem ping prévio do Mac: `.2` 5/6, `.1` 3/3, Mac `.31` 0/3; app original restaurado. Investigação restante adiada pelo dono para servidor HTTP e câmera. [Evidência](../hardware/EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo
