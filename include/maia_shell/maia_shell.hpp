@@ -1355,6 +1355,7 @@ public:
             ret = cmd_nslookup(argc, argv);
         else if (strcmp(cmd, "ping") == 0)     ret = cmd_ping(argc, argv);
         else if (strcmp(cmd, "http-get") == 0) ret = cmd_http_get(argc, argv);
+        else if (strcmp(cmd, "http-seq") == 0) ret = cmd_http_seq(argc, argv);
         else if (strcmp(cmd, "https-get") == 0) ret = cmd_https_get(argc, argv);
         else if (strcmp(cmd, "http-download") == 0)
             ret = cmd_http_download(argc, argv);
@@ -2079,6 +2080,7 @@ private:
         println("  nslookup <name>   - Resolve an IPv4 host name via DNS (alias: host)");
         println("  ping <host> [n]   - Send 1-10 IPv4 ICMP Echo requests (default 4)");
         println("  http-get <host> [path] [port] - Fetch bounded HTTP/1.0 text (default path /, port 80)");
+        println("  http-seq <host> <path1> <path2> [port] - Reuse one HTTP/1.1 connection");
         println("  https-get <host> [path] [port] - Fetch verified HTTPS (requires synchronized clock)");
         println("  http-download <host> <path> <file> [port] - Save up to 64 KiB over HTTP/1.0");
 #endif
@@ -4517,6 +4519,134 @@ private:
             return 1;
         }
         return 0;
+    }
+
+    int cmd_http_seq(int argc, char **argv) {
+        if (argc != 4 && argc != 5) {
+            println("Usage: http-seq <host> <path1> <path2> [port]");
+            return 1;
+        }
+        unsigned long port = 80UL;
+        if (argc == 5) {
+            char *end = nullptr;
+            port = strtoul(argv[4], &end, 10);
+            if (argv[4][0] == '\0' || end == argv[4] || *end != '\0' ||
+                port == 0UL || port > 65535UL) {
+                println("http-seq: port must be between 1 and 65535");
+                return 1;
+            }
+        }
+        uint32_t address = 0U;
+        int rc = maia_tab5_wifi_netif_resolve(argv[1], &address, 10000U);
+        if (rc != 0) {
+            println(rc == -2 ? "http-seq: DNS name not found"
+                     : rc == -3 ? "http-seq: DNS lookup timed out"
+                                : "http-seq: network unavailable");
+            return 1;
+        }
+        uint8_t *body = (uint8_t *)maia_mem_alloc(2049U);
+        if (body == nullptr) {
+            println("http-seq: not enough Maia heap for the 2048-byte response limit");
+            return 1;
+        }
+        maia_http_session_t session = MAIA_HTTP_SESSION_INITIALIZER;
+        rc = maia_http_session_open(&session, address, argv[1],
+                                    (uint16_t)port, 10000U);
+        if (rc != MAIA_HTTP_GET_OK) {
+            println(rc == MAIA_HTTP_GET_ERR_TIMEOUT
+                        ? "http-seq: connection timed out"
+                        : "http-seq: connection failed");
+            if (maia_mem_free(body) != MAIA_OK)
+                println("http-seq: could not release response buffer");
+            return 1;
+        }
+
+        maia_http_response_t response = {0U, 0U};
+        rc = maia_http_session_get(&session, argv[2], 10000U, body, 2048U,
+                                   &response);
+        if (rc != MAIA_HTTP_GET_OK) {
+            int close_rc = maia_http_session_close(&session);
+            println(rc == MAIA_HTTP_GET_ERR_TIMEOUT
+                        ? "http-seq: first request timed out"
+                    : rc == MAIA_HTTP_GET_ERR_CLOSE
+                        ? "http-seq: socket close failed"
+                        : "http-seq: first request failed");
+            if (close_rc != MAIA_HTTP_GET_OK)
+                println("http-seq: socket close failed");
+            if (maia_mem_free(body) != MAIA_OK)
+                println("http-seq: could not release response buffer");
+            return 1;
+        }
+        if (!maia_http_session_is_open(&session)) {
+            int close_rc = maia_http_session_close(&session);
+            println("http-seq: server did not keep the connection open");
+            if (close_rc != MAIA_HTTP_GET_OK)
+                println("http-seq: socket close failed");
+            if (maia_mem_free(body) != MAIA_OK)
+                println("http-seq: could not release response buffer");
+            return 1;
+        }
+
+        for (size_t i = 0U; i < response.body_length; ++i) {
+            uint8_t byte = body[i];
+            if (byte == '\r') body[i] = ' ';
+            else if ((byte < 0x20U && byte != '\n' && byte != '\t') ||
+                     byte == 0x7FU)
+                body[i] = '.';
+        }
+        body[response.body_length] = '\0';
+        char line[96];
+        (void)snprintf(line, sizeof(line),
+                       "http-seq: first HTTP status=%u body=%lu bytes",
+                       (unsigned)response.status_code,
+                       (unsigned long)response.body_length);
+        println(line);
+        if (response.body_length != 0U)
+            println(reinterpret_cast<const char *>(body));
+        else
+            println("(empty body)");
+        println("http-seq: connection reused");
+
+        rc = maia_http_session_get(&session, argv[3], 10000U, body, 2048U,
+                                   &response);
+        if (rc != MAIA_HTTP_GET_OK) {
+            int close_rc = maia_http_session_close(&session);
+            println(rc == MAIA_HTTP_GET_ERR_TIMEOUT
+                        ? "http-seq: second request timed out"
+                    : rc == MAIA_HTTP_GET_ERR_CLOSE
+                        ? "http-seq: socket close failed"
+                        : "http-seq: second request failed");
+            if (close_rc != MAIA_HTTP_GET_OK)
+                println("http-seq: socket close failed");
+            if (maia_mem_free(body) != MAIA_OK)
+                println("http-seq: could not release response buffer");
+            return 1;
+        }
+        for (size_t i = 0U; i < response.body_length; ++i) {
+            uint8_t byte = body[i];
+            if (byte == '\r') body[i] = ' ';
+            else if ((byte < 0x20U && byte != '\n' && byte != '\t') ||
+                     byte == 0x7FU)
+                body[i] = '.';
+        }
+        body[response.body_length] = '\0';
+        (void)snprintf(line, sizeof(line),
+                       "http-seq: second HTTP status=%u body=%lu bytes",
+                       (unsigned)response.status_code,
+                       (unsigned long)response.body_length);
+        println(line);
+        if (response.body_length != 0U)
+            println(reinterpret_cast<const char *>(body));
+        else
+            println("(empty body)");
+
+        rc = maia_http_session_close(&session);
+        int free_rc = maia_mem_free(body);
+        if (free_rc != MAIA_OK)
+            println("http-seq: could not release response buffer");
+        if (rc != MAIA_HTTP_GET_OK)
+            println("http-seq: socket close failed");
+        return rc == MAIA_HTTP_GET_OK && free_rc == MAIA_OK ? 0 : 1;
     }
 
     int cmd_https_get(int argc, char **argv) {

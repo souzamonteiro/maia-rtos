@@ -7151,5 +7151,73 @@ Artefatos da execução e a cópia da imagem estão em
 | `run.log` | `d73693a1d4c9bcb3c6d4d98e636ce8af89a789dc5dec22b98c002f79700f5d55` |
 | `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
 
-Conexões persistentes, outras combinações de framing e a integração com
-MaiaBrowser permanecem fora deste aceite.
+Outras combinações de framing e a integração com MaiaBrowser permanecem fora
+deste aceite. A reutilização sequencial de HTTP está registrada abaixo.
+
+## Sessão HTTP/1.1 persistente no Tab5 — 2026-12-08
+
+**Estado: HARDWARE-TESTED, LIMITED.** A API caller-owned
+`maia_http_session_*` abre uma conexão HTTP/1.1 e permite requisições
+sequenciais. O comando de diagnóstico/aceitação `http-seq` exige que a primeira
+resposta mantenha a conexão aberta e verifica dois GETs; não testa TLS nem
+integração do MaiaBrowser.
+
+**Validação host:** macOS arm64. `lwip_http_client_test` passou; o build e a
+execução de `https_client_host_test` via
+`tests/host/https_client_test.py` passaram (TLS válido, redirect same-origin,
+cadeias RSA e P-384/SHA-384 e controles negativos); `http_download_vfs_failure_test`
+passou. `tests/host/http_download_fixture_test.py` e
+`tests/host/f0_flash_runner_test.py` passaram, incluindo a reutilização na
+fixture, o caso sem ping e as verificações de segredo/restauração. O header
+`include/maia/network/http_client.h` passou compilação C++98 com
+`-Wall -Wextra -Wpedantic -Werror`. Não foi executada a suíte CTest completa
+nesta unidade.
+
+**Imagem P4:** `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8`
+passou; o gate estrutural aceitou a imagem de 1.242.688 bytes, SHA-256
+`102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801`.
+Ferramentas de build e flashing foram usadas somente como ferramentas, sem
+runtime ESP-IDF/FreeRTOS no firmware.
+
+**Tab5:** uma execução protegida no ESP32-P4 v1.3 usou o host fixture
+`192.168.1.31:18080`; o STA obteve DHCP `192.168.1.25/24`. O ping diagnóstico
+ao host respondeu uma vez. A captura serial mostrou:
+
+```text
+msh> http-seq 192.168.1.31 /ka1 /ka2 18080
+http-seq: first HTTP status=200 body=27 bytes
+fixture-connection=3 first
+http-seq: connection reused
+http-seq: second HTTP status=200 body=28 bytes
+fixture-connection=3 second
+```
+
+A saída da fixture também registrou `/ka1` e `/ka2` como HTTP 200 sob
+`connection=3`. O relatório contém `probe_pass=true`, `fatal=false`,
+`first_response_received=true`, `second_response_received=true`,
+`client_reused_connection=true`, `fixture_confirmed_same_connection=true` e
+`disconnected_after_association=true`. Após a desconexão, `wifi status`
+mostrou `frames rx 523 err 32`; a causa não foi isolada e não é atribuída à
+reutilização HTTP. A amostragem insuficiente está registrada em
+`OPEN_QUESTIONS.md` como UQ-026.
+
+O runner leu e validou o backup antes da escrita, verificou o hash da
+restauração e observou `msh>` após restaurar o app de fábrica. Backup do app:
+2.093.696 bytes, SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+O relatório registra `restore_verified=true` e `restore_shell_seen=true`.
+
+**Limites:** um ciclo físico, duas requisições sequenciais para uma fixture
+local; não qualifica HTTPS keep-alive, timeout idle, concorrência, outros
+servidores, comportamento do MaiaBrowser nem limites de tempo real. O
+contador RX com 32 erros permanece sem causa identificada.
+
+**Artefatos:** `../../../maia-rtos-recovery/tab5-http-keepalive-102f3041/`.
+
+| Arquivo | SHA-256 |
+|---|---|
+| `maia_m0.bin` | `102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801` |
+| `probe-boot-1.log` | `38fc88e6be19ea9ddfe9fb0f4de87b0477bb59fb6897eeec461faefd29fdb6e9` |
+| `report.json` | `465ed52e3ef0edf61755ddf216592ef0c8576fb90de96f7d00fba58bff71edc1` |
+| `run.log` | `bccdc280535f777ae89e4083f88e7c7b4c050c077907257df04184215395f1e2` |
+| `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |

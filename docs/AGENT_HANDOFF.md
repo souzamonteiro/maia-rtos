@@ -2780,5 +2780,28 @@ did not confirm the network name, but the successful on-device GETs proved
 reachability to the Wi-Fi-bound fixture.
 [Evidence and reproduction](hardware/EVIDENCE.md#redirect-http-same-origin-no-tab5--2026-12-08).
 
-Redirects over HTTPS remain **NOT RUN** on the device. Persistent connections
-and MaiaBrowser integration remain separate work.
+Redirects over HTTPS remain **NOT RUN** on the device. HTTP persistent session
+acceptance is recorded below; MaiaBrowser integration remains separate work.
+
+## HTTP persistent session on Tab5 — 2026-12-08
+
+The caller-owned HTTP/1.1 session now reuses one socket for sequential GETs.
+Host client, HTTPS, VFS, fixture and protected-runner regressions passed;
+public header C++98 compilation passed. The P4 `maia_m0_image` build and
+structural gate passed (1,242,688 bytes,
+SHA-256 `102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801`).
+
+Protected Tab5 acceptance succeeded: STA associated and acquired DHCP; `/ka1`
+and `/ka2` each returned HTTP 200, with body IDs and fixture output confirming
+the same connection (`connection=3`). The report has `probe_pass=true`, no
+fatal, connection reuse confirmed, STA disconnected, and the original app
+restored with its verified hash and `msh>`. The final Wi-Fi status reported
+`frames rx 523 err 32`; its cause is unknown and not attributed to HTTP.
+
+Artifacts and command details are in
+[hardware evidence](hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
+HTTPS persistence, concurrent sessions, idle-timeout behavior and MaiaBrowser
+integration remain untested. The next small task is to sample C6 RX counters
+between the two requests and after disconnect to resolve
+[UQ-026](hardware/OPEN_QUESTIONS.md), then review session lifecycle against the
+browser's intended request pattern.

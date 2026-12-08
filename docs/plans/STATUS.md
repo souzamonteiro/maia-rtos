@@ -77,7 +77,27 @@ desconexão e restauração passaram. O ping tornou-se diagnóstico, não gate d
 perfil chunked; a captura salva passou a reavaliação com o gate atualizado.
 O app original foi restaurado com hash verificado e `msh>` observado.
 [Evidência](../hardware/EVIDENCE.md#http-chunked-response-decoding-on-tab5--2026-12-08).
-Conexão persistente e integração ao MaiaBrowser continuam pendentes.
+Integração ao MaiaBrowser continua pendente; a sessão persistente está
+registrada abaixo.
+
+## Sessão HTTP/1.1 persistente no Tab5 — 2026-12-08
+
+**HOST-TESTED; HARDWARE-TESTED, LIMITED:** a nova API caller-owned mantém uma
+conexão HTTP/1.1 para GETs sequenciais; o comando de aceitação `http-seq`
+executou `/ka1` e `/ka2` no mesmo socket. As regressões focadas de cliente,
+HTTPS, VFS, fixture e runner passaram; o header público também passou
+compilação C++98. O build P4 `maia_m0_image` passou o gate estrutural; imagem
+de 1.242.688 bytes, SHA-256
+`102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801`.
+
+No Tab5, ambas as respostas foram HTTP 200 (27 e 28 bytes) e os corpos
+confirmaram `fixture-connection=3`; o runner confirmou reuse e a fixture
+registrou as duas rotas sob a mesma conexão. Associação, DHCP, ping
+diagnóstico e desconexão passaram. `probe_pass=true`, sem fatal; app de fábrica
+restaurado com hash verificado e `msh>` observado. O status após desconectar
+registrou `frames rx 523 err 32`; a origem desses erros não foi isolada
+(UQ-026).
+[Evidência e artefatos](../hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
 
 ## Variabilidade do handshake TLS no Tab5 — 2026-12-07
 

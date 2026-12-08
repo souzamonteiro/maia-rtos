@@ -173,6 +173,12 @@ static void set_sequence_response(unsigned index, const char *response) {
     if (g_response_count <= index) g_response_count = index + 1U;
 }
 
+static void set_session_response(const char *response) {
+    g_response = (const uint8_t *)response;
+    g_response_length = strlen(response);
+    g_response_position = 0U;
+}
+
 typedef struct {
     uint8_t bytes[32];
     size_t length;
@@ -559,6 +565,57 @@ int main(void) {
     CHECK(get("example.com", "/x\r\nHost:bad", body, sizeof(body),
               &response) == MAIA_HTTP_GET_ERR_ARGUMENT);
     CHECK(g_socket_calls == 0U);
+
+    maia_http_session_t session = MAIA_HTTP_SESSION_INITIALIZER;
+    reset_test("HTTP/1.1 204 No Content\r\n\r\n", 64U);
+    CHECK(maia_http_session_open(&session, UINT32_C(0x0100007F),
+                                 "example.com", 80U, 1000U) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(maia_http_session_is_open(&session));
+    CHECK(maia_http_session_get(&session, "/first", 1000U, body,
+                                sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 204U && response.body_length == 0U);
+    CHECK(maia_http_session_is_open(&session) && g_socket_calls == 1U &&
+          g_close_calls == 0U);
+
+    set_session_response(
+        "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n"
+        "Connection: keep-alive, close\r\n\r\nSecond");
+    CHECK(maia_http_session_get(&session, "/second", 1000U, body,
+                                sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(response.status_code == 200U && response.body_length == 6U);
+    CHECK(memcmp(body, "Second", 6U) == 0);
+    CHECK(!maia_http_session_is_open(&session));
+    CHECK(g_socket_calls == 1U && g_close_calls == 1U);
+    g_request[g_request_length] = '\0';
+    CHECK(strstr(g_request, "GET /first HTTP/1.1\r\n") == g_request);
+    CHECK(strstr(g_request, "GET /second HTTP/1.1\r\n") != NULL);
+    CHECK(strstr(g_request, "Connection: keep-alive\r\n") != NULL);
+    CHECK(maia_http_session_get(&session, "/third", 1000U, body,
+                                sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_SESSION);
+    CHECK(response.status_code == 0U && response.body_length == 0U);
+    CHECK(maia_http_session_close(&session) == MAIA_HTTP_GET_OK);
+    CHECK(g_close_calls == 1U);
+
+    reset_test("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nFirst", 64U);
+    CHECK(maia_http_session_open(&session, UINT32_C(0x0100007F),
+                                 "example.com", 80U, 1000U) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(maia_http_session_get(&session, "/first", 1000U, body,
+                                sizeof(body), &response) ==
+          MAIA_HTTP_GET_OK);
+    CHECK(maia_http_session_is_open(&session) && g_close_calls == 0U);
+    set_session_response(
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabc");
+    CHECK(maia_http_session_get(&session, "/broken", 1000U, body,
+                                sizeof(body), &response) ==
+          MAIA_HTTP_GET_ERR_RESPONSE);
+    CHECK(!maia_http_session_is_open(&session));
+    CHECK(response.status_code == 0U && response.body_length == 0U);
+    CHECK(g_socket_calls == 1U && g_close_calls == 1U);
 
     puts("lwip_http_client_test: PASS");
     return 0;

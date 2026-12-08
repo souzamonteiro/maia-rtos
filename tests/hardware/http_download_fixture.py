@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Serve bounded HTTP responses for Tab5 download-edge, redirect, and chunked tests."""
+"""Serve bounded HTTP responses for Tab5 download, redirect, chunked,
+and connection-reuse tests."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
+import threading
 
 BODY_LIMIT = 64 * 1024
 OVERSIZE_LENGTH = BODY_LIMIT + 1
@@ -13,17 +15,48 @@ CLOSE_DELIMITED_BODY = b"x" * OVERSIZE_LENGTH
 REDIRECT_INTERMEDIATE_BODY = b"intermediate-body-must-not-leak\n"
 REDIRECT_FINAL_BODY = b"redirect-final-fixture\n"
 CHUNKED_BODY = b"chunked-response-final\n"
+KEEPALIVE_BODY_PREFIX = b"fixture-connection="
 
 
 class FixtureServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def __init__(self, server_address, request_handler):
+        super().__init__(server_address, request_handler)
+        self._connection_lock = threading.Lock()
+        self._next_connection_id = 1
+
+    def next_connection_id(self):
+        with self._connection_lock:
+            connection_id = self._next_connection_id
+            self._next_connection_id += 1
+            return connection_id
+
 
 class FixtureHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
+    def setup(self):
+        super().setup()
+        self.fixture_connection_id = self.server.next_connection_id()
+
     def do_GET(self):
+        if self.path in ("/ka1", "/ka2"):
+            self.protocol_version = "HTTP/1.1"
+            is_final = self.path == "/ka2"
+            label = b"second" if is_final else b"first"
+            body = (KEEPALIVE_BODY_PREFIX +
+                    str(self.fixture_connection_id).encode("ascii") +
+                    b" " + label + b"\n")
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close" if is_final else "keep-alive")
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            self.close_connection = is_final
+            return
         if self.path == "/chunked":
             self.protocol_version = "HTTP/1.1"
             self.send_response(200)
@@ -71,7 +104,10 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
     def log_message(self, format_string, *args):
-        print("%s - %s" % (self.client_address[0], format_string % args), flush=True)
+        connection = (" connection=%d" % self.fixture_connection_id
+                      if self.path in ("/ka1", "/ka2") else "")
+        print("%s%s - %s" % (
+            self.client_address[0], connection, format_string % args), flush=True)
 
 
 def create_server(bind_address, port):

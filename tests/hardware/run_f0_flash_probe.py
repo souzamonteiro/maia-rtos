@@ -67,6 +67,7 @@ STA_HTTP_EDGE_MISSING = "cat: cannot open"
 STA_HTTP_REDIRECT_BODY = b"redirect-final-fixture\n"
 STA_HTTP_REDIRECT_INTERMEDIATE = b"intermediate-body-must-not-leak\n"
 STA_HTTP_CHUNKED_BODY = b"chunked-response-final\n"
+STA_HTTP_KEEPALIVE_BODY_PREFIX = "fixture-connection="
 STA_HTTP_CHUNKED_FRAMING = ("fixture=first", "X-Fixture-Trailer")
 STA_SNTP_SYNCED = re.compile(
     r"Time synchronized successfully: \d{4}-\d{2}-\d{2} "
@@ -398,6 +399,40 @@ def wifi_http_chunked_results(text, fixture_host, fixture_port):
     }
 
 
+def wifi_http_keepalive_results(text, fixture_host, fixture_port):
+    associated = text.find(STA_ASSOCIATED)
+    reply = (text.find(STA_DISCONNECT_REPLY, associated + len(STA_ASSOCIATED))
+             if associated >= 0 else -1)
+    result_end = reply if reply >= 0 else len(text)
+    command = f"http-seq {fixture_host} /ka1 /ka2 {fixture_port}"
+    exchange = shell_command_output(
+        text, command, "wifi disconnect", associated) if associated >= 0 else None
+    first_body = (re.search(
+        re.escape(STA_HTTP_KEEPALIVE_BODY_PREFIX) + r"(\d+) first",
+        exchange) if exchange is not None else None)
+    second_body = (re.search(
+        re.escape(STA_HTTP_KEEPALIVE_BODY_PREFIX) + r"(\d+) second",
+        exchange) if exchange is not None else None)
+    return {
+        "associated": associated >= 0,
+        "ipv4_bound": associated >= 0 and
+        STA_DHCP_BOUND in text[associated:result_end],
+        "fixture_host_ping_reply": associated >= 0 and re.search(
+            re.escape(fixture_host) + r": icmp_seq=\d+ time=\d+\.\d{3} ms",
+            text[associated:result_end]) is not None,
+        "first_response_received": exchange is not None and
+        "http-seq: first HTTP status=200" in exchange,
+        "second_response_received": exchange is not None and
+        "http-seq: second HTTP status=200" in exchange,
+        "client_reused_connection": exchange is not None and
+        "http-seq: connection reused" in exchange,
+        "fixture_confirmed_same_connection": first_body is not None and
+        second_body is not None and first_body.group(1) == second_body.group(1),
+        "disconnected_after_association": associated >= 0 and reply >= 0 and
+        STA_DISCONNECTED in text[reply + len(STA_DISCONNECT_REPLY):],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path)
@@ -430,6 +465,8 @@ def main():
                         help="test a same-origin HTTP redirect against a local fixture")
     parser.add_argument("--wifi-http-chunked-test", action="store_true",
                         help="test HTTP/1.1 chunked decoding against a local fixture")
+    parser.add_argument("--wifi-http-keepalive-test", action="store_true",
+                        help="test two sequential GETs on one HTTP/1.1 connection")
     parser.add_argument("--http-fixture-host",
                         help="specific IPv4 address hosting the local HTTP fixture")
     parser.add_argument("--http-fixture-port", type=int, default=18080,
@@ -458,7 +495,8 @@ def main():
         parser.error("--input-hex must contain at least one byte")
 
     wifi_profiles = (args.wifi_sta_test, args.wifi_download_edge_test,
-                     args.wifi_http_redirect_test, args.wifi_http_chunked_test)
+                     args.wifi_http_redirect_test, args.wifi_http_chunked_test,
+                     args.wifi_http_keepalive_test)
     if sum(wifi_profiles) > 1:
         parser.error("choose only one Wi-Fi test profile")
     if args.https_test and not args.wifi_sta_test:
@@ -469,7 +507,8 @@ def main():
             3 <= args.https_timing_samples <= STA_HTTPS_TIMING_MAX_SAMPLES):
         parser.error("--https-timing-samples must be between 3 and 5")
     has_http_fixture = (args.wifi_download_edge_test or args.wifi_http_redirect_test or
-                        args.wifi_http_chunked_test)
+                        args.wifi_http_chunked_test or
+                        args.wifi_http_keepalive_test)
     if args.http_fixture_host is not None and not has_http_fixture:
         parser.error("--http-fixture-host requires an HTTP fixture test")
     if args.http_fixture_port != 18080 and not has_http_fixture:
@@ -494,7 +533,8 @@ def main():
             parser.error("Wi-Fi tests require a printable --wifi-ssid without quotes")
         minimum_capture = (240.0 if args.wifi_download_edge_test else
                            180.0 if args.wifi_http_redirect_test or
-                           args.wifi_http_chunked_test else 340.0)
+                           args.wifi_http_chunked_test or
+                           args.wifi_http_keepalive_test else 340.0)
         if args.https_test:
             minimum_capture = STA_HTTPS_MIN_CAPTURE_SECONDS + max(
                 0, args.https_timing_samples - 1) * STA_HTTPS_REPLY_DELAY_SECONDS
@@ -554,6 +594,16 @@ def main():
                 f"{args.http_fixture_port}",
                 "wifi disconnect", "wifi status",
             ]
+        elif args.wifi_http_keepalive_test:
+            commands = [
+                "wifi scan",
+                f'wifi connect "{args.wifi_ssid}" {password}',
+                "wifi status", "wifi status", "ifconfig",
+                f"ping {args.http_fixture_host} 1",
+                f"http-seq {args.http_fixture_host} /ka1 /ka2 "
+                f"{args.http_fixture_port}",
+                "wifi disconnect", "wifi status",
+            ]
         elif args.https_test:
             commands = [
                 "wifi scan",
@@ -601,6 +651,7 @@ def main():
     if wifi_test:
         report["wifi_test"] = (
             "http_chunked" if args.wifi_http_chunked_test else
+            "http_keepalive" if args.wifi_http_keepalive_test else
             "http_redirect" if args.wifi_http_redirect_test else
             "download_edge" if args.wifi_download_edge_test else "sta")
         report["https_test"] = args.https_test
@@ -651,6 +702,8 @@ def main():
                     capture_options["reply_delays"] = {b"sntp": STA_SNTP_REPLY_DELAY_SECONDS}
                 if args.https_test:
                     capture_options["reply_delays"][b"https-get"] = STA_HTTPS_REPLY_DELAY_SECONDS
+                if args.wifi_http_keepalive_test:
+                    capture_options["reply_delays"] = {b"http-seq": 40.0}
                 text = capture(args.port, args.capture_seconds, log, args.marker,
                                args.observe_seconds, args.input_marker, input_data,
                                args.input_line_delay, **capture_options)
@@ -692,6 +745,18 @@ def main():
                         result[name] for name in (
                             "associated", "ipv4_bound", "chunked_final_response",
                             "chunked_framing_hidden",
+                            "disconnected_after_association"))
+                    (args.out / f"probe-boot-{boot + 1}.log").write_text(
+                        text.replace(wifi_secret, "***"))
+                    report["boots"].append({"marker": reached, "fatal": fatal, **result})
+                elif args.wifi_http_keepalive_test:
+                    result = wifi_http_keepalive_results(
+                        text, args.http_fixture_host, args.http_fixture_port)
+                    reached = all(
+                        result[name] for name in (
+                            "associated", "ipv4_bound", "first_response_received",
+                            "second_response_received", "client_reused_connection",
+                            "fixture_confirmed_same_connection",
                             "disconnected_after_association"))
                     (args.out / f"probe-boot-{boot + 1}.log").write_text(
                         text.replace(wifi_secret, "***"))

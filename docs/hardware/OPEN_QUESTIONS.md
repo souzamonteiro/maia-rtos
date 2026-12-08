@@ -672,3 +672,12 @@ pipeline. Keep the entry guards unchanged.
   visível, instrumentar o motivo específico no HAL. Manter o fallback padrão
   até haver captura da falha ou evidência suficiente para removê-lo.
   [Evidência](EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
+
+- [ ] **UQ-026 (origem dos erros RX do C6 observados durante HTTP keep-alive):**
+  na aceitação de 2026-12-08, `wifi status` mostrou `frames rx 86 err 0` antes
+  dos GETs e `frames rx 523 err 32` depois da desconexão. As duas respostas
+  HTTP passaram e nenhum `SDIO IRQ route lost` foi observado, mas não houve
+  amostra entre as requisições; não é possível localizar quando os erros
+  ocorreram nem atribuí-los a HTTP ou à rota IRQ. Repetir com status amostrado
+  antes/depois de cada GET e após desconectar; correlacionar qualquer aumento
+  com os logs de transporte/IRQ antes de concluir a causa.

@@ -24,6 +24,30 @@ try:
         assert response.status == 200
         assert response.read() == fixture.HEALTH_BODY
 
+    connection = http.client.HTTPConnection(host, port, timeout=2)
+    connection.request("GET", "/ka1")
+    response = connection.getresponse()
+    assert response.status == 200 and response.version == 11
+    assert response.getheader("Connection") == "keep-alive"
+    first_body = response.read()
+    first_socket = connection.sock
+    assert first_socket is not None
+    connection.request("GET", "/ka2")
+    assert connection.sock is first_socket
+    response = connection.getresponse()
+    assert response.status == 200 and response.version == 11
+    assert response.getheader("Connection") == "close"
+    second_body = response.read()
+    assert first_body.startswith(fixture.KEEPALIVE_BODY_PREFIX)
+    assert second_body.startswith(fixture.KEEPALIVE_BODY_PREFIX)
+    first_connection, first_label = first_body[
+        len(fixture.KEEPALIVE_BODY_PREFIX):].strip().split(b" ")
+    second_connection, second_label = second_body[
+        len(fixture.KEEPALIVE_BODY_PREFIX):].strip().split(b" ")
+    assert first_connection == second_connection
+    assert first_label == b"first" and second_label == b"second"
+    connection.close()
+
     with urlopen(base_url + "/close", timeout=2) as response:
         assert response.status == 200
         assert "Content-Length" not in response.headers

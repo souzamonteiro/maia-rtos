@@ -15,6 +15,19 @@
 #define HTTP_RECEIVE_CHUNK_BYTES 256U
 #define HTTP_HOST_MAX_BYTES 253U
 #define HTTP_PATH_MAX_BYTES MAIA_HTTP_PATH_MAX_BYTES
+#define HTTP_SESSION_MAGIC UINT32_C(0x48545450)
+
+typedef struct {
+    uint32_t magic;
+    int socket_fd;
+    uint32_t server_ipv4;
+    uint16_t port;
+    uint16_t reserved;
+    char host[HTTP_HOST_MAX_BYTES + 1U];
+} http_session_state_t;
+
+_Static_assert(sizeof(http_session_state_t) <= MAIA_HTTP_SESSION_STORAGE_BYTES,
+               "HTTP session storage is too small");
 
 static int http_host_valid(const char *host) {
     if (host == NULL) return 0;
@@ -420,9 +433,39 @@ static int http_validate_trailer(const char *line, size_t length) {
     return 1;
 }
 
+static int http_parse_connection_tokens(const char *value, size_t length,
+                                        int *has_close,
+                                        int *has_keep_alive) {
+    size_t position = 0U;
+    int found_token = 0;
+    while (position < length) {
+        while (position < length &&
+               (value[position] == ' ' || value[position] == '\t'))
+            ++position;
+        size_t token_start = position;
+        while (position < length &&
+               http_token_char((unsigned char)value[position]))
+            ++position;
+        size_t token_length = position - token_start;
+        if (token_length == 0U) return 0;
+        if (http_name_equals(value + token_start, token_length, "close"))
+            *has_close = 1;
+        if (http_name_equals(value + token_start, token_length, "keep-alive"))
+            *has_keep_alive = 1;
+        found_token = 1;
+        while (position < length &&
+               (value[position] == ' ' || value[position] == '\t'))
+            ++position;
+        if (position == length) break;
+        if (value[position++] != ',' || position == length) return 0;
+    }
+    return found_token;
+}
+
 static int http_parse_headers(const char *header, size_t length,
                               uint16_t *status_code, int *has_content_length,
                               size_t *content_length, int *is_chunked,
+                              int *connection_persistent,
                               char *location, size_t location_capacity,
                               int *has_location, int *invalid_location) {
     size_t status_end = http_find_crlf(header, 0U, length);
@@ -442,9 +485,12 @@ static int http_parse_headers(const char *header, size_t length,
     *has_content_length = 0;
     *content_length = 0U;
     *is_chunked = 0;
+    *connection_persistent = 0;
     *has_location = 0;
     *invalid_location = 0;
     int has_transfer_encoding = 0;
+    int has_connection_close = 0;
+    int has_connection_keep_alive = 0;
 
     size_t position = status_end + 2U;
     while (position < length) {
@@ -490,6 +536,12 @@ static int http_parse_headers(const char *header, size_t length,
                 return MAIA_HTTP_GET_ERR_UNSUPPORTED_ENCODING;
             *is_chunked = 1;
         } else if (http_name_equals(header + position, colon - position,
+                                    "connection")) {
+            if (!http_parse_connection_tokens(
+                    header + value_start, value_length, &has_connection_close,
+                    &has_connection_keep_alive))
+                return MAIA_HTTP_GET_ERR_RESPONSE;
+        } else if (http_name_equals(header + position, colon - position,
                                     "location")) {
             if (*has_location) {
                 *invalid_location = 1;
@@ -525,6 +577,9 @@ static int http_parse_headers(const char *header, size_t length,
     }
     if (*is_chunked && *has_content_length)
         return MAIA_HTTP_GET_ERR_RESPONSE;
+    *connection_persistent =
+        is_http_1_1 ? !has_connection_close
+                    : has_connection_keep_alive && !has_connection_close;
     return MAIA_HTTP_GET_OK;
 }
 
@@ -545,7 +600,7 @@ static maia_http_get_result_t http_receive(
     size_t max_body_bytes,
     maia_http_body_sink_fn body_sink, void *body_sink_context,
     maia_http_response_t *response, char *redirect_location,
-    size_t redirect_location_capacity) {
+    size_t redirect_location_capacity, int *connection_reusable) {
     char header[HTTP_HEADER_MAX_BYTES];
     uint8_t received[HTTP_RECEIVE_CHUNK_BYTES];
     size_t header_length = 0U;
@@ -554,6 +609,7 @@ static maia_http_get_result_t http_receive(
     uint16_t status_code = 0U;
     int has_content_length = 0;
     int is_chunked = 0;
+    int response_persistent = 0;
     int has_location = 0;
     int invalid_location = 0;
     int headers_complete = 0;
@@ -568,6 +624,7 @@ static maia_http_get_result_t http_receive(
     size_t trailer_bytes = 0U;
     char chunk_line[HTTP_HEADER_MAX_BYTES];
     size_t chunk_line_length = 0U;
+    *connection_reusable = 0;
 
     for (;;) {
         int ready = transport->wait(transport->context, 0, deadline_us);
@@ -607,6 +664,7 @@ static maia_http_get_result_t http_receive(
                 int parse_result = http_parse_headers(
                     header, header_length - 2U, &status_code,
                     &has_content_length, &expected_body_length, &is_chunked,
+                    &response_persistent,
                     redirect_location, redirect_location_capacity,
                     &has_location, &invalid_location);
                 if (parse_result != MAIA_HTTP_GET_OK)
@@ -618,6 +676,17 @@ static maia_http_get_result_t http_receive(
                     response->body_length = 0U;
                     return MAIA_HTTP_GET_OK;
                 }
+                if ((status_code == 204U || status_code == 205U ||
+                     status_code == 304U) &&
+                    !is_chunked) {
+                    if (status_code != 304U && has_content_length &&
+                        expected_body_length != 0U)
+                        return MAIA_HTTP_GET_ERR_RESPONSE;
+                    response->status_code = status_code;
+                    response->body_length = 0U;
+                    *connection_reusable = response_persistent;
+                    return MAIA_HTTP_GET_OK;
+                }
                 if (has_content_length &&
                     expected_body_length > max_body_bytes)
                     return MAIA_HTTP_GET_ERR_BODY_TOO_LARGE;
@@ -625,6 +694,7 @@ static maia_http_get_result_t http_receive(
                 if (has_content_length && expected_body_length == 0U) {
                     response->status_code = status_code;
                     response->body_length = 0U;
+                    *connection_reusable = response_persistent;
                     return MAIA_HTTP_GET_OK;
                 }
                 continue;
@@ -688,6 +758,7 @@ static maia_http_get_result_t http_receive(
                     if (line_length == 0U) {
                         response->status_code = status_code;
                         response->body_length = body_length;
+                        *connection_reusable = response_persistent;
                         return MAIA_HTTP_GET_OK;
                     }
                     if (!http_validate_trailer(chunk_line, line_length))
@@ -713,6 +784,7 @@ static maia_http_get_result_t http_receive(
             if (has_content_length && body_length == expected_body_length) {
                 response->status_code = status_code;
                 response->body_length = body_length;
+                *connection_reusable = response_persistent;
                 return MAIA_HTTP_GET_OK;
             }
             i = (size_t)count;
@@ -729,13 +801,17 @@ static int http_arguments_valid(const char *host, uint16_t port,
            response != NULL;
 }
 
-maia_http_get_result_t maia_http_get_over_transport(
+static maia_http_get_result_t http_exchange_over_transport(
     const maia_http_transport_t *transport, const char *host, uint16_t port,
     const char *path, uint32_t timeout_ms, uint64_t deadline_us,
     size_t max_body_bytes,
     maia_http_body_sink_fn body_sink, void *body_sink_context,
     maia_http_response_t *response, char *redirect_location,
-    size_t redirect_location_capacity) {
+    size_t redirect_location_capacity, int request_persistent,
+    int close_after_response, int *connection_reusable) {
+    if (connection_reusable == NULL)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+    *connection_reusable = 0;
     if (transport == NULL || transport->wait == NULL ||
         transport->send_data == NULL || transport->receive_data == NULL ||
         transport->close_connection == NULL ||
@@ -751,22 +827,28 @@ maia_http_get_result_t maia_http_get_over_transport(
 
     char request[HTTP_REQUEST_MAX_BYTES];
     int request_length;
+    const char *http_version = request_persistent ? "HTTP/1.1" : "HTTP/1.0";
+    const char *connection = request_persistent ? "keep-alive" : "close";
     if (port == 80U) {
         request_length = snprintf(request, sizeof(request),
-                                  "GET %s HTTP/1.0\r\nHost: %s\r\n"
-                                  "Connection: close\r\nAccept: */*\r\n"
+                                  "GET %s %s\r\nHost: %s\r\n"
+                                  "Connection: %s\r\nAccept: */*\r\n"
                                   "Accept-Encoding: identity\r\n\r\n",
-                                  path, host);
+                                  path, http_version, host, connection);
     } else {
         request_length = snprintf(request, sizeof(request),
-                                  "GET %s HTTP/1.0\r\nHost: %s:%u\r\n"
-                                  "Connection: close\r\nAccept: */*\r\n"
+                                  "GET %s %s\r\nHost: %s:%u\r\n"
+                                  "Connection: %s\r\nAccept: */*\r\n"
                                   "Accept-Encoding: identity\r\n\r\n",
-                                  path, host, (unsigned)port);
+                                  path, http_version, host, (unsigned)port,
+                                  connection);
     }
     if (request_length <= 0 ||
-        (size_t)request_length >= sizeof(request))
+        (size_t)request_length >= sizeof(request)) {
+        if (transport->close_connection(transport->context) != 0)
+            return MAIA_HTTP_GET_ERR_CLOSE;
         return MAIA_HTTP_GET_ERR_ARGUMENT;
+    }
 
     maia_http_get_result_t result = MAIA_HTTP_GET_ERR_SEND;
 
@@ -801,16 +883,36 @@ maia_http_get_result_t maia_http_get_over_transport(
     if (sent == (size_t)request_length)
         result = http_receive(transport, deadline_us, max_body_bytes, body_sink,
                               body_sink_context, response, redirect_location,
-                              redirect_location_capacity);
+                              redirect_location_capacity,
+                              connection_reusable);
 
-    if (transport->close_connection(transport->context) != 0 &&
-        result == MAIA_HTTP_GET_OK)
-        result = MAIA_HTTP_GET_ERR_CLOSE;
+    if (result != MAIA_HTTP_GET_OK) *connection_reusable = 0;
+    if (close_after_response || result != MAIA_HTTP_GET_OK ||
+        !*connection_reusable) {
+        if (transport->close_connection(transport->context) != 0 &&
+            result == MAIA_HTTP_GET_OK)
+            result = MAIA_HTTP_GET_ERR_CLOSE;
+        *connection_reusable = 0;
+    }
     if (result != MAIA_HTTP_GET_OK) {
         response->status_code = 0U;
         response->body_length = 0U;
     }
     return result;
+}
+
+maia_http_get_result_t maia_http_get_over_transport(
+    const maia_http_transport_t *transport, const char *host, uint16_t port,
+    const char *path, uint32_t timeout_ms, uint64_t deadline_us,
+    size_t max_body_bytes,
+    maia_http_body_sink_fn body_sink, void *body_sink_context,
+    maia_http_response_t *response, char *redirect_location,
+    size_t redirect_location_capacity) {
+    int connection_reusable = 0;
+    return http_exchange_over_transport(
+        transport, host, port, path, timeout_ms, deadline_us, max_body_bytes,
+        body_sink, body_sink_context, response, redirect_location,
+        redirect_location_capacity, 0, 1, &connection_reusable);
 }
 
 typedef struct {
@@ -839,6 +941,51 @@ static int http_socket_close(void *context) {
     return lwip_close(socket_context->socket_fd);
 }
 
+static maia_http_get_result_t http_socket_connect(
+    uint32_t server_ipv4, uint16_t port, uint64_t deadline_us,
+    int *socket_fd_out) {
+    *socket_fd_out = -1;
+    int socket_fd = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (socket_fd < 0) return MAIA_HTTP_GET_ERR_CONNECT;
+
+    uint8_t nonblocking = 1U;
+    if (lwip_ioctl(socket_fd, FIONBIO, &nonblocking) != 0) {
+        (void)lwip_close(socket_fd);
+        return MAIA_HTTP_GET_ERR_CONNECT;
+    }
+
+    struct sockaddr_in endpoint;
+    memset(&endpoint, 0, sizeof(endpoint));
+    endpoint.sin_family = AF_INET;
+    endpoint.sin_port = lwip_htons(port);
+    endpoint.sin_addr.s_addr = server_ipv4;
+    int connected = lwip_connect(socket_fd,
+                                 (const struct sockaddr *)&endpoint,
+                                 sizeof(endpoint));
+    maia_http_get_result_t result = MAIA_HTTP_GET_ERR_CONNECT;
+    if (connected == 0) {
+        result = MAIA_HTTP_GET_OK;
+    } else if (errno == EINPROGRESS || errno == EWOULDBLOCK) {
+        int ready = http_wait(socket_fd, 1, deadline_us);
+        if (ready == 0) {
+            result = MAIA_HTTP_GET_ERR_TIMEOUT;
+        } else if (ready > 0) {
+            int socket_error = 0;
+            socklen_t error_length = sizeof(socket_error);
+            if (lwip_getsockopt(socket_fd, SOL_SOCKET, SO_ERROR,
+                                &socket_error, &error_length) == 0 &&
+                socket_error == 0)
+                result = MAIA_HTTP_GET_OK;
+        }
+    }
+    if (result != MAIA_HTTP_GET_OK) {
+        (void)lwip_close(socket_fd);
+        return result;
+    }
+    *socket_fd_out = socket_fd;
+    return MAIA_HTTP_GET_OK;
+}
+
 maia_http_get_result_t maia_http_get_ipv4_stream(
     uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
     uint32_t timeout_ms, size_t max_body_bytes,
@@ -861,48 +1008,14 @@ maia_http_get_result_t maia_http_get_ipv4_stream(
     maia_http_get_result_t result = MAIA_HTTP_GET_ERR_CONNECT;
 
     for (;;) {
-        int socket_fd = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (socket_fd < 0) {
-            result = MAIA_HTTP_GET_ERR_CONNECT;
+        int socket_fd = -1;
+        result = http_socket_connect(server_ipv4, port, deadline_us,
+                                     &socket_fd);
+        if (result != MAIA_HTTP_GET_OK) {
             break;
         }
 
         http_socket_context_t socket_context = {socket_fd};
-        result = MAIA_HTTP_GET_ERR_CONNECT;
-        uint8_t nonblocking = 1U;
-        if (lwip_ioctl(socket_fd, FIONBIO, &nonblocking) != 0) {
-            (void)lwip_close(socket_fd);
-            break;
-        }
-
-        struct sockaddr_in endpoint;
-        memset(&endpoint, 0, sizeof(endpoint));
-        endpoint.sin_family = AF_INET;
-        endpoint.sin_port = lwip_htons(port);
-        endpoint.sin_addr.s_addr = server_ipv4;
-        int connected = lwip_connect(socket_fd,
-                                     (const struct sockaddr *)&endpoint,
-                                     sizeof(endpoint));
-        if (connected == 0) {
-            result = MAIA_HTTP_GET_OK;
-        } else if (errno == EINPROGRESS || errno == EWOULDBLOCK) {
-            int ready = http_wait(socket_fd, 1, deadline_us);
-            if (ready == 0) {
-                result = MAIA_HTTP_GET_ERR_TIMEOUT;
-            } else if (ready > 0) {
-                int socket_error = 0;
-                socklen_t error_length = sizeof(socket_error);
-                if (lwip_getsockopt(socket_fd, SOL_SOCKET, SO_ERROR,
-                                    &socket_error, &error_length) == 0 &&
-                    socket_error == 0)
-                    result = MAIA_HTTP_GET_OK;
-            }
-        }
-        if (result != MAIA_HTTP_GET_OK) {
-            (void)lwip_close(socket_fd);
-            break;
-        }
-
         maia_http_transport_t transport = {
             &socket_context, http_socket_wait, http_socket_send,
             http_socket_recv, http_socket_close
@@ -959,4 +1072,132 @@ maia_http_get_result_t maia_http_get_ipv4(
     return maia_http_get_ipv4_stream(
         server_ipv4, host, port, path, timeout_ms, body_capacity,
         http_buffer_sink, &context, response);
+}
+
+static void http_session_load(const maia_http_session_t *session,
+                              http_session_state_t *state) {
+    memcpy(state, session->_storage, sizeof(*state));
+}
+
+static void http_session_store(maia_http_session_t *session,
+                               const http_session_state_t *state) {
+    memcpy(session->_storage, state, sizeof(*state));
+}
+
+static void http_session_mark_closed(http_session_state_t *state) {
+    state->socket_fd = -1;
+    state->server_ipv4 = 0U;
+    state->port = 0U;
+    state->host[0] = '\0';
+}
+
+maia_http_get_result_t maia_http_session_open(
+    maia_http_session_t *session, uint32_t server_ipv4, const char *host,
+    uint16_t port, uint32_t timeout_ms) {
+    if (session == NULL || server_ipv4 == 0U || !http_host_valid(host) ||
+        port == 0U || timeout_ms == 0U || timeout_ms > 60000U)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+
+    http_session_state_t state;
+    http_session_load(session, &state);
+    if (state.magic == 0U) {
+        memset(&state, 0, sizeof(state));
+        state.magic = HTTP_SESSION_MAGIC;
+        state.socket_fd = -1;
+    } else if (state.magic != HTTP_SESSION_MAGIC) {
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+    }
+    if (state.socket_fd >= 0) return MAIA_HTTP_GET_ERR_SESSION;
+
+    uint64_t deadline_us =
+        maia_time_us() + (uint64_t)timeout_ms * UINT64_C(1000);
+    int socket_fd = -1;
+    maia_http_get_result_t result =
+        http_socket_connect(server_ipv4, port, deadline_us, &socket_fd);
+    if (result != MAIA_HTTP_GET_OK) {
+        http_session_store(session, &state);
+        return result;
+    }
+
+    state.socket_fd = socket_fd;
+    state.server_ipv4 = server_ipv4;
+    state.port = port;
+    memcpy(state.host, host, strlen(host) + 1U);
+    http_session_store(session, &state);
+    return MAIA_HTTP_GET_OK;
+}
+
+maia_http_get_result_t maia_http_session_get_stream(
+    maia_http_session_t *session, const char *path, uint32_t timeout_ms,
+    size_t max_body_bytes, maia_http_body_sink_fn body_sink,
+    void *body_sink_context, maia_http_response_t *response) {
+    if (session == NULL) return MAIA_HTTP_GET_ERR_ARGUMENT;
+    http_session_state_t state;
+    http_session_load(session, &state);
+    if (state.magic == 0U) return MAIA_HTTP_GET_ERR_SESSION;
+    if (state.magic != HTTP_SESSION_MAGIC)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+    if (response == NULL || !http_path_valid(path) || timeout_ms == 0U ||
+        timeout_ms > 60000U || body_sink == NULL)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+
+    response->status_code = 0U;
+    response->body_length = 0U;
+    if (state.socket_fd < 0) return MAIA_HTTP_GET_ERR_SESSION;
+    if (!http_arguments_valid(state.host, state.port, path, timeout_ms,
+                              body_sink, response))
+        return MAIA_HTTP_GET_ERR_SESSION;
+
+    uint64_t deadline_us =
+        maia_time_us() + (uint64_t)timeout_ms * UINT64_C(1000);
+    http_socket_context_t socket_context = {state.socket_fd};
+    maia_http_transport_t transport = {
+        &socket_context, http_socket_wait, http_socket_send,
+        http_socket_recv, http_socket_close
+    };
+    char redirect_location[MAIA_HTTP_LOCATION_MAX_BYTES];
+    int connection_reusable = 0;
+    maia_http_get_result_t result = http_exchange_over_transport(
+        &transport, state.host, state.port, path, timeout_ms, deadline_us,
+        max_body_bytes, body_sink, body_sink_context, response,
+        redirect_location, sizeof(redirect_location), 1, 0,
+        &connection_reusable);
+    if (result != MAIA_HTTP_GET_OK || !connection_reusable) {
+        http_session_mark_closed(&state);
+        http_session_store(session, &state);
+    }
+    return result;
+}
+
+maia_http_get_result_t maia_http_session_get(
+    maia_http_session_t *session, const char *path, uint32_t timeout_ms,
+    uint8_t *body, size_t body_capacity, maia_http_response_t *response) {
+    if (body_capacity != 0U && body == NULL)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+    http_buffer_sink_context_t context = {body, 0U};
+    return maia_http_session_get_stream(
+        session, path, timeout_ms, body_capacity, http_buffer_sink, &context,
+        response);
+}
+
+int maia_http_session_is_open(const maia_http_session_t *session) {
+    if (session == NULL) return 0;
+    http_session_state_t state;
+    http_session_load(session, &state);
+    return state.magic == HTTP_SESSION_MAGIC && state.socket_fd >= 0;
+}
+
+maia_http_get_result_t maia_http_session_close(
+    maia_http_session_t *session) {
+    if (session == NULL) return MAIA_HTTP_GET_ERR_ARGUMENT;
+    http_session_state_t state;
+    http_session_load(session, &state);
+    if (state.magic == 0U) return MAIA_HTTP_GET_OK;
+    if (state.magic != HTTP_SESSION_MAGIC)
+        return MAIA_HTTP_GET_ERR_ARGUMENT;
+    if (state.socket_fd < 0) return MAIA_HTTP_GET_OK;
+    int close_result = lwip_close(state.socket_fd);
+    http_session_mark_closed(&state);
+    http_session_store(session, &state);
+    return close_result == 0 ? MAIA_HTTP_GET_OK : MAIA_HTTP_GET_ERR_CLOSE;
 }

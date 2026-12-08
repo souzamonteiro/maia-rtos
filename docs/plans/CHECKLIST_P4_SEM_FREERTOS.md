@@ -346,6 +346,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [ ] Redirects, transfer-encoding chunked, persistência de conexão e integração ao MaiaBrowser
   - [x] Decodificar resposta HTTP/1.1 `Transfer-Encoding: chunked` com limite do corpo, extensions e trailers; regressões positivas/negativas e imagem P4 passaram. **HARDWARE-TESTED, LIMITED:** Tab5 decodificou dois chunks com extensão e trailer, status 200/corpo 23 B; ping ICMP auxiliar expirou, mas o GET e a restauração passaram. [Evidência](../hardware/EVIDENCE.md#http-chunked-response-decoding-on-tab5--2026-12-08).
   - [x] Seguir 301/302/303/307/308 apenas na mesma origem, com até cinco saltos, deadline único, sem novo DNS e com nova verificação TLS por salto. Regressões HTTP/TLS e imagem P4 passaram. **HARDWARE-TESTED, LIMITED:** Tab5 seguiu HTTP 302 → 200 com corpo final de 23 B, sem o intermediário; hash e `msh>` do app restaurado verificados. Redirect HTTPS em hardware: NOT RUN. [Evidência](../hardware/EVIDENCE.md#redirect-http-same-origin-no-tab5--2026-12-08).
+  - [x] Reutilizar a mesma conexão HTTP/1.1 em GETs sequenciais pela sessão caller-owned (`http-seq`). Regressões de cliente, runner, fixture e HTTPS passaram; build P4 passou o gate estrutural. **HARDWARE-TESTED, LIMITED:** `/ka1` e `/ka2` retornaram 200 e o mesmo ID de conexão no Tab5; app original restaurado/verificado. HTTPS persistente, concorrência e integração ao MaiaBrowser não testados. [Evidência](../hardware/EVIDENCE.md#sessão-http11-persistente-no-tab5--2026-12-08).
 - [ ] Servidor HTTP
 
 ## F8 — Câmera e vídeo

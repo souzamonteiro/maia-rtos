@@ -407,7 +407,10 @@ with tempfile.TemporaryDirectory() as directory:
                         max(input_line_delay, reply_delays.get(command.split()[0], 0))
                         for command in commands[:-1])
                     assert minimum_schedule + 20 <= seconds
-                    assert reply_delays[b"sntp"] >= 50
+                    if b"sntp" in reply_delays:
+                        assert reply_delays[b"sntp"] >= 50
+                    if b"http-seq" in reply_delays:
+                        assert reply_delays[b"http-seq"] >= 40
                 if commands[5] == b"sntp pool.ntp.org":
                     assert reply_delays[b"https-get"] >= 55
                     fixed_commands = [
@@ -504,6 +507,27 @@ with tempfile.TemporaryDirectory() as directory:
                         f"msh> {commands[6].decode()}\n"
                         "http-get: HTTP status=200 body=23 bytes\n"
                         f"{runner.STA_HTTP_CHUNKED_BODY.decode()}"
+                        "msh> wifi disconnect\nWi-Fi disconnected.\n"
+                        "STA: disconnected;\n")
+                if commands[6] == b"http-seq 192.168.1.16 /ka1 /ka2 18080":
+                    assert reply_delays == {b"http-seq": 40.0}
+                    assert commands == [
+                        b"wifi scan", b'wifi connect "Test Net" test-secret',
+                        b"wifi status", b"wifi status", b"ifconfig",
+                        b"ping 192.168.1.16 1",
+                        b"http-seq 192.168.1.16 /ka1 /ka2 18080",
+                        b"wifi disconnect", b"wifi status",
+                    ]
+                    assert max(map(len, commands)) <= 62
+                    return (
+                        "STA: associated; IPv4 192.168.1.34 mask "
+                        "255.255.255.0 gw 192.168.1.1 (DHCP bound)\n"
+                        f"msh> {commands[6].decode()}\n"
+                        "http-seq: first HTTP status=200 body=27 bytes\n"
+                        "fixture-connection=4 first\n"
+                        "http-seq: connection reused\n"
+                        "http-seq: second HTTP status=200 body=28 bytes\n"
+                        "fixture-connection=4 second\n"
                         "msh> wifi disconnect\nWi-Fi disconnected.\n"
                         "STA: disconnected;\n")
                 if commands[6].startswith(b"http-get "):
@@ -857,6 +881,34 @@ with tempfile.TemporaryDirectory() as directory:
         "192.168.1.16", 18080)
     assert leaked_chunked_framing["chunked_framing_hidden"] is False
 
+    with patch.dict(os.environ, {"MAIA_WIFI_PASSWORD": "test-secret"}):
+        assert run([
+            "--wifi-http-keepalive-test", "--wifi-ssid", "Test Net",
+            "--http-fixture-host", "192.168.1.16", "--capture-seconds", "180",
+        ], "http-keepalive") == 0
+    keepalive = directory / "http-keepalive"
+    keepalive_report = json.loads((keepalive / "report.json").read_text())
+    assert keepalive_report["probe_pass"] and keepalive_report["restore_verified"]
+    assert keepalive_report["restore_shell_seen"]
+    assert keepalive_report["wifi_test"] == "http_keepalive"
+    assert keepalive_report["boots"][0]["fixture_host_ping_reply"] is False
+    assert keepalive_report["boots"][0]["first_response_received"]
+    assert keepalive_report["boots"][0]["second_response_received"]
+    assert keepalive_report["boots"][0]["client_reused_connection"]
+    assert keepalive_report["boots"][0]["fixture_confirmed_same_connection"]
+    keepalive_text = (keepalive / "probe-boot-1.log").read_text()
+    assert "test-secret" not in keepalive_text
+    assert "test-secret" not in (keepalive / "run.log").read_text()
+    assert "test-secret" not in (keepalive / "report.json").read_text()
+    assert runner.wifi_http_keepalive_results(
+        keepalive_text.replace("http-seq: second HTTP status=200",
+                               "http-seq: second HTTP status=500"),
+        "192.168.1.16", 18080)["second_response_received"] is False
+    assert runner.wifi_http_keepalive_results(
+        keepalive_text.replace("fixture-connection=4 second",
+                               "fixture-connection=5 second"),
+        "192.168.1.16", 18080)["fixture_confirmed_same_connection"] is False
+
     writes.clear()
     with patch.object(sys.stdin, "isatty", return_value=False), \
          patch.dict(os.environ), \
@@ -972,6 +1024,18 @@ with tempfile.TemporaryDirectory() as directory:
         ["--wifi-http-chunked-test", "--wifi-ssid", "Test Net",
          "--capture-seconds", "180", "--http-fixture-host", "192.168.1.16",
          "--http-fixture-port", "65536"],
+        ["--wifi-http-keepalive-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "179", "--http-fixture-host", "192.168.1.16"],
+        ["--wifi-http-keepalive-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180", "--http-fixture-host", "example.com"],
+        ["--wifi-http-keepalive-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180"],
+        ["--wifi-http-keepalive-test", "--wifi-ssid", "Test Net",
+         "--capture-seconds", "180", "--http-fixture-host", "192.168.1.16",
+         "--http-fixture-port", "65536"],
+        ["--wifi-http-keepalive-test", "--wifi-http-chunked-test",
+         "--wifi-ssid", "Test Net", "--capture-seconds", "180",
+         "--http-fixture-host", "192.168.1.16"],
         ["--wifi-http-chunked-test", "--wifi-http-redirect-test",
          "--wifi-ssid", "Test Net", "--capture-seconds", "180",
          "--http-fixture-host", "192.168.1.16"],

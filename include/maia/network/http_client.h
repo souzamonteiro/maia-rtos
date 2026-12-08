@@ -24,13 +24,21 @@ typedef enum {
     MAIA_HTTP_GET_ERR_TLS_VERIFY = -12,
     MAIA_HTTP_GET_ERR_CLOCK = -13,
     MAIA_HTTP_GET_ERR_REDIRECT = -14,
-    MAIA_HTTP_GET_ERR_REDIRECT_LIMIT = -15
+    MAIA_HTTP_GET_ERR_REDIRECT_LIMIT = -15,
+    MAIA_HTTP_GET_ERR_SESSION = -16
 } maia_http_get_result_t;
 
 typedef struct {
     uint16_t status_code;
     size_t body_length;
 } maia_http_response_t;
+
+#define MAIA_HTTP_SESSION_STORAGE_BYTES 280U
+typedef struct {
+    uintptr_t _alignment;
+    uint8_t _storage[MAIA_HTTP_SESSION_STORAGE_BYTES];
+} maia_http_session_t;
+#define MAIA_HTTP_SESSION_INITIALIZER {0U, {0U}}
 
 /* Receives binary body chunks in task context; data is valid only for the
  * duration of the call. Return zero to accept a chunk or nonzero to abort.
@@ -73,6 +81,33 @@ maia_http_get_result_t maia_http_get_ipv4(
     uint32_t server_ipv4, const char *host, uint16_t port, const char *path,
     uint32_t timeout_ms, uint8_t *body, size_t body_capacity,
     maia_http_response_t *response);
+
+/* Caller-owned HTTP/1.1 session. Initialize with
+ * MAIA_HTTP_SESSION_INITIALIZER and do not copy or modify the object while it
+ * is in use. The session is bound to the supplied IPv4 address, host and port;
+ * it performs sequential requests only.
+ * It reuses the connection only after a complete Content-Length, chunked, or
+ * bodyless response that permits persistence. A close-delimited response,
+ * Connection: close, redirect, or exchange error closes the session.
+ *
+ * Task context only; not ISR-safe. Each operation has its own bounded timeout
+ * (1..60000 ms), subject to scheduler/mailbox delays. The session does not
+ * follow redirects; a redirect status is returned and the connection is
+ * closed. Call close before reinitializing or discarding an open session.
+ */
+maia_http_get_result_t maia_http_session_open(
+    maia_http_session_t *session, uint32_t server_ipv4, const char *host,
+    uint16_t port, uint32_t timeout_ms);
+maia_http_get_result_t maia_http_session_get_stream(
+    maia_http_session_t *session, const char *path, uint32_t timeout_ms,
+    size_t max_body_bytes, maia_http_body_sink_fn body_sink,
+    void *body_sink_context, maia_http_response_t *response);
+maia_http_get_result_t maia_http_session_get(
+    maia_http_session_t *session, const char *path, uint32_t timeout_ms,
+    uint8_t *body, size_t body_capacity, maia_http_response_t *response);
+int maia_http_session_is_open(const maia_http_session_t *session);
+maia_http_get_result_t maia_http_session_close(
+    maia_http_session_t *session);
 
 #ifdef __cplusplus
 }
