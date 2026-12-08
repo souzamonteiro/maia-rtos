@@ -2853,3 +2853,17 @@ Mac to ARP/ping `.25` first (then 3/3): the Tab5's ARP broadcast is not
 answered. Keep new lwIP/network tasks at or below NORMAL unless they must
 preempt application work, and never leave tcpip below its clients. Evidence:
 [tcpip priority](hardware/EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
+
+## HTTP keep-alive revalidated after tcpip priority fix — 2026-12-08
+
+Protected hardware run with image SHA-256
+`3f2daec7e171e25cad6a5b43ab75b95196d2b6abc5262ad8223f5b5fb89473fa`.
+After DHCP, a single Mac ping to Tab5 `.25` succeeded and primed peer ARP.
+Tab5 ping to fixture `.31` succeeded; `/ka1` and `/ka2` returned HTTP 200,
+27/28 bytes, on fixture connection 3. Report: `probe_pass=true`,
+`restore_verified=true`, `restore_shell_seen=true`; RX error count stayed 0
+through both GETs and disconnect. Original app hash restored:
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+This validates the networking path with `tcpip_thread` at HIGH but does not
+resolve peer broadcast delivery; keep UQ-026b open. Full report and log hashes:
+[hardware evidence](hardware/EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).

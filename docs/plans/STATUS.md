@@ -122,6 +122,16 @@ sempre retorna. Tab5→Mac ainda falha até o Mac fazer ARP/ping primeiro
 ensaio; app de fábrica restaurado.
 [Evidência](../hardware/EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
 
+## HTTP keep-alive revalidated after tcpip priority fix — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED.** Repetido `http-seq` na imagem com
+`tcpip_thread` em HIGH. O Mac pingou o Tab5 após DHCP para resolver ARP; o
+ping Tab5→fixture respondeu. `/ka1` e `/ka2` retornaram HTTP 200 na mesma
+conexão; contadores RX permaneceram em zero erros. A restauração do app
+original e do shell foi verificada. Essa aceitação não elimina a limitação de
+broadcast entre clientes.
+[Evidência](../hardware/EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).
+
 ## `wifi ps` e alcance Tab5→Mac (UQ-026b) — 2026-12-08
 
 **HOST-TESTED + HARDWARE-OBSERVED.** Novo comando `wifi ps [none|min|max]`

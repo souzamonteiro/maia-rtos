@@ -698,10 +698,15 @@ pipeline. Keep the entry guards unchanged.
   de outros dispositivos. Modem-sleep descartado como causa; suspeita passou a
   ser entrega de broadcast AP→Mac (não distinguido entre AP e Mac; requer modo
   monitor ou outro cliente).
+  [Power save e alcance](EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
   Atualização 2: o travamento do shell em `ping` era fome da thread tcpip
   (PRIO LOW sob escalonamento estrito), corrigido com `TCPIP_THREAD_PRIO 3`.
   Depois disso o Tab5 pinga o gateway sem ajuda e pinga o Mac 3/3 assim que o
   Mac faz ARP/ping primeiro; sem isso os echos não chegam ao Mac. O ponto
   aberto de (b) reduziu-se à entrega do ARP broadcast do Tab5 ao Mac.
   [Evidência](EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
-  [Power save e alcance](EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
+  Atualização 3: após essa correção, o teste HTTP keep-alive passou no Tab5
+  com o ping do Mac pós-DHCP como workaround; o Tab5 pingou o fixture, e `/ka1`
+  e `/ka2` retornaram 200 sobre a mesma conexão, sem novos erros RX. O
+  broadcast ARP entre clientes segue sem causa determinada.
+  [Evidência](EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).

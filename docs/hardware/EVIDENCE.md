@@ -7431,3 +7431,39 @@ Artefatos em `maia-rtos-recovery/`:
   `512ecb26054b257cce45f91412351aa6993367c3751d9ab2563af2d2fc5efd73`,
   `run.log` `acdab1d2df1fd1ccb75e7768727a968174382b4f69d9ccd2381e2e09529c9281`,
   `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
+
+## HTTP keep-alive after tcpip priority fix — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED (uma execução, com workaround de ARP).** Imagem
+nativa P4 `maia_m0.bin`, SHA-256
+`3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`;
+fixture local vinculada explicitamente a `192.168.1.31:18080`. O runner
+protegido validou o backup do app de fábrica antes do flash. Depois do boot
+do probe e de o STA obter DHCP `192.168.1.25/24`, o Mac iniciou um ping
+unitário para `.25` (1/1, 46,331 ms), resolvendo o ARP do peer. Em seguida o
+Tab5 pingou o fixture (1/1, 113,136 ms) e executou `http-seq`.
+
+Ambos os GETs retornaram HTTP 200 na mesma conexão: `/ka1` retornou 27 bytes
+com `fixture-connection=3 first`; o cliente confirmou `connection reused`;
+`/ka2` retornou 28 bytes com `fixture-connection=3 second`. A saída ao vivo
+da fixture registrou os dois caminhos com HTTP 200 e `connection=3`. O
+relatório verificou `associated`, `ipv4_bound`, `fixture_host_ping_reply`,
+ambas as respostas, reutilização e mesmo ID de conexão, amostras RX completas
+e desconexão. Erros RX: 0 antes do GET 1, após GET 1, após GET 2 e após
+desconexão (frames 228, 231, 249 e 331).
+
+**Recuperação:** `probe_pass=true`, sem fatal; `restore_verified=true` e
+`restore_shell_seen=true`. O app restaurado tem SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+A fixture foi encerrada após o ensaio. Esta execução valida o caminho HTTP
+com a thread tcpip em HIGH, mas não remove a limitação de rede: o ping do Mac
+foi necessário antes do tráfego do Tab5; a causa de broadcasts ARP entre
+clientes continua não distinguida.
+
+Artefatos em `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
+`report.json` `ddabf929a30667ac422ffde6edb4e2fb586bf99605e1d5bf321ace31f475c786`,
+`probe-boot-1.log` `9bf9f54df29daa90670c07688414796a8cd037946e6c0300620892f863c3c497`,
+`run.log` `f8efc218c1e06832b484ad9f366f4ca5af6ac1a26d66b0065f4aaf96eab93387`,
+`mac-prime.log` `0bc3927fa96f2b0183bafc6a66d7c5ac6e8b1e39eb24b82d09bf8a6a8409ad96`,
+`factory-backup-app.bin` `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`,
+`factory-backup-raw.bin` `e168d6028ce5afa3a4c83353f2f644f22486efa09d57d60080ac8cc4efdc70d1`.
