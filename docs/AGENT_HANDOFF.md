@@ -3016,8 +3016,35 @@ during boot returned `MAIA_I2C_BUSY`. GPIO36/MCLK, sensor writes and CSI/ISP
 remain untouched; app restored. Note: flash `maia_m0_image`'s `.bin`, not just
 `maia_m0.elf` — a stale `.bin` was flashed once.
 
-Next small task: decide the streaming clock (measure GPIO36/oscillator or port
-the BSP 24 MHz LEDC on a verified non-backlight timer), then port the SC202CS
-1280×720 RAW8 register table (Apache-2.0, esp-video-components `035775e8`)
-behind an opt-in command, still without CSI. CSI PHY shares LDO3/VDD_MIPI_DPHY
-with DSI. [Evidence](hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+At that checkpoint, the next task was to resolve the streaming clock and port
+the SC202CS 1280×720 RAW8 register table. The clock-controller follow-up and
+current next step are recorded below. CSI PHY shares LDO3/VDD_MIPI_DPHY with
+DSI. [Evidence](hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+
+## Native opt-in camera MCLK control (2026-12-09)
+
+Added `camera mclk on|off` as a manual native command. The implementation
+configures LEDC timer 1/channel 0 for nominal 24 MHz on GPIO36 and changes the
+global LEDC source. It adjusts timer 0's divider to preserve the backlight's
+nominal 5 kHz, then restores the XTAL source/divider and drives GPIO36 low on
+stop. It is not invoked at boot and does not touch camera reset/power, sensor
+registers, CSI or ISP.
+
+Focused host tests passed 3/3 (`tab5_camera_clock_test`, `tab5_camera_test`,
+`sc2356_test`); the board header passed C++98 compilation; the P4
+`maia_m0_image` structural gate passed. Image SHA-256:
+`0e1fc79aa1f2e4d8bf8e6778f246e0cbee16ed998a6252986f0041e16a7715f7`.
+Warnings were in unrelated existing functions; none pointed to the new MCLK
+command or camera-clock source. No hardware flash or MCLK command was run.
+GPIO36-to-sensor routing, actual waveform and reset timing remain unverified;
+keep UQ-027 open and do not activate the manual clock on the Tab5 until the
+route is verified.
+
+Read [native camera MCLK audit](audits/native-camera-mclk.md),
+[hardware evidence](hardware/EVIDENCE.md#native-opt-in-gpio36-camera-mclk-control--2026-12-09),
+[status](plans/STATUS.md), [checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md),
+and [UQ-027](hardware/OPEN_QUESTIONS.md). Next unit: port the pinned
+Apache-2.0 SC202CS 1280×720 RAW8 sensor register table into native code with
+focused host tests, keeping hardware writes opt-in and CSI/ISP out of scope.
+In parallel, verify the physical MCLK route before any command that drives
+GPIO36.

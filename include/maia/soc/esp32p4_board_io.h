@@ -51,6 +51,14 @@ int maia_tab5_get_detected_touch_firmware(uint8_t *firmware);
 /* Set display backlight PWM duty cycle (0..4095) */
 void maia_tab5_backlight_set_duty(uint32_t duty_4095);
 
+/* Opt-in GPIO36 camera clock control. Start selects the 80 MHz LEDC source,
+ * keeps the backlight at 5 kHz, and generates nominal 24 MHz on LEDC channel 0.
+ * Stop restores the native 40 MHz backlight setup and drives GPIO36 low.
+ * Call only from serialized task context, with no camera stream active. The
+ * board's physical GPIO36-to-sensor route is not established by this API. */
+int maia_tab5_camera_mclk_start(void);
+int maia_tab5_camera_mclk_stop(void);
+
 #ifdef __cplusplus
 }
 #endif

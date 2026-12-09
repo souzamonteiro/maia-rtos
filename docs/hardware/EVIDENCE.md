@@ -7859,3 +7859,74 @@ mismatch, sensor NACK, wrong ID), `sc2356_test`, `tab5_power_test`,
 `http_download_vfs_failure_test` and `native_shell_display_test` passed 5/5
 (macOS arm64, Apple Clang); P4 `maia_m0_image` built and passed the
 structural image gate.
+
+## Native opt-in GPIO36 camera MCLK control — 2026-12-09
+
+**HOST-TESTED; P4 image structurally built; NOT RUN on hardware.** Added the
+native `camera mclk on|off` shell command and SoC API. It is not invoked during
+boot and does not touch sensor registers, reset/power, CSI or ISP. The source
+and register choices follow the pinned M5Stack BSP and ESP-IDF references
+listed below; no ESP-IDF/FreeRTOS runtime or vendor code is imported.
+
+### Primary references and register basis
+
+- The official [M5Stack Tab5 documentation](https://docs.m5stack.com/en/core/Tab5),
+  PinMap → CAM, labels GPIO36 `CAM_MCLK`. The official
+  [B08 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/Tab5_Schematics_PDF.pdf),
+  sheet 2 (PDF metadata date 2025-06-09), shows an onboard 24 MHz oscillator
+  route to `CAM_MCLK_1V8` and the GPIO36 alternative through R27/R109 marked
+  `NC`. This does not establish actual component stuffing on the physical
+  Tab5 v1.3.
+- The official [M5Stack `M5Tab5-UserDemo` source](https://github.com/m5stack/M5Tab5-UserDemo/tree/fe8aa051beb9385468f7e46b909e764169df3f7a),
+  revision `fe8aa051beb9385468f7e46b909e764169df3f7a`,
+  `platforms/tab5/components/m5stack_tab5/m5stack_tab5.c`,
+  `bsp_cam_osc_init()`, sets 24 MHz LEDC on GPIO36. This is software precedent,
+  not electrical or assembly proof.
+- The register reference is ESP-IDF revision
+  `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`:
+  [`ledc_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/ledc_ll.h),
+  `ledc_ll_set_slow_clk_sel()` and clock-divider accessors;
+  [`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h),
+  `HP_SYS_CLKRST_PERI_CLK_CTRL22_REG` source/enable fields;
+  [`ledc_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/ledc_reg.h),
+  `LEDC_CONF`, timer, and channel register fields;
+  [`clk_tree_defs.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/include/soc/clk_tree_defs.h),
+  `SOC_MOD_CLK_PLL_F80M` frequency;
+  [`gpio_sig_map.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/include/soc/gpio_sig_map.h),
+  LEDC channel output signal indices. The source enum maps XTAL/RC_FAST/PLL_DIV
+  to 0/1/2; timer-divider values are fractional.
+
+### Implemented behavior
+
+- `camera mclk on` selects LEDC PLL_DIV (nominal 80 MHz), configures timer 1
+  at one-bit resolution with divider 427, and routes channel 0 to GPIO36. The
+  divider calculation yields nominal 23.98 MHz; this is a register calculation,
+  not a measured frequency.
+- The LEDC source is global. To preserve the existing 5 kHz backlight on
+  channel 1/timer 0, its 10-bit divider changes from 2000 (40 MHz XTAL) to
+  4000 (nominal 80 MHz). `camera mclk off` stops channel 0, drives GPIO36 low,
+  clears timer 1, and restores the original timer-0 divider/source.
+- The command is manual, requires serialized task-context use, and must not be
+  used while camera streaming. The GPIO36-to-sensor route remains unverified;
+  do not run it on the Tab5 until UQ-027 is resolved.
+
+### Validation and limitations
+
+The host `tab5_camera_clock_test` fixture validates clock/reset guards, divider
+and channel configuration, source preservation, idempotent start/stop, and
+that the known channel-1 backlight values are untouched. It passed together
+with `tab5_camera_test` and `sc2356_test` (3/3); the public board header passed
+a C++98 syntax compile; `git diff --check` passed.
+
+The P4 `maia_m0_image` target built with the new source and passed the
+structural image gate. Image SHA-256:
+`0e1fc79aa1f2e4d8bf8e6778f246e0cbee16ed998a6252986f0041e16a7715f7`.
+The build emitted warnings in unrelated existing functions; none pointed to
+the new MCLK command or camera-clock source.
+
+**NOT RUN on hardware:** no flash, shell invocation, backlight observation,
+clock waveform measurement, or camera stream occurred. Tests do not establish
+GPIO mux propagation, the fitted MCLK route, actual clock frequency, or sensor
+compatibility. No camera-streaming behavior is claimed.
+
+Full design, limitations, and commands: [native camera MCLK audit](../audits/native-camera-mclk.md).

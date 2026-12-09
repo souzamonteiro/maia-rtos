@@ -20,7 +20,9 @@
 extern "C" {
 #endif
 
+#ifndef MAIA_MMIO32
 #define MAIA_MMIO32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
+#endif
 
 /* Internal HP L2MEM (SRAM) bounds */
 #define MAIA_ESP32P4_L2MEM_LOW              0x4FF00000UL
@@ -334,6 +336,7 @@ extern "C" {
 #define MAIA_ESP32P4_LEDC_CH1_DUTY_REG          (MAIA_ESP32P4_LEDC_BASE + 0x001CUL)
 #define MAIA_ESP32P4_LEDC_CH1_CONF1_REG         (MAIA_ESP32P4_LEDC_BASE + 0x0020UL)
 #define MAIA_ESP32P4_LEDC_TIMER0_CONF_REG       (MAIA_ESP32P4_LEDC_BASE + 0x00A0UL)
+#define MAIA_ESP32P4_LEDC_TIMER1_CONF_REG        (MAIA_ESP32P4_LEDC_BASE + 0x00A8UL)
 #define MAIA_ESP32P4_LEDC_CONF_REG              (MAIA_ESP32P4_LEDC_BASE + 0x0170UL)
 
 /* LEDC Clock & Reset in HP_SYS_CLKRST */

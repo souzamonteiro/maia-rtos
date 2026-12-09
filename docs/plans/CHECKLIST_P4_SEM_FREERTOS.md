@@ -364,11 +364,12 @@ boot frio e recuperação segura de falhas continuam pendentes.
 ## F8 — Câmera e vídeo
 
 - [x] Transporte SCCB nativo: leitura com endereço de registrador de 16 bits e repeated START, mais escrita de byte; serviço de I2C serializado. HOST-TESTED.
-- [x] API de identificação somente leitura SC2356/SC202CS (`0x36`, PID `0xEB52`), testes host e build estrutural P4. **Câmera física: NOT RUN**; sem integração a shell/produto. [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+- [x] API de identificação somente leitura SC2356/SC202CS (`0x36`, PID `0xEB52`), testes host e build estrutural P4 (entrega inicial de 08/12; o teste físico e o shell foram concluídos depois, veja abaixo). [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 - [x] Pesquisa do componente Tab5 `espp` (MIT, commit `0f465387`): referência de software para CAM_RST ativo-baixo e temporização 10 ms/20 ms; não confirma montagem nem especificação elétrica e inicia CSI/ISP. Nenhum código portado. [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 - [x] Identificação física do SC2356 pelo comando nativo `camera probe`: P6/CAM_RST no estado do BSP oficial e PID `0xEB52` lido no Tab5, sem GPIO36/CSI. Primeira tentativa no boot falhou com BUSY do I2C; app original restaurado. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+- [x] Controle manual nativo do MCLK: `camera mclk on|off`, LEDC timer 1/channel 0 e preservação nominal de 5 kHz no backlight; testes host e imagem P4 passaram. **NOT RUN no hardware**; a rota GPIO36→sensor segue desconhecida e o comando não deve ser ativado até resolver UQ-027. [Auditoria](../audits/native-camera-mclk.md).
 - [ ] UQ-027 (restante) — confirmar a rota MCLK usada em streaming (oscilador da placa ou GPIO36) e margens de reset antes de ativar CSI. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
-- [ ] Identificação física do sensor e integração do driver SCCB
+- [x] Identificação física do sensor e integração do driver SCCB via `camera probe`; PID `0xEB52` confirmado no Tab5. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
 - [ ] MIPI CSI e ISP
 - [ ] PPA
 - [ ] JPEG por hardware

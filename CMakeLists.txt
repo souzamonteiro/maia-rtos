@@ -296,6 +296,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     arch/riscv/stack.c
     soc/espressif/esp32p4/soc_panic.c
     soc/espressif/esp32p4/soc_board_io.c
+    soc/espressif/esp32p4/soc_camera_clock.c
     soc/espressif/esp32p4/soc_display_native.c
     soc/espressif/esp32p4/soc_mipi_park.c
     soc/espressif/esp32p4/soc_dsi_access.c
@@ -2311,6 +2312,13 @@ else()
     target_include_directories(tab5_camera_test PRIVATE include)
     target_compile_options(tab5_camera_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME tab5_camera_test COMMAND tab5_camera_test)
+    add_executable(tab5_camera_clock_test tests/host/tab5_camera_clock_test.c
+      soc/espressif/esp32p4/soc_camera_clock.c)
+    target_include_directories(tab5_camera_clock_test PRIVATE include)
+    target_compile_options(tab5_camera_clock_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror
+      -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/esp32p4_camera_clock_mmio.h)
+    add_test(NAME tab5_camera_clock_test COMMAND tab5_camera_clock_test)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)

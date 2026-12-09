@@ -5,6 +5,24 @@ Date: 2026-12-09
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Controle nativo opt-in do MCLK da câmera — 2026-12-09
+
+**HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O
+comando manual `camera mclk on|off` configura nominalmente 24 MHz via LEDC
+timer 1/channel 0 em GPIO36. Como a seleção de fonte LEDC é global, o timer 0
+do backlight continua nominalmente em 5 kHz por ajuste do divisor; `off`
+restaura a configuração XTAL original e conduz GPIO36 a nível baixo. Nenhum
+clock é ativado no boot; sensor, reset/alimentação, CSI e ISP não são tocados.
+
+Os três testes focados passaram, o cabeçalho público compilou em C++98, e
+`maia_m0_image` passou pelo gate estrutural. Hash da imagem:
+`0e1fc79aa1f2e4d8bf8e6778f246e0cbee16ed998a6252986f0041e16a7715f7`.
+Limitações: sem flash, comando no dispositivo, medição de frequência ou
+observação física do backlight. A rota GPIO36→sensor e as margens de reset
+continuam desconhecidas; não ativar em hardware antes de resolver a UQ-027.
+[Evidência](../hardware/EVIDENCE.md#native-opt-in-gpio36-camera-mclk-control--2026-12-09)
+e [auditoria](../audits/native-camera-mclk.md).
+
 ## Identificação física do SC2356 — 2026-12-09
 
 **HARDWARE-TESTED, LIMITED (só identificação).** Novo comando de shell

@@ -2097,6 +2097,7 @@ private:
 #endif
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
         println("  camera probe      - Release CAM_RST and read SC2356 chip ID (no CSI/MCLK)");
+        println("  camera mclk on|off - Opt-in GPIO36 LEDC clock control (sensor route unverified)");
 #endif
         println("  camera [init|snap|view] - MIPI CSI camera control, photo capture and live preview");
         println("  vidrec <file> [s] - Record camera video to .mvid file with hardware PPA");
@@ -5250,6 +5251,21 @@ private:
 
     int cmd_camera(int argc, char **argv) {
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        if (argc == 3 && strcmp(argv[1], "mclk") == 0) {
+            int rc;
+            if (strcmp(argv[2], "on") == 0) {
+                rc = maia_tab5_camera_mclk_start();
+            } else if (strcmp(argv[2], "off") == 0) {
+                rc = maia_tab5_camera_mclk_stop();
+            } else {
+                println("Usage: camera mclk on|off");
+                return 1;
+            }
+            println(rc == 0
+                        ? "camera mclk: configuration applied; GPIO36 route to sensor is unverified"
+                        : "camera mclk: configuration failed or LEDC is not initialized");
+            return rc == 0 ? 0 : 1;
+        }
         if (argc == 2 && strcmp(argv[1], "probe") == 0) {
             maia_tab5_camera_probe_report_t report;
             maia_tab5_camera_result_t result =
@@ -5322,7 +5338,7 @@ private:
         }
 
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
-        println("Usage: camera [probe | init | status | snap <file> | view [sec]]");
+        println("Usage: camera [probe | mclk on|off | init | status | snap <file> | view [sec]]");
 #else
         println("Usage: camera [init | status | snap <file> | view [sec]]");
 #endif

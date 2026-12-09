@@ -752,8 +752,12 @@ pipeline. Keep the entry guards unchanged.
   P4 driving GPIO36. Physical **identification is resolved** for this unit.
   Still open: which MCLK route feeds the sensor during streaming (onboard
   oscillator vs GPIO36; no scope/stuffing evidence), reset timing margins,
-  and whether GPIO36 LEDC must run before CSI streaming. Before streaming,
-  either verify the clock with a measurement or port the BSP's 24 MHz LEDC on
-  an independently checked timer (timer 0 serves the backlight). See
+  and whether GPIO36 LEDC must run before CSI streaming. A manual native
+  `camera mclk on|off` control now exists; it uses LEDC timer 1/channel 0 while
+  adjusting timer 0 to preserve the backlight's nominal frequency. This is
+  host/build validated only, and has **not** been activated on hardware. Before
+  any physical activation or streaming, verify the fitted clock route and
+  measure the resulting signal; the GPIO36 path may be unpopulated. See the
+  [MCLK audit](../audits/native-camera-mclk.md) and
   [physical identification](EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
   See [evidence](EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
