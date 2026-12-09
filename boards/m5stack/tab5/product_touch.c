@@ -3,6 +3,7 @@
 #include <maia/boards/tab5_audio.h>
 #include <maia/boards/tab5_ina226.h>
 #include <maia/boards/tab5_bmi270.h>
+#include <maia/boards/tab5_camera.h>
 #include <maia/boards/tab5_battery.h>
 #include <maia/boards/tab5_power.h>
 #include <maia/boards/tab5_rtc.h>
@@ -75,6 +76,7 @@ void maia_tab5_product_touch_start(const maia_i2c_lines_t *lines) {
     maia_tab5_bmi270_driver_bind(&system_bus);
     maia_tab5_battery_bind(&system_bus);
     maia_tab5_power_bind(&system_bus);
+    maia_tab5_camera_bind(&system_bus);
     maia_tab5_rtc_bind(&system_bus);
     if (identified != MAIA_I2C_OK || info.firmware != 1U ||
         info.max_x != 720U || info.max_y != 1280U) {

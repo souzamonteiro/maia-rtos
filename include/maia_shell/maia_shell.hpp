@@ -158,6 +158,7 @@ static inline int32_t host_webserver_status(char *buf, size_t max_len) { if (buf
 #if defined(MAIA_PRODUCT_FATFS)
 #include <maia/boards/tab5_battery.h>
 #include <maia/boards/tab5_bmi270.h>
+#include <maia/boards/tab5_camera.h>
 #include <maia/boards/tab5_power.h>
 #include <maia/boards/tab5_ina226.h>
 #include <maia/boards/tab5_rtc.h>
@@ -2093,6 +2094,9 @@ private:
         println("  power             - Read Tab5 INA226 voltage/current/power (read-only)");
         println("  rtc               - Read the native Tab5 RX8130 clock (read-only)");
         println("  poweroff          - Turn off the Tab5 (backlight off, then power-off pulses)");
+#endif
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        println("  camera probe      - Release CAM_RST and read SC2356 chip ID (no CSI/MCLK)");
 #endif
         println("  camera [init|snap|view] - MIPI CSI camera control, photo capture and live preview");
         println("  vidrec <file> [s] - Record camera video to .mvid file with hardware PPA");
@@ -5245,6 +5249,27 @@ private:
 #endif
 
     int cmd_camera(int argc, char **argv) {
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        if (argc == 2 && strcmp(argv[1], "probe") == 0) {
+            maia_tab5_camera_probe_report_t report;
+            maia_tab5_camera_result_t result =
+                maia_tab5_camera_probe(poweroff_delay_ms, &report);
+            static const char *const stages[] = {"setup", "CAM_RST release",
+                                                 "SCCB ID read", "SCCB ID read"};
+            char msg[128];
+            if (report.id_valid) {
+                snprintf(msg, sizeof(msg), "camera probe: chip ID 0x%04X (%s); CAM_RST %s",
+                         (unsigned)report.chip_id,
+                         result == MAIA_TAB5_CAMERA_OK ? "SC2356/SC202CS" : "unexpected",
+                         report.reset_changed ? "released now" : "already released");
+            } else {
+                snprintf(msg, sizeof(msg), "camera probe: failed during %s (result=%d, i2c=%d)",
+                         stages[report.stage & 3U], (int)result, (int)report.bus_error);
+            }
+            println(msg);
+            return result == MAIA_TAB5_CAMERA_OK ? 0 : 1;
+        }
+#endif
         if (argc < 2 || strcmp(argv[1], "status") == 0) {
             char st[160];
             host_camera_status(st, sizeof(st));
@@ -5296,7 +5321,11 @@ private:
             return 0;
         }
 
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+        println("Usage: camera [probe | init | status | snap <file> | view [sec]]");
+#else
         println("Usage: camera [init | status | snap <file> | view [sec]]");
+#endif
         return 1;
     }
 

@@ -1,0 +1,115 @@
+#include <assert.h>
+#include <string.h>
+
+#include <maia/boards/tab5_camera.h>
+#include <maia/drivers/pi4ioe5v6408.h>
+
+static maia_i2c_bus_t bus;
+static uint8_t regs[0x10];
+static unsigned writes;
+static unsigned delays[64];
+static unsigned delay_count;
+static unsigned busy_reads;
+static int ignore_write_reg = -1;
+static int nack_sensor;
+static uint16_t sensor_id = 0xEB52U;
+static unsigned sensor_reads;
+
+maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *b, uint8_t address, uint8_t reg,
+                                     uint8_t *out, uint32_t bytes) {
+    assert(b == &bus && address == 0x43U && bytes == 1U && reg < sizeof(regs));
+    if (busy_reads) {
+        --busy_reads;
+        return MAIA_I2C_BUSY;
+    }
+    *out = regs[reg];
+    return MAIA_I2C_OK;
+}
+
+maia_i2c_result_t maia_i2c_bus_write8(maia_i2c_bus_t *b, uint8_t address, uint8_t reg,
+                                      uint8_t value) {
+    assert(b == &bus && address == 0x43U && reg < sizeof(regs));
+    ++writes;
+    if ((int)reg != ignore_write_reg) regs[reg] = value;
+    return MAIA_I2C_OK;
+}
+
+maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *b, uint8_t address,
+                                               uint16_t reg, uint8_t *value) {
+    assert(b == &bus && address == 0x36U);
+    /* Sensor must only be addressed once CAM_RST is fully released. */
+    assert((regs[MAIA_PI4IO_DIRECTION] & 0x40U) && (regs[MAIA_PI4IO_OUTPUT] & 0x40U) &&
+           !(regs[MAIA_PI4IO_HIGH_Z] & 0x40U));
+    ++sensor_reads;
+    if (nack_sensor) return MAIA_I2C_NACK;
+    *value = reg == 0x3107U ? (uint8_t)(sensor_id >> 8U) : (uint8_t)sensor_id;
+    return MAIA_I2C_OK;
+}
+
+static void delay_ms(uint32_t ms) {
+    assert(delay_count < sizeof(delays) / sizeof(delays[0]));
+    delays[delay_count++] = ms;
+}
+
+static void reset(void) {
+    memset(regs, 0, sizeof(regs));
+    writes = delay_count = busy_reads = sensor_reads = 0U;
+    ignore_write_reg = -1;
+    nack_sensor = 0;
+    sensor_id = 0xEB52U;
+}
+
+int main(void) {
+    maia_tab5_camera_probe_report_t report;
+    assert(maia_tab5_camera_probe(delay_ms, NULL) == MAIA_TAB5_CAMERA_INVALID);
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_INVALID);
+    assert(report.stage == MAIA_TAB5_CAMERA_STAGE_NONE);
+    maia_tab5_camera_bind(&bus);
+    assert(maia_tab5_camera_probe(NULL, &report) == MAIA_TAB5_CAMERA_INVALID);
+
+    /* Expander POR-like state with unrelated bits set: only P6 changes. */
+    reset();
+    regs[MAIA_PI4IO_DIRECTION] = 0x2FU;
+    regs[MAIA_PI4IO_OUTPUT] = 0x26U;
+    regs[MAIA_PI4IO_HIGH_Z] = 0xFFU;
+    regs[MAIA_PI4IO_PULL_ENABLE] = 0x3FU;
+    regs[MAIA_PI4IO_PULL_SELECT] = 0x00U;
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_OK);
+    assert(report.stage == MAIA_TAB5_CAMERA_STAGE_ID_READ && report.id_valid &&
+           report.chip_id == 0xEB52U && report.reset_changed);
+    assert(regs[MAIA_PI4IO_DIRECTION] == 0x6FU && regs[MAIA_PI4IO_OUTPUT] == 0x66U &&
+           regs[MAIA_PI4IO_HIGH_Z] == 0xBFU && regs[MAIA_PI4IO_PULL_ENABLE] == 0x7FU &&
+           regs[MAIA_PI4IO_PULL_SELECT] == 0x40U);
+    assert(writes == 5U && delay_count == 1U && delays[0] == 50U && sensor_reads == 2U);
+
+    /* Already in the BSP state: no writes and no settle delay. */
+    writes = delay_count = sensor_reads = 0U;
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_OK);
+    assert(!report.reset_changed && writes == 0U && delay_count == 0U);
+
+    /* BUSY retries succeed with 1 ms pauses. */
+    busy_reads = 2U;
+    delay_count = 0U;
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_OK);
+    assert(delay_count == 2U && delays[0] == 1U && delays[1] == 1U);
+
+    /* Readback mismatch stops before addressing the sensor. */
+    reset();
+    ignore_write_reg = MAIA_PI4IO_OUTPUT;
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_BUS_ERROR);
+    assert(report.stage == MAIA_TAB5_CAMERA_STAGE_RESET_CONFIG &&
+           report.bus_error == MAIA_I2C_VERIFY && !report.id_valid && sensor_reads == 0U);
+
+    /* Sensor NACK and wrong ID are reported distinctly. */
+    reset();
+    nack_sensor = 1;
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_BUS_ERROR);
+    assert(report.stage == MAIA_TAB5_CAMERA_STAGE_RESET_SETTLED &&
+           report.bus_error == MAIA_I2C_NACK && !report.id_valid);
+    reset();
+    sensor_id = 0x1234U;
+    assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_ID_MISMATCH);
+    assert(report.id_valid && report.chip_id == 0x1234U &&
+           report.bus_error == MAIA_I2C_VERIFY);
+    return 0;
+}

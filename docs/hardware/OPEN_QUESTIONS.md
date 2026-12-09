@@ -716,8 +716,8 @@ pipeline. Keep the entry guards unchanged.
   distinguido.
   [Evidência](EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
 
-- [ ] **UQ-027 (SC2356 electrical preconditions and physical identification):**
-  MaiaRTOS now has a host-tested read-only SCCB probe, but it has not been
+- [ ] **UQ-027 (SC2356 electrical preconditions; identification resolved):**
+  Historical context: before 2026-12-09 the read-only probe had not been
   invoked on the Tab5. A partial review of the official B08 schematic (sheets
   1-2; PDF metadata creation date 2025-06-09) found E1.P6 connected to
   `CAM_RST`; three `CAM_VDD1`/`2`/`3` regulator outputs sourced from
@@ -746,11 +746,14 @@ pipeline. Keep the entry guards unchanged.
   imported. The public Tab5 documentation does not list a SC2356 datasheet or
   map physical v1.3 to B08 resistor stuffing.
 
-  Obtain a primary SC2356 electrical document and evidence of the actual
-  board assembly/populated clock route before adding an opt-in diagnostic.
-  Do not drive GPIO36 or toggle CAM_RST on an assumed route. Once verified,
-  the bounded test must only read ID registers
-  `0x3107`/`0x3108` at SCCB address `0x36`, record the result and observed ID,
-  and leave CSI disabled. **Hardware test: NOT RUN**; do not flash/run the
-  probe until the electrical preconditions and diagnostic path are reviewed.
+  **Update 2026-12-09 (owner-directed reverse engineering):** the native
+  `camera probe` placed only P6 in the factory BSP's steady state (pull-up,
+  latch high, output) and read PID `0xEB52` on the physical Tab5 without the
+  P4 driving GPIO36. Physical **identification is resolved** for this unit.
+  Still open: which MCLK route feeds the sensor during streaming (onboard
+  oscillator vs GPIO36; no scope/stuffing evidence), reset timing margins,
+  and whether GPIO36 LEDC must run before CSI streaming. Before streaming,
+  either verify the clock with a measurement or port the BSP's 24 MHz LEDC on
+  an independently checked timer (timer 0 serves the backlight). See
+  [physical identification](EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
   See [evidence](EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).

@@ -366,7 +366,8 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Transporte SCCB nativo: leitura com endereço de registrador de 16 bits e repeated START, mais escrita de byte; serviço de I2C serializado. HOST-TESTED.
 - [x] API de identificação somente leitura SC2356/SC202CS (`0x36`, PID `0xEB52`), testes host e build estrutural P4. **Câmera física: NOT RUN**; sem integração a shell/produto. [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 - [x] Pesquisa do componente Tab5 `espp` (MIT, commit `0f465387`): referência de software para CAM_RST ativo-baixo e temporização 10 ms/20 ms; não confirma montagem nem especificação elétrica e inicia CSI/ISP. Nenhum código portado. [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
-- [ ] UQ-027 — confirmar a montagem real da rota MCLK e os requisitos SC2356 de reset/identificação. Esquema B08 e software de referência divergem; nem o BSP/factory nem o componente `espp` provam o stuffing da v1.3 ou a especificação do sensor. **Câmera física: NOT RUN** até obter evidência primária. [Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+- [x] Identificação física do SC2356 pelo comando nativo `camera probe`: P6/CAM_RST no estado do BSP oficial e PID `0xEB52` lido no Tab5, sem GPIO36/CSI. Primeira tentativa no boot falhou com BUSY do I2C; app original restaurado. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+- [ ] UQ-027 (restante) — confirmar a rota MCLK usada em streaming (oscilador da placa ou GPIO36) e margens de reset antes de ativar CSI. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
 - [ ] Identificação física do sensor e integração do driver SCCB
 - [ ] MIPI CSI e ISP
 - [ ] PPA

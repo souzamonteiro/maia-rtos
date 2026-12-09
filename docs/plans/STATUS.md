@@ -5,6 +5,20 @@ Date: 2026-12-09
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Identificação física do SC2356 — 2026-12-09
+
+**HARDWARE-TESTED, LIMITED (só identificação).** Novo comando de shell
+`camera probe` (build nativo) chama `maia_tab5_camera_probe()`: coloca apenas
+o bit P6/CAM_RST do expansor `0x43` no estado final deixado pelo BSP oficial
+M5Stack (pull-up, latch alto, saída), aguarda 50 ms se algo mudou e lê o ID
+por SCCB `0x36`. No Tab5 físico, a segunda execução retornou **PID `0xEB52`**
+com CAM_RST já liberado; a primeira, durante o boot de áudio/C6, falhou com
+`MAIA_I2C_BUSY`. GPIO36/MCLK, escritas no sensor e CSI/ISP não foram tocados.
+App original restaurado e verificado. Host 5/5 relacionados e imagem P4 OK.
+Limites: rota MCLK para streaming e margens de reset continuam em UQ-027;
+o RMW do `0x43` não é atômico entre áudio/antena/câmera.
+[Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+
 ## Referência comunitária de reset da câmera — 2026-12-09
 
 **PESQUISA DE SOFTWARE; câmera física NOT RUN.** Foi conferido o componente

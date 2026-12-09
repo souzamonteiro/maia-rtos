@@ -7786,3 +7786,76 @@ Artefatos em `maia-rtos-recovery/tab5-ping-router2-20261208/`:
 `live.log` `989bea340ce435599da333c4139f598d82ddc61cb17c33e06506b29ab859f9e3`,
 `run.log` `2bf17f5e29125c058f6d37b6a5bea7846220dbe811fbb8370e62e532981effce`,
 `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
+
+## SC2356 physical identification via native `camera probe` — 2026-12-09
+
+**HARDWARE-TESTED, LIMITED (identification only).** The owner directed reverse
+engineering from the official M5Stack/Espressif sources instead of waiting for
+a sensor datasheet. `maia_tab5_camera_probe()`
+([camera.c](../../boards/m5stack/tab5/camera.c)) ports only the steady state
+that the M5Stack BSP `bsp_io_expander_pi4ioe_init()` (M5Tab5-UserDemo
+`fe8aa051beb9385468f7e46b909e764169df3f7a`, `m5stack_tab5.c` L245-L286)
+leaves on expander `0x43` P6/CAM_RST: `PULL_SEL=0x7F`, `PULL_EN=0x7F`,
+`OUT_SET=0b01100110` (P6 high), `OUT_H_IM=0`, final `IO_DIR=0b01101111`
+(P6 output), then the BSP's 50 ms wait. The native port changes only bit 6 by
+masked read-modify-write with readback, waits 50 ms only if a bit changed,
+then reads `0x3107`/`0x3108` at SCCB `0x36`. It does not pulse reset (the
+`espp` sequence was not adopted), drive GPIO36/MCLK, write sensor registers or
+touch CSI/ISP. Native sources contain no GPIO36 configuration, and the run
+reset the chip through RTS before boot; no oscilloscope measurement was made.
+
+Run on `/dev/cu.usbmodem1301`, esptool 4.12.0/pyserial 3.5 from
+`idf5.4_py3.14_env`, image
+`19fd60afc6380b1d6d1473486fde0c699d8da296367e75f2aaddeb5b48056d97`:
+
+- 1st `camera probe`, issued while audio/C6 boot was still using System I2C:
+  `failed during CAM_RST release (result=-1, i2c=-4)` (`MAIA_I2C_BUSY` after
+  20 × 1 ms retries).
+- 2nd `camera probe`: `chip ID 0xEB52 (SC2356/SC202CS); CAM_RST already
+  released`, i.e. the first attempt had already left P6 in the BSP state.
+- The app was restored: `restore_verified=true`, `restore_shell_seen=true`,
+  SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  An earlier run flashed a stale `.bin` (`66b99935…`) without the command;
+  it only printed the old usage line and was also restored.
+
+Conclusions: this unit's sensor answers SCCB with PID `0xEB52` once P6 is in
+the BSP state, without P4 driving GPIO36. That is consistent with the B08
+onboard-oscillator route but does not prove which MCLK route feeds the sensor
+during streaming, nor reset timing margins. Expander `0x43` OUTPUT is also
+updated by audio (`audio.c`) and the antenna switch (`power.c`); these
+per-transaction RMWs are not atomic across clients. P6 is verified by
+readback, but a lost update remains possible until a shared expander owner
+exists.
+
+Related source facts for the next CSI stage:
+
+- CSI power: ESP32-P4 datasheet Appendix A (pin overview, p. 94,
+  <https://documentation.espressif.com/esp32-p4_datasheet_en.pdf#page=94>)
+  places `CSI_DATA*` pins in the `VDD_MIPI_DPHY` domain (pin 41), shared with
+  DSI. ESP32-P4 TRM §16.4.2.9.2 Example 1
+  (<https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1436>)
+  uses VO3 at 2.5 V for `VDD_MIPI_DPHY`, and the Tab5 BSP
+  `include/bsp/display.h:58` states `LDO_VO3 is connected to VDD_MIPI_DPHY`.
+  MaiaRTOS already enables LDO3 at 2.5 V natively for DSI
+  (`soc_ldo3_plan.c`); CSI reuse of that rail is not hardware-tested.
+- Espressif `esp-video-components` `esp_cam_sensor/sensors/sc202cs`
+  (commit `035775e81d911ebb6aee57e55fcb969c97331e54`, Apache-2.0): PID
+  `0xEB52` from `0x3107`/`0x3108`; `SC202CS_ENABLE_OUT_XCLK` is an empty macro
+  (the driver never generates XCLK); reset/PWDN are only toggled when GPIOs
+  are configured; 1280×720 RAW8 30 fps uses 24 MHz XCLK and `mipi_clk`
+  576 MHz on one lane. The Tab5 reference `sdkconfig` selects
+  `CONFIG_CAMERA_SC202CS_MIPI_RAW8_1280x720_30FPS`. None of this code was
+  imported yet.
+
+Artifacts in `maia-rtos-recovery/tab5-camera-probe-20261209/`:
+`probe.log` `d34e5b9893bb3f277d1b1c3990574f319f1f2c460b581f1b6d5061daf27a01a0`,
+`run.log` `3183636dda6ada7f362735adee30914a4e92df1fa0b27872c14505eaa02ec90d`,
+`report.json` `e512f8580bf29686ee0bbb37d54bfaae5b7e59c5ce09126f3a9f280218b81088`,
+`stale-image-probe.log` `be4fb64d29b0ad5e5ee0b0b045553d77a0fc850ee6ed5b151e88ac713b622eb3`,
+`tab5_camera_probe_run.py` `aba11afc98a2805919883f4624d555010ffeedc1d6ae8a4c0eb962ed4a7cf51b`.
+
+Host: `tab5_camera_test` (masked bits, no-change path, BUSY retries, readback
+mismatch, sensor NACK, wrong ID), `sc2356_test`, `tab5_power_test`,
+`http_download_vfs_failure_test` and `native_shell_display_test` passed 5/5
+(macOS arm64, Apple Clang); P4 `maia_m0_image` built and passed the
+structural image gate.

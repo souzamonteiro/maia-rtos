@@ -3002,3 +3002,22 @@ Updated [hardware evidence](hardware/EVIDENCE.md#native-read-only-sccb-and-sc235
 obtain board-revision/assembly evidence for the populated MCLK route and
 primary SC2356 electrical requirements before deciding whether to implement
 or run an opt-in ID diagnostic.
+
+## SC2356 physical identification (2026-12-09, supersedes "do not run" above)
+
+The owner directed reverse engineering from official M5Stack/Espressif code
+instead of waiting for a sensor datasheet. Added
+[tab5_camera.h](../include/maia/boards/tab5_camera.h)/
+[camera.c](../boards/m5stack/tab5/camera.c) (bound to System I2C in
+`product_touch.c`) and native shell `camera probe`. It ports only the BSP's
+final P6/CAM_RST state on expander `0x43` (masked RMW + readback, 50 ms
+settle) and reads the ID. On hardware it read **PID `0xEB52`**; the first try
+during boot returned `MAIA_I2C_BUSY`. GPIO36/MCLK, sensor writes and CSI/ISP
+remain untouched; app restored. Note: flash `maia_m0_image`'s `.bin`, not just
+`maia_m0.elf` — a stale `.bin` was flashed once.
+
+Next small task: decide the streaming clock (measure GPIO36/oscillator or port
+the BSP 24 MHz LEDC on a verified non-backlight timer), then port the SC202CS
+1280×720 RAW8 register table (Apache-2.0, esp-video-components `035775e8`)
+behind an opt-in command, still without CSI. CSI PHY shares LDO3/VDD_MIPI_DPHY
+with DSI. [Evidence](hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).

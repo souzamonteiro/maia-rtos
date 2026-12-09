@@ -369,6 +369,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       platforms/tab5/components/sensor_bmi270/src/bmi2.c
       platforms/tab5/components/sensor_bmi270/src/bmi270.c
       boards/m5stack/tab5/power.c
+      boards/m5stack/tab5/camera.c
       boards/m5stack/tab5/ina226.c
       boards/m5stack/tab5/rtc.c
       services/lcd_output.c
@@ -2305,6 +2306,11 @@ else()
     target_include_directories(sc2356_test PRIVATE include)
     target_compile_options(sc2356_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME sc2356_test COMMAND sc2356_test)
+    add_executable(tab5_camera_test tests/host/tab5_camera_test.c
+      boards/m5stack/tab5/camera.c drivers/camera/sc2356.c)
+    target_include_directories(tab5_camera_test PRIVATE include)
+    target_compile_options(tab5_camera_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME tab5_camera_test COMMAND tab5_camera_test)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
