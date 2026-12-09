@@ -63,6 +63,26 @@ calls that setup before I2C initialization. The
 sets `reset_pin` and `pwdn_pin` to `-1`. These are reference-software choices,
 not proof of the physical B08 resistor stuffing or sensor requirements.
 
+### Additional third-party software reference (2026-12-09)
+
+A second, third-party software reference is
+[`esp-cpp/espp` commit `0f4653871749d6f172478c4f102fe25450afa612`](https://github.com/esp-cpp/espp/tree/0f4653871749d6f172478c4f102fe25450afa612),
+whose Tab5 component is MIT-licensed ([manifest](https://github.com/esp-cpp/espp/blob/0f4653871749d6f172478c4f102fe25450afa612/components/m5stack-tab5/idf_component.yml),
+[license](https://github.com/esp-cpp/espp/blob/0f4653871749d6f172478c4f102fe25450afa612/LICENSE)).
+Its [`camera.cpp`](https://github.com/esp-cpp/espp/blob/0f4653871749d6f172478c4f102fe25450afa612/components/m5stack-tab5/src/camera.cpp#L32-L37)
+describes CAM_RST as active-low on expander `0x43` P6. Its
+[initialization path](https://github.com/esp-cpp/espp/blob/0f4653871749d6f172478c4f102fe25450afa612/components/m5stack-tab5/src/camera.cpp#L52-L70)
+asserts reset for 10 ms, releases it, waits 20 ms, then calls
+[`esp_video_init()`](https://github.com/esp-cpp/espp/blob/0f4653871749d6f172478c4f102fe25450afa612/components/m5stack-tab5/src/camera.cpp#L72-L100)
+to initialize the CSI/ISP/sensor pipeline. That path uses FreeRTOS
+`vTaskDelay()` and Espressif `esp_video`; the component manifest also declares
+ESP-IDF and camera-pipeline dependencies. No code from this component has
+been imported. This is useful software precedent, but it is not an electrical
+specification or proof of the physical board's resistor stuffing. It does not
+reconcile the reset-disabled M5Stack factory HAL, establish that SCCB
+identification needs no MCLK, or authorize driving GPIO36/CAM_RST on this
+Tab5.
+
 The preserved Espressif `esp_cam_sensor` 0.7.1 SC202CS driver also provides
 only an implementation reference: when a reset pin is configured, its generic
 power-on path drives reset low for 10 ms and then high for 10 ms; detection
@@ -136,10 +156,13 @@ probe yet. UQ-027 remains open: verify the B08 camera clock-route stuffing on
 the physical Tab5 v1.3 and establish sensor reset polarity/timing and whether
 SCCB identification requires MCLK. The schematic observations above narrow
 the question but do not prove the board assembly or sensor-specific sequence.
-The pinned M5Stack firmware and Espressif driver provide software references,
-not sensor specifications. Obtain a primary SC2356 electrical document and
-board-revision/assembly evidence (or direct verification of the populated
-clock route) before adding a bounded diagnostic that calls
+The pinned M5Stack firmware, Espressif driver, and MIT-licensed `espp`
+component provide software references, not sensor specifications. In
+particular, `espp`'s reset pulse is followed by full `esp_video` CSI/ISP
+initialization and cannot be treated as a read-only ID-probe recipe. Obtain a
+primary SC2356 electrical document and board-revision/assembly evidence (or
+direct verification of the populated clock route) before adding a bounded
+diagnostic that calls
 `maia_sc2356_probe()` through the serialized system-I2C service, records both
 the result and observed ID, and performs no register writes or CSI activation.
 If any prerequisite is unknown, do not run the physical test. CSI/ISP,

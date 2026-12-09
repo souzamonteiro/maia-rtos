@@ -2982,3 +2982,23 @@ primary SC2356 electrical document plus evidence of the physical board's
 populated clock route (e.g. a clear close-up of the relevant board area or an
 M5Stack assembly/BOM document). Continue camera implementation only after
 that evidence determines whether a read-only ID diagnostic is safe.
+
+## SC2356 community software-reference cross-check (2026-12-09)
+
+Verified the MIT-licensed `esp-cpp/espp` Tab5 component at commit
+`0f4653871749d6f172478c4f102fe25450afa612`. Its `camera.cpp` calls E1.P6 on
+expander `0x43` active-low, asserts it for 10 ms, releases it, waits 20 ms,
+then starts `esp_video` CSI/ISP/sensor initialization. Its component manifest
+requires ESP-IDF and Espressif video/sensor dependencies; none of this code
+was imported. This is software precedent, not electrical or assembly evidence,
+and it differs from the M5Stack factory HAL's disabled reset GPIO. UQ-027
+remains open; physical camera test is NOT RUN, and GPIO36/CAM_RST/CSI remain
+untouched.
+
+Updated [hardware evidence](hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08),
+[open questions](hardware/OPEN_QUESTIONS.md),
+[status](plans/STATUS.md), and
+[the P4 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md). Next prerequisite:
+obtain board-revision/assembly evidence for the populated MCLK route and
+primary SC2356 electrical requirements before deciding whether to implement
+or run an opt-in ID diagnostic.

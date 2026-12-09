@@ -736,8 +736,15 @@ pipeline. Keep the entry guards unchanged.
   `reset_pin = -1`/`pwdn_pin = -1`. The imported Espressif 0.7.1 driver has a
   conditional low-10-ms/high-10-ms reset implementation and reads the sensor
   ID after its generic power-on path; this is implementation evidence, not a
-  SC2356 datasheet. The public Tab5 documentation does not list a SC2356
-  datasheet or map physical v1.3 to B08 resistor stuffing.
+  SC2356 datasheet. A separately checked, MIT-licensed `esp-cpp/espp`
+  component at commit `0f4653871749d6f172478c4f102fe25450afa612` describes
+  CAM_RST as active-low on E1.P6, pulses it low for 10 ms, waits 20 ms after
+  release, and then initializes the full `esp_video` CSI/ISP/sensor pipeline.
+  This community software reference conflicts with the factory HAL's disabled
+  reset pin and does not prove board stuffing or sensor electrical
+  requirements. Its FreeRTOS/ESP-IDF and video-pipeline dependencies were not
+  imported. The public Tab5 documentation does not list a SC2356 datasheet or
+  map physical v1.3 to B08 resistor stuffing.
 
   Obtain a primary SC2356 electrical document and evidence of the actual
   board assembly/populated clock route before adding an opt-in diagnostic.

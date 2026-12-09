@@ -1,9 +1,22 @@
 # Project status
 
-Date: 2026-12-08
+Date: 2026-12-09
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Referência comunitária de reset da câmera — 2026-12-09
+
+**PESQUISA DE SOFTWARE; câmera física NOT RUN.** Foi conferido o componente
+Tab5 do `esp-cpp/espp`, commit
+`0f4653871749d6f172478c4f102fe25450afa612`, licença MIT. O código descreve
+CAM_RST ativo-baixo em E1.P6, mantém reset por 10 ms, libera e espera 20 ms
+antes de iniciar `esp_video`/CSI/ISP. A referência usa `vTaskDelay`, ESP-IDF e
+dependências de vídeo; nenhum código foi importado ou executado. Ela diverge
+do HAL do firmware M5Stack, que deixa o reset GPIO desabilitado, e não confirma
+o stuffing B08 da placa v1.3 nem requisitos elétricos do sensor. UQ-027 segue
+aberta; nenhum pino, clock ou pipeline foi ativado.
+[Fontes e limitações](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 
 ## Native read-only SCCB and SC2356 probe (2026-12-08)
 
