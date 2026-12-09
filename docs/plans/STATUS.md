@@ -23,6 +23,18 @@ occurred. Camera-to-schematic match and electrical preconditions remain open
 in UQ-027; the probe is not yet exposed through shell/product diagnostics.
 [Evidence and test scope](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 
+## Revisão das rotas elétricas da câmera Tab5 (2026-12-08)
+
+**DOCUMENTAÇÃO PARCIAL; câmera física NOT RUN.** As folhas 1-2 do esquema
+oficial B08 mostram os reguladores CAM_VDD1/2/3, a linha CAM_RST em E1.P6 e
+uma rota de oscilador de 24 MHz até CAM_MCLK_1V8. A rota alternativa por
+GPIO36 aparece com R27/R109 marcados NC, enquanto o PinMap e o BSP de
+referência usam GPIO36 para 24 MHz. A montagem real da placa v1.3 e os
+requisitos de polaridade/timing do reset e de MCLK para identificação SCCB
+continuam sem confirmação. Nenhum código, clock, reset ou CSI foi alterado;
+UQ-027 permanece aberto e o probe não foi executado.
+[Fontes e limitações](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+
 ## Servidor HTTP nativo somente leitura — 2026-12-08
 
 **HARDWARE-TESTED, LIMITED:** entrega aprovada de painel/status, listagem

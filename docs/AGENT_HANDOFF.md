@@ -2939,6 +2939,28 @@ mapping alone.
 
 Read [camera evidence](hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08)
 and locate UQ-027 in [OPEN_QUESTIONS.md](hardware/OPEN_QUESTIONS.md).
-Next small unit: resolve those electrical preconditions from primary sources,
-then add a bounded opt-in ID diagnostic. Keep CSI/ISP/capture out of scope
-until the physical ID has been confirmed.
+Next small unit: resolve the physical clock-route assembly and SC2356 reset/
+readiness requirements from primary sources, then add a bounded opt-in ID
+diagnostic. Do not assume the GPIO36 clock route from the BSP or pin map;
+the official B08 schematic shows an oscillator route and GPIO36 alternatives
+marked NC. Keep CSI/ISP/capture out of scope until the physical ID is confirmed.
+
+## SC2356 board-clock schematic research (2026-12-08)
+
+Read the current camera section in [hardware evidence](hardware/EVIDENCE.md)
+and UQ-027 in [open questions](hardware/OPEN_QUESTIONS.md). Official Tab5
+schematic B08 sheet 1 maps PI4IOE5V6408-1 E1.P6 to CAM_RST. Sheet 2 shows
+CAM_VDD1/2/3 regulators from SOC_3.3V, an onboard 24 MHz X2 -> R103 -> U35
+route to CAM_MCLK_1V8, and a GPIO36 alternative through R27/R109 marked NC.
+It also shows R104/R105 in the CAM_RST path. M5Stack's official PinMap and
+the preserved BSP software use GPIO36 for CAM_MCLK; `bsp_cam_osc_init()` emits
+24 MHz there, while the reference camera HAL leaves reset and power-down pins
+disabled. The software does not establish which path is populated on the
+physical v1.3 board or SC2356 reset polarity/timing.
+
+No source or hardware changes were made in this research unit. The physical
+probe remains NOT RUN; do not drive GPIO36, toggle CAM_RST, or activate CSI
+until the actual route and sensor requirements are established. Next small
+task: obtain primary evidence for the v1.3 resistor stuffing and SC2356 reset/
+SCCB-before-MCLK requirements, then decide whether an opt-in ID diagnostic
+can run without adding a guessed sequence.

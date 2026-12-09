@@ -16,6 +16,28 @@ is presented with five B08 sheet previews (`sch_tab5_b08_page_01.webp` through
 power-up sequence, reset polarity/timing, or required input-clock settings
 were inferred from the pin map.
 
+Review of official B08 schematic sheets 1 and 2 (same PDF, consulted
+2026-12-08) adds these circuit-level observations:
+
+- Sheet 1 connects PI4IOE5V6408-1 E1.P6 to `CAM_RST`.
+- Sheet 2 shows U9/U10/U11 fed from `SOC_3.3V` and producing nets
+  `CAM_VDD1`/`CAM_VDD2`/`CAM_VDD3`; no separate switched enable is drawn on
+  that sheet. It shows oscillator X2 (OT201624M...) producing `PXT_24M`,
+  routed through R103 (22 ohm) to U35 (SN74LVC1T45) and then to
+  `CAM_MCLK_1V8`. The alternate path from GPIO36 is drawn through R27 and
+  R109, both marked `NC`. The reset net passes through R104 (5.1 kOhm) to
+  `CAM_RST_1V8`, with R105 (5.1 kOhm) to ground.
+
+These are schematic observations, not proof of component stuffing on the
+physical Tab5 v1.3. The official PinMap labels GPIO36 as CAM_MCLK, while the
+preserved M5Stack BSP snapshot (repository commit `1775c0d`) configures a
+24 MHz LEDC output on GPIO36 in `bsp_cam_osc_init()` and calls it from
+`HalEsp32::init()`. Its SC202CS/SC2356 mode table also specifies 24 MHz XCLK,
+but its camera HAL sets reset and power-down pins to `-1`. This software
+reference does not resolve which clock route is populated on the physical
+board or establish sensor reset polarity/timing. Do not copy its GPIO36 clock
+setup or infer a safe reset sequence until UQ-027 is resolved.
+
 The preserved Espressif reference snapshot is in
 `platforms/tab5/components/esp_cam_sensor` and
 `platforms/tab5/components/esp_sccb_intf`, as imported by MaiaRTOS commit
@@ -89,14 +111,15 @@ probe, no physical camera ID was read, and no camera functionality is claimed.
 ### Exact next hardware gate and limitations
 
 **NOT RUN on hardware.** There is no shell/product diagnostic invoking this
-probe yet. First resolve UQ-027 in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md):
-confirm that the camera assembly on the documented Tab5 rev. v1.3 matches the
-B08 schematic, and establish the sensor's power, reset and MCLK preconditions
-from primary documentation. Only then add a bounded diagnostic that calls
-`maia_sc2356_probe()` through the serialized system-I2C service, records both
-the result and observed ID, and performs no register writes or CSI activation.
-If any prerequisite is unknown, do not run the physical test. CSI/ISP,
-capture, image output and video remain out of scope.
+probe yet. UQ-027 remains open: verify the B08 camera clock-route stuffing on
+the physical Tab5 v1.3 and establish sensor reset polarity/timing and whether
+SCCB identification requires MCLK. The schematic observations above narrow
+the question but do not prove the board assembly or sensor-specific sequence.
+Only after these prerequisites are established, add a bounded diagnostic that
+calls `maia_sc2356_probe()` through the serialized system-I2C service, records
+both the result and observed ID, and performs no register writes or CSI
+activation. If any prerequisite is unknown, do not run the physical test.
+CSI/ISP, capture, image output and video remain out of scope.
 
 ## Native Tab5 USB-A EP0 descriptors — 2026-11-29
 

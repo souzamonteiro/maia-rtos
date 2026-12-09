@@ -718,14 +718,22 @@ pipeline. Keep the entry guards unchanged.
 
 - [ ] **UQ-027 (SC2356 electrical preconditions and physical identification):**
   MaiaRTOS now has a host-tested read-only SCCB probe, but it has not been
-  invoked on the Tab5. Confirm that the camera assembly on the documented
-  Tab5 rev. v1.3 matches the B08 schematic, and establish the sensor power,
-  CAM_RST polarity/timing and required MCLK conditions from primary
-  documentation before adding an opt-in diagnostic. The M5Stack
-  PinMap identifies GPIO32/GPIO31/GPIO36 as CAM_SCL/CAM_SDA/CAM_MCLK and
-  expander 1 at `0x43`, E1.P6 as CAM_RST; it does not establish a safe
-  initialization sequence. After those conditions and serialized system-I2C
-  ownership are verified, the bounded test must only read ID registers
+  invoked on the Tab5. A partial review of the official B08 schematic (sheets
+  1-2; PDF metadata creation date 2025-06-09) found E1.P6 connected to
+  `CAM_RST`; three `CAM_VDD1`/`2`/`3` regulator outputs sourced from
+  `SOC_3.3V`; an onboard 24 MHz oscillator route through R103 and U35 to
+  `CAM_MCLK_1V8`; and an alternate GPIO36 route through R27/R109 marked
+  `NC`. The reset line is shown through R104 to `CAM_RST_1V8` with R105 to
+  ground. These observations do not verify the actual resistor stuffing on
+  the physical Tab5 v1.3 or establish SC2356 reset polarity/timing or whether
+  SCCB identification requires MCLK.
+
+  The official M5Stack PinMap calls GPIO36 CAM_MCLK, and the preserved BSP
+  reference configures a 24 MHz LEDC clock on GPIO36; that software does not
+  resolve the schematic/assembly discrepancy. Verify the physical clock route
+  and sensor reset/readiness requirements from primary evidence before adding
+  an opt-in diagnostic. Do not drive GPIO36 or toggle CAM_RST on an assumed
+  route. Once verified, the bounded test must only read ID registers
   `0x3107`/`0x3108` at SCCB address `0x36`, record the result and observed ID,
   and leave CSI disabled. **Hardware test: NOT RUN**; do not flash/run the
   probe until the electrical preconditions and diagnostic path are reviewed.
