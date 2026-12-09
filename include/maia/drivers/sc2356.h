@@ -18,6 +18,16 @@ extern "C" {
  */
 maia_i2c_result_t maia_sc2356_probe(maia_i2c_bus_t *bus, uint16_t *chip_id);
 
+/* Manually apply Espressif's SC202CS/SC2356 MIPI 1-lane RAW8 1280x720
+ * 30-fps register sequence. Requires a powered, identified sensor with its
+ * required 24 MHz input clock, out of hardware reset, and not streaming.
+ * Writes the software-reset and standby entries in the source sequence; it
+ * does not enable streaming, MCLK, CSI, or ISP. On failure, earlier writes
+ * remain applied; writes_completed counts only transactions reported OK and
+ * is set to zero before the first write. Core0 task context per bus contract. */
+maia_i2c_result_t maia_sc2356_apply_raw8_1280x720_30fps(
+    maia_i2c_bus_t *bus, uint16_t *writes_completed);
+
 #ifdef __cplusplus
 }
 #endif

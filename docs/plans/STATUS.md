@@ -5,6 +5,20 @@ Date: 2026-12-09
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Tabela nativa SC2356 RAW8 1280x720 — 2026-12-09
+
+**HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.**
+Portada para MaiaRTOS a sequência Espressif RAW8 de 1280x720 (130 escritas,
+hash FNV-1a `2e28d3cea2a39687`) e exposta no comando manual
+`camera mode raw8-720p`. A sequência termina em standby; não inicia MCLK,
+streaming, CSI/ISP nem captura. Os testes focados passaram 3/3, a comparação
+contra a tabela Espressif passou e `maia_m0_image` passou pelo gate estrutural.
+Nenhum firmware foi gravado ou comando executado no Tab5. A rota de clock e
+as margens de reset continuam pendentes na UQ-027; não aplicar no hardware até
+confirmar os pré-requisitos elétricos.
+[Evidência](../hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09)
+e [auditoria](../audits/native-camera-raw8-mode.md).
+
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O

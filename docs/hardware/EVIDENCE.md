@@ -7930,3 +7930,45 @@ GPIO mux propagation, the fitted MCLK route, actual clock frequency, or sensor
 compatibility. No camera-streaming behavior is claimed.
 
 Full design, limitations, and commands: [native camera MCLK audit](../audits/native-camera-mclk.md).
+
+## Native SC2356 RAW8 1280x720 mode table — 2026-12-09
+
+**HOST-TESTED; NOT RUN on hardware.** Ported the ordered 130-entry
+SC202CS/SC2356 RAW8 mode table to native `maia_i2c_bus_write16()` calls and
+exposed it as the manual command `camera mode raw8-720p`. The command is not
+called at boot. The mode sequence starts with software reset and retains
+standby; this unit does not drive MCLK, touch board reset or power, enable
+streaming, configure CSI/ISP, or capture a frame.
+
+### Source provenance
+
+Espressif `esp_cam_sensor` 0.7.1, `esp-video-components` revision
+`035775e81d911ebb6aee57e55fcb969c97331e54`, Apache-2.0:
+[`sc202cs_settings.h`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/private_include/sc202cs_settings.h#L144-L212),
+comment `cleaned_0x18_FT_SC2356_24Minput_576Mbps_1lane_8bit_1280x720_30fps`,
+array `init_reglist_MIPI_1lane_raw8_1280x720_30fps`. The source profile
+declares 24 MHz input, 576 Mbps, one lane, RAW8, 1280x720, 30 fps; these are
+software mode parameters, not hardware measurements. See the [third-party
+notice](../../LICENSES/THIRD_PARTY_NOTICES.md) and the existing [Tab5
+camera and schematic evidence](#native-read-only-sccb-and-sc2356-probe-2026-12-08)
+for board-level limitations and primary hardware references.
+
+The port matches all 130 ordered register/value pairs. FNV-1a 64-bit over
+`reg_hi, reg_lo, value`: `2e28d3cea2a39687`; SHA-256 over those serialized
+bytes: `5ba5d0cc617ed067f19c5b36f5d0cf721a524ec11e7cf1fa079c108a2f978b3e`.
+Host tests passed 3/3 (`sc2356_mode_test`, `tab5_camera_test`, `sc2356_test`),
+including injected failure on the 50th transaction. Public board/sensor
+headers passed C++98 syntax validation.
+
+The native P4 `maia_m0_image` build passed its structural gate (six segments,
+entry `0x40000020`); image SHA-256:
+`3242f1ceab02b4aee01f12a325dc8b2c3230f650d9c77e9d6c09f1da8a7ea918`.
+This was a build only, not a flash or a sensor test.
+
+**NOT RUN on hardware:** no sensor writes, MCLK activation/measurement,
+streaming, CSI/ISP initialization, or capture. The 24 MHz input-clock path
+and reset margins remain unverified in [UQ-027](OPEN_QUESTIONS.md);
+do not apply the mode on the physical Tab5 until the required clock/reset
+preconditions are confirmed. No camera functionality is claimed.
+
+Full design and test record: [native RAW8 mode audit](../audits/native-camera-raw8-mode.md).

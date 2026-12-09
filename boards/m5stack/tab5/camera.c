@@ -93,3 +93,8 @@ maia_tab5_camera_result_t maia_tab5_camera_probe(maia_tab5_camera_delay_fn delay
     report->chip_id = id;
     return r == MAIA_I2C_OK ? MAIA_TAB5_CAMERA_OK : MAIA_TAB5_CAMERA_ID_MISMATCH;
 }
+
+maia_i2c_result_t maia_tab5_camera_apply_raw8_1280x720_30fps(
+    uint16_t *writes_completed) {
+    return maia_sc2356_apply_raw8_1280x720_30fps(system_bus, writes_completed);
+}

@@ -14,6 +14,7 @@ static int ignore_write_reg = -1;
 static int nack_sensor;
 static uint16_t sensor_id = 0xEB52U;
 static unsigned sensor_reads;
+static unsigned mode_writes;
 
 maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *b, uint8_t address, uint8_t reg,
                                      uint8_t *out, uint32_t bytes) {
@@ -46,6 +47,14 @@ maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *b, uint8_t addres
     return MAIA_I2C_OK;
 }
 
+maia_i2c_result_t maia_i2c_bus_write16(maia_i2c_bus_t *b, uint8_t address,
+                                       uint16_t reg, uint8_t value) {
+    assert(b == &bus && address == 0x36U && reg != 0xFFFFU);
+    (void)value;
+    ++mode_writes;
+    return MAIA_I2C_OK;
+}
+
 static void delay_ms(uint32_t ms) {
     assert(delay_count < sizeof(delays) / sizeof(delays[0]));
     delays[delay_count++] = ms;
@@ -53,7 +62,7 @@ static void delay_ms(uint32_t ms) {
 
 static void reset(void) {
     memset(regs, 0, sizeof(regs));
-    writes = delay_count = busy_reads = sensor_reads = 0U;
+    writes = delay_count = busy_reads = sensor_reads = mode_writes = 0U;
     ignore_write_reg = -1;
     nack_sensor = 0;
     sensor_id = 0xEB52U;
@@ -111,5 +120,12 @@ int main(void) {
     assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_ID_MISMATCH);
     assert(report.id_valid && report.chip_id == 0x1234U &&
            report.bus_error == MAIA_I2C_VERIFY);
+
+    reset();
+    maia_tab5_camera_bind(&bus);
+    uint16_t mode_writes_completed = 0U;
+    assert(maia_tab5_camera_apply_raw8_1280x720_30fps(&mode_writes_completed) ==
+           MAIA_I2C_OK);
+    assert(mode_writes_completed == 130U && mode_writes == 130U);
     return 0;
 }

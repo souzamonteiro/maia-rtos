@@ -1,5 +1,17 @@
 # Third-party notices
 
+## Espressif SC202CS/SC2356 mode data
+
+The native MaiaRTOS camera driver adapts the 1280x720 RAW8 register sequence
+from Espressif `esp_cam_sensor` 0.7.1, in
+`platforms/tab5/components/esp_cam_sensor/sensors/sc202cs/private_include/sc202cs_settings.h`
+at `esp-video-components` revision
+`035775e81d911ebb6aee57e55fcb969c97331e54`. The register data is under
+Apache-2.0; its SPDX attribution is retained in
+`drivers/camera/sc2356_mode.c`, and the full license is available in
+[`Apache-2.0.txt`](Apache-2.0.txt). Only the mode table was ported; no
+ESP-IDF, FreeRTOS, or `esp_cam_sensor` runtime dependency is used.
+
 ## lwIP TCP/IP stack
 
 The MaiaRTOS Wi-Fi stack uses the `src/` tree from Espressif's lwIP fork at

@@ -46,6 +46,13 @@ void maia_tab5_camera_bind(maia_i2c_bus_t *bus);
 maia_tab5_camera_result_t maia_tab5_camera_probe(maia_tab5_camera_delay_fn delay_ms,
                                                  maia_tab5_camera_probe_report_t *report);
 
+/* Opt-in mode-table write through the already-bound shared System I2C bus.
+ * Requires the sensor's 24 MHz input clock and reset/power preconditions;
+ * does not start the sensor stream or CSI/ISP. A failed transfer can leave a
+ * partial register sequence; writes_completed reports successful bus calls. */
+maia_i2c_result_t maia_tab5_camera_apply_raw8_1280x720_30fps(
+    uint16_t *writes_completed);
+
 #ifdef __cplusplus
 }
 #endif

@@ -3040,11 +3040,19 @@ GPIO36-to-sensor routing, actual waveform and reset timing remain unverified;
 keep UQ-027 open and do not activate the manual clock on the Tab5 until the
 route is verified.
 
-Read [native camera MCLK audit](audits/native-camera-mclk.md),
-[hardware evidence](hardware/EVIDENCE.md#native-opt-in-gpio36-camera-mclk-control--2026-12-09),
+The native SC2356 RAW8 1280x720 mode-table unit is now implemented and
+HOST-TESTED: the 130 ordered entries match Espressif's pinned Apache-2.0
+snapshot; the focused host tests passed 3/3; public headers passed C++98; and
+`maia_m0_image` passed its structural gate. No image was flashed and the manual
+`camera mode raw8-720p` command was not run. The mode leaves the sensor in
+standby and does not configure MCLK, CSI, or ISP. UQ-027 remains open for the
+physical clock route and reset margins; do not apply the table on the Tab5
+until those preconditions are confirmed.
+
+Read [native RAW8 mode audit](audits/native-camera-raw8-mode.md),
+[native camera MCLK audit](audits/native-camera-mclk.md),
+[hardware evidence](hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09),
 [status](plans/STATUS.md), [checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md),
-and [UQ-027](hardware/OPEN_QUESTIONS.md). Next unit: port the pinned
-Apache-2.0 SC202CS 1280×720 RAW8 sensor register table into native code with
-focused host tests, keeping hardware writes opt-in and CSI/ISP out of scope.
-In parallel, verify the physical MCLK route before any command that drives
-GPIO36.
+and [UQ-027](hardware/OPEN_QUESTIONS.md). Next small unit: inspect the pinned
+native-compatible CSI/ISP driver references and define the minimum integration
+boundary without activating the unresolved physical clock/reset path.

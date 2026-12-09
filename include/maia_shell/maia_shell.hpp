@@ -2098,6 +2098,7 @@ private:
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
         println("  camera probe      - Release CAM_RST and read SC2356 chip ID (no CSI/MCLK)");
         println("  camera mclk on|off - Opt-in GPIO36 LEDC clock control (sensor route unverified)");
+        println("  camera mode raw8-720p - Manual register table (24 MHz XCLK required; no CSI)");
 #endif
         println("  camera [init|snap|view] - MIPI CSI camera control, photo capture and live preview");
         println("  vidrec <file> [s] - Record camera video to .mvid file with hardware PPA");
@@ -5266,6 +5267,24 @@ private:
                         : "camera mclk: configuration failed or LEDC is not initialized");
             return rc == 0 ? 0 : 1;
         }
+        if (argc == 3 && strcmp(argv[1], "mode") == 0 &&
+            strcmp(argv[2], "raw8-720p") == 0) {
+            uint16_t writes_completed = 0U;
+            maia_i2c_result_t result =
+                maia_tab5_camera_apply_raw8_1280x720_30fps(&writes_completed);
+            char msg[128];
+            if (result == MAIA_I2C_OK) {
+                snprintf(msg, sizeof(msg),
+                         "camera mode: applied %u writes; standby only; CSI off; XCLK path unverified",
+                         (unsigned)writes_completed);
+            } else {
+                snprintf(msg, sizeof(msg),
+                         "camera mode: failed (i2c=%d) after %u writes; partial state possible",
+                         (int)result, (unsigned)writes_completed);
+            }
+            println(msg);
+            return result == MAIA_I2C_OK ? 0 : 1;
+        }
         if (argc == 2 && strcmp(argv[1], "probe") == 0) {
             maia_tab5_camera_probe_report_t report;
             maia_tab5_camera_result_t result =
@@ -5338,7 +5357,7 @@ private:
         }
 
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
-        println("Usage: camera [probe | mclk on|off | init | status | snap <file> | view [sec]]");
+        println("Usage: camera [probe | mclk on|off | mode raw8-720p | init | status | snap <file> | view [sec]]");
 #else
         println("Usage: camera [init | status | snap <file> | view [sec]]");
 #endif

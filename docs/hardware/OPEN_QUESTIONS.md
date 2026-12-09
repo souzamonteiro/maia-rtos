@@ -761,3 +761,10 @@ pipeline. Keep the entry guards unchanged.
   [MCLK audit](../audits/native-camera-mclk.md) and
   [physical identification](EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
   See [evidence](EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+
+  **Update 2026-12-09:** the pinned 1280x720 RAW8 register table is now
+  ported and host-tested, but was not applied to the physical sensor. Its
+  profile specifies 24 MHz input; the GPIO36/on-board clock route and reset
+  margins remain unverified. Keep UQ-027 open and do not execute the manual
+  mode command on the Tab5 until these electrical preconditions are confirmed.
+  [Mode-table evidence](EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09).
