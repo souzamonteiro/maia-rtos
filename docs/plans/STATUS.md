@@ -19,6 +19,17 @@ confirmar os pré-requisitos elétricos.
 [Evidência](../hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09)
 e [auditoria](../audits/native-camera-raw8-mode.md).
 
+## Fronteira nativa CSI/ISP — 2026-12-09
+
+**DESIGN ONLY; captura NÃO IMPLEMENTADA; hardware NOT RUN.** Delimitada uma
+primeira entrega futura: um quadro RGB565 1280x720 em buffer de propriedade do
+chamador, sem vídeo, UI, JPEG ou PPA. O caminho exige concluir UQ-027 (rota
+MCLK/reset), UQ-007 (destino DMA/cache PSRAM), UQ-014 (ownership compartilhado
+de VO3) e UQ-016 (propriedade de MIPI/ISP/GDMA/IRQ e encerramento ativo). Não
+foi alterado nem executado firmware, sensor, MCLK, CSI, ISP ou DMA.
+[Auditoria de fronteira](../audits/native-camera-csi-isp-boundary.md)
+e [fontes/evidência](../hardware/EVIDENCE.md#native-csiisp-integration-boundary--2026-12-09).
+
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O

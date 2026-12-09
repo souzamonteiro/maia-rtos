@@ -1,0 +1,134 @@
+# Native SC2356 CSI/ISP integration boundary — 2026-12-09
+
+**DESIGN ONLY; NOT IMPLEMENTED; NO HARDWARE TEST.** This document defines a
+small native integration target for one camera frame. It does not enable MCLK,
+write the sensor, start CSI/ISP, allocate a frame buffer, or change firmware.
+
+## Current stopping point
+
+Native MaiaRTOS support currently includes read-only SC2356 identification,
+manual MCLK control, and an opt-in 130-write RAW8 1280x720 mode table. The
+physical `camera probe` read PID `0xEB52`; the MCLK command and mode table have
+not been run on hardware. The mode table leaves the sensor in standby. UQ-027
+still blocks activating the sensor or CSI path.
+
+## Sources and what they establish
+
+- The [ESP32-P4 chip revision 1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+  documents the ISP input/camera/DMA controls in §34.7.5–7, pp.1574–1575,
+  MIPI receive shutdown requirements in §38.7.2, p.1974, and DW-GDMA global
+  completion in register 5.3, p.349. These are hardware design references, not
+  evidence that a new sequence has been implemented or qualified.
+- Pinned ESP-IDF revision
+  [`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0):
+  [`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
+  [`isp_core.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_isp/src/isp_core.c),
+  [`dw_gdma_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h),
+  and [`ldo_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/ldo_ll.h)
+  are software/register references only. The CSI and ISP drivers include
+  FreeRTOS queues/locks and SDK cache/lifecycle services; they must not be linked
+  or wrapped by a compatibility shim.
+- The preserved Espressif `esp_video` 0.7.0 snapshot is pinned to
+  [`4cf66fe7aa60df51e6d858047651d089e44e6a2e`](https://github.com/espressif/esp-video-components/tree/4cf66fe7aa60df51e6d858047651d089e44e6a2e).
+  Its [`esp_video_csi_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c)
+  chooses ISP processing when sensor `isp_info` is present and defaults that
+  path to RGB565/16 bpp. It configures CSI, enables/starts the controller,
+  starts ISP, then enables sensor streaming; its stop path stops sensor, ISP,
+  then the controller. It requests LDO channel ID 3 at 2500 mV and sets a
+  64-byte DMA alignment. The pinned LDO LL defines channel IDs as 1-based, so
+  ID 3 maps to VO3. These are software settings, not measured voltage or a
+  qualified native buffer contract. This is a reference sequence, not a proven
+  native start/stop contract. The framework also depends on VFS, V4L2, and
+  other Espressif components, so it is not the integration boundary.
+- The SC202CS/SC2356 software profile in
+  [`sc202cs.c`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c)
+  describes RAW8 1280x720, 24 MHz XCLK, one lane, 576 MHz MIPI clock, and BGGR
+  Bayer metadata. These are source settings, not measured Tab5 signals or
+  verified sensor behavior.
+
+See also the existing [MIPI gate](native-mipi-gate.md),
+[MIPI state](native-mipi-state.md), [VDMA stop](native-vdma-stop.md),
+[VDMA transfer](native-vdma-transfer.md), [PSRAM DMA](native-psram-dma.md),
+[MCLK](native-camera-mclk.md), and [RAW8 mode](native-camera-raw8-mode.md)
+audits. They establish narrower contracts; none implements a camera stream.
+
+## Minimum proposed vertical slice
+
+The first observable camera delivery should be **one 1280x720 RGB565 frame in
+a caller-owned buffer**, with no video loop, UI integration, SD write, PPA, or
+JPEG encoder. The nominal pixel payload is 1,843,200 bytes
+(`1280 * 720 * 2`); stride, padding, alignment, and actual received length must
+be established by the native driver contract rather than inferred from that
+calculation. RGB565 is the Espressif software reference's default ISP output,
+not a validated MaiaRTOS output.
+
+Keep the layers narrow:
+
+1. The SC2356 driver owns sensor identity, mode metadata, and SCCB operations;
+   it does not own board pins or SoC MMIO.
+2. The Tab5 BSP owns the expander reset and the selected MCLK route, subject to
+   UQ-027. Do not drive GPIO36 or apply the mode table until its physical route
+   and reset margins are verified.
+3. ESP32-P4 SoC code owns CSI host/PHY, CSI bridge, ISP, DW-GDMA, cache
+   handoff, and interrupt registration. A future API must return explicit
+   failure stage/progress and define task-versus-ISR behavior. Do not expose a
+   speculative public capture API before those contracts exist.
+4. A higher-level camera service may later request one frame and receive the
+   completed buffer. It must not depend on V4L2, `esp_video`, FreeRTOS, or
+   Arduino.
+
+The native state machine, including enable order and failure cleanup, remains
+to be designed against the TRM and tested incrementally. In particular,
+`soc_mipi_park`/`soc_mipi_gate` are boot-state diagnostics, not live-stream
+start/stop routines.
+
+## Resource and proof gates
+
+- **Board clock/reset — UQ-027:** confirm the physical MCLK route and sensor
+  reset timing before sensor writes or streaming. Existing identification does
+  not resolve the clock route.
+- **DMA memory/cache — UQ-007:** qualify the exact frame destination, DMA
+  accessibility, alignment, cache-line ownership, synchronization direction,
+  and CPU access after completion. The existing PSRAM DMA qualification reads
+  PSRAM into SRAM; it does not prove camera DMA writes a full frame into PSRAM.
+  Do not reuse the display framebuffer without an explicit ownership/lifetime
+  contract.
+- **Shared power/MIPI/ISP/DMA — UQ-014/UQ-016:** the camera reference requests
+  LDO channel ID 3 at 2500 mV; the pinned LL maps this 1-based ID to VO3, the shared
+  `VDD_MIPI_DPHY` resource used by the native DSI path. Camera code must not
+  independently acquire/release or cycle it while the display owns it; the
+  existing VO3 probe is not a reusable runtime lease. Native product display
+  code uses DW-GDMA channel 0, and the current
+  `maia_esp32p4_vdma_stop_all` primitive is boot-exclusive and reserves all
+  four channels until reset. The pinned SDK's DSI0/CSI1/ISP2 values are
+  handshake assignments, not evidence that a particular channel is free.
+  Runtime per-channel ownership, IRQ routing, coexistence with display refresh,
+  and active CSI/ISP stop/drain are not implemented.
+- **Failure and timing:** do not call the SDK's unbounded abort loop or claim a
+  hard-real-time bound. A native capture must define finite wait limits,
+  partial-transfer handling, sticky/cleanup behavior, and when a buffer may be
+  read or reused. ISR work must be bounded and non-blocking.
+
+## Acceptance sequence for future implementation
+
+1. Resolve the physical preconditions in UQ-027 without changing the working
+   firmware. Keep the current mode command in standby until this gate passes.
+2. Define native ownership for VO3, MIPI/ISP, one DW-GDMA channel, interrupt
+   state, and the caller-owned frame memory; prove that camera setup/teardown
+   leaves the active native display intact.
+3. Prove a DMA destination/cache handoff with the selected frame region before
+   enabling sensor streaming. Host tests should cover register order, bounds,
+   alignment, short/failed transfers, timeouts, ownership, and no MMIO after
+   gated/reset domains.
+4. On the Tab5, capture exactly one frame and validate the reported byte count,
+   completion/stop state, buffer stability, and pixel content. Record a genuine
+   serial capture and restore the preserved firmware. A host test or successful
+   build alone does not establish a working camera.
+5. Only after that vertical slice passes, consider continuous video, display
+   presentation, JPEG, or PPA as separate increments.
+
+## Result of this design unit
+
+No source code, firmware, sensor, MCLK, CSI, ISP, or DMA state was changed or
+tested in this unit. The output is a design boundary only; camera capture
+remains **NOT IMPLEMENTED** and **NOT HARDWARE-TESTED**.

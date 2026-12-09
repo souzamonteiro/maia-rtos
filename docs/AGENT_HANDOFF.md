@@ -3055,4 +3055,27 @@ Read [native RAW8 mode audit](audits/native-camera-raw8-mode.md),
 [status](plans/STATUS.md), [checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md),
 and [UQ-027](hardware/OPEN_QUESTIONS.md). Next small unit: inspect the pinned
 native-compatible CSI/ISP driver references and define the minimum integration
-boundary without activating the unresolved physical clock/reset path.
+boundary without activating the unresolved physical clock/reset path. That
+research/design task is now completed below; no CSI/ISP code was enabled.
+
+### CSI/ISP boundary — 2026-12-09
+
+Completed the requested design-only boundary in
+[native-camera-csi-isp-boundary.md](audits/native-camera-csi-isp-boundary.md).
+The first vertical slice is one 1280x720 RGB565 frame into an explicitly
+owned DMA buffer; no capture code, firmware build, or hardware activation was
+performed. `esp_video`/ESP-IDF sources remain reference-only; no FreeRTOS
+compatibility layer is acceptable.
+
+Before implementation/hardware capture, resolve UQ-027 (physical MCLK/reset),
+UQ-007 (PSRAM DMA destination/cache), UQ-014 (shared VO3 ownership), and UQ-016
+(shared MIPI/ISP/GDMA/IRQ ownership, DSI coexistence, and active teardown).
+The existing native DSI path uses GDMA channel0, while the boot-only stop
+primitive claims all four channels; do not treat a handshake ID as a free
+channel or call boot park/gate/stop APIs for runtime camera control. Evidence
+and status were updated; this unit remains DESIGN, not implemented or
+hardware-tested.
+
+Next small unit: after the hardware preconditions are explicitly resolved,
+define the native runtime ownership/state/error contract for one-shot capture
+before adding CSI/ISP MMIO or enabling the sensor.

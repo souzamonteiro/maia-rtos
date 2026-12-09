@@ -370,7 +370,9 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Controle manual nativo do MCLK: `camera mclk on|off`, LEDC timer 1/channel 0 e preservação nominal de 5 kHz no backlight; testes host e imagem P4 passaram. **NOT RUN no hardware**; a rota GPIO36→sensor segue desconhecida e o comando não deve ser ativado até resolver UQ-027. [Auditoria](../audits/native-camera-mclk.md).
 - [x] Tabela nativa SC2356 RAW8 1280x720 (130 escritas), comparação exata com o snapshot Espressif, testes host 3/3 e imagem P4 estruturalmente construída. **HOST-TESTED; não aplicada no sensor**; MCLK e CSI/ISP continuam fora do escopo. [Evidência](../hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09).
 - [ ] UQ-027 (restante) — confirmar a rota MCLK usada em streaming (oscilador da placa ou GPIO36) e margens de reset antes de ativar CSI. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+- [ ] UQ-014/UQ-016 — definir ownership runtime de VO3 e dos recursos MIPI/ISP/GDMA/IRQ, sem interferir no DSI ativo; os probes atuais são boot-only. [Auditoria](../audits/native-camera-csi-isp-boundary.md).
 - [x] Identificação física do sensor e integração do driver SCCB via `camera probe`; PID `0xEB52` confirmado no Tab5. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
+- [x] Definir a fronteira mínima CSI/ISP para uma captura única RGB565 1280x720 (**DESIGN**; sem código ou ativação física). [Auditoria](../audits/native-camera-csi-isp-boundary.md).
 - [ ] MIPI CSI e ISP
 - [ ] PPA
 - [ ] JPEG por hardware

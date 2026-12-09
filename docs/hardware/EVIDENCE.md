@@ -7972,3 +7972,45 @@ do not apply the mode on the physical Tab5 until the required clock/reset
 preconditions are confirmed. No camera functionality is claimed.
 
 Full design and test record: [native RAW8 mode audit](../audits/native-camera-raw8-mode.md).
+
+## Native CSI/ISP integration boundary — 2026-12-09
+
+**DESIGN ONLY; sem implementação ou teste físico.** A primeira fatia proposta é
+uma captura única RGB565 1280x720. O tamanho nominal calculado é 1.843.200
+bytes; stride, alinhamento, destino DMA e coerência de cache ainda precisam de
+contrato e validação. Nenhum firmware foi gravado e nenhum sensor, MCLK, CSI,
+ISP ou DMA foi ativado nesta unidade.
+
+Fontes primárias consultadas:
+
+- [ESP32-P4 chip revision 1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf),
+  §34.7.5–7, pp.1574–1575 (controles de entrada/câmera/DMA do ISP), §38.7.2,
+  p.1974 (parada de recepção MIPI) e registrador DW-GDMA 5.3, p.349 (conclusão
+  global).
+- ESP-IDF revision
+  [`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0):
+  [`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
+  [`isp_core.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_isp/src/isp_core.c),
+  [`dw_gdma_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h),
+  and [`ldo_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/ldo_ll.h).
+- Espressif `esp_video` 0.7.0,
+  [`esp-video-components` revision `4cf66fe7aa60df51e6d858047651d089e44e6a2e`](https://github.com/espressif/esp-video-components/tree/4cf66fe7aa60df51e6d858047651d089e44e6a2e):
+  [`esp_video_csi_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c)
+  e [`esp_video_isp_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_isp_device.c).
+  Foram usados apenas como referências de configuração e ciclo de vida; suas
+  dependências V4L2/VFS/FreeRTOS não foram importadas.
+- Perfil do sensor Espressif 0.7.1,
+  [`esp-video-components` revision `035775e81d911ebb6aee57e55fcb969c97331e54`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c):
+  metadados RAW8, BGGR, 1280x720, uma lane, 24 MHz XCLK e 576 MHz MIPI são
+  valores do perfil de software, não medições do Tab5.
+
+O caminho de referência seleciona ISP quando `isp_info` existe e usa RGB565
+como saída padrão; isso não comprova pixels corretos no dispositivo. A referência
+solicita o LDO channel ID 3/2500 mV, mapeado pelo LL fixado para VO3; consulte
+também a [evidência nativa do VO3](../audits/native-vo3-cycle.md) para a relação
+com `VDD_MIPI_DPHY` e os limites elétricos. UQ-014/UQ-016 continuam abertas para
+ownership runtime de VO3/MIPI/ISP/GDMA/IRQ e encerramento; UQ-007 para
+buffer/destino/cache PSRAM. UQ-027 continua bloqueando qualquer ativação física
+por causa da rota MCLK e das margens de reset não verificadas. O resultado de
+design e seus limites estão em
+[native-camera-csi-isp-boundary.md](../audits/native-camera-csi-isp-boundary.md).
