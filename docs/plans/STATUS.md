@@ -35,6 +35,18 @@ continuam sem confirmação. Nenhum código, clock, reset ou CSI foi alterado;
 UQ-027 permanece aberto e o probe não foi executado.
 [Fontes e limitações](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 
+## Fontes oficiais de clock/reset do SC2356 (2026-12-09)
+
+**PESQUISA PARCIAL; câmera física NOT RUN.** O firmware M5Stack atual
+consultado (commit `fe8aa051`) ainda inicia LEDC a 24 MHz em GPIO36 antes do
+I2C e deixa `reset_pin`/`pwdn_pin` como `-1`. O driver Espressif 0.7.1
+contém uma sequência genérica de reset baixo/alto de 10 ms, mas ela só é usada
+quando um pino de reset é configurado e não é uma especificação elétrica do
+SC2356. A documentação pública da Tab5 não fornece datasheet do sensor nem
+confirma o stuffing B08 da revisão v1.3. UQ-027 permanece aberto; nenhum
+firmware ou hardware foi alterado.
+[Evidência](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
+
 ## Servidor HTTP nativo somente leitura — 2026-12-08
 
 **HARDWARE-TESTED, LIMITED:** entrega aprovada de painel/status, listagem

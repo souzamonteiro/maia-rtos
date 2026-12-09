@@ -2964,3 +2964,21 @@ until the actual route and sensor requirements are established. Next small
 task: obtain primary evidence for the v1.3 resistor stuffing and SC2356 reset/
 SCCB-before-MCLK requirements, then decide whether an opt-in ID diagnostic
 can run without adding a guessed sequence.
+
+## SC2356 source follow-up (2026-12-09)
+
+The current public M5Stack factory firmware was checked at commit
+`fe8aa051beb9385468f7e46b909e764169df3f7a`. It still outputs 24 MHz LEDC on
+GPIO36 before I2C initialization and configures the camera HAL with reset and
+power-down pins disabled. The preserved Espressif 0.7.1 SC202CS driver has a
+generic 10 ms low / 10 ms high reset path when a reset pin is supplied, and
+calls its generic power-on routine before reading the ID. Neither software
+source proves the Tab5 v1.3 resistor stuffing or SC2356 requirements; the
+public M5Stack Tab5 page has no SC2356 datasheet or v1.3-to-B08 assembly map.
+
+UQ-027 remains **NOT RUN** on hardware. Do not flash/run the probe or drive
+GPIO36/CAM_RST based on these software patterns. The next prerequisite is a
+primary SC2356 electrical document plus evidence of the physical board's
+populated clock route (e.g. a clear close-up of the relevant board area or an
+M5Stack assembly/BOM document). Continue camera implementation only after
+that evidence determines whether a read-only ID diagnostic is safe.

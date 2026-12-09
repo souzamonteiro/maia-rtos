@@ -730,10 +730,19 @@ pipeline. Keep the entry guards unchanged.
 
   The official M5Stack PinMap calls GPIO36 CAM_MCLK, and the preserved BSP
   reference configures a 24 MHz LEDC clock on GPIO36; that software does not
-  resolve the schematic/assembly discrepancy. Verify the physical clock route
-  and sensor reset/readiness requirements from primary evidence before adding
-  an opt-in diagnostic. Do not drive GPIO36 or toggle CAM_RST on an assumed
-  route. Once verified, the bounded test must only read ID registers
+  resolve the schematic/assembly discrepancy. The current checked M5Stack
+  factory firmware source (commit
+  `fe8aa051beb9385468f7e46b909e764169df3f7a`) keeps that setup and passes
+  `reset_pin = -1`/`pwdn_pin = -1`. The imported Espressif 0.7.1 driver has a
+  conditional low-10-ms/high-10-ms reset implementation and reads the sensor
+  ID after its generic power-on path; this is implementation evidence, not a
+  SC2356 datasheet. The public Tab5 documentation does not list a SC2356
+  datasheet or map physical v1.3 to B08 resistor stuffing.
+
+  Obtain a primary SC2356 electrical document and evidence of the actual
+  board assembly/populated clock route before adding an opt-in diagnostic.
+  Do not drive GPIO36 or toggle CAM_RST on an assumed route. Once verified,
+  the bounded test must only read ID registers
   `0x3107`/`0x3108` at SCCB address `0x36`, record the result and observed ID,
   and leave CSI disabled. **Hardware test: NOT RUN**; do not flash/run the
   probe until the electrical preconditions and diagnostic path are reviewed.

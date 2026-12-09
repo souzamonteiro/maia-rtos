@@ -10,7 +10,8 @@ identifies the camera as SC2356 over MIPI-CSI under **Description** and
 CAM_SDA to GPIO31 and CAM_MCLK to GPIO36; the CSI lanes are dedicated P4 pins.
 **PinMap → PI4IOE5V6408** maps CAM_RST to E1.P6 of expander 1 at `0x43`.
 The webpage publishes no revision or update date; it was consulted on
-2026-12-08. The linked [Tab5 schematic PDF](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/Tab5_Schematics_PDF.pdf)
+2026-12-08; its **Datasheets** and **Version Change** sections were rechecked
+on 2026-12-09. The linked [Tab5 schematic PDF](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/Tab5_Schematics_PDF.pdf)
 is presented with five B08 sheet previews (`sch_tab5_b08_page_01.webp` through
 `page_05.webp`); its PDF metadata reports creation date 2025-06-09. No
 power-up sequence, reset polarity/timing, or required input-clock settings
@@ -51,6 +52,26 @@ ESP-IDF or FreeRTOS dependency. The imported project snapshot is identified;
 the upstream component commit hash was not separately recorded. Upstream project:
 [esp_cam_sensor](https://github.com/espressif/esp-video-components/tree/master/esp_cam_sensor),
 [esp_sccb_intf](https://github.com/espressif/esp-video-components/tree/master/esp_sccb_intf).
+
+The latest checked M5Stack factory-firmware source is pinned to
+[M5Tab5-UserDemo commit `fe8aa051beb9385468f7e46b909e764169df3f7a`](https://github.com/m5stack/M5Tab5-UserDemo/tree/fe8aa051beb9385468f7e46b909e764169df3f7a).
+Its [BSP](https://github.com/m5stack/M5Tab5-UserDemo/blob/fe8aa051beb9385468f7e46b909e764169df3f7a/platforms/tab5/components/m5stack_tab5/m5stack_tab5.c)
+still configures 24 MHz LEDC on GPIO36; its
+[board HAL](https://github.com/m5stack/M5Tab5-UserDemo/blob/fe8aa051beb9385468f7e46b909e764169df3f7a/platforms/tab5/main/hal/hal_esp32.cpp)
+calls that setup before I2C initialization. The
+[camera HAL](https://github.com/m5stack/M5Tab5-UserDemo/blob/fe8aa051beb9385468f7e46b909e764169df3f7a/platforms/tab5/main/hal/components/hal_camera.cpp)
+sets `reset_pin` and `pwdn_pin` to `-1`. These are reference-software choices,
+not proof of the physical B08 resistor stuffing or sensor requirements.
+
+The preserved Espressif `esp_cam_sensor` 0.7.1 SC202CS driver also provides
+only an implementation reference: when a reset pin is configured, its generic
+power-on path drives reset low for 10 ms and then high for 10 ms; detection
+calls the power-on path before reading the sensor ID. This does not establish
+the SC2356 electrical specification or whether SCCB works without MCLK. The
+official [Tab5 documentation](https://docs.m5stack.com/en/core/Tab5) does not
+list an SC2356 datasheet in its **Datasheets** section, and its **Version
+Change** table does not map hardware revision v1.3 to B08 or publish resistor
+stuffing.
 
 ### Native change and validation
 
@@ -115,11 +136,14 @@ probe yet. UQ-027 remains open: verify the B08 camera clock-route stuffing on
 the physical Tab5 v1.3 and establish sensor reset polarity/timing and whether
 SCCB identification requires MCLK. The schematic observations above narrow
 the question but do not prove the board assembly or sensor-specific sequence.
-Only after these prerequisites are established, add a bounded diagnostic that
-calls `maia_sc2356_probe()` through the serialized system-I2C service, records
-both the result and observed ID, and performs no register writes or CSI
-activation. If any prerequisite is unknown, do not run the physical test.
-CSI/ISP, capture, image output and video remain out of scope.
+The pinned M5Stack firmware and Espressif driver provide software references,
+not sensor specifications. Obtain a primary SC2356 electrical document and
+board-revision/assembly evidence (or direct verification of the populated
+clock route) before adding a bounded diagnostic that calls
+`maia_sc2356_probe()` through the serialized system-I2C service, records both
+the result and observed ID, and performs no register writes or CSI activation.
+If any prerequisite is unknown, do not run the physical test. CSI/ISP,
+capture, image output and video remain out of scope.
 
 ## Native Tab5 USB-A EP0 descriptors — 2026-11-29
 
