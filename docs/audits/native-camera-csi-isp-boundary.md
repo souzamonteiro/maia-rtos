@@ -77,10 +77,106 @@ Keep the layers narrow:
    completed buffer. It must not depend on V4L2, `esp_video`, FreeRTOS, or
    Arduino.
 
-The native state machine, including enable order and failure cleanup, remains
-to be designed against the TRM and tested incrementally. In particular,
-`soc_mipi_park`/`soc_mipi_gate` are boot-state diagnostics, not live-stream
-start/stop routines.
+## Proposed one-shot runtime contract
+
+**DESIGN ONLY; no public API or implementation is added.** A future
+`capture_once(buffer, capacity, timeout_ticks, report)` operation is
+synchronous and task-context-only. It runs in one dedicated camera-owner task;
+only one capture or sensor-mode operation may be active. A concurrent caller,
+MCLK/mode command, or conflicting resource lease returns `BUSY` before MMIO.
+Calls from ISR, before scheduler startup, or while the camera is
+`QUARANTINED` are rejected.
+
+The proposed arguments and result follow existing MaiaRTOS conventions in
+[`kernel.h`](../../include/maia/kernel.h): blocking APIs take scheduler
+`timeout_ticks`, zero is nonblocking, and task notifications are separate from
+data storage. For capture, a zero timeout returns `BUSY` without touching the
+camera MMIO; `MAIA_TASK_WAIT_FOREVER` is rejected. A finite, nonzero deadline
+covers resource acquisition and observing the frame. On expiry, the driver
+enters a separately bounded stop/drain phase; the API may take longer than
+`timeout_ticks` by that explicitly documented cleanup budget. The stop/drain
+budget and protocol are not established yet. These are scheduler deadlines,
+not measured durations or hard-real-time bounds.
+
+The caller supplies a buffer and capacity; the driver performs no implicit
+allocation or fallback. The buffer must remain allocated, mapped, and
+exclusive to the camera from DMA handoff through verified quiescence. The caller
+must not read or modify it during that interval. On `OK`, the driver has
+verified the complete frame layout/length, completion, cache handoff, and
+hardware quiescence; ownership returns to the caller and the buffer is valid.
+On a preflight error, the buffer is untouched. After DMA may have started, an
+error invalidates its contents; if quiescence is not proven, the caller must
+keep the buffer alive and must not reuse it.
+DMA-capable region, alignment, layout/stride, and cache policy remain
+unresolved under UQ-007; CPU accessibility or PSRAM placement alone must not be
+treated as proof of DMA suitability. Reject an unverified buffer before MMIO.
+
+### Ownership and interrupt rules
+
+Acquire all software leases before the first peripheral write: sensor
+operation, shared VO3, CSI/ISP state, one DW-GDMA channel, interrupt source,
+and the caller's DMA-capable buffer. If any lease or compatibility check fails,
+return `BUSY` with no camera MMIO. Keep the existing display's DSI, framebuffer,
+VO3 supply, and DMA ownership intact. Camera code never toggles/releases VO3
+independently and never calls the boot-exclusive all-channel VDMA stop/park/gate
+probes. Because no runtime allocator/lease manager currently covers these
+resources, this acquisition behavior is a requirement, not existing
+functionality.
+
+The camera owner task reserves its task notification for this operation. The
+ISR does only bounded status capture/acknowledgement and publishes a completion
+record with release ordering before notifying the owner; the owner consumes the
+record with acquire ordering (or an equivalent documented barrier). A task
+notification is not a DMA/cache barrier. After every wake, the owner rechecks
+the latched camera state so coalesced, spurious, or late notifications cannot
+masquerade as frame completion. The ISR does not block, allocate, perform SCCB,
+log, or touch application pixels. The ISR and owner must be on the same core
+unless a cross-core ISR notification path is separately qualified. The kernel
+documents task-to-task notifications as tested but leaves cross-core ISR
+contention unqualified. DMA cache synchronization and all lifecycle decisions
+remain in task context. No interrupt source number or channel assignment is
+chosen by this design.
+
+### State and terminal outcomes
+
+| State | Meaning / allowed transition |
+|---|---|
+| `IDLE` | No capture owns hardware or buffer. Validate request and acquire leases. |
+| `RESERVED` | All leases acquired; no camera register write yet. Preflight failure releases leases and returns to `IDLE`. |
+| `PREPARING` | Sensor/controller setup has started. Any failure goes through cleanup; do not assume writes were rolled back. |
+| `ARMED` | Descriptor/buffer ownership and completion path are installed; sensor is not yet reported streaming. |
+| `CAPTURING` | Sensor/CSI/ISP/DMA may be active; only the camera owns the buffer. |
+| `FRAME_OBSERVED` | A frame completion indication was received. This is not success until transfer length, cache ownership, and hardware stop are verified. |
+| `QUIESCING` | Stop/drain is in progress. Keep every relevant lease and the buffer until quiescence is proven. |
+| `COMPLETE` | Full frame is valid and hardware is quiescent. Return ownership, release leases, then transition to `IDLE`. |
+| `QUARANTINED` | A post-write failure left activity/ownership uncertain. Retain the affected leases and buffer; reject new operations without MMIO until a separately verified recovery or reset. |
+
+`OK` is returned only from `COMPLETE`. A failure before the first peripheral
+write returns to `IDLE` with no hardware side effect. A failure after writes
+may return to `IDLE` only after a checked cleanup proves the affected blocks
+quiescent; the frame remains invalid. If that proof fails or times out, report
+the last confirmed state and transition to `QUARANTINED`. Do not retry, clear
+global DMA state, gate clocks, reset shared blocks, free/reuse the buffer, or
+pretend cleanup succeeded.
+
+The report is mandatory: a null report returns `INVALID`; otherwise initialize
+it before request validation or side effects. It records the result, last
+confirmed phase, underlying I2C/controller error, byte count only when the
+hardware count is trustworthy, whether the buffer may have changed, whether it
+is valid, whether hardware is proven quiescent, and which leases remain held.
+Required result categories are `INVALID`, `BUSY`, `NO_BUFFER`,
+`BUS_ERROR`, `IO_ERROR`, `VERIFY`, `TIMEOUT`, and `QUARANTINED`; exact enum
+names/ABI wait until implementation. `NO_BUFFER` covers insufficient capacity
+or unverified DMA region/alignment; `VERIFY` covers an unexpected sensor or
+format identity, short/incorrect transfer, or bad completion status. Resource
+acquisition expiry returns `TIMEOUT`; a zero-time request that cannot acquire
+immediately returns `BUSY`. A timeout after arming is not a clean timeout
+unless stop/drain also succeeds.
+
+The exact register sequence, stop protocol, DMA destination/cache operations,
+and ISR route remain unimplemented and must be established against the TRM and
+target evidence. `soc_mipi_park`/`soc_mipi_gate` and
+`maia_esp32p4_vdma_stop_all` remain boot-state diagnostics, not this lifecycle.
 
 ## Resource and proof gates
 

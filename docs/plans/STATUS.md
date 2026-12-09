@@ -30,6 +30,16 @@ foi alterado nem executado firmware, sensor, MCLK, CSI, ISP ou DMA.
 [Auditoria de fronteira](../audits/native-camera-csi-isp-boundary.md)
 e [fontes/evidência](../hardware/EVIDENCE.md#native-csiisp-integration-boundary--2026-12-09).
 
+## Contrato de runtime para captura única — 2026-12-09
+
+**DESIGN ONLY; sem API ou implementação.** Especificados o contrato task-only,
+`timeout_ticks` finito, buffer do chamador, leases de VO3/MIPI/ISP/GDMA/IRQ,
+notificação ISR limitada e estados `IDLE` a `COMPLETE`/`QUARANTINED`. Erros
+após iniciar DMA só liberam buffer/recursos se a quiescência for comprovada;
+caso contrário, ficam retidos até recuperação validada/reset. UQ-007/UQ-014/
+UQ-016/UQ-027 seguem abertas. Nenhum código ou hardware foi alterado.
+[Contrato e limitações](../audits/native-camera-csi-isp-boundary.md#proposed-one-shot-runtime-contract).
+
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O

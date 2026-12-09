@@ -129,6 +129,9 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   runtime allocation. Do not invoke the boot park/gate/stop primitives as a
   camera runtime lifecycle. See [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md)
   and [MIPI resource observations](../audits/native-mipi-state.md).
+  The kernel's task-to-task notification path is tested, but cross-core ISR
+  contention is unqualified; establish a same-core owner/IRQ route or qualify
+  an alternative before enabling camera completion interrupts.
 
 Follow-up UQ-015/UQ-016: [native reset-state clock gate](../audits/native-mipi-gate.md)
 PASS holds shared ISP/CSI/DSI resets and clears all guarded MIPI clocks after native

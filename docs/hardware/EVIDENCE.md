@@ -8014,3 +8014,11 @@ buffer/destino/cache PSRAM. UQ-027 continua bloqueando qualquer ativação físi
 por causa da rota MCLK e das margens de reset não verificadas. O resultado de
 design e seus limites estão em
 [native-camera-csi-isp-boundary.md](../audits/native-camera-csi-isp-boundary.md).
+
+O mesmo documento define um contrato proposto para a chamada síncrona em tarefa,
+buffer do chamador, leases e estado `QUARANTINED` em falha de teardown. É
+**DESIGN**, não uma API ou prova de interrupção/coerência: a notificação ISR
+cross-core continua sem qualificação, e nenhum teste de build, host ou hardware
+foi executado para esse contrato. Verificação documental: `git diff --check` —
+PASS no macOS; build/testes de firmware e hardware — NOT RUN (nenhum código ou
+MMIO foi alterado).

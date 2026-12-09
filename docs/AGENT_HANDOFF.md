@@ -3077,5 +3077,23 @@ and status were updated; this unit remains DESIGN, not implemented or
 hardware-tested.
 
 Next small unit: after the hardware preconditions are explicitly resolved,
-define the native runtime ownership/state/error contract for one-shot capture
-before adding CSI/ISP MMIO or enabling the sensor.
+implement host fixtures for the documented state transitions, deadline,
+partial-buffer and quarantine rules. Keep the fixture independent of MMIO and
+do not enable CSI/ISP or the sensor while UQ-027 and the resource/cache gates
+remain open.
+
+### One-shot capture runtime contract — 2026-12-09
+
+The proposed task-only `capture_once` contract is now documented in
+[native-camera-csi-isp-boundary.md](audits/native-camera-csi-isp-boundary.md#proposed-one-shot-runtime-contract).
+It requires a finite `timeout_ticks`, an exclusively owned caller buffer,
+pre-MMIO leases for shared resources, and a dedicated camera-owner task. A
+completion ISR must remain bounded and notify on the same core unless
+cross-core ISR behavior is separately qualified. A post-start failure may
+release resources only after verified quiescence; otherwise the state and
+buffer remain `QUARANTINED`/unusable. This is DESIGN only: no API, code, tests,
+firmware build, or hardware activity was added.
+
+UQ-007/UQ-014/UQ-016/UQ-027 remain open. Next: add host-only state-machine
+fixtures for clean preflight rejection, timeout/late completion, short frames,
+safe drain, and sticky quarantine before implementing any CSI/ISP MMIO.

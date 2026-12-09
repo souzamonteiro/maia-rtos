@@ -373,6 +373,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [ ] UQ-014/UQ-016 — definir ownership runtime de VO3 e dos recursos MIPI/ISP/GDMA/IRQ, sem interferir no DSI ativo; os probes atuais são boot-only. [Auditoria](../audits/native-camera-csi-isp-boundary.md).
 - [x] Identificação física do sensor e integração do driver SCCB via `camera probe`; PID `0xEB52` confirmado no Tab5. [Evidência](../hardware/EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
 - [x] Definir a fronteira mínima CSI/ISP para uma captura única RGB565 1280x720 (**DESIGN**; sem código ou ativação física). [Auditoria](../audits/native-camera-csi-isp-boundary.md).
+- [x] Definir o contrato de propriedade, estados, timeout e falha parcial da captura única (**DESIGN**; sem API ou implementação). [Auditoria](../audits/native-camera-csi-isp-boundary.md#proposed-one-shot-runtime-contract).
 - [ ] MIPI CSI e ISP
 - [ ] PPA
 - [ ] JPEG por hardware
