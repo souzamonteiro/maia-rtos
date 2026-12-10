@@ -1567,11 +1567,12 @@ def evaluate_psram_window(output):
             next(i for i,l in enumerate(lines) if l.startswith('PSRAM_CLOCK phase=00000001')))
 
 
-def evaluate_psram_dma(output):
+def evaluate_psram_dma(output,write=False):
     lines=output.replace('\r','').splitlines()
     dma=[l for l in lines if l.startswith('PSRAM_DMA')]
     clean='\n'.join(l for l in lines if not l.startswith('PSRAM_DMA'))+'\n'
-    if not evaluate_psram_window(clean) or len(dma)!=10:return False
+    expected_count=11 if write else 10
+    if not evaluate_psram_window(clean) or len(dma)!=expected_count:return False
     keys='index offset bytes burst done polls matched guards raw status common us'.split()
     for i,line in enumerate(dma[:9]):
         m=re.fullmatch('PSRAM_DMA_COPY'+''.join(' '+k+r'=([0-9a-f]{8})' for k in keys),line)
@@ -1580,19 +1581,30 @@ def evaluate_psram_dma(output):
         if not(a['index']==i and a['offset']==(0,65408,0x1ff000)[i//3] and a['bytes']==4096 and
                a['burst']==(1,4,16)[i%3] and a['done']==1 and 1<=a['polls']<=1000000 and
                a['matched']==4096 and a['guards']==1 and a['raw']==511 and not(a['status']&0x023f7fe0) and not a['common'] and a['us']):return False
-    if dma[9]!='PSRAM_DMA_FINAL cfg=00000000 channels=00000000 fifo=00000000 restored=00000001 preserved=00000001':return False
+    final_index=9
+    if write:
+        keys='blocks bytes matched guards source_kept cache_prepared cache_invalidated restore_words restore_cache raw status common rate'.split()
+        m=re.fullmatch('PSRAM_DMA_WRITE'+''.join(' '+k+r'=([0-9a-f]{8})' for k in keys),dma[9])
+        if m is None:return False
+        a=dict(zip(keys,(int(v,16) for v in m.groups())))
+        if not(a['blocks']==450 and a['bytes']==1843200 and a['matched']==1843200 and
+               a['guards']==a['source_kept']==a['cache_prepared']==a['cache_invalidated']==1 and
+               a['restore_words']==460864 and a['restore_cache']==1 and
+               a['raw']==511 and not(a['status']&0x023f7fe0) and not a['common'] and a['rate']==200):return False
+        final_index=10
+    if dma[final_index]!='PSRAM_DMA_FINAL cfg=00000000 channels=00000000 fifo=00000000 restored=00000001 preserved=00000001':return False
     positions=[i for i,l in enumerate(lines) if l.startswith('PSRAM_DMA')]
     before=next(i for i,l in enumerate(lines) if l.startswith('PSRAM_WINDOW_DATA '))
     after=next(i for i,l in enumerate(lines) if l.startswith('PSRAM_WINDOW phase=00000002 '))
-    return before<positions[0] and positions==list(range(positions[0],positions[0]+10)) and positions[-1]<after
+    return before<positions[0] and positions==list(range(positions[0],positions[0]+expected_count)) and positions[-1]<after
 
 
-def evaluate_psram_fast(output,rate):
+def evaluate_psram_fast(output,rate,write=False):
     if rate not in (100,200):return False
     lines=output.replace('\r','').splitlines();fast=[l for l in lines if l.startswith('PSRAM_FAST')]
     if len(fast)!=2:return False
     tune=[l for l in lines if l.startswith('PSRAM_TUNE')]
-    if len(tune)!=6 or tune[0]!='PSRAM_TUNE_REFERENCE result=00000000 matched=00080000 restored=00000001':return False
+    if len(tune)!=6 or tune[0]!='PSRAM_TUNE_REFERENCE result=00000000 matched=00100000 restored=00000001':return False
     mask=0
     for i,line in enumerate(tune[1:5]):
         p=re.fullmatch(r'PSRAM_TUNE_PHASE phase=([0-9a-f]{8}) result=00000000 copies=([0-9a-f]{8}) matched=([0-9a-f]{8}) restored=00000001',line)
@@ -1610,7 +1622,7 @@ def evaluate_psram_fast(output,rate):
         if length>best_length:best_length=length;best=i+1-length
     if tune[5]!=f'PSRAM_TUNE_SELECT mask={mask:08x} best={best:08x}':return False
     clean='\n'.join(l for l in lines if not l.startswith(('PSRAM_FAST','PSRAM_TUNE')))+'\n'
-    if not evaluate_psram_dma(clean):return False
+    if not evaluate_psram_dma(clean,write):return False
     keys='result rate stage attempts polls mpll div repeat restored power clock cal peri bus0 bus1 dll0 dll1'.split()
     m=re.fullmatch('PSRAM_FAST_START'+''.join(' '+k+r'=([0-9a-f]{8})' for k in keys),fast[0])
     if m is None:return False
@@ -1933,6 +1945,7 @@ def main():
                         help='failure marker paired with --success-marker')
     parser.add_argument('--psram-fast', type=int, choices=(100,200), help='qualify operational PSRAM clock and bytes')
     parser.add_argument('--psram-dma', action='store_true', help='qualify mapped PSRAM source DMA burst bytes')
+    parser.add_argument('--psram-dma-write', action='store_true', help='qualify a full-frame DMA destination write into PSRAM at 200 MHz')
     parser.add_argument('--psram-window', action='store_true', help='qualify native CPU2MiB PSRAM mapped memory')
     parser.add_argument('--psram-array', action='store_true', help='port HEX training array transfers and verify content restore')
     parser.add_argument('--psram-clock', action='store_true', help='qualify native XTAL20 PSRAM clock and restore')
@@ -2132,6 +2145,9 @@ def main():
     if args.serial_input and args.expect_fatal_cause is not None:
         parser.error('serial input workload cannot be combined with a fatal profile')
 
+    if args.psram_dma_write:
+        if args.psram_fast!=200:parser.error('--psram-dma-write requires --psram-fast 200')
+        args.psram_dma=True
     if args.psram_fast:args.psram_dma=True
     if args.psram_dma:args.psram_window=True
     if args.psram_window:args.psram_array=True
@@ -2140,13 +2156,13 @@ def main():
     if not 0<=args.psram_boot_wait<=120 or (args.psram_boot_wait and not args.psram_boot_state):
         parser.error('boot wait requires --psram-boot-state and duration0..120 seconds')
     if args.psram_boot_state:
-        if args.psram_id or args.psram_clock or args.psram_array or args.psram_window or args.psram_dma or args.psram_fast:
+        if args.psram_id or args.psram_clock or args.psram_array or args.psram_window or args.psram_dma or args.psram_dma_write or args.psram_fast:
             parser.error('boot-state observation excludes identity/memory/clock programming profiles')
         args.psram_state=True
     if args.psram_id:args.psram_state=True
     if args.psram_state:
         for name,value in vars(args).items():
-            if name not in ('psram_state','psram_boot_state','psram_id','psram_clock','psram_array','psram_window','psram_dma') and isinstance(value,bool) and value and name!='validate_only':parser.error('PSRAM state requires isolated profile')
+            if name not in ('psram_state','psram_boot_state','psram_id','psram_clock','psram_array','psram_window','psram_dma','psram_dma_write') and isinstance(value,bool) and value and name!='validate_only':parser.error('PSRAM state requires isolated profile')
         if args.expect_fatal_cause is not None:parser.error('PSRAM state excludes fatal profile')
     if args.expected_sd_block_count is not None and not args.sdmmc_block0:
         parser.error('--expected-sd-block-count requires --sdmmc-block0')
@@ -2346,7 +2362,7 @@ def main():
         elif args.mipi_state:
             passed = evaluate_mipi(output)
         if args.psram_state:
-            passed = evaluate_psram_fast(output,args.psram_fast) if args.psram_fast else evaluate_psram_dma(output) if args.psram_dma else evaluate_psram_window(output) if args.psram_window else evaluate_psram_array(output) if args.psram_array else evaluate_psram_clock(output) if args.psram_clock else evaluate_psram_identity(output) if args.psram_id else evaluate_psram_state(output)
+            passed = evaluate_psram_fast(output,args.psram_fast,args.psram_dma_write) if args.psram_fast else evaluate_psram_dma(output,args.psram_dma_write) if args.psram_dma else evaluate_psram_window(output) if args.psram_window else evaluate_psram_array(output) if args.psram_array else evaluate_psram_clock(output) if args.psram_clock else evaluate_psram_identity(output) if args.psram_id else evaluate_psram_state(output)
         if args.usb_host_port:
             passed = evaluate_usb_host_port(output)
             print('[HOST] USB-A attachment and root port reset (not enumeration):',
@@ -2409,7 +2425,7 @@ def main():
             print('[HOST] RAM native diagnostic:',
                   'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
             return 0 if passed else 1
-        print('[HOST] Native LCD task/IRQ service:' if args.lcd_stream else '[HOST] Full PSRAM framebuffer transfer/recovery:' if args.dpi_framebuffer else '[HOST] Operational PSRAM clock/window/DMA:' if args.psram_fast else '[HOST] PSRAM source DMA burst bytes:' if args.psram_dma else '[HOST] Native CPU2MiB PSRAM window/data/restore:' if args.psram_window else '[HOST] Ported HEX PSRAM array patterns/restore:' if args.psram_array else '[HOST] Native XTAL20 PSRAM clock/identity/restore:' if args.psram_clock else '[HOST] Inherited HEX PSRAM identity and restore:' if args.psram_id else '[HOST] PSRAM state observation (not memory readiness):' if args.psram_state else '[HOST] Central32-row native DMA pixels:' if args.dpi_dma_center else '[HOST] Finite five-block spatial DMA pixels:' if args.dpi_dma_spatial else '[HOST] Bounded solid DMA refresh and recovery:' if args.dpi_dma_refresh else '[HOST] Single solid DMA frame and recovery:' if args.dpi_dma_frame else '[HOST] Inactive DMA channel/DSI flow stage:' if args.dpi_dma_stage else '[HOST] Owned SRAM tile/descriptors, DMA inactive:' if args.dpi_dma_tile else '[HOST] Native inactive bridge and update publication:' if args.dpi_bridge else '[HOST] Native host color bars and command recovery:' if args.dpi_pattern else '[HOST] RGB565 and inactive native DPI clock:' if args.dpi_clock else '[HOST] Inactive native DPI configuration:' if args.dpi_stage else '[HOST] Native panel power transition:' if args.panel_power else '[HOST] Native ST7121 program:' if args.st7121 else '[HOST] Quiet panel reset and DSI response:' if args.dsi_reset else '[HOST] DSI RDDID response:' if args.dsi_read else '[HOST] DSI LP long framing:' if args.dsi_long else '[HOST] DSI LP short packets:' if args.dsi_short else '[HOST] DSI command config:' if args.dsi_command else '[HOST] DSI PHY:' if args.dsi_phy else '[HOST] DSI reference:' if args.dsi_reference else '[HOST] DSI config access:' if args.dsi_access else '[HOST] Guarded VO3 cycle:' if args.vo3_cycle else '[HOST] MIPI clock gating:' if args.mipi_gate else '[HOST] MIPI reset parking:' if args.mipi_park else '[HOST] Finite two-block SRAM list copy:' if args.vdma_list else '[HOST] SRAM completion counter qualification:' if args.vdma_count else '[HOST] Active VDMA transfer:' if args.vdma_transfer else '[HOST] VDMA stop:' if args.vdma_stop else '[HOST] MIPI observation:' if args.mipi_state else '[HOST] LDO3 planning:' if args.ldo3 else '[HOST] Touch identity:' if args.touch_identify else '[HOST] Expected fatal trap:' if args.expect_fatal_cause is not None else '[HOST] Native preemption:', 'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
+        print('[HOST] Native LCD task/IRQ service:' if args.lcd_stream else '[HOST] Full PSRAM framebuffer transfer/recovery:' if args.dpi_framebuffer else '[HOST] Full-frame PSRAM DMA destination write:' if args.psram_dma_write else '[HOST] Operational PSRAM clock/window/DMA:' if args.psram_fast else '[HOST] PSRAM source DMA burst bytes:' if args.psram_dma else '[HOST] Native CPU2MiB PSRAM window/data/restore:' if args.psram_window else '[HOST] Ported HEX PSRAM array patterns/restore:' if args.psram_array else '[HOST] Native XTAL20 PSRAM clock/identity/restore:' if args.psram_clock else '[HOST] Inherited HEX PSRAM identity and restore:' if args.psram_id else '[HOST] PSRAM state observation (not memory readiness):' if args.psram_state else '[HOST] Central32-row native DMA pixels:' if args.dpi_dma_center else '[HOST] Finite five-block spatial DMA pixels:' if args.dpi_dma_spatial else '[HOST] Bounded solid DMA refresh and recovery:' if args.dpi_dma_refresh else '[HOST] Single solid DMA frame and recovery:' if args.dpi_dma_frame else '[HOST] Inactive DMA channel/DSI flow stage:' if args.dpi_dma_stage else '[HOST] Owned SRAM tile/descriptors, DMA inactive:' if args.dpi_dma_tile else '[HOST] Native inactive bridge and update publication:' if args.dpi_bridge else '[HOST] Native host color bars and command recovery:' if args.dpi_pattern else '[HOST] RGB565 and inactive native DPI clock:' if args.dpi_clock else '[HOST] Inactive native DPI configuration:' if args.dpi_stage else '[HOST] Native panel power transition:' if args.panel_power else '[HOST] Native ST7121 program:' if args.st7121 else '[HOST] Quiet panel reset and DSI response:' if args.dsi_reset else '[HOST] DSI RDDID response:' if args.dsi_read else '[HOST] DSI LP long framing:' if args.dsi_long else '[HOST] DSI LP short packets:' if args.dsi_short else '[HOST] DSI command config:' if args.dsi_command else '[HOST] DSI PHY:' if args.dsi_phy else '[HOST] DSI reference:' if args.dsi_reference else '[HOST] DSI config access:' if args.dsi_access else '[HOST] Guarded VO3 cycle:' if args.vo3_cycle else '[HOST] MIPI clock gating:' if args.mipi_gate else '[HOST] MIPI reset parking:' if args.mipi_park else '[HOST] Finite two-block SRAM list copy:' if args.vdma_list else '[HOST] SRAM completion counter qualification:' if args.vdma_count else '[HOST] Active VDMA transfer:' if args.vdma_transfer else '[HOST] VDMA stop:' if args.vdma_stop else '[HOST] MIPI observation:' if args.mipi_state else '[HOST] LDO3 planning:' if args.ldo3 else '[HOST] Touch identity:' if args.touch_identify else '[HOST] Expected fatal trap:' if args.expect_fatal_cause is not None else '[HOST] Native preemption:', 'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
     return 0 if passed else 1
 
 

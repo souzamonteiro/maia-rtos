@@ -5,6 +5,24 @@ Date: 2026-12-10
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Escrita DMA de quadro na PSRAM — 2026-12-10
+
+**HARDWARE-TESTED, LIMITADO; não é captura de câmera.** Uma imagem RAM-only
+realizou 450 transferências DW-GDMA de 4.096 bytes para a PSRAM, cobrindo
+1.843.200 bytes (quadro 1280x720 RGB565). Bytes, guardas, origem, handoff de
+cache e restauração dos 460.864 words do intervalo diagnóstico foram
+verificados. O perfil warm nominal de 200 MHz, a parada e as verificações de
+recuperação da janela passaram.
+
+O runner inicialmente terminou com código 1 por uma expectativa host obsoleta
+de 2 MiB; o log do alvo foi reavaliado com o avaliador atualizado e passou, sem
+novo upload. A chamada original e o resumo host obsoleto permanecem arquivados.
+O reset para o aplicativo flash foi solicitado; inspeção visual do desktop
+depois do reset **NOT RUN**. Nenhum sensor, MCLK, CSI ou ISP foi ativado; UQ-007
+continua aberta para o caminho de câmera e ownership runtime.
+[Auditoria](../audits/native-psram-dma-write.md),
+[evidência](../hardware/EVIDENCE.md#native-full-frame-psram-dma-destination-write--2026-12-10).
+
 ## Tabela nativa SC2356 RAW8 1280x720 — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.**

@@ -3180,6 +3180,32 @@ is wired, and the change does not add MMIO or assign physical resources.
 The strict-warning owner tests passed 2/2, the focused camera/ownership
 regressions passed 7/7, and `maia_m0_image` passed its P4 image structural gate.
 No firmware was flashed and no hardware test was run. UQ-014/UQ-015/UQ-016 and
-UQ-027 remain open. The next small task is still to qualify the camera's
-physical MCLK/reset preconditions and DMA-to-PSRAM/cache ownership; do not
-activate CSI/ISP or infer a DSI-to-CSI handoff from this owner claim.
+UQ-027 remain open. The boot-exclusive M2M destination-write probe below
+partially qualifies PSRAM writes, but not camera-specific cache/layout/ownership.
+The physical MCLK/reset preconditions remain unverified; do not activate CSI/ISP
+or infer a DSI-to-CSI handoff from this owner claim.
+
+## Full-frame-sized PSRAM DMA destination write — 2026-12-10
+
+Completed a boot-exclusive RAM-only M2M probe in
+[native-psram-dma-write.md](audits/native-psram-dma-write.md). At the warm
+nominal 200 MHz profile, 450 DW-GDMA blocks wrote and verified all 1,843,200
+bytes in a 1280x720-sized PSRAM destination. Guard/source checks, cache
+handoff, channel/state preservation, diagnostic-pattern restoration of 460,864
+words, and direct-window recovery passed.
+
+The original runner exited 1 because its host evaluator still expected the
+legacy 2 MiB tune count. The updated evaluator passes on the same captured
+firmware output after removing only the stale
+`[HOST] Full-frame PSRAM DMA destination write: FAIL / NOT DEMONSTRATED` line;
+no hardware upload was repeated. Keep that original result visible and do not
+describe the runner invocation itself as a PASS. The RAM image, map, CMake
+cache and all five UART logs are retained at
+`../../../maia-rtos-recovery/native-psram-dma-write-20261209/`.
+
+This is not camera evidence: sensor, MCLK, CSI and ISP were untouched; visual
+desktop recovery after the runner's reset was NOT RUN. UQ-007 is partially
+advanced but remains open for camera-specific cache/layout/ownership and
+runtime concurrency. UQ-014/UQ-016/UQ-027 remain open. Next small task: resolve
+the physical MCLK/reset gate from primary board evidence before any sensor
+streaming or CSI activation.

@@ -1055,7 +1055,8 @@ assert not runner.evaluate_psram_window(window_capture+window_capture)
 dma_records=''
 for i in range(9):
     dma_records+=f'PSRAM_DMA_COPY index={i:08x} offset={(0,65408,0x1ff000)[i//3]:08x} bytes=00001000 burst={(1,4,16)[i%3]:08x} done=00000001 polls=00000001 matched=00001000 guards=00000001 raw=000001ff status=00000000 common=00000000 us=00000100\n'
-dma_records+='PSRAM_DMA_FINAL cfg=00000000 channels=00000000 fifo=00000000 restored=00000001 preserved=00000001\n'
+dma_final='PSRAM_DMA_FINAL cfg=00000000 channels=00000000 fifo=00000000 restored=00000001 preserved=00000001\n'
+dma_records+=dma_final
 dma_capture=window_capture.replace('PSRAM_WINDOW phase=00000002',dma_records+'PSRAM_WINDOW phase=00000002')
 assert runner.evaluate_psram_dma(dma_capture)
 assert not runner.evaluate_psram_dma(window_capture)
@@ -1063,10 +1064,22 @@ assert not runner.evaluate_psram_window(dma_capture)
 for a,b in [('burst=00000010','burst=0000000f'),('matched=00001000','matched=00000fff'),('guards=00000001','guards=00000000'),('status=00000000','status=00000020'),('raw=000001ff','raw=00000200'),('polls=00000001','polls=00000000'),('restored=00000001 preserved=','restored=00000000 preserved='),('offset=0000ff80','offset=00010000')]:
     assert not runner.evaluate_psram_dma(dma_capture.replace(a,b)),(a,b)
 assert not runner.evaluate_psram_dma(dma_capture+dma_records)
+dma_write_record='PSRAM_DMA_WRITE blocks=000001c2 bytes=001c2000 matched=001c2000 guards=00000001 source_kept=00000001 cache_prepared=00000001 cache_invalidated=00000001 restore_words=00070840 restore_cache=00000001 raw=000001ff status=00000000 common=00000000 rate=000000c8\n'
+dma_write_capture=dma_capture.replace(dma_final,dma_write_record+dma_final)
+assert runner.evaluate_psram_dma(dma_write_capture,write=True)
+assert not runner.evaluate_psram_dma(dma_write_capture)
+assert not runner.evaluate_psram_dma(dma_capture,write=True)
+assert not runner.evaluate_psram_dma(dma_capture.replace('PSRAM_WINDOW_DATA words=',
+    'PSRAM_DMA_PREFLIGHT_FAIL reason=00000002 valid=0000000d bridge=00000000 dpi=000019d0 fifo=00000000 power=00000000 phy_reset=00000000 csi_bridge=00000000 dma_cfg=00000000 dma_enable=00000000 dma_abort=00000000 reset=00000000 common=00000000\nPSRAM_WINDOW_DATA words='))
+for a,b in [('blocks=000001c2','blocks=000001c1'),('matched=001c2000','matched=001c1fff'),
+            ('cache_invalidated=00000001','cache_invalidated=00000000'),
+            ('restore_words=00070840','restore_words=0007083f'),
+            ('restore_cache=00000001','restore_cache=00000000'),('rate=000000c8','rate=00000064')]:
+    assert not runner.evaluate_psram_dma(dma_write_capture.replace(a,b),write=True),(a,b)
 
 # Operational clock proof includes read-only four-phase DMA qualification.
 for rate in (100,200):
-    tune_reference='PSRAM_TUNE_REFERENCE result=00000000 matched=00080000 restored=00000001\n'
+    tune_reference='PSRAM_TUNE_REFERENCE result=00000000 matched=00100000 restored=00000001\n'
     fast_start=f'PSRAM_FAST_START result=00000000 rate={rate:08x} stage=00000005 attempts=0000001f polls=00000004 mpll=00000190 div=00000099 repeat=00000099 restored=00000001 power=01000000 clock=10000000 cal=00000300 peri=0000d00c bus0={0x30103 if rate==100 else 0x10001:08x} bus1={0x30103 if rate==100 else 0x10001:08x} dll0=00000021 dll1=00000021\n'
     phases=''.join(f'PSRAM_TUNE_PHASE phase={i:08x} result=00000000 copies={9 if i else 7:08x} matched={36864 if i else 36000:08x} restored=00000001\n' for i in range(4))+'PSRAM_TUNE_SELECT mask=0000000e best=00000001\n'
     fast_stop='PSRAM_FAST_STOP result=00000000 stage=00000005 attempts=0000001f restored=00000001 peri=0000c00c bus0=00010001 bus1=00010001 dll0=00000001 dll1=00000001\n'
@@ -1077,3 +1090,10 @@ for rate in (100,200):
     for a,b in [('mpll=00000190','mpll=00000168'),('repeat=00000099','repeat=00000091'),('cal=00000300','cal=00000200'),('peri=0000d00c','peri=0000c00c'),('attempts=0000001f','attempts=0000000f'),('restored=00000001','restored=00000000'),('matched=00001000','matched=00000fff'),('mask=0000000e best=00000001','mask=0000000e best=00000002')]:
         assert not runner.evaluate_psram_fast(fast_capture.replace(a,b),rate),(a,b)
     assert not runner.evaluate_psram_fast(fast_capture+fast_start,rate)
+    assert not runner.evaluate_psram_fast(fast_capture.replace('PSRAM_WINDOW phase=00000000',
+        'PSRAM_TUNE_FAILURE phase=00000000 stage=00000002 result=00000001\nPSRAM_WINDOW phase=00000000'),rate)
+    if rate==200:
+        fast_write_capture=dma_write_capture.replace('PSRAM_WINDOW phase=00000000',tune_reference+fast_start+phases+'PSRAM_WINDOW phase=00000000').replace('PSRAM_WINDOW_RAW phase=00000001',fast_stop+'PSRAM_WINDOW_RAW phase=00000001')
+        assert runner.evaluate_psram_fast(fast_write_capture,rate,write=True)
+        assert not runner.evaluate_psram_fast(fast_write_capture,rate)
+        assert not runner.evaluate_psram_fast(fast_write_capture,100,write=True)

@@ -2499,6 +2499,48 @@ copies all matched, including page crossing/tail; fields0/3/15 with MSIZE1/4/16
 are now qualified for these memory transfers. See [DMA audit](../audits/native-psram-dma.md)
 for capture, restoration and performance limits.
 
+## Native full-frame PSRAM DMA destination write — 2026-12-10
+
+Primary register references: ESP32-P4 revision 1.3 TRM pre-release v0.4,
+DW-GDMA §5.3, p.349
+([official PDF](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf));
+pinned ESP-IDF revision
+[`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0),
+[`dw_gdma_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h)
+and
+[`dw_gdma_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h).
+These documents/source establish the controller/register reference only; the
+target capture below establishes the specific tested behavior.
+
+One RAM-only probe on the Tab5 completed 450 memory-to-memory DW-GDMA transfers
+of 4,096 bytes each from internal SRAM to the 1280x720 RGB565-sized PSRAM range
+starting at `0x4B800080`, using the qualified nominal 200 MHz warm profile.
+All 1,843,200 destination bytes matched the deterministic pattern; 128-byte
+guards and source were intact. Cache preparation/invalidation reported success.
+The ROM cache routine declarations/bindings and owned-window synchronization
+limits are documented in the
+[PSRAM CPU-window source evidence](#native-psram-cpu-window-port-prerequisites--2026-11-15).
+The probe restored 460,864 words covering the destination and guards to its
+diagnostic PSRAM window pattern and verified them; this is not recovery of
+arbitrary pre-test application bytes. `raw=0x1FF`, DMA status/common status zero,
+channel configuration restored, unrelated state preserved, and final direct
+window/recovery checks matched 4,096 bytes each.
+
+The original runner invocation returned 1 because its host evaluator expected
+the legacy 2 MiB tune count. The current evaluator was then run on the captured
+firmware records, excluding only the stale `[HOST] ... FAIL` summary, and
+returned PASS; the target was not uploaded again. The original log and image,
+ELF, map, CMake cache, and all five captures are in
+[`native-psram-dma-write-20261209`](../../../maia-rtos-recovery/native-psram-dma-write-20261209/);
+see the [audit](../audits/native-psram-dma-write.md) for profile, validation,
+recovery details, and limits.
+
+This is a boot-exclusive M2M destination-write qualification, not evidence of
+camera/CSI/ISP DMA, a generic PSRAM buffer/cache API, concurrent display/camera
+ownership, cold startup, video, or timing guarantees. Sensor, MCLK, CSI and ISP
+were not activated. UQ-007 remains open for camera-specific cache/ownership
+integration; UQ-014/UQ-016/UQ-027 also remain open.
+
 ## Native operational PSRAM clock port — 2026-11-16
 
 Pinned ESP-IDF f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0:

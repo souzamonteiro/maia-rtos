@@ -214,12 +214,13 @@ target evidence. `soc_mipi_park`/`soc_mipi_gate` and
 - **Board clock/reset — UQ-027:** confirm the physical MCLK route and sensor
   reset timing before sensor writes or streaming. Existing identification does
   not resolve the clock route.
-- **DMA memory/cache — UQ-007:** qualify the exact frame destination, DMA
-  accessibility, alignment, cache-line ownership, synchronization direction,
-  and CPU access after completion. The existing PSRAM DMA qualification reads
-  PSRAM into SRAM; it does not prove camera DMA writes a full frame into PSRAM.
-  Do not reuse the display framebuffer without an explicit ownership/lifetime
-  contract.
+- **DMA memory/cache — UQ-007:** a boot-exclusive M2M probe now verifies a
+  full-frame-sized destination write into PSRAM, alignment, cache handoff,
+  guards, CPU readback and diagnostic-pattern restoration; see the
+  [destination-write audit](native-psram-dma-write.md). This narrows the memory
+  uncertainty but does not prove camera CSI/ISP DMA, camera buffer layout/
+  stride, runtime cache ownership or display coexistence. Do not reuse the
+  display framebuffer without an explicit ownership/lifetime contract.
 - **Shared power/MIPI/ISP/DMA — UQ-014/UQ-016:** the camera reference requests
   LDO channel ID 3 at 2500 mV; the pinned LL maps this 1-based ID to VO3, the shared
   `VDD_MIPI_DPHY` resource used by the native DSI path. Camera code must not
