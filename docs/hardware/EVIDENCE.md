@@ -8099,25 +8099,30 @@ ctest --preset maia-host -R '^camera_resource_lease_test$' --output-on-failure
 `git diff --check`: **PASS**. No firmware or hardware test was run;
 UQ-014/UQ-016 remain open.
 
-## Proposed SoC shared-resource ownership boundary (2026-12-10)
+## Host-only SoC MIPI ownership model (2026-12-10)
 
-**DESIGN ONLY; no implementation or hardware claim.** Source review confirms
-the display entry reaches `display_native_prepare_mipi()` before
-`display_native_dsi_setup()` performs the guarded physical VO3 acquisition.
-The design therefore separates an all-or-none pre-MMIO software reservation
-from the later physical LDO operation. It specifies persistent display/camera
-conflict, no release before a separately verified full teardown, and a future
-SMP-safe SoC serialization domain; it does not add that coordinator.
+**HOST-TESTED state model only; no runtime or hardware ownership claim.**
+Added a private serialized state machine for display/camera ownership:
+`UNCLAIMED -> RESERVED -> EFFECT_STARTED`, with post-effect failure entering
+`QUARANTINED`. The focused test
+checks claim-before-effect, display/camera conflicts, preservation of the
+persistent SoC reservation after framebuffer/IRQ operation-lease release, and
+sticky ownership after a post-effect failure. The implementation and test are
+compiled only into the host test target; they do not implement an SMP lock,
+MMIO, VO3 control, teardown, or firmware integration.
 
 Sources: [display prepare entry](../../soc/espressif/esp32p4/soc_display_native.c#L478),
 [MIPI preparation](../../soc/espressif/esp32p4/soc_display_native.c#L126),
 [physical VO3 acquisition](../../soc/espressif/esp32p4/soc_display_native.c#L373),
 [VO3 lifetime contract](../../include/maia/soc/esp32p4_ldo3.h#L53),
-and [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
+the [model](../../soc/espressif/esp32p4/mipi_owner_model.c),
+[host test](../../tests/host/esp32p4_mipi_owner_model_test.c), and
+[DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
 
-Environment: macOS; source/documentation review only. Firmware build, host
-tests, and hardware test: **NOT RUN** (design/documentation-only unit).
-`git diff --check`: **PASS**. UQ-014/UQ-015/UQ-016 remain open.
+Command: `cmake --preset maia-host && cmake --build --preset maia-host --target esp32p4_mipi_owner_model_test camera_resource_lease_test && ctest --preset maia-host -R '^(esp32p4_mipi_owner_model_test|camera_resource_lease_test)$' --output-on-failure`.
+Environment: macOS. Strict-warning host build and focused CTests: **PASS (2/2)**.
+Firmware build and hardware test: **NOT RUN**. `git diff --check`: **PASS**.
+UQ-014/UQ-015/UQ-016 remain open.
 
 ## Native DSI ownership and serialization trace (2026-12-09)
 

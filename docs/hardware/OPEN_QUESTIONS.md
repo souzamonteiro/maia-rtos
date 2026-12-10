@@ -179,9 +179,10 @@ internal/electrical reset/analog settling and PSRAM remain open. Existing VO3/re
 guards were not bypassed; compose only the verified boot path for subsequent tests.
 
 The proposed [SoC ownership boundary](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10)
-now defines the host-test oracle and the required pre-MMIO reservation point.
-It does not implement the manager, establish an SMP lock, verify full teardown,
-or resolve this question. No CSI activation is authorized.
+is now represented by a private host-only state model. Its tests cover
+pre-effect claims, persistent conflict, and quarantine. It does not implement
+runtime ownership or an SMP lock, verify full teardown, or resolve this
+question. No CSI activation is authorized.
 
 Follow-up UQ-014/UQ-015/UQ-016: [guarded VO3 cycle](../audits/native-vo3-cycle.md)
 now passes actual off-control/native non-adopting acquire on Tab5 after verified

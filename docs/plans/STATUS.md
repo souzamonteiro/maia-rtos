@@ -80,19 +80,18 @@ ou compartilhamento foi atribuído.
 [Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09)
 e [registro de evidência](../hardware/EVIDENCE.md#native-dsi-ownership-and-serialization-trace-2026-12-09).
 
-## Fronteira SoC proposta para ownership compartilhado — 2026-12-10
+## Modelo host-only de ownership MIPI no SoC — 2026-12-10
 
-**DESIGN ONLY; nenhuma API, manager runtime, firmware ou hardware alterado.**
-Especificado que a reserva persistente do display deve ser adquirida
-atomicamente antes do primeiro write MIPI, antes de `display_native_prepare_mipi()`.
-Essa reserva lógica é distinta da aquisição física do VO3, que permanece depois
-dos guards de clock existentes. A câmera deve conflitar antes de MMIO; stop do
-refresh não libera claims persistentes; não há release até existir teardown
-completo verificado. O contrato também delimita uma futura serialização SoC
-SMP-safe e lista o oráculo para testes host, sem alegar que ela já existe.
-UQ-014/UQ-015/UQ-016 continuam abertas.
-[Contrato e limites](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10)
-e [registro](../hardware/EVIDENCE.md#proposed-soc-shared-resource-ownership-boundary-2026-12-10).
+**HOST-TESTED; sem integração runtime, firmware ou hardware.** O modelo
+privado representa o owner exclusivo do domínio persistente compartilhado,
+com fases `UNCLAIMED`, `RESERVED`, `EFFECT_STARTED` e `QUARANTINED`, sem API de
+release ou sincronização SMP. Os CTests focados passaram (2/2), cobrindo claim
+antes do efeito, conflito display/câmera, preservação da claim SoC após liberar
+framebuffer/IRQ de operação e quarentena após falha pós-efeito. O modelo não
+prova lock runtime, ownership físico ou teardown; UQ-014/UQ-015/UQ-016 seguem
+abertas. Nenhum CSI foi ativado.
+[Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#host-only-ownership-state-model)
+e [evidência](../hardware/EVIDENCE.md#host-only-soc-mipi-ownership-model-2026-12-10).
 
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 

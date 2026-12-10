@@ -422,21 +422,32 @@ not this coordinator and is not connected to display.
   across peripheral setup or teardown. The exact kernel primitive is deferred
   until the runtime call contexts and lock ordering are verified.
 
-### Host-test oracle and implementation gate
+### Host-only ownership state model
 
-Before any firmware integration, the host-only coordinator model should prove:
+The private
+[`mipi_owner_model_internal.h`](../../soc/espressif/esp32p4/mipi_owner_model_internal.h)
+and [`mipi_owner_model.c`](../../soc/espressif/esp32p4/mipi_owner_model.c)
+implement only the serialized transitions `UNCLAIMED -> RESERVED ->
+EFFECT_STARTED`, with a post-effect failure transition to `QUARANTINED`. A
+single exclusive owner slot abstracts the shared persistent conflict domain;
+the model has no release API, MMIO, lock, channel/IRQ assignment, or physical
+VO3 operation. CMake compiles it only into
+[`esp32p4_mipi_owner_model_test`](../../tests/host/esp32p4_mipi_owner_model_test.c),
+never into firmware.
 
-1. A display reservation is required before an instrumented first MIPI write;
-   a rejected claim leaves the write count at zero.
-2. Display and camera conflicting reservations are all-or-none, and a camera
-   request remains `BUSY` after ordinary LCD refresh stop.
-3. Operation-scoped framebuffer/IRQ release leaves persistent display claims
-   unchanged.
-4. A failure after the first setup write retains/quarantines ownership; no
-   normal release path can make camera acquisition succeed.
-5. Calls made without the model's required external serialization are outside
-   the host model's contract; concurrent runtime correctness is not claimed
-   until the real SMP-safe coordinator is integrated and tested.
+The host regression proves that an effect cannot begin without a claim;
+display reentry and camera conflicts are rejected without changing the owner
+or simulated write count; releasing the driver's operation-scoped framebuffer
+and IRQ leases leaves the SoC display reservation intact; and a post-effect
+failure quarantines ownership and blocks the other owner. All calls are
+externally serialized by contract. This test does not exercise concurrent
+access or validate a future runtime SMP lock.
+
+The model is HOST-TESTED state logic, not runtime ownership. Before firmware
+integration, implement and validate the actual SoC serialization domain and
+route every relevant display/camera entry through it. Keep hardware integration
+blocked by the full teardown/VO3 consumer contract and UQ-014/UQ-015/UQ-016.
+The model does not authorize CSI activation.
 
 Only a separately designed and verified teardown may later add persistent
 release. It must account for active DMA completion, ISP/CSI/DSI/PHY/bridge

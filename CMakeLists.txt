@@ -2342,6 +2342,18 @@ else()
     target_compile_options(camera_resource_lease_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_resource_lease_test COMMAND camera_resource_lease_test)
+    add_executable(esp32p4_mipi_owner_model_test
+      tests/host/esp32p4_mipi_owner_model_test.c
+      soc/espressif/esp32p4/mipi_owner_model.c
+      drivers/camera/resource_lease.c)
+    target_include_directories(esp32p4_mipi_owner_model_test PRIVATE
+      soc/espressif/esp32p4 drivers/camera)
+    target_compile_definitions(esp32p4_mipi_owner_model_test PRIVATE
+      MAIA_ESP32P4_MIPI_OWNER_MODEL_HOST_TEST=1)
+    target_compile_options(esp32p4_mipi_owner_model_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME esp32p4_mipi_owner_model_test
+      COMMAND esp32p4_mipi_owner_model_test)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
