@@ -256,29 +256,38 @@ UQ-007/UQ-014/UQ-016/UQ-027 or enable future camera hardware work.
 [`resource_lease.h`](../../drivers/camera/resource_lease.h) /
 [`resource_lease.c`](../../drivers/camera/resource_lease.c) model makes a
 multi-resource claim all-or-none and exclusive. Its logical slots are VO3 use,
-the MIPI fabric, ISP, the whole GDMA pool, and an abstract IRQ route. The GDMA
-slot deliberately represents no channel number, and the IRQ slot represents no
-source or core route. The VO3 slot does not configure, release, or cycle power.
+the MIPI fabric, ISP, the whole GDMA pool, an abstract IRQ route, and an
+abstract framebuffer/buffer lease. The GDMA slot deliberately represents no
+channel number, and the IRQ slot represents no source or core route. The
+framebuffer slot is not an allocator or a PSRAM address. The VO3 slot does not
+configure, release, or cycle power.
 
 The table must be zero-initialized and every call serialized by its caller.
 Acquisition checks every requested slot before changing state; any conflict
 returns `BUSY` without partial ownership. A monotonically increasing generation
-is attached to the exact resource mask; release validates the complete token
-before clearing any slot, so stale or narrowed tokens cannot release a newer or
-partial claim. A quarantined token keeps every slot owned; release and
-overlapping acquisition are rejected, with no reset/recovery operation in this
-model. Generation exhaustion fails closed. This helper supplies no locking,
-cross-core safety, compatibility matrix, MMIO, channel/IRQ allocation, or real
-DSI/CSI ownership and is registered only in the host-test CMake target.
+and lifetime are attached to the exact resource mask; release validates the
+complete token before clearing any slot, so stale or narrowed tokens cannot
+release a newer or partial claim. Operation-scoped leases use ordinary release.
+Persistent leases reject ordinary release and require a separate release call
+with an explicit `teardown_verified` assertion. That assertion is caller input,
+not hardware verification. A quarantined token keeps every slot owned; release
+and overlapping acquisition are rejected, with no reset/recovery operation in
+this model. Generation exhaustion fails closed. This helper supplies no
+locking, cross-core safety, compatibility matrix, MMIO, channel/IRQ allocation,
+or real DSI/CSI ownership and is registered only in the host-test CMake target.
 
-The fixture uses a synthetic display owner holding VO3/MIPI/GDMA-pool claims.
-A camera request for all five logical resources is rejected without changing
-that owner or partially claiming ISP/IRQ; after the synthetic lease is released,
-the camera claim succeeds. It also checks stale and modified tokens, reentrant
-conflict, invalid masks, generation exhaustion, and sticky quarantine that
-retains ownership and blocks later acquisition/release. These are policy-model
-tests, not evidence that the actual DSI path acquires such a lease or that
-camera and display can coexist.
+The fixture uses a synthetic display owner with a persistent VO3/MIPI/GDMA-pool
+claim and separate operation-scoped framebuffer and IRQ claims. A camera
+request for all six logical resources is rejected without partial ownership.
+Simulated clean LCD refresh stop releases only the operation-scoped claims; the
+camera remains `BUSY` on persistent resources. Ordinary release returns
+`TEARDOWN_REQUIRED`, an unverified teardown assertion returns
+`TEARDOWN_UNVERIFIED`, and only the explicitly marked verified-teardown branch
+releases the synthetic persistent claim. The camera can then acquire the
+logical set. The fixture also checks stale and modified tokens, reentrant
+conflict, invalid masks, generation exhaustion, and sticky quarantine. These
+are policy-model tests, not evidence that the actual DSI path acquires such a
+lease, that teardown occurred, or that camera and display can coexist.
 
 The focused lease and camera tests are recorded in
 [`EVIDENCE.md`](../hardware/EVIDENCE.md#host-only-camera-resource-lease-model-2026-12-09).

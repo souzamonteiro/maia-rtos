@@ -8047,12 +8047,16 @@ RUN; UQ-007/UQ-014/UQ-016/UQ-027 permanecem abertas.
 ## Host-only camera resource lease model (2026-12-09)
 
 **HOST-TESTED; NOT A RUNTIME RESOURCE MANAGER; hardware NOT RUN.** A fixture
-compiles the private camera lease model only in the host test target. Its five
+compiles the private camera lease model only in the host test target. Its six
 exclusive logical slots are VO3 use, MIPI fabric, ISP, an opaque whole-GDMA
-pool, and an abstract IRQ route. Requests and releases are all-or-none;
-conflicts return `BUSY`, and stale/tampered generation tokens cannot release
-current claims. No channel number, IRQ source, shared-resource compatibility,
-MMIO, power action, or DSI integration is modeled as a hardware fact.
+pool, an abstract IRQ route and an abstract framebuffer/buffer lease. The
+current model also labels leases as operation-scoped or persistent. Persistent
+claims reject normal release; the separate teardown release requires an
+explicit caller assertion and cannot verify hardware. Requests are all-or-none;
+conflicts return `BUSY`, and stale/tampered generation/lifetime tokens cannot
+release current claims. No channel number, IRQ source, shared-resource
+compatibility, MMIO, power action, or DSI integration is modeled as a hardware
+fact.
 
 Environment: macOS, `maia-host` CMake preset. The focused build/test command is:
 
@@ -8069,6 +8073,31 @@ retained ownership and blocked reacquisition/release. The strict-warning build
 and all six focused camera CTests PASS; `git diff --check` PASS. These results
 validate only the host state model. Firmware build and hardware capture are NOT
 RUN. UQ-007/UQ-014/UQ-016/UQ-027 remain open.
+
+### Persistent versus operation-scoped lifetime refinement (2026-12-09)
+
+The host fixture now gives the display a persistent VO3/MIPI/GDMA-pool lease
+and separate operation-scoped framebuffer and IRQ leases. Its simulated
+ordinary LCD stop releases only the operation leases; a camera request for all
+six logical resources remains `BUSY` without partial acquisition. Ordinary release
+of the persistent token returns `TEARDOWN_REQUIRED`; a false teardown assertion
+returns `TEARDOWN_UNVERIFIED`; the explicit true case models a separately
+verified teardown and then allows the camera claim. The boolean is test input,
+not a hardware or runtime proof. The regression checks that rejected release
+leaves both the persistent token and table intact, altered lifetime tokens are
+stale, and the verified-teardown path rejects an operation-scoped token.
+
+Environment: macOS, `maia-host` preset; target hardware and firmware not used.
+The strict-warning target build and focused CTest passed (1/1):
+
+```sh
+cmake --preset maia-host
+cmake --build --preset maia-host --target camera_resource_lease_test
+ctest --preset maia-host -R '^camera_resource_lease_test$' --output-on-failure
+```
+
+`git diff --check`: **PASS**. No firmware or hardware test was run;
+UQ-014/UQ-016 remain open.
 
 ## Native DSI ownership and serialization trace (2026-12-09)
 

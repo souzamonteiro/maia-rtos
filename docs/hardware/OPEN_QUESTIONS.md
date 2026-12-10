@@ -89,9 +89,11 @@
 
 - [ ] **UQ-014 (Native VO3 acquisition and power behavior):** Read-only chip1.3/block0.3 trims and native2500mV planner are verified; `../audits/native-ldo3-calibration.md`. Actual codes13/3 match an already-enabled inherited rail; no native power-write/ownership proof. Follow-up `../audits/native-ldo3-acquire.md` implements boot reservation/conflict rejection/masked configure and sticky failures; active matching adoption is hardware-tested, off programming/failures host-tested. Physical off->on is pending consumer quiesce (UQ-015). Physical voltage/settling/current-load/cold-boot behavior remain unmeasured; protect other rails/PMU fields. Camera follow-up must use shared runtime VO3 ownership and must not independently acquire/release or cycle the DSI supply; see [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md).
 
-  A private host-only lease model now rejects overlapping logical claims
-  atomically, but it is not connected to the native DSI owner or VO3 control;
-  this does not establish runtime ownership or shared-rail behavior.
+  The private host-only lease model now distinguishes persistent VO3/MIPI/GDMA
+  claims from operation-scoped buffer/IRQ claims. It shows that ordinary LCD
+  refresh stop cannot make VO3 available, but its explicit teardown flag is
+  synthetic and the model is not connected to DSI or VO3 control. It does not
+  establish runtime ownership or shared-rail behavior.
 
   The DSI owner trace confirms that the product display reserves VO3 during
   boot-time DSI setup, before the LCD service task exists. The native VO3 API is
@@ -144,10 +146,14 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   contention is unqualified; establish a same-core owner/IRQ route or qualify
   an alternative before enabling camera completion interrupts.
 
-  The host-only camera lease fixture exercises conservative exclusive claims
-  and all-or-none release without selecting a GDMA channel or IRQ source. It
-  does not integrate with the live DSI path, prove compatibility, or qualify
-  teardown; runtime ownership and hardware coexistence remain open.
+  The host-only camera lease fixture now models persistent VO3/MIPI/GDMA
+  claims separately from operation-scoped framebuffer/IRQ claims. A synthetic
+  clean LCD refresh stop releases only the latter; camera acquisition remains
+  `BUSY`. A caller-supplied verified-teardown assertion is needed to release
+  the synthetic persistent claim, but this is not hardware evidence. The
+  fixture does not select a GDMA channel or IRQ source, integrate with live
+  DSI, prove compatibility, or qualify teardown; runtime ownership and
+  hardware coexistence remain open.
 
   The source trace now identifies the display's two lifetimes: VO3/MIPI and the
   staged DSI GDMA configuration persist across `maia_lcd_output_request_stop()`

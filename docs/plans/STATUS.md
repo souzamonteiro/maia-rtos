@@ -53,12 +53,15 @@ UQ-007/UQ-014/UQ-016/UQ-027 seguem abertas.
 
 **HOST-TESTED; nenhum gestor runtime ou captura implementados.** O modelo
 privado concede conjuntos lógicos exclusivos e all-or-none para VO3, fabric
-MIPI, ISP, pool GDMA abstrato e rota IRQ abstrata; conflitos não deixam leases
-parciais, tokens obsoletos não liberam ownership atual e leases em quarentena
-permanecem retidos. O alvo é somente host, sem sincronização SMP, MMIO,
-atribuição de canal/fonte, integração com DSI ou efeitos de power control.
-Os seis CTests focados de câmera passaram (6/6). UQ-014/UQ-016 continuam
-abertas.
+MIPI, ISP, pool GDMA abstrato, rota IRQ abstrata e buffer/framebuffer abstrato.
+Agora diferencia leases persistentes (VO3/MIPI/GDMA) de leases de operação
+(buffer/IRQ): o stop de refresh libera somente as claims de operação, e a
+câmera continua `BUSY` enquanto as claims persistentes existem. Uma claim
+persistente só pode ser liberada por uma chamada separada com teardown
+explicitamente marcado como verificado; o modelo não verifica hardware. Esta
+extensão é host-only, sem sincronização SMP, MMIO, atribuição de canal/fonte,
+integração runtime com DSI ou efeitos de power control. O CTest focado passou
+(1/1). UQ-014/UQ-016 continuam abertas.
 [Auditoria](../audits/native-camera-csi-isp-boundary.md#host-only-shared-resource-lease-model--2026-12-09)
 e [testes](../hardware/EVIDENCE.md#host-only-camera-resource-lease-model-2026-12-09).
 

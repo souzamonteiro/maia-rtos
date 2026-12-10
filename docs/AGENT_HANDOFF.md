@@ -3148,9 +3148,23 @@ assignment, build, or hardware test. UQ-014/UQ-016 remain open. The synthetic
 display-lease release in the host fixture is hypothetical and must not be read
 as a current service capability.
 
-Next small unit: refine the private host-only resource-lifetime model/tests to
-distinguish persistent DSI/VO3/staged-GDMA ownership from the operation-scoped
-framebuffer and IRQ claims. Demonstrate that camera claims remain BUSY after an
-ordinary LCD refresh stop unless an explicit verified teardown is modeled. Keep
-the model host-only; do not add a runtime manager, select hardware channel/IRQ,
-or enable camera hardware.
+### Host-only resource lifetime refinement — 2026-12-09
+
+The private camera lease model now distinguishes operation-scoped and persistent
+claims, adds an abstract framebuffer/buffer slot, and keeps persistent
+VO3/MIPI/GDMA claims held across the synthetic LCD refresh stop. The stop
+releases only the separate framebuffer and IRQ operation leases; camera
+acquisition remains BUSY. Ordinary release of a persistent token is rejected;
+release requires a separate caller-supplied verified-teardown assertion. The
+assertion is purely host-model input and does not prove a hardware shutdown.
+
+The focused strict-warning host target and CTest pass 1/1. No firmware build,
+runtime integration, channel/IRQ assignment, or hardware test was performed.
+UQ-014/UQ-016 remain open; see
+[`native-camera-csi-isp-boundary.md`](audits/native-camera-csi-isp-boundary.md).
+
+Next small unit: design the SoC-level ownership/serialization boundary so the
+persistent display claim is acquired before the first MIPI setup effect and
+cannot be released until a separately verified full DSI/VO3 teardown exists.
+Keep this design host-testable; do not wire it into hardware until the teardown
+contract and evidence are established.
