@@ -249,3 +249,38 @@ It uses a synthetic 64-byte frame length, not the nominal camera payload or a
 validated stride.
 Passing these cases validates this pure state model only; it does not resolve
 UQ-007/UQ-014/UQ-016/UQ-027 or enable future camera hardware work.
+
+## Host-only shared-resource lease model — 2026-12-09
+
+**HOST-TESTED; NOT A RUNTIME RESOURCE MANAGER; NO HARDWARE TEST.** The private
+[`resource_lease.h`](../../drivers/camera/resource_lease.h) /
+[`resource_lease.c`](../../drivers/camera/resource_lease.c) model makes a
+multi-resource claim all-or-none and exclusive. Its logical slots are VO3 use,
+the MIPI fabric, ISP, the whole GDMA pool, and an abstract IRQ route. The GDMA
+slot deliberately represents no channel number, and the IRQ slot represents no
+source or core route. The VO3 slot does not configure, release, or cycle power.
+
+The table must be zero-initialized and every call serialized by its caller.
+Acquisition checks every requested slot before changing state; any conflict
+returns `BUSY` without partial ownership. A monotonically increasing generation
+is attached to the exact resource mask; release validates the complete token
+before clearing any slot, so stale or narrowed tokens cannot release a newer or
+partial claim. A quarantined token keeps every slot owned; release and
+overlapping acquisition are rejected, with no reset/recovery operation in this
+model. Generation exhaustion fails closed. This helper supplies no locking,
+cross-core safety, compatibility matrix, MMIO, channel/IRQ allocation, or real
+DSI/CSI ownership and is registered only in the host-test CMake target.
+
+The fixture uses a synthetic display owner holding VO3/MIPI/GDMA-pool claims.
+A camera request for all five logical resources is rejected without changing
+that owner or partially claiming ISP/IRQ; after the synthetic lease is released,
+the camera claim succeeds. It also checks stale and modified tokens, reentrant
+conflict, invalid masks, generation exhaustion, and sticky quarantine that
+retains ownership and blocks later acquisition/release. These are policy-model
+tests, not evidence that the actual DSI path acquires such a lease or that
+camera and display can coexist.
+
+The focused lease and camera tests are recorded in
+[`EVIDENCE.md`](../hardware/EVIDENCE.md#host-only-camera-resource-lease-model-2026-12-09).
+UQ-014/UQ-016 remain open: runtime owners, compatibility, bounded live teardown,
+and DSI non-interference are not implemented or hardware-qualified.

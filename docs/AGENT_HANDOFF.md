@@ -3109,3 +3109,31 @@ camera functionality.
 Next small unit: specify a host-testable shared-resource lease boundary for
 UQ-014/UQ-016 without assigning a DMA channel or implementing peripheral MMIO.
 Keep UQ-007/UQ-027 open; no CSI/ISP or sensor activation.
+
+### Host-only camera resource lease model — 2026-12-09
+
+Added private `drivers/camera/resource_lease.{h,c}` and
+`tests/host/camera_resource_lease_test.c`; registered only in the host test
+target. The model grants exclusive logical claims atomically for VO3 use, MIPI
+fabric, ISP, an opaque whole-GDMA pool, and an abstract IRQ route. Release
+validates the full resource mask and monotonic generation before clearing any
+slot. Conflicts return BUSY without partial ownership; stale/tampered tokens
+cannot release current claims. All operations require caller serialization.
+
+The fixture uses a synthetic display owner and confirms camera acquisition is
+denied without changing display ownership or partially claiming remaining
+resources; after release, the camera claim succeeds. It also covers reentrancy,
+stale/narrowed tokens, invalid requests, generation exhaustion, and sticky
+quarantine that retains ownership and blocks reacquisition/release. The module
+has no MMIO, lock, hardware-resource allocator, DSI integration, channel/IRQ
+assignment, or power-control behavior. It is not compiled into firmware.
+
+Focused build and six camera-related CTests PASS; `git diff --check` PASS.
+Firmware build and hardware were NOT RUN. UQ-007/UQ-014/UQ-016/UQ-027 remain
+open; this model does not resolve runtime resource ownership, coexistence, or
+active-stream teardown.
+
+Next small unit: determine the native DSI owner's runtime ownership/lifetime
+integration point and required serialization contract before wiring any lease
+into firmware. Do not select a GDMA channel or IRQ source, alter DSI behavior,
+or enable camera hardware until those facts are verified.

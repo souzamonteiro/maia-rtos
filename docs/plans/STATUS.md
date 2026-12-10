@@ -49,6 +49,19 @@ MMIO, IRQ, DMA, cache, espera real ou leases físicos.
 UQ-007/UQ-014/UQ-016/UQ-027 seguem abertas.
 [Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#host-only-capture-session-model--2026-12-09).
 
+## Modelo host-only de leases de recursos da câmera — 2026-12-09
+
+**HOST-TESTED; nenhum gestor runtime ou captura implementados.** O modelo
+privado concede conjuntos lógicos exclusivos e all-or-none para VO3, fabric
+MIPI, ISP, pool GDMA abstrato e rota IRQ abstrata; conflitos não deixam leases
+parciais, tokens obsoletos não liberam ownership atual e leases em quarentena
+permanecem retidos. O alvo é somente host, sem sincronização SMP, MMIO,
+atribuição de canal/fonte, integração com DSI ou efeitos de power control.
+Os seis CTests focados de câmera passaram (6/6). UQ-014/UQ-016 continuam
+abertas.
+[Auditoria](../audits/native-camera-csi-isp-boundary.md#host-only-shared-resource-lease-model--2026-12-09)
+e [testes](../hardware/EVIDENCE.md#host-only-camera-resource-lease-model-2026-12-09).
+
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O

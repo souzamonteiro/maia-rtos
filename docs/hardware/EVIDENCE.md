@@ -8043,3 +8043,29 @@ rejeição sem lease lógico, conclusão válida, cache-sync falho, quadro
 curto/status de erro, timeout/late event, teardown seguro antes de DMA e
 quarentena sticky. `git diff --check` PASS. Build de firmware e hardware NOT
 RUN; UQ-007/UQ-014/UQ-016/UQ-027 permanecem abertas.
+
+## Host-only camera resource lease model (2026-12-09)
+
+**HOST-TESTED; NOT A RUNTIME RESOURCE MANAGER; hardware NOT RUN.** A fixture
+compiles the private camera lease model only in the host test target. Its five
+exclusive logical slots are VO3 use, MIPI fabric, ISP, an opaque whole-GDMA
+pool, and an abstract IRQ route. Requests and releases are all-or-none;
+conflicts return `BUSY`, and stale/tampered generation tokens cannot release
+current claims. No channel number, IRQ source, shared-resource compatibility,
+MMIO, power action, or DSI integration is modeled as a hardware fact.
+
+Environment: macOS, `maia-host` CMake preset. The focused build/test command is:
+
+```sh
+cmake --preset maia-host
+cmake --build --preset maia-host --target camera_resource_lease_test camera_capture_session_test sc2356_test sc2356_mode_test tab5_camera_test tab5_camera_clock_test
+ctest --preset maia-host -R '^(camera_resource_lease_test|camera_capture_session_test|sc2356_test|sc2356_mode_test|tab5_camera_test|tab5_camera_clock_test)$' --output-on-failure
+```
+
+The fixture checks synthetic display/camera conflicts, no partial acquisition,
+successful acquisition after release, reentrant conflict, stale and narrowed
+tokens, invalid inputs, generation exhaustion, and sticky quarantine with
+retained ownership and blocked reacquisition/release. The strict-warning build
+and all six focused camera CTests PASS; `git diff --check` PASS. These results
+validate only the host state model. Firmware build and hardware capture are NOT
+RUN. UQ-007/UQ-014/UQ-016/UQ-027 remain open.

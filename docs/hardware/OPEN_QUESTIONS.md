@@ -89,6 +89,10 @@
 
 - [ ] **UQ-014 (Native VO3 acquisition and power behavior):** Read-only chip1.3/block0.3 trims and native2500mV planner are verified; `../audits/native-ldo3-calibration.md`. Actual codes13/3 match an already-enabled inherited rail; no native power-write/ownership proof. Follow-up `../audits/native-ldo3-acquire.md` implements boot reservation/conflict rejection/masked configure and sticky failures; active matching adoption is hardware-tested, off programming/failures host-tested. Physical off->on is pending consumer quiesce (UQ-015). Physical voltage/settling/current-load/cold-boot behavior remain unmeasured; protect other rails/PMU fields. Camera follow-up must use shared runtime VO3 ownership and must not independently acquire/release or cycle the DSI supply; see [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md).
 
+  A private host-only lease model now rejects overlapping logical claims
+  atomically, but it is not connected to the native DSI owner or VO3 control;
+  this does not establish runtime ownership or shared-rail behavior.
+
 - [ ] **UQ-015 (Inherited active MIPI/DMA state):** Native acquisition probe reads active MIPI clock enables after ROM load_ram: system0x0C0D5678, PHY0x2B3. RAM entry does not establish cold peripheral state or stopped DMA. Port ordered DSI/CSI/DMA quiesce with bounded failure/idle checks from primary SDK references before clearing clocks or toggling VO3. Do not reuse stale SDK object handles or infer native display initialization from a retained image. Native LDO active adoption is write-free; off->on hardware test remains pending this gate.
 
 Follow-up to UQ-015: [native read-only MIPI state](../audits/native-mipi-state.md)
@@ -132,6 +136,11 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   The kernel's task-to-task notification path is tested, but cross-core ISR
   contention is unqualified; establish a same-core owner/IRQ route or qualify
   an alternative before enabling camera completion interrupts.
+
+  The host-only camera lease fixture exercises conservative exclusive claims
+  and all-or-none release without selecting a GDMA channel or IRQ source. It
+  does not integrate with the live DSI path, prove compatibility, or qualify
+  teardown; runtime ownership and hardware coexistence remain open.
 
 Follow-up UQ-015/UQ-016: [native reset-state clock gate](../audits/native-mipi-gate.md)
 PASS holds shared ISP/CSI/DSI resets and clears all guarded MIPI clocks after native

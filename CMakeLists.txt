@@ -2334,6 +2334,14 @@ else()
     target_compile_options(camera_capture_session_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_capture_session_test COMMAND camera_capture_session_test)
+    add_executable(camera_resource_lease_test
+      tests/host/camera_resource_lease_test.c
+      drivers/camera/resource_lease.c)
+    target_include_directories(camera_resource_lease_test PRIVATE
+      drivers/camera)
+    target_compile_options(camera_resource_lease_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME camera_resource_lease_test COMMAND camera_resource_lease_test)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
