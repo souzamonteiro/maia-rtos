@@ -93,6 +93,13 @@
   atomically, but it is not connected to the native DSI owner or VO3 control;
   this does not establish runtime ownership or shared-rail behavior.
 
+  The DSI owner trace confirms that the product display reserves VO3 during
+  boot-time DSI setup, before the LCD service task exists. The native VO3 API is
+  fixed until reset and has no release/refcount; the LCD stream stop does not
+  change that reservation. Any shared runtime manager must include this earlier
+  display claim and hold it until a verified full teardown is implemented.
+  Stopping refresh alone is not a camera VO3 handoff. See the [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
+
 - [ ] **UQ-015 (Inherited active MIPI/DMA state):** Native acquisition probe reads active MIPI clock enables after ROM load_ram: system0x0C0D5678, PHY0x2B3. RAM entry does not establish cold peripheral state or stopped DMA. Port ordered DSI/CSI/DMA quiesce with bounded failure/idle checks from primary SDK references before clearing clocks or toggling VO3. Do not reuse stale SDK object handles or infer native display initialization from a retained image. Native LDO active adoption is write-free; off->on hardware test remains pending this gate.
 
 Follow-up to UQ-015: [native read-only MIPI state](../audits/native-mipi-state.md)
@@ -141,6 +148,16 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   and all-or-none release without selecting a GDMA channel or IRQ source. It
   does not integrate with the live DSI path, prove compatibility, or qualify
   teardown; runtime ownership and hardware coexistence remain open.
+
+  The source trace now identifies the display's two lifetimes: VO3/MIPI and the
+  staged DSI GDMA configuration persist across `maia_lcd_output_request_stop()`
+  and clean `maia_lcd_async_stop()`; the framebuffer/PSRAM claim and IRQ route
+  are released after checked cleanup. `dpi_dma_state` remains `OWNED` for warm
+  reuse. DSI context checks only hart0/interrupts-off and are not cross-core
+  serialization. There is no verified runtime DSI close or DSI-to-CSI handoff;
+  the display claim must begin before the first MIPI setup effect. Keep this a
+  software ownership finding, not evidence of channel/IRQ availability or
+  hardware coexistence. See the [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
 
 Follow-up UQ-015/UQ-016: [native reset-state clock gate](../audits/native-mipi-gate.md)
 PASS holds shared ISP/CSI/DSI resets and clears all guarded MIPI clocks after native

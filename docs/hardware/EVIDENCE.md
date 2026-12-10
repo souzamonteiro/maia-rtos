@@ -8069,3 +8069,35 @@ retained ownership and blocked reacquisition/release. The strict-warning build
 and all six focused camera CTests PASS; `git diff --check` PASS. These results
 validate only the host state model. Firmware build and hardware capture are NOT
 RUN. UQ-007/UQ-014/UQ-016/UQ-027 remain open.
+
+## Native DSI ownership and serialization trace (2026-12-09)
+
+**CODE AUDIT ONLY; no hardware claim.** The active source trace follows the
+default flash-XIP path from `maia_display_init()` through
+`maia_esp32p4_display_st7121_prepare()` and `display_native_dsi_setup()` to the
+LCD owner service. It confirms that VO3/MIPI/DSI setup precedes LCD task/service
+creation, and that the fixed VO3 and DSI boot claims have no full runtime
+release. The clean LCD stream stop releases the framebuffer/PSRAM DMA lease and
+IRQ route, but leaves the DSI GDMA staged state `OWNED` for warm reuse. Thus
+`request_stop()` is not a resource handoff to CSI. This trace assigns no camera
+channel or IRQ and establishes no DSI/CSI coexistence.
+
+Sources: [build selection](../../CMakeLists.txt#L227),
+[product display startup](../../soc/espressif/esp32p4/soc_display_product.c#L329),
+[native DSI setup](../../soc/espressif/esp32p4/soc_display_native.c#L373),
+[LCD service](../../services/lcd_output.c#L217),
+[async prepare](../../soc/espressif/esp32p4/dsi_lcd_async_impl.h#L95) and
+[stop](../../soc/espressif/esp32p4/dsi_lcd_async_impl.h#L284),
+[persistent DSI DMA stage](../../soc/espressif/esp32p4/dsi_dma_stage.h#L99),
+[VO3 lifetime contract](../../include/maia/soc/esp32p4_ldo3.h#L53),
+[DSI access contract](../../include/maia/soc/esp32p4_dsi_access.h#L23),
+and the existing [LCD lifecycle](../audits/native-lcd-lifecycle.md) and
+[LCD stream](../audits/native-lcd-stream.md) audits. These are source/interface
+facts; no new hardware behavior is inferred. MIPI/ISP/DMA silicon behavior
+continues to be bounded by the primary TRM sources already cited in those
+audits and in [the CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md).
+
+Environment: macOS; active checkout source/documentation review only.
+Firmware build, host tests, and hardware test: **NOT RUN** (documentation-only
+unit). `git diff --check`: **PASS**.
+UQ-014/UQ-016 remain open.

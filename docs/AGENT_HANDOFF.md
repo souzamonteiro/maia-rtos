@@ -3133,7 +3133,24 @@ Firmware build and hardware were NOT RUN. UQ-007/UQ-014/UQ-016/UQ-027 remain
 open; this model does not resolve runtime resource ownership, coexistence, or
 active-stream teardown.
 
-Next small unit: determine the native DSI owner's runtime ownership/lifetime
-integration point and required serialization contract before wiring any lease
-into firmware. Do not select a GDMA channel or IRQ source, alter DSI behavior,
-or enable camera hardware until those facts are verified.
+### Native DSI owner lifetime trace — 2026-12-09
+
+Completed a source-only trace in
+[`native-camera-csi-isp-boundary.md`](audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
+The default product path configures MIPI/DSI and reserves fixed VO3 before it
+creates the LCD owner task. A clean LCD stop releases only the framebuffer/
+PSRAM DMA lease and IRQ route; VO3/MIPI and the staged DSI GDMA configuration
+remain owned for warm reuse. The DSI context guard is core0/interrupts-off, not
+an owner-task or cross-core lock. No DSI close or live DSI-to-CSI handoff exists.
+
+This is a code/interface trace only: no code, firmware, MMIO, channel/IRQ
+assignment, build, or hardware test. UQ-014/UQ-016 remain open. The synthetic
+display-lease release in the host fixture is hypothetical and must not be read
+as a current service capability.
+
+Next small unit: refine the private host-only resource-lifetime model/tests to
+distinguish persistent DSI/VO3/staged-GDMA ownership from the operation-scoped
+framebuffer and IRQ claims. Demonstrate that camera claims remain BUSY after an
+ordinary LCD refresh stop unless an explicit verified teardown is modeled. Keep
+the model host-only; do not add a runtime manager, select hardware channel/IRQ,
+or enable camera hardware.

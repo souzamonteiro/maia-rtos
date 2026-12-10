@@ -284,3 +284,79 @@ The focused lease and camera tests are recorded in
 [`EVIDENCE.md`](../hardware/EVIDENCE.md#host-only-camera-resource-lease-model-2026-12-09).
 UQ-014/UQ-016 remain open: runtime owners, compatibility, bounded live teardown,
 and DSI non-interference are not implemented or hardware-qualified.
+
+## Native DSI runtime owner and serialization trace (2026-12-09)
+
+**SOURCE AUDIT ONLY; no implementation, build, firmware, or hardware test.**
+This trace follows the active checkout and identifies where a future shared
+lease must include the existing DSI owner. It does not establish a safe
+DSI-to-CSI handoff or any camera channel/IRQ assignment.
+
+### Persistent display ownership starts before the LCD service
+
+The default `MAIA_USE_FLASH_PRODUCT_LINKER=ON` build includes
+[`soc_display_product.c`](../../soc/espressif/esp32p4/soc_display_product.c)
+and the shared
+[`soc_display_native.c`](../../soc/espressif/esp32p4/soc_display_native.c).
+`maia_display_init()` calls `maia_esp32p4_display_st7121_prepare()` before
+`native_lcd_start()` creates the LCD owner task and calls
+`maia_lcd_output_init()`. The non-flash product branch also calls the same
+ST7121 preparation routine from `soc_display.c`.
+
+The preparation routine first runs `display_native_prepare_mipi()` (MIPI reset,
+park and clock-gate setup), then `display_native_dsi_setup()`. The latter's
+first resource reservation is
+`maia_esp32p4_ldo3_acquire2500()`, followed by DSI configuration, PHY, panel,
+DPI clock and bridge setup. The LDO3 contract explicitly reserves fixed VO3
+until reset and has no release, retune or reference-count API. The DSI access,
+reference, PHY and command setup contracts are boot-exclusive reservations until
+reset and expose no full close/release operation. The boot-only MIPI park/gate
+operations are not runtime teardown APIs.
+
+Consequently, `maia_lcd_output_init()` is too late to be the first DSI resource
+claim point: DSI/VO3/MIPI effects have already occurred. A shared coordinator
+must acquire the display's persistent claim before the first MIPI effect in
+`maia_esp32p4_display_st7121_prepare()`, and retain it until an actual,
+verified full teardown exists. Current code has no such teardown.
+
+### Runtime service ownership is narrower
+
+`maia_lcd_output_init(owner)` stores one task ID; `maia_lcd_output_run()` accepts
+only that owner. Stop is requested asynchronously and the owner performs frame
+cleanup. A clean `maia_lcd_async_stop()` verifies DMA quiescence, releases the
+framebuffer/PSRAM DMA lease and the DW-GDMA IRQ route, then marks the stream
+stopped. It does **not** release VO3, park/gate/close the active DSI path, or
+return the staged DSI DMA configuration to an unclaimed state.
+
+Specifically, `dma_stage_body()` marks `dpi_dma_state=OWNED`, while a clean
+stream stop leaves that state intact; a warm `maia_lcd_async_prepare()` reuses
+the owned configuration. The synthetic display-lease test's explicit release
+therefore models a hypothetical verified shutdown, not the current LCD stop.
+After `maia_lcd_output_request_stop()` completes, camera code must still treat
+the DSI/VO3/MIPI and staged DMA configuration as display-owned.
+
+The DSI context guard checks hart 0 and interrupts disabled; it does not check
+the LCD owner task or provide cross-core exclusion. The LCD service serializes
+its own operations through its owner task, but this is not a shared DSI/CSI
+resource manager or an SMP lock. Existing LCD stream evidence is single-core;
+cross-core camera/display coordination remains unqualified.
+
+### Integration contract and remaining unknowns
+
+- DSI-side persistent claims must be acquired before MIPI/VO3/DSI setup and
+  remain held across ordinary LCD stream stop/restart. Camera claims must
+  conflict with them unless a separately verified compatibility/teardown path
+  is introduced.
+- Framebuffer and IRQ route are operation-scoped leases and may be released
+  after their existing checked cleanup. This does not make the staged DSI GDMA
+  configuration, VO3, or MIPI available.
+- The current DSI path does not claim an active ISP lease. Shared ISP
+  ownership/compatibility still requires its own evidence; do not infer it from
+  DSI or CSI handshake values.
+- The private camera lease model is host-only and is not connected to either
+  the DSI bring-up path or the LCD service. No runtime owner registry or safe
+  live DSI-to-CSI handoff exists.
+
+UQ-014/UQ-016 remain open. No source, MMIO sequence, DSI behavior, camera
+hardware state, GDMA channel, or IRQ source was changed or selected in this
+audit.

@@ -62,6 +62,21 @@ abertas.
 [Auditoria](../audits/native-camera-csi-isp-boundary.md#host-only-shared-resource-lease-model--2026-12-09)
 e [testes](../hardware/EVIDENCE.md#host-only-camera-resource-lease-model-2026-12-09).
 
+## Rastreabilidade do owner DSI e lifetimes — 2026-12-09
+
+**AUDITORIA DE CÓDIGO; DESIGN ONLY; sem implementação/build/hardware.** O
+caminho default prepara MIPI, reserva VO3 e configura DSI antes de criar o
+owner task do serviço LCD. VO3 e as claims/configurações persistentes DSI/MIPI
+não têm teardown runtime verificado. O stop limpo do serviço libera apenas o
+buffer/lease PSRAM e a rota IRQ; a configuração GDMA DSI permanece `OWNED` para
+warm restart. Logo, parar o refresh não permite à câmera adquirir VO3/MIPI ou
+reivindicar livre o recurso GDMA já configurado. O ponto de integração de uma
+claim persistente do display é anterior ao primeiro efeito MIPI, não
+`maia_lcd_output_init()`. UQ-014/UQ-016 permanecem abertas; nenhum canal, IRQ
+ou compartilhamento foi atribuído.
+[Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09)
+e [registro de evidência](../hardware/EVIDENCE.md#native-dsi-ownership-and-serialization-trace-2026-12-09).
+
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O

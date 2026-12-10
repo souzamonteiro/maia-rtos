@@ -376,6 +376,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Definir o contrato de propriedade, estados, timeout e falha parcial da captura única (**DESIGN**; sem API ou implementação). [Auditoria](../audits/native-camera-csi-isp-boundary.md#proposed-one-shot-runtime-contract).
 - [x] Implementar e testar o modelo privado host-only de transições da captura (**HOST-TESTED; não integrado ao firmware, sem MMIO**). [Auditoria](../audits/native-camera-csi-isp-boundary.md#host-only-capture-session-model--2026-12-09).
 - [x] Implementar e testar o modelo host-only de leases lógicos exclusivos (**HOST-TESTED; aquisição/liberação atômicas, quarentena sticky, sem integração runtime, canal GDMA, fonte IRQ ou MMIO**). UQ-014/UQ-016 permanecem abertas. [Auditoria](../audits/native-camera-csi-isp-boundary.md#host-only-shared-resource-lease-model--2026-12-09).
+- [x] Rastrear o owner/lifetime DSI antes de integrar leases: VO3/MIPI e a configuração GDMA DSI persistem após o stop do refresh; só buffer/PSRAM e rota IRQ são liberados no cleanup atual. **Auditoria de código; sem implementação ou teste físico.** UQ-014/UQ-016 continuam abertas. [Auditoria](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
 - [ ] MIPI CSI e ISP
 - [ ] PPA
 - [ ] JPEG por hardware
