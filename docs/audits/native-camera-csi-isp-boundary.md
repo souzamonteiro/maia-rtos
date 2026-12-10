@@ -369,3 +369,78 @@ cross-core camera/display coordination remains unqualified.
 UQ-014/UQ-016 remain open. No source, MMIO sequence, DSI behavior, camera
 hardware state, GDMA channel, or IRQ source was changed or selected in this
 audit.
+
+## Proposed SoC shared-resource ownership boundary — 2026-12-10
+
+**DESIGN ONLY; no API, runtime manager, firmware integration, or hardware test.**
+The future owner coordinator belongs to the ESP32-P4 SoC layer and is shared by
+native display and camera paths. It is a logical reservation, not the physical
+VO3 regulator operation and not proof that any peripheral is quiescent.
+
+### Acquisition point and resource set
+
+`maia_esp32p4_display_st7121_prepare()` currently validates the boot context,
+then calls `display_native_prepare_mipi()` before entering
+`display_native_dsi_setup()`. The MIPI preparation already writes controller
+registers; the physical `maia_esp32p4_ldo3_acquire2500()` call happens later in
+DSI setup because its contract requires the MIPI clocks to be gated before an
+off-rail programming attempt. Preserve that electrical ordering.
+
+The future display path must instead acquire one all-or-none persistent
+software reservation after argument/context validation and before the first
+MIPI register write in `display_native_prepare_mipi()`. It covers the shared
+VO3 consumer reservation, MIPI/DSI fabric, and the DSI GDMA configuration
+resource. It must not claim that the DSI path actively owns ISP or select a
+GDMA channel/IRQ route where the current evidence does not establish that.
+The existing later LDO3 acquisition remains the physical rail operation under
+its own guards.
+
+The camera path must request its complete conflicting resource set from this
+same SoC coordinator before sensor, MIPI, ISP, DMA, or IRQ side effects. While
+the persistent display reservation is held, camera acquisition returns
+`BUSY` atomically and causes no camera MMIO. The current driver lease model is
+not this coordinator and is not connected to display.
+
+### Lifetime, failure, and serialization
+
+- The display reservation survives LCD refresh stop and restart. Releasing the
+  framebuffer/PSRAM DMA lease or IRQ route does not release VO3, MIPI/DSI, or
+  staged DSI GDMA ownership.
+- Once a MIPI/DSI setup write has been attempted, any uncertain failure keeps
+  the persistent reservation held (or marks it quarantined); no generic
+  caller-supplied boolean may release it. The initial coordinator exposes no
+  persistent-release operation. A verified full teardown and VO3 consumer
+  ownership contract must exist before a release API is designed.
+- An acquisition conflict is checked before MMIO. The owner-table transition
+  is atomic and serialized; callers never infer ownership from hart number,
+  interrupts-off state, handshake ID, channel number, or a successful
+  readback.
+- The ownership API is task/boot-context-only, never ISR-callable. Boot-time
+  core0/interrupts-off execution is a single-writer pre-scheduler condition,
+  not a runtime SMP lock. Runtime acquire/release transitions require one
+  SoC-owned SMP-safe serialization domain; do not hold its short table lock
+  across peripheral setup or teardown. The exact kernel primitive is deferred
+  until the runtime call contexts and lock ordering are verified.
+
+### Host-test oracle and implementation gate
+
+Before any firmware integration, the host-only coordinator model should prove:
+
+1. A display reservation is required before an instrumented first MIPI write;
+   a rejected claim leaves the write count at zero.
+2. Display and camera conflicting reservations are all-or-none, and a camera
+   request remains `BUSY` after ordinary LCD refresh stop.
+3. Operation-scoped framebuffer/IRQ release leaves persistent display claims
+   unchanged.
+4. A failure after the first setup write retains/quarantines ownership; no
+   normal release path can make camera acquisition succeed.
+5. Calls made without the model's required external serialization are outside
+   the host model's contract; concurrent runtime correctness is not claimed
+   until the real SMP-safe coordinator is integrated and tested.
+
+Only a separately designed and verified teardown may later add persistent
+release. It must account for active DMA completion, ISP/CSI/DSI/PHY/bridge
+quiescence, staged DSI GDMA state, and all VO3 consumers without reusing the
+boot-only park/gate/stop probes as runtime cleanup. The exact sequence remains
+blocked by UQ-014/UQ-015/UQ-016. This design does not resolve those questions or
+authorize CSI activation.

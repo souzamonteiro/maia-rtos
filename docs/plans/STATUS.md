@@ -1,6 +1,6 @@
 # Project status
 
-Date: 2026-12-09
+Date: 2026-12-10
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
@@ -79,6 +79,20 @@ claim persistente do display é anterior ao primeiro efeito MIPI, não
 ou compartilhamento foi atribuído.
 [Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09)
 e [registro de evidência](../hardware/EVIDENCE.md#native-dsi-ownership-and-serialization-trace-2026-12-09).
+
+## Fronteira SoC proposta para ownership compartilhado — 2026-12-10
+
+**DESIGN ONLY; nenhuma API, manager runtime, firmware ou hardware alterado.**
+Especificado que a reserva persistente do display deve ser adquirida
+atomicamente antes do primeiro write MIPI, antes de `display_native_prepare_mipi()`.
+Essa reserva lógica é distinta da aquisição física do VO3, que permanece depois
+dos guards de clock existentes. A câmera deve conflitar antes de MMIO; stop do
+refresh não libera claims persistentes; não há release até existir teardown
+completo verificado. O contrato também delimita uma futura serialização SoC
+SMP-safe e lista o oráculo para testes host, sem alegar que ela já existe.
+UQ-014/UQ-015/UQ-016 continuam abertas.
+[Contrato e limites](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10)
+e [registro](../hardware/EVIDENCE.md#proposed-soc-shared-resource-ownership-boundary-2026-12-10).
 
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 

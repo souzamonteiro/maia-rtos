@@ -102,6 +102,11 @@
   display claim and hold it until a verified full teardown is implemented.
   Stopping refresh alone is not a camera VO3 handoff. See the [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
 
+  The proposed SoC boundary separates a pre-MMIO software reservation from the
+  later physical LDO3 operation, whose current guards require MIPI clocks gated.
+  It does not implement ownership, prove voltage, permit rail cycling, or close
+  UQ-014; see the [design contract](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10).
+
 - [ ] **UQ-015 (Inherited active MIPI/DMA state):** Native acquisition probe reads active MIPI clock enables after ROM load_ram: system0x0C0D5678, PHY0x2B3. RAM entry does not establish cold peripheral state or stopped DMA. Port ordered DSI/CSI/DMA quiesce with bounded failure/idle checks from primary SDK references before clearing clocks or toggling VO3. Do not reuse stale SDK object handles or infer native display initialization from a retained image. Native LDO active adoption is write-free; off->on hardware test remains pending this gate.
 
 Follow-up to UQ-015: [native read-only MIPI state](../audits/native-mipi-state.md)
@@ -172,6 +177,11 @@ park/VDMA guards. Actual ISP clock is on, but source/input controls are disconne
 reset held. No MIPI/ISP reads after reset/gating. Live-stream/shared runtime ownership,
 internal/electrical reset/analog settling and PSRAM remain open. Existing VO3/reset
 guards were not bypassed; compose only the verified boot path for subsequent tests.
+
+The proposed [SoC ownership boundary](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10)
+now defines the host-test oracle and the required pre-MMIO reservation point.
+It does not implement the manager, establish an SMP lock, verify full teardown,
+or resolve this question. No CSI activation is authorized.
 
 Follow-up UQ-014/UQ-015/UQ-016: [guarded VO3 cycle](../audits/native-vo3-cycle.md)
 now passes actual off-control/native non-adopting acquire on Tab5 after verified

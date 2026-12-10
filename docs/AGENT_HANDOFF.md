@@ -3163,8 +3163,25 @@ runtime integration, channel/IRQ assignment, or hardware test was performed.
 UQ-014/UQ-016 remain open; see
 [`native-camera-csi-isp-boundary.md`](audits/native-camera-csi-isp-boundary.md).
 
-Next small unit: design the SoC-level ownership/serialization boundary so the
-persistent display claim is acquired before the first MIPI setup effect and
-cannot be released until a separately verified full DSI/VO3 teardown exists.
-Keep this design host-testable; do not wire it into hardware until the teardown
-contract and evidence are established.
+The next section completes the design-only SoC ownership/serialization unit.
+It does not authorize hardware wiring before the teardown contract and evidence
+are established.
+
+### Proposed SoC shared-resource ownership boundary — 2026-12-10
+
+Completed the design-only coordinator contract in
+[`native-camera-csi-isp-boundary.md`](audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10).
+The display's logical persistent reservation must precede the first MIPI
+register write in `display_native_prepare_mipi()`. Keep this reservation
+separate from physical LDO3 acquisition, which currently occurs later under
+clock-gated guards. Camera conflicts must fail atomically before MMIO; ordinary
+LCD refresh stop does not release persistent ownership. No persistent-release
+API is permitted until full DSI/VO3 teardown is separately designed and
+verified. The document defines a host-test oracle and future SMP-safe SoC
+serialization requirement, but adds no code, API, lock, firmware path, or
+hardware behavior.
+
+UQ-014/UQ-015/UQ-016 remain open. Next small unit: implement the host-only
+coordinator state model and its pre-effect/conflict/quarantine tests, keeping
+it out of firmware and hardware paths. Do not claim runtime SMP serialization
+or introduce a teardown release path until those contracts and evidence exist.
