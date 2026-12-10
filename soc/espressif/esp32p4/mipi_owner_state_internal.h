@@ -1,10 +1,9 @@
-#ifndef MAIA_ESP32P4_MIPI_OWNER_MODEL_INTERNAL_H
-#define MAIA_ESP32P4_MIPI_OWNER_MODEL_INTERNAL_H
+#ifndef MAIA_ESP32P4_MIPI_OWNER_STATE_INTERNAL_H
+#define MAIA_ESP32P4_MIPI_OWNER_STATE_INTERNAL_H
 
 /*
- * Host-test-only SoC ownership model. This header is private and is not a
- * firmware API. Zero-initialize the state and externally serialize all calls.
- * Persistent ownership has no release operation in this model.
+ * Private SoC MIPI ownership state transitions. Callers must serialize access.
+ * Persistent ownership has no release transition.
  */
 typedef enum {
     MAIA_ESP32P4_MIPI_OWNER_NONE = 0,
@@ -35,14 +34,14 @@ typedef struct {
  * The display and camera reserve the same exclusive MIPI/VO3/GDMA conflict
  * domain. A successful claim must precede the caller's first peripheral write.
  */
-maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_claim(
+maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_state_claim(
     maia_esp32p4_mipi_owner_state_t *state,
     maia_esp32p4_mipi_owner_id_t owner);
 maia_esp32p4_mipi_owner_result_t
-maia_esp32p4_mipi_owner_begin_first_effect(
+maia_esp32p4_mipi_owner_state_begin_first_effect(
     maia_esp32p4_mipi_owner_state_t *state,
     maia_esp32p4_mipi_owner_id_t owner);
-maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_quarantine(
+maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_state_quarantine(
     maia_esp32p4_mipi_owner_state_t *state,
     maia_esp32p4_mipi_owner_id_t owner);
 

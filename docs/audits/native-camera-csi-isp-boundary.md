@@ -1,8 +1,9 @@
 # Native SC2356 CSI/ISP integration boundary — 2026-12-09
 
-**DESIGN ONLY; NOT IMPLEMENTED; NO HARDWARE TEST.** This document defines a
-small native integration target for one camera frame. It does not enable MCLK,
-write the sensor, start CSI/ISP, allocate a frame buffer, or change firmware.
+**CAPTURE DESIGN; CSI/ISP NOT IMPLEMENTED; NO HARDWARE TEST.** This document
+defines a small native integration target for one camera frame and records the
+display-side owner guard added on 2026-12-10. It does not enable camera MCLK,
+write the sensor, start CSI/ISP, or allocate a camera frame buffer.
 
 ## Current stopping point
 
@@ -51,6 +52,36 @@ See also the existing [MIPI gate](native-mipi-gate.md),
 [VDMA transfer](native-vdma-transfer.md), [PSRAM DMA](native-psram-dma.md),
 [MCLK](native-camera-mclk.md), and [RAW8 mode](native-camera-raw8-mode.md)
 audits. They establish narrower contracts; none implements a camera stream.
+
+## Preserved desktop capture reference
+
+The functioning desktop source is preserved at repository commit
+[`bf044d37e43c3b8db2011d6cbf81c9df2d2e1649`](https://github.com/souzamonteiro/maia-rtos/tree/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649);
+it is a software reference, not hardware proof for the native path.
+[`HalEsp32::init`](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/hal/hal_esp32.cpp)
+calls the BSP's `bsp_cam_osc_init()` before I2C initialization. That BSP
+configures nominal 24 MHz LEDC on GPIO36, but does not prove which clock route
+is populated or the signal at the sensor.
+
+The desktop's
+[`host_camera_init`](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/app_main.cpp)
+initializes `esp_video` with the BSP I2C handle and `reset_pin = -1`,
+`pwdn_pin = -1`; it reads the negotiated V4L2 format, requests RGB565 if
+needed, requests two MMAP buffers, queues both, and issues `VIDIOC_STREAMON`.
+The same commit's `sdkconfig` selects SC202CS MIPI RAW8 1280x720 at 30 fps and
+enables the ISP/MIPI-CSI video device. The pinned `esp_video` 0.7.0 CSI backend
+uses RGB565 output and 64-byte DMA alignment; its start order is CSI controller
+enable/start, ISP start, then sensor stream-on. Stop order is sensor stream-off,
+ISP stop, then controller stop/disable/delete.
+
+The snapshot path dequeues one MMAP frame, derives its pixel byte count from
+the negotiated dimensions and RGB565, writes/encodes it, then requeues the
+buffer. Preview dequeues frames, rotates them through PPA into the LCD
+framebuffer, and requeues them. These details guide the eventual MaiaRTOS
+behavior, but V4L2, `esp_video`, PPA, their buffer allocator and lifecycle are
+not to be linked or adapted as runtime dependencies. The source does not prove
+the actual MCLK waveform, native DMA-to-PSRAM/cache ownership, active DSI/CSI
+coexistence, or that camera capture was exercised on the preserved device.
 
 ## Minimum proposed vertical slice
 
@@ -372,10 +403,10 @@ audit.
 
 ## Proposed SoC shared-resource ownership boundary — 2026-12-10
 
-**DESIGN ONLY; no API, runtime manager, firmware integration, or hardware test.**
-The future owner coordinator belongs to the ESP32-P4 SoC layer and is shared by
-native display and camera paths. It is a logical reservation, not the physical
-VO3 regulator operation and not proof that any peripheral is quiescent.
+**DESIGN with display-side coordinator integration; no camera caller or
+hardware test.** The owner coordinator belongs to the ESP32-P4 SoC layer and is
+shared by native display and camera paths. It is a logical reservation, not the
+physical VO3 regulator operation and not proof that any peripheral is quiescent.
 
 ### Acquisition point and resource set
 
@@ -386,14 +417,14 @@ registers; the physical `maia_esp32p4_ldo3_acquire2500()` call happens later in
 DSI setup because its contract requires the MIPI clocks to be gated before an
 off-rail programming attempt. Preserve that electrical ordering.
 
-The future display path must instead acquire one all-or-none persistent
-software reservation after argument/context validation and before the first
-MIPI register write in `display_native_prepare_mipi()`. It covers the shared
-VO3 consumer reservation, MIPI/DSI fabric, and the DSI GDMA configuration
-resource. It must not claim that the DSI path actively owns ISP or select a
-GDMA channel/IRQ route where the current evidence does not establish that.
-The existing later LDO3 acquisition remains the physical rail operation under
-its own guards.
+The display path now acquires one persistent software reservation after
+argument/context validation and before calling `display_native_prepare_mipi()`,
+which contains the first MIPI register writes. It covers the shared VO3
+consumer reservation, MIPI/DSI fabric, and the DSI GDMA configuration resource.
+It does not claim that the DSI path actively owns ISP or select a GDMA
+channel/IRQ route where the current evidence does not establish that. The
+existing later LDO3 acquisition remains the physical rail operation under its
+own guards.
 
 The camera path must request its complete conflicting resource set from this
 same SoC coordinator before sensor, MIPI, ISP, DMA, or IRQ side effects. While
@@ -416,38 +447,52 @@ not this coordinator and is not connected to display.
   interrupts-off state, handshake ID, channel number, or a successful
   readback.
 - The ownership API is task/boot-context-only, never ISR-callable. Boot-time
-  core0/interrupts-off execution is a single-writer pre-scheduler condition,
-  not a runtime SMP lock. Runtime acquire/release transitions require one
-  SoC-owned SMP-safe serialization domain; do not hold its short table lock
-  across peripheral setup or teardown. The exact kernel primitive is deferred
-  until the runtime call contexts and lock ordering are verified.
+  core0/interrupts-off execution is a single-writer pre-scheduler condition.
+  The coordinator serializes each short owner-state transition with the
+  existing global recursive `maia_arch_irq_save/restore` lock; it does not hold
+  that lock across peripheral setup or teardown. No release operation exists.
 
-### Host-only ownership state model
+### SoC owner state transitions
 
 The private
-[`mipi_owner_model_internal.h`](../../soc/espressif/esp32p4/mipi_owner_model_internal.h)
-and [`mipi_owner_model.c`](../../soc/espressif/esp32p4/mipi_owner_model.c)
+[`mipi_owner_state_internal.h`](../../soc/espressif/esp32p4/mipi_owner_state_internal.h)
+and [`mipi_owner_state.c`](../../soc/espressif/esp32p4/mipi_owner_state.c)
 implement only the serialized transitions `UNCLAIMED -> RESERVED ->
 EFFECT_STARTED`, with a post-effect failure transition to `QUARANTINED`. A
 single exclusive owner slot abstracts the shared persistent conflict domain;
-the model has no release API, MMIO, lock, channel/IRQ assignment, or physical
-VO3 operation. CMake compiles it only into
-[`esp32p4_mipi_owner_model_test`](../../tests/host/esp32p4_mipi_owner_model_test.c),
-never into firmware.
+the transition helper has no release API, MMIO, channel/IRQ assignment, or
+physical VO3 operation.
 
 The host regression proves that an effect cannot begin without a claim;
 display reentry and camera conflicts are rejected without changing the owner
 or simulated write count; releasing the driver's operation-scoped framebuffer
 and IRQ leases leaves the SoC display reservation intact; and a post-effect
 failure quarantines ownership and blocks the other owner. All calls are
-externally serialized by contract. This test does not exercise concurrent
-access or validate a future runtime SMP lock.
+externally serialized by contract. The state helper is now shared with the
+runtime coordinator; this model test alone does not exercise SMP locking.
 
-The model is HOST-TESTED state logic, not runtime ownership. Before firmware
-integration, implement and validate the actual SoC serialization domain and
-route every relevant display/camera entry through it. Keep hardware integration
-blocked by the full teardown/VO3 consumer contract and UQ-014/UQ-015/UQ-016.
-The model does not authorize CSI activation.
+### Runtime SoC owner coordinator — 2026-12-10
+
+The private
+[`mipi_owner_runtime.c`](../../soc/espressif/esp32p4/mipi_owner_runtime.c)
+wraps those state transitions with the existing global recursive kernel lock
+via `maia_arch_irq_save/restore`; its critical sections cover only the owner
+state, never peripheral setup. The product's shared
+[`maia_esp32p4_display_st7121_prepare`](../../soc/espressif/esp32p4/soc_display_native.c#L479)
+reserves `DISPLAY` and crosses the conservative effect boundary before entering
+the existing MIPI preparation. Any later preparation/setup failure is
+quarantined. This now makes the existing display's persistent claim real and
+prevents a future camera claimant from acquiring the shared conflict domain.
+There is deliberately no release operation.
+
+Host tests cover state transitions, conflicts, sticky quarantine, and that
+runtime calls pair each state update with the architecture lock API. The P4
+image structural build passes. No camera caller is wired to the coordinator,
+no CSI/ISP/DMA sequence is implemented, and no channel, IRQ source or sharing
+policy is assigned. As the conservative effect boundary precedes existing
+preparation, a failure there retains ownership even if no write occurred.
+This coordinator is not proof of physical quiescence, teardown, voltage, or
+camera/display coexistence and does not authorize CSI activation.
 
 Only a separately designed and verified teardown may later add persistent
 release. It must account for active DMA completion, ISP/CSI/DSI/PHY/bridge

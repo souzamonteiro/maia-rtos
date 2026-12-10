@@ -10,6 +10,7 @@
 #include <maia/soc/esp32p4_mipi_park.h>
 #include <maia/soc/esp32p4_regs.h>
 
+#include "mipi_owner_runtime_internal.h"
 #include "soc_display_native.h"
 
 #define DISPLAY_DSI_BRG_BASE MAIA_ESP32P4_DSI_BRG_BASE
@@ -486,8 +487,31 @@ int maia_esp32p4_display_st7121_prepare(uint8_t firmware) {
     if (firmware != 1U) {
         return display_native_fail("unsupported panel firmware", MAIA_ST7121_UNSUPPORTED);
     }
+    maia_esp32p4_mipi_owner_result_t owner_result =
+        maia_esp32p4_mipi_owner_reserve(MAIA_ESP32P4_MIPI_OWNER_DISPLAY);
+    if (owner_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        return display_native_fail("MIPI owner reservation", owner_result);
+    }
+    owner_result =
+        maia_esp32p4_mipi_owner_begin_effect(MAIA_ESP32P4_MIPI_OWNER_DISPLAY);
+    if (owner_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        return display_native_fail("MIPI owner effect reservation", owner_result);
+    }
     if (display_native_prepare_mipi() != 0) {
+        owner_result =
+            maia_esp32p4_mipi_owner_quarantine(MAIA_ESP32P4_MIPI_OWNER_DISPLAY);
+        if (owner_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+            return display_native_fail("MIPI owner quarantine", owner_result);
+        }
         return -1;
     }
-    return display_native_dsi_setup(firmware);
+    if (display_native_dsi_setup(firmware) != 0) {
+        owner_result =
+            maia_esp32p4_mipi_owner_quarantine(MAIA_ESP32P4_MIPI_OWNER_DISPLAY);
+        if (owner_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+            return display_native_fail("MIPI owner quarantine", owner_result);
+        }
+        return -1;
+    }
+    return 0;
 }

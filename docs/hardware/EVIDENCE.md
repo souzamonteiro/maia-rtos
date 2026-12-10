@@ -8099,30 +8099,36 @@ ctest --preset maia-host -R '^camera_resource_lease_test$' --output-on-failure
 `git diff --check`: **PASS**. No firmware or hardware test was run;
 UQ-014/UQ-016 remain open.
 
-## Host-only SoC MIPI ownership model (2026-12-10)
+## Native SoC MIPI owner coordinator (2026-12-10)
 
-**HOST-TESTED state model only; no runtime or hardware ownership claim.**
-Added a private serialized state machine for display/camera ownership:
+**HOST-TESTED; display owner integrated in firmware; no camera/CSI or hardware
+claim.** The state transitions are shared by a private SoC coordinator:
 `UNCLAIMED -> RESERVED -> EFFECT_STARTED`, with post-effect failure entering
-`QUARANTINED`. The focused test
-checks claim-before-effect, display/camera conflicts, preservation of the
-persistent SoC reservation after framebuffer/IRQ operation-lease release, and
-sticky ownership after a post-effect failure. The implementation and test are
-compiled only into the host test target; they do not implement an SMP lock,
-MMIO, VO3 control, teardown, or firmware integration.
+`QUARANTINED`. The native display preparation path reserves `DISPLAY` before
+MIPI preparation and retains it after any later failure. The coordinator uses
+the existing architecture-wide recursive lock only around state transitions;
+it has no release API and makes no peripheral or VO3 writes itself. Camera has
+not been connected to this coordinator.
 
-Sources: [display prepare entry](../../soc/espressif/esp32p4/soc_display_native.c#L478),
+Sources: [display prepare entry](../../soc/espressif/esp32p4/soc_display_native.c#L479),
 [MIPI preparation](../../soc/espressif/esp32p4/soc_display_native.c#L126),
-[physical VO3 acquisition](../../soc/espressif/esp32p4/soc_display_native.c#L373),
-[VO3 lifetime contract](../../include/maia/soc/esp32p4_ldo3.h#L53),
-the [model](../../soc/espressif/esp32p4/mipi_owner_model.c),
-[host test](../../tests/host/esp32p4_mipi_owner_model_test.c), and
+[owner runtime](../../soc/espressif/esp32p4/mipi_owner_runtime.c),
+[state transitions](../../soc/espressif/esp32p4/mipi_owner_state.c),
+[kernel lock contract](../../include/maia/arch/irq.h),
+[runtime host test](../../tests/host/esp32p4_mipi_owner_runtime_test.c),
+[state host test](../../tests/host/esp32p4_mipi_owner_model_test.c), and
 [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
 
-Command: `cmake --preset maia-host && cmake --build --preset maia-host --target esp32p4_mipi_owner_model_test camera_resource_lease_test && ctest --preset maia-host -R '^(esp32p4_mipi_owner_model_test|camera_resource_lease_test)$' --output-on-failure`.
-Environment: macOS. Strict-warning host build and focused CTests: **PASS (2/2)**.
-Firmware build and hardware test: **NOT RUN**. `git diff --check`: **PASS**.
-UQ-014/UQ-015/UQ-016 remain open.
+Environment: macOS; strict-warning CMake `maia-host` preset.
+Focused owner CTests: **PASS (2/2)**; seven camera/ownership regression CTests:
+**PASS (7/7)**. Native image command:
+`cmake -S . -B /tmp/maia-p4-mipi-owner-20261210 -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake -DMAIA_ESPTOOL_EXECUTABLE=/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py && cmake --build /tmp/maia-p4-mipi-owner-20261210 --target maia_m0_image -j4`.
+Result: **PASS**, F0 flash image structural validation passed; existing warnings
+were in unrelated files. No flash, UART run or hardware test: **NOT RUN**.
+`git diff --check`: **PASS**. UQ-014/UQ-015/UQ-016 remain open.
+
+Host command:
+`cmake --build --preset maia-host --target esp32p4_mipi_owner_model_test esp32p4_mipi_owner_runtime_test -j4 && ctest --preset maia-host -R '^(esp32p4_mipi_owner_model_test|esp32p4_mipi_owner_runtime_test|camera_capture_session_test|camera_resource_lease_test|tab5_camera_test|tab5_camera_clock_test|sc2356_test)$' --output-on-failure`.
 
 ## Native DSI ownership and serialization trace (2026-12-09)
 

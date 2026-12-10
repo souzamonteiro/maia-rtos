@@ -80,18 +80,19 @@ ou compartilhamento foi atribuído.
 [Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09)
 e [registro de evidência](../hardware/EVIDENCE.md#native-dsi-ownership-and-serialization-trace-2026-12-09).
 
-## Modelo host-only de ownership MIPI no SoC — 2026-12-10
+## Coordenador SoC de ownership MIPI — 2026-12-10
 
-**HOST-TESTED; sem integração runtime, firmware ou hardware.** O modelo
-privado representa o owner exclusivo do domínio persistente compartilhado,
-com fases `UNCLAIMED`, `RESERVED`, `EFFECT_STARTED` e `QUARANTINED`, sem API de
-release ou sincronização SMP. Os CTests focados passaram (2/2), cobrindo claim
-antes do efeito, conflito display/câmera, preservação da claim SoC após liberar
-framebuffer/IRQ de operação e quarentena após falha pós-efeito. O modelo não
-prova lock runtime, ownership físico ou teardown; UQ-014/UQ-015/UQ-016 seguem
-abertas. Nenhum CSI foi ativado.
-[Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#host-only-ownership-state-model)
-e [evidência](../hardware/EVIDENCE.md#host-only-soc-mipi-ownership-model-2026-12-10).
+**HOST-TESTED; integrado ao owner persistente do display no firmware; sem
+CSI ou teste físico.** O coordenador SoC usa `maia_arch_irq_save/restore` para
+serializar as transições `UNCLAIMED`, `RESERVED`, `EFFECT_STARTED` e
+`QUARANTINED`. O caminho compartilhado de preparação DSI reserva `DISPLAY`
+antes de chamar o setup MIPI; falha posterior fica em quarentena. Não há API
+de release, nenhuma claim de câmera conectada e nenhum canal/IRQ atribuído.
+Dois CTests do owner passaram; sete regressões focadas de câmera passaram; o
+build da imagem P4 passou o gate estrutural. UQ-014/UQ-015/UQ-016 seguem
+abertas e CSI não foi ativado.
+[Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#runtime-soc-owner-coordinator--2026-12-10)
+e [evidência](../hardware/EVIDENCE.md#native-soc-mipi-owner-coordinator--2026-12-10).
 
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 

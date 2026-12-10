@@ -1,8 +1,4 @@
-#if !defined(MAIA_ESP32P4_MIPI_OWNER_MODEL_HOST_TEST)
-#error "The ESP32-P4 MIPI owner model is host-test-only."
-#endif
-
-#include "mipi_owner_model_internal.h"
+#include "mipi_owner_state_internal.h"
 
 static int valid_owner(maia_esp32p4_mipi_owner_id_t owner) {
     return owner == MAIA_ESP32P4_MIPI_OWNER_DISPLAY ||
@@ -20,7 +16,7 @@ static int valid_state(const maia_esp32p4_mipi_owner_state_t *state) {
             state->phase == MAIA_ESP32P4_MIPI_OWNER_PHASE_QUARANTINED);
 }
 
-maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_claim(
+maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_state_claim(
     maia_esp32p4_mipi_owner_state_t *state,
     maia_esp32p4_mipi_owner_id_t owner) {
     if (state == 0 || !valid_owner(owner) || !valid_state(state)) {
@@ -36,7 +32,7 @@ maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_claim(
 }
 
 maia_esp32p4_mipi_owner_result_t
-maia_esp32p4_mipi_owner_begin_first_effect(
+maia_esp32p4_mipi_owner_state_begin_first_effect(
     maia_esp32p4_mipi_owner_state_t *state,
     maia_esp32p4_mipi_owner_id_t owner) {
     if (state == 0 || !valid_owner(owner) || !valid_state(state)) {
@@ -53,7 +49,7 @@ maia_esp32p4_mipi_owner_begin_first_effect(
     return MAIA_ESP32P4_MIPI_OWNER_OK;
 }
 
-maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_quarantine(
+maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_state_quarantine(
     maia_esp32p4_mipi_owner_state_t *state,
     maia_esp32p4_mipi_owner_id_t owner) {
     if (state == 0 || !valid_owner(owner) || !valid_state(state)) {

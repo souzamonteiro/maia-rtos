@@ -3167,23 +3167,19 @@ The host-only model below exercises the design contract without implementing
 runtime ownership. It does not authorize hardware wiring before the teardown
 contract and evidence are established.
 
-### Host-only SoC MIPI ownership model — 2026-12-10
+### Native SoC MIPI owner coordinator — 2026-12-10
 
-Implemented private
-[`mipi_owner_model_internal.h`](../soc/espressif/esp32p4/mipi_owner_model_internal.h)
-and [`mipi_owner_model.c`](../soc/espressif/esp32p4/mipi_owner_model.c), plus
-[`esp32p4_mipi_owner_model_test.c`](../tests/host/esp32p4_mipi_owner_model_test.c).
-The model has one exclusive display/camera conflict-domain owner and transitions
-from `UNCLAIMED` to `RESERVED` to `EFFECT_STARTED`; a post-effect failure may
-transition to `QUARANTINED`. There is no release API, lock, MMIO or
-physical-resource assignment. CMake includes the files only in the host test
-target. The test verifies pre-effect gating,
-display/camera conflicts, persistent ownership after operation-scoped
-framebuffer/IRQ release, and sticky post-effect quarantine. The strict-warning
-build and focused owner/lease CTests passed 2/2.
+The shared transition helper is now
+[`mipi_owner_state.c`](../soc/espressif/esp32p4/mipi_owner_state.c), wrapped by
+[`mipi_owner_runtime.c`](../soc/espressif/esp32p4/mipi_owner_runtime.c) using
+the architecture-wide recursive lock for short state transitions. The native
+display path reserves `DISPLAY` before entering MIPI preparation. Any later
+failure is quarantined. No persistent release API exists; no camera/CSI caller
+is wired, and the change does not add MMIO or assign physical resources.
 
-UQ-014/UQ-015/UQ-016 remain open. Firmware/runtime integration, SMP
-serialization and Tab5 validation were NOT RUN. Next small unit: determine the
-verified DSI/VO3 teardown contract and runtime call/lock context from primary
-sources and existing kernel APIs; do not add a release path or wire this model
-into peripheral setup before those gates are met.
+The strict-warning owner tests passed 2/2, the focused camera/ownership
+regressions passed 7/7, and `maia_m0_image` passed its P4 image structural gate.
+No firmware was flashed and no hardware test was run. UQ-014/UQ-015/UQ-016 and
+UQ-027 remain open. The next small task is still to qualify the camera's
+physical MCLK/reset preconditions and DMA-to-PSRAM/cache ownership; do not
+activate CSI/ISP or infer a DSI-to-CSI handoff from this owner claim.

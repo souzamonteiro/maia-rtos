@@ -104,8 +104,13 @@
 
   The proposed SoC boundary separates a pre-MMIO software reservation from the
   later physical LDO3 operation, whose current guards require MIPI clocks gated.
-  It does not implement ownership, prove voltage, permit rail cycling, or close
-  UQ-014; see the [design contract](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10).
+  This boundary does not prove voltage, permit rail cycling, or close UQ-014;
+  see the [design contract](../audits/native-camera-csi-isp-boundary.md#proposed-soc-shared-resource-ownership-boundary--2026-12-10).
+
+  Update 2026-12-10: the runtime SoC coordinator now reserves the display owner
+  before native DSI/MIPI preparation and has no persistent release operation.
+  It does not control VO3 or provide a camera claim; physical consumer ownership,
+  teardown and rail behavior remain open. See the [implementation audit](../audits/native-camera-csi-isp-boundary.md#runtime-soc-owner-coordinator--2026-12-10).
 
 - [ ] **UQ-015 (Inherited active MIPI/DMA state):** Native acquisition probe reads active MIPI clock enables after ROM load_ram: system0x0C0D5678, PHY0x2B3. RAM entry does not establish cold peripheral state or stopped DMA. Port ordered DSI/CSI/DMA quiesce with bounded failure/idle checks from primary SDK references before clearing clocks or toggling VO3. Do not reuse stale SDK object handles or infer native display initialization from a retained image. Native LDO active adoption is write-free; off->on hardware test remains pending this gate.
 
@@ -165,10 +170,11 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   and clean `maia_lcd_async_stop()`; the framebuffer/PSRAM claim and IRQ route
   are released after checked cleanup. `dpi_dma_state` remains `OWNED` for warm
   reuse. DSI context checks only hart0/interrupts-off and are not cross-core
-  serialization. There is no verified runtime DSI close or DSI-to-CSI handoff;
-  the display claim must begin before the first MIPI setup effect. Keep this a
-  software ownership finding, not evidence of channel/IRQ availability or
-  hardware coexistence. See the [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09).
+  serialization. There is no verified runtime DSI close or DSI-to-CSI handoff.
+  The SoC owner coordinator now serializes the persistent display claim before
+  setup, but does not establish channel/IRQ availability or hardware
+  coexistence. See the [DSI owner trace](../audits/native-camera-csi-isp-boundary.md#native-dsi-runtime-owner-and-serialization-trace-2026-12-09)
+  and [coordinator audit](../audits/native-camera-csi-isp-boundary.md#runtime-soc-owner-coordinator--2026-12-10).
 
 Follow-up UQ-015/UQ-016: [native reset-state clock gate](../audits/native-mipi-gate.md)
 PASS holds shared ISP/CSI/DSI resets and clears all guarded MIPI clocks after native
