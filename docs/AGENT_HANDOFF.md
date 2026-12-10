@@ -3076,11 +3076,9 @@ channel or call boot park/gate/stop APIs for runtime camera control. Evidence
 and status were updated; this unit remains DESIGN, not implemented or
 hardware-tested.
 
-Next small unit: after the hardware preconditions are explicitly resolved,
-implement host fixtures for the documented state transitions, deadline,
-partial-buffer and quarantine rules. Keep the fixture independent of MMIO and
-do not enable CSI/ISP or the sensor while UQ-027 and the resource/cache gates
-remain open.
+The host-only lifecycle model and fixture are implemented below. Keep this
+logic independent of MMIO and do not enable CSI/ISP or the sensor while UQ-027
+and the resource/cache gates remain open.
 
 ### One-shot capture runtime contract — 2026-12-09
 
@@ -3094,6 +3092,20 @@ release resources only after verified quiescence; otherwise the state and
 buffer remain `QUARANTINED`/unusable. This is DESIGN only: no API, code, tests,
 firmware build, or hardware activity was added.
 
-UQ-007/UQ-014/UQ-016/UQ-027 remain open. Next: add host-only state-machine
-fixtures for clean preflight rejection, timeout/late completion, short frames,
-safe drain, and sticky quarantine before implementing any CSI/ISP MMIO.
+UQ-007/UQ-014/UQ-016/UQ-027 remain open.
+
+### Host-only capture session model — 2026-12-09
+
+Added private `drivers/camera/capture_session.{h,c}` pure transition logic and
+`tests/host/camera_capture_session_test.c`. The helper requires a zero-initialized
+session and task-context serialization; it consumes externally established
+preflight/lease/cache/hardware claims but does not perform those operations. It
+is compiled only by the host test target, not a firmware target. The focused
+camera regression selection passes 5/5, including preflight rejection, normal
+completion, short/error frames, failed cache handoff, timeout/late event, safe
+pre-DMA cleanup and sticky quarantine. This is HOST-TESTED state logic, not
+camera functionality.
+
+Next small unit: specify a host-testable shared-resource lease boundary for
+UQ-014/UQ-016 without assigning a DMA channel or implementing peripheral MMIO.
+Keep UQ-007/UQ-027 open; no CSI/ISP or sensor activation.

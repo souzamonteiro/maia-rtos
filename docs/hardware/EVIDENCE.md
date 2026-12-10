@@ -8018,7 +8018,28 @@ design e seus limites estão em
 O mesmo documento define um contrato proposto para a chamada síncrona em tarefa,
 buffer do chamador, leases e estado `QUARANTINED` em falha de teardown. É
 **DESIGN**, não uma API ou prova de interrupção/coerência: a notificação ISR
-cross-core continua sem qualificação, e nenhum teste de build, host ou hardware
-foi executado para esse contrato. Verificação documental: `git diff --check` —
-PASS no macOS; build/testes de firmware e hardware — NOT RUN (nenhum código ou
-MMIO foi alterado).
+cross-core continua sem qualificação. A fixture da máquina de estados abaixo
+não prova interrupção/coerência, MMIO ou hardware.
+
+## Modelo de estado de captura da câmera — 2026-12-09
+
+**HOST-TESTED; NOT A CAMERA DRIVER; hardware NOT RUN.** O módulo privado
+`drivers/camera/capture_session.c` implementa apenas transições puras e
+metadados de estado. Ele não está integrado a um alvo de firmware e não executa
+MMIO, alocação, espera por ticks, leases reais, ISR, DMA ou manutenção de cache.
+As flags de pré-condição são entradas fornecidas pelo futuro dono do hardware.
+
+Comando, ambiente macOS, preset host:
+
+```sh
+cmake --preset maia-host
+cmake --build --preset maia-host --target camera_capture_session_test sc2356_test sc2356_mode_test tab5_camera_test tab5_camera_clock_test
+ctest --preset maia-host -R '^(camera_capture_session_test|sc2356_test|sc2356_mode_test|tab5_camera_test|tab5_camera_clock_test)$' --output-on-failure
+```
+
+Resultado no macOS: build strict-warning PASS; cinco testes relacionados à
+câmera 5/5 PASS, incluindo `camera_capture_session_test`. Casos incluem
+rejeição sem lease lógico, conclusão válida, cache-sync falho, quadro
+curto/status de erro, timeout/late event, teardown seguro antes de DMA e
+quarentena sticky. `git diff --check` PASS. Build de firmware e hardware NOT
+RUN; UQ-007/UQ-014/UQ-016/UQ-027 permanecem abertas.

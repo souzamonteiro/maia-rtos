@@ -40,6 +40,15 @@ caso contrário, ficam retidos até recuperação validada/reset. UQ-007/UQ-014/
 UQ-016/UQ-027 seguem abertas. Nenhum código ou hardware foi alterado.
 [Contrato e limitações](../audits/native-camera-csi-isp-boundary.md#proposed-one-shot-runtime-contract).
 
+## Modelo host-only do ciclo de captura — 2026-12-09
+
+**HOST-TESTED; captura não implementada.** O módulo privado de sessão codifica
+transições, estados do buffer, timeout e quarentena; os cinco testes host
+relacionados à câmera passam (5/5). Não integra alvo de firmware e não executa
+MMIO, IRQ, DMA, cache, espera real ou leases físicos.
+UQ-007/UQ-014/UQ-016/UQ-027 seguem abertas.
+[Auditoria e limites](../audits/native-camera-csi-isp-boundary.md#host-only-capture-session-model--2026-12-09).
+
 ## Controle nativo opt-in do MCLK da câmera — 2026-12-09
 
 **HOST-TESTED; imagem P4 estruturalmente construída; hardware NOT RUN.** O

@@ -228,3 +228,24 @@ target evidence. `soc_mipi_park`/`soc_mipi_gate` and
 No source code, firmware, sensor, MCLK, CSI, ISP, or DMA state was changed or
 tested in this unit. The output is a design boundary only; camera capture
 remains **NOT IMPLEMENTED** and **NOT HARDWARE-TESTED**.
+
+## Host-only capture session model — 2026-12-09
+
+**HOST-TESTED; NOT A CAMERA DRIVER; NO HARDWARE TEST.** The private
+[`capture_session.h`](../../drivers/camera/capture_session.h) /
+[`capture_session.c`](../../drivers/camera/capture_session.c) module encodes
+only the lifecycle transitions and result/buffer/lease flags from this
+contract. It is compiled by the host fixture, not integrated into a firmware
+target. Callers still supply resource-availability and preflight claims; the
+model does not acquire real leases, track time, synchronize ISR events, access
+MMIO, or perform DMA/cache operations.
+
+The fixture
+[`camera_capture_session_test.c`](../../tests/host/camera_capture_session_test.c)
+covers invalid/busy/unqualified-buffer preflight, successful frame/cache
+handoff, short and failed completion, timeout followed by a late completion,
+safe drain before DMA, and sticky quarantine with retained logical ownership.
+It uses a synthetic 64-byte frame length, not the nominal camera payload or a
+validated stride.
+Passing these cases validates this pure state model only; it does not resolve
+UQ-007/UQ-014/UQ-016/UQ-027 or enable future camera hardware work.

@@ -2326,6 +2326,14 @@ else()
       -Wall -Wextra -Wpedantic -Werror
       -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/esp32p4_camera_clock_mmio.h)
     add_test(NAME tab5_camera_clock_test COMMAND tab5_camera_clock_test)
+    add_executable(camera_capture_session_test
+      tests/host/camera_capture_session_test.c
+      drivers/camera/capture_session.c)
+    target_include_directories(camera_capture_session_test PRIVATE
+      drivers/camera)
+    target_compile_options(camera_capture_session_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME camera_capture_session_test COMMAND camera_capture_session_test)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
