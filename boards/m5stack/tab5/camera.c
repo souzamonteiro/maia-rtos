@@ -10,6 +10,8 @@
 #define CAM_RST_BIT (1U << 6U)
 #define BUSY_ATTEMPTS 20U
 #define RESET_SETTLE_MS 50U
+#define SC2356_ADDRESS 0x36U
+#define SC2356_SLEEP_MODE_REGISTER 0x0100U
 
 static maia_i2c_bus_t *system_bus;
 
@@ -97,4 +99,131 @@ maia_tab5_camera_result_t maia_tab5_camera_probe(maia_tab5_camera_delay_fn delay
 maia_i2c_result_t maia_tab5_camera_apply_raw8_1280x720_30fps(
     uint16_t *writes_completed) {
     return maia_sc2356_apply_raw8_1280x720_30fps(system_bus, writes_completed);
+}
+
+typedef struct {
+    uint8_t reg;
+    uint8_t expected;
+} tab5_camera_expander_check_t;
+
+static maia_tab5_camera_standby_result_t verify_cam_rst_state(
+    maia_tab5_camera_delay_fn delay_ms,
+    maia_tab5_camera_standby_report_t *report,
+    maia_tab5_camera_standby_stage_t stage) {
+    static const tab5_camera_expander_check_t checks[] = {
+        {MAIA_PI4IO_PULL_SELECT, 1U},
+        {MAIA_PI4IO_PULL_ENABLE, 1U},
+        {MAIA_PI4IO_OUTPUT, 1U},
+        {MAIA_PI4IO_HIGH_Z, 0U},
+        {MAIA_PI4IO_DIRECTION, 1U}
+    };
+    report->stage = stage;
+    for (unsigned i = 0U; i < sizeof(checks) / sizeof(checks[0]); ++i) {
+        uint8_t value = 0U;
+        maia_i2c_result_t result = read_reg(delay_ms, checks[i].reg, &value);
+        if (result != MAIA_I2C_OK) {
+            report->bus_error = result;
+            return MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR;
+        }
+        if (((value >> 6U) & 1U) != checks[i].expected) {
+            report->bus_error = MAIA_I2C_VERIFY;
+            report->mismatch_register = checks[i].reg;
+            report->expected = checks[i].expected;
+            report->observed = (uint8_t)((value >> 6U) & 1U);
+            return MAIA_TAB5_CAMERA_STANDBY_RESET_STATE;
+        }
+    }
+    return MAIA_TAB5_CAMERA_STANDBY_OK;
+}
+
+static maia_i2c_result_t read_sensor_reg(maia_tab5_camera_delay_fn delay_ms,
+                                        uint16_t reg, uint8_t *value) {
+    maia_i2c_result_t result = MAIA_I2C_BUSY;
+    for (unsigned attempt = 0U;
+         attempt < BUSY_ATTEMPTS && result == MAIA_I2C_BUSY; ++attempt) {
+        if (attempt != 0U) delay_ms(1U);
+        result = maia_i2c_bus_read16_repeated(system_bus, SC2356_ADDRESS,
+                                              reg, value);
+    }
+    return result;
+}
+
+static maia_tab5_camera_standby_result_t verify_sensor_reg(
+    maia_tab5_camera_delay_fn delay_ms,
+    maia_tab5_camera_standby_report_t *report,
+    uint16_t reg, uint8_t expected) {
+    uint8_t observed = 0U;
+    maia_i2c_result_t result = read_sensor_reg(delay_ms, reg, &observed);
+    if (result != MAIA_I2C_OK) {
+        report->bus_error = result;
+        return MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR;
+    }
+    if (observed != expected) {
+        report->bus_error = MAIA_I2C_VERIFY;
+        report->mismatch_register = reg;
+        report->expected = expected;
+        report->observed = observed;
+        return MAIA_TAB5_CAMERA_STANDBY_MODE_MISMATCH;
+    }
+    return MAIA_TAB5_CAMERA_STANDBY_OK;
+}
+
+maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
+    maia_tab5_camera_delay_fn delay_ms,
+    maia_tab5_camera_standby_report_t *report) {
+    if (!report) return MAIA_TAB5_CAMERA_STANDBY_INVALID;
+    report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_NONE;
+    report->bus_error = MAIA_I2C_INVALID;
+    report->chip_id = 0U;
+    report->writes_completed = 0U;
+    report->mismatch_register = 0U;
+    report->expected = 0U;
+    report->observed = 0U;
+    if (!system_bus || !delay_ms) return MAIA_TAB5_CAMERA_STANDBY_INVALID;
+
+    maia_tab5_camera_standby_result_t result = verify_cam_rst_state(
+        delay_ms, report, MAIA_TAB5_CAMERA_STANDBY_STAGE_RESET_BEFORE);
+    if (result != MAIA_TAB5_CAMERA_STANDBY_OK) return result;
+
+    report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_ID;
+    maia_i2c_result_t bus_result = MAIA_I2C_BUSY;
+    for (unsigned attempt = 0U;
+         attempt < BUSY_ATTEMPTS && bus_result == MAIA_I2C_BUSY; ++attempt) {
+        if (attempt != 0U) delay_ms(1U);
+        bus_result = maia_sc2356_probe(system_bus, &report->chip_id);
+    }
+    report->bus_error = bus_result;
+    if (bus_result == MAIA_I2C_VERIFY) {
+        return MAIA_TAB5_CAMERA_STANDBY_ID_MISMATCH;
+    }
+    if (bus_result != MAIA_I2C_OK) return MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR;
+
+    report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_WRITE;
+    bus_result = maia_tab5_camera_apply_raw8_1280x720_30fps(
+        &report->writes_completed);
+    report->bus_error = bus_result;
+    if (bus_result != MAIA_I2C_OK) return MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR;
+
+    report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_READBACK;
+    static const struct {
+        uint16_t reg;
+        uint8_t expected;
+    } mode_checks[] = {
+        {SC2356_SLEEP_MODE_REGISTER, 0x00U},
+        {0x3031U, 0x08U},
+        {0x3208U, 0x05U}, {0x3209U, 0x00U},
+        {0x320aU, 0x02U}, {0x320bU, 0xd0U}
+    };
+    for (unsigned i = 0U; i < sizeof(mode_checks) / sizeof(mode_checks[0]); ++i) {
+        result = verify_sensor_reg(delay_ms, report, mode_checks[i].reg,
+                                   mode_checks[i].expected);
+        if (result != MAIA_TAB5_CAMERA_STANDBY_OK) return result;
+    }
+
+    result = verify_cam_rst_state(
+        delay_ms, report, MAIA_TAB5_CAMERA_STANDBY_STAGE_RESET_AFTER);
+    if (result != MAIA_TAB5_CAMERA_STANDBY_OK) return result;
+    report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_COMPLETE;
+    report->bus_error = MAIA_I2C_OK;
+    return MAIA_TAB5_CAMERA_STANDBY_OK;
 }

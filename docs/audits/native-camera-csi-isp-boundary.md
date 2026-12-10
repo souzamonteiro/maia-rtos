@@ -9,9 +9,12 @@ write the sensor, start CSI/ISP, or allocate a camera frame buffer.
 
 Native MaiaRTOS support currently includes read-only SC2356 identification,
 manual MCLK control, and an opt-in 130-write RAW8 1280x720 mode table. The
-physical `camera probe` read PID `0xEB52`; the native MCLK command and mode
-table have not been run on hardware. UQ-027 now has a verified reference path
-without GPIO36, but the native standby test and the CSI/ISP gates are pending.
+physical `camera probe` read PID `0xEB52`; a separate core0 RAM probe later
+applied the table and verified warm standby, RAW8 1280x720 and stream-off
+without driving GPIO36 or pulsing CAM_RST. The manual MCLK command and shell
+`camera mode raw8-720p` command remain NOT RUN. This does not establish MCLK
+waveform, cold-start margins, CSI/ISP operation, or frame capture.
+[Warm standby evidence](../hardware/EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10).
 
 ## Sources and what they establish
 
@@ -214,8 +217,11 @@ target evidence. `soc_mipi_park`/`soc_mipi_gate` and
 ## Resource and proof gates
 
 - **Board clock/reset — UQ-027:** the reference capture establishes that
-  GPIO36 is not needed on the tested unit. Qualify native standby in the
-  warm, steady-P6 profile before streaming; do not infer timing margins.
+  GPIO36 is not needed on the tested unit, and the isolated MaiaRTOS warm
+  standby probe passed with PI4IO P6 configuration/output-latch readbacks
+  matching expected BSP values. It did not measure CAM_RST pin voltage.
+  Physical stuffing, MCLK waveform, electrical margins and cold-start behavior
+  remain open; do not infer timing margins or stream from this result.
 - **DMA memory/cache — UQ-007:** a boot-exclusive M2M probe now verifies a
   full-frame-sized destination write into PSRAM, alignment, cache handoff,
   guards, CPU readback and diagnostic-pattern restoration; see the
@@ -241,21 +247,18 @@ target evidence. `soc_mipi_park`/`soc_mipi_gate` and
 
 ## Acceptance sequence for future implementation
 
-1. Qualify the warm native standby path in isolation, using the reference
-   no-GPIO36 profile and preserving the working flash image. Do not stream
-   in this test.
-2. Define native ownership for VO3, MIPI/ISP, one DW-GDMA channel, interrupt
+1. Define native ownership for VO3, MIPI/ISP, one DW-GDMA channel, interrupt
    state, and the caller-owned frame memory; prove that camera setup/teardown
    leaves the active native display intact.
-3. Prove a DMA destination/cache handoff with the selected frame region before
+2. Prove a DMA destination/cache handoff with the selected frame region before
    enabling sensor streaming. Host tests should cover register order, bounds,
    alignment, short/failed transfers, timeouts, ownership, and no MMIO after
    gated/reset domains.
-4. On the Tab5, capture exactly one frame and validate the reported byte count,
+3. On the Tab5, capture exactly one frame and validate the reported byte count,
    completion/stop state, buffer stability, and pixel content. Record a genuine
    serial capture and restore the preserved firmware. A host test or successful
    build alone does not establish a working camera.
-5. Only after that vertical slice passes, consider continuous video, display
+4. Only after that vertical slice passes, consider continuous video, display
    presentation, JPEG, or PPA as separate increments.
 
 ## Result of this design unit

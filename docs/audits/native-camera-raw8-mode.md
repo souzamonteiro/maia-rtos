@@ -83,8 +83,33 @@ segments and entry `0x40000020`. Image size: 1,258,816 bytes; SHA-256:
 The build emitted warnings in unrelated existing functions; none identified
 the new mode-table source or command.
 
-**HOST-TESTED; NOT RUN on hardware.** No firmware was flashed, and
-`camera mode raw8-720p` was not executed. No sensor register write, MCLK
-measurement, CSI/ISP initialization, frame capture, or image-quality check
-occurred. This unit proves source-table equivalence and native build/test
-behavior only; it does not claim a working camera.
+**The shell command remains NOT RUN on hardware.** The mode table was later
+applied by the separate warm-only probe below; this does not promote the
+manual command or a camera capture to hardware-tested status.
+
+## Separate native warm standby probe — 2026-12-10
+
+**HARDWARE-TESTED, bounded to sensor standby.** An isolated, core0-only MaiaRTOS
+RAM image on the Tab5 read the five relevant PI4IO E1.P6 configuration and
+output-latch bits and required the expected steady-high BSP values before and
+after sensor access. It aborted before sensor access on mismatch and did not
+write the expander; it did not measure CAM_RST pin voltage. It read sensor PID
+`0xEB52`, applied all 130 source-table writes, then read back stream-off
+(`0x0100=0x00`),
+RAW8 (`0x3031=0x08`), width 1280 (`0x3208/09=0x0500`) and height 720
+(`0x320A/B=0x02D0`). The table's sensor soft reset (`0x0103=0x01`) was sent;
+board CAM_RST was not pulsed.
+
+The probe did not drive GPIO36 or initialize display, SD, CSI, ISP or DMA; it
+did not start streaming or capture a frame. It was loaded on
+`/dev/cu.usbmodem1301` with esptool 4.12.0 `load_ram`, not written to flash.
+A subsequent read-only reset/recovery check confirmed the preserved desktop
+returned to `Camera: Ready / Idle`. This
+qualifies only the tested unit's warm standby path. Component population,
+MCLK waveform/frequency, electrical margins and cold start remain open under
+UQ-027. UQ-007/UQ-014/UQ-016 remain separate gates for DMA/cache and runtime
+CSI/ISP/MIPI ownership. Full capture and image quality are **NOT TESTED**.
+
+See the detailed [device evidence](../hardware/EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10)
+for exact captures, hashes, toolchain, build/test commands and hardware
+references.

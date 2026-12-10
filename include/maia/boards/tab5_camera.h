@@ -29,6 +29,35 @@ typedef struct {
     uint16_t chip_id;
 } maia_tab5_camera_probe_report_t;
 
+typedef enum {
+    MAIA_TAB5_CAMERA_STANDBY_OK = 0,
+    MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR = -1,
+    MAIA_TAB5_CAMERA_STANDBY_INVALID = -2,
+    MAIA_TAB5_CAMERA_STANDBY_RESET_STATE = -3,
+    MAIA_TAB5_CAMERA_STANDBY_ID_MISMATCH = -4,
+    MAIA_TAB5_CAMERA_STANDBY_MODE_MISMATCH = -5
+} maia_tab5_camera_standby_result_t;
+
+typedef enum {
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_NONE = 0,
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_RESET_BEFORE = 1,
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_ID = 2,
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_WRITE = 3,
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_READBACK = 4,
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_RESET_AFTER = 5,
+    MAIA_TAB5_CAMERA_STANDBY_STAGE_COMPLETE = 6
+} maia_tab5_camera_standby_stage_t;
+
+typedef struct {
+    maia_tab5_camera_standby_stage_t stage;
+    maia_i2c_result_t bus_error;
+    uint16_t chip_id;
+    uint16_t writes_completed;
+    uint16_t mismatch_register;
+    uint8_t expected;
+    uint8_t observed;
+} maia_tab5_camera_standby_report_t;
+
 typedef void (*maia_tab5_camera_delay_fn)(uint32_t milliseconds);
 
 /* Binds the shared System I2C bus adopted during native Tab5 bring-up. */
@@ -52,6 +81,18 @@ maia_tab5_camera_result_t maia_tab5_camera_probe(maia_tab5_camera_delay_fn delay
  * partial register sequence; writes_completed reports successful bus calls. */
 maia_i2c_result_t maia_tab5_camera_apply_raw8_1280x720_30fps(
     uint16_t *writes_completed);
+
+/* Diagnostic-only, bounded warm standby qualification. Requires the expander
+ * P6 CAM_RST configuration already to match the BSP's steady-high output state;
+ * it only reads P6 and never changes it. Then identifies the sensor, applies
+ * the pinned RAW8 table, verifies format/window and stream-off registers, and
+ * confirms P6 still matches. Does not configure GPIO36, CSI, ISP, DMA or power.
+ * A failed table write may leave a partial sensor register sequence; the
+ * report contains the successful write count and failure stage. Core0 task
+ * context only; delay_ms must be the scheduler's bounded delay. */
+maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
+    maia_tab5_camera_delay_fn delay_ms,
+    maia_tab5_camera_standby_report_t *report);
 
 #ifdef __cplusplus
 }

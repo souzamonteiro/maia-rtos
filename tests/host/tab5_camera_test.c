@@ -6,11 +6,14 @@
 
 static maia_i2c_bus_t bus;
 static uint8_t regs[0x10];
+static uint8_t sensor_regs[0x10000];
 static unsigned writes;
 static unsigned delays[64];
 static unsigned delay_count;
 static unsigned busy_reads;
 static int ignore_write_reg = -1;
+static int fail_mode_write_at = -1;
+static int sensor_read_mismatch_reg = -1;
 static int nack_sensor;
 static uint16_t sensor_id = 0xEB52U;
 static unsigned sensor_reads;
@@ -43,15 +46,19 @@ maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *b, uint8_t addres
            !(regs[MAIA_PI4IO_HIGH_Z] & 0x40U));
     ++sensor_reads;
     if (nack_sensor) return MAIA_I2C_NACK;
-    *value = reg == 0x3107U ? (uint8_t)(sensor_id >> 8U) : (uint8_t)sensor_id;
+    if (reg == 0x3107U) *value = (uint8_t)(sensor_id >> 8U);
+    else if (reg == 0x3108U) *value = (uint8_t)sensor_id;
+    else if ((int)reg == sensor_read_mismatch_reg) *value = 0xFFU;
+    else *value = sensor_regs[reg];
     return MAIA_I2C_OK;
 }
 
 maia_i2c_result_t maia_i2c_bus_write16(maia_i2c_bus_t *b, uint8_t address,
                                        uint16_t reg, uint8_t value) {
     assert(b == &bus && address == 0x36U && reg != 0xFFFFU);
-    (void)value;
     ++mode_writes;
+    if ((int)mode_writes == fail_mode_write_at) return MAIA_I2C_NACK;
+    sensor_regs[reg] = value;
     return MAIA_I2C_OK;
 }
 
@@ -62,10 +69,21 @@ static void delay_ms(uint32_t ms) {
 
 static void reset(void) {
     memset(regs, 0, sizeof(regs));
+    memset(sensor_regs, 0, sizeof(sensor_regs));
     writes = delay_count = busy_reads = sensor_reads = mode_writes = 0U;
     ignore_write_reg = -1;
+    fail_mode_write_at = -1;
+    sensor_read_mismatch_reg = -1;
     nack_sensor = 0;
     sensor_id = 0xEB52U;
+}
+
+static void set_expander_ready(void) {
+    regs[MAIA_PI4IO_DIRECTION] |= 0x40U;
+    regs[MAIA_PI4IO_OUTPUT] |= 0x40U;
+    regs[MAIA_PI4IO_HIGH_Z] &= (uint8_t)~0x40U;
+    regs[MAIA_PI4IO_PULL_ENABLE] |= 0x40U;
+    regs[MAIA_PI4IO_PULL_SELECT] |= 0x40U;
 }
 
 int main(void) {
@@ -127,5 +145,59 @@ int main(void) {
     assert(maia_tab5_camera_apply_raw8_1280x720_30fps(&mode_writes_completed) ==
            MAIA_I2C_OK);
     assert(mode_writes_completed == 130U && mode_writes == 130U);
+
+    reset();
+    set_expander_ready();
+    maia_tab5_camera_standby_report_t standby_report;
+    assert(maia_tab5_camera_standby_test(delay_ms, &standby_report) ==
+           MAIA_TAB5_CAMERA_STANDBY_OK);
+    assert(standby_report.stage == MAIA_TAB5_CAMERA_STANDBY_STAGE_COMPLETE &&
+           standby_report.chip_id == 0xEB52U &&
+           standby_report.writes_completed == 130U &&
+           sensor_regs[0x0100U] == 0x00U &&
+           sensor_regs[0x3031U] == 0x08U &&
+           sensor_regs[0x3208U] == 0x05U &&
+           sensor_regs[0x3209U] == 0x00U &&
+           sensor_regs[0x320aU] == 0x02U &&
+           sensor_regs[0x320bU] == 0xd0U);
+    assert(writes == 0U && mode_writes == 130U);
+
+    reset();
+    set_expander_ready();
+    regs[MAIA_PI4IO_OUTPUT] &= (uint8_t)~0x40U;
+    assert(maia_tab5_camera_standby_test(delay_ms, &standby_report) ==
+           MAIA_TAB5_CAMERA_STANDBY_RESET_STATE);
+    assert(standby_report.stage == MAIA_TAB5_CAMERA_STANDBY_STAGE_RESET_BEFORE &&
+           standby_report.mismatch_register == MAIA_PI4IO_OUTPUT &&
+           sensor_reads == 0U && mode_writes == 0U && writes == 0U);
+
+    reset();
+    set_expander_ready();
+    sensor_id = 0x1234U;
+    assert(maia_tab5_camera_standby_test(delay_ms, &standby_report) ==
+           MAIA_TAB5_CAMERA_STANDBY_ID_MISMATCH);
+    assert(standby_report.chip_id == 0x1234U && mode_writes == 0U &&
+           writes == 0U);
+
+    reset();
+    set_expander_ready();
+    fail_mode_write_at = 4;
+    assert(maia_tab5_camera_standby_test(delay_ms, &standby_report) ==
+           MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR);
+    assert(standby_report.stage == MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_WRITE &&
+           standby_report.bus_error == MAIA_I2C_NACK &&
+           standby_report.writes_completed == 3U && mode_writes == 4U &&
+           writes == 0U);
+
+    reset();
+    set_expander_ready();
+    sensor_read_mismatch_reg = 0x3208;
+    assert(maia_tab5_camera_standby_test(delay_ms, &standby_report) ==
+           MAIA_TAB5_CAMERA_STANDBY_MODE_MISMATCH);
+    assert(standby_report.stage == MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_READBACK &&
+           standby_report.mismatch_register == 0x3208U &&
+           standby_report.expected == 0x05U &&
+           standby_report.observed == 0xFFU && mode_writes == 130U &&
+           writes == 0U);
     return 0;
 }

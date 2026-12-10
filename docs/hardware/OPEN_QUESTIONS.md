@@ -844,10 +844,17 @@ pipeline. Keep the entry guards unchanged.
   and after the instrumented run. Thus the first native profile should leave
   GPIO36 untouched and undriven, without waiting for visual inspection.
   The MCLK waveform, exact component population, electrical reset
-  margins and cold-start behavior remain unverified. For the tested-unit warm
-  path, the next gate is a bounded native sensor-only standby test: verify PID,
-  keep the known P6 steady state (no reset pulse), apply the pinned standby
-  table, read back its stable mode fields and stream-off state, and verify
-  recovery. Do not start streaming/CSI/ISP or run `camera mclk on|off` in that
-  test. Camera-specific DMA and runtime ownership remain separate gates.
+  margins and cold-start behavior remain unverified. **Update 2026-12-10:**
+  the bounded MaiaRTOS warm standby probe passed on the tested unit: PI4IO
+  configuration/output-latch readbacks for P6 matched the expected steady-high
+  BSP values before and after, PID `0xEB52` was read, all 130 pinned mode writes
+  were applied, and RAW8 1280x720 with stream-off was read back. No CAM_RST pin
+  voltage was measured; the probe did not pulse CAM_RST, drive GPIO36, or start
+  CSI/ISP/streaming. A separate read-only recovery check confirmed the
+  preserved flash desktop returned to camera idle. This closes only the
+  tested-unit warm-standby gate. Physical
+  stuffing/clock route, MCLK waveform, electrical margins, and cold-start
+  behavior remain open; do not run `camera mclk on|off` as part of this
+  profile. Camera-specific DMA and runtime ownership remain separate gates.
+  [Native probe evidence](EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10).
   [Reference capture evidence](EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).

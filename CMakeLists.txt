@@ -1043,6 +1043,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     message(FATAL_ERROR "Expander diagnostic requires MAIA_NATIVE_PROBE_TOUCH")
   endif()
   option(MAIA_NATIVE_PROBE_TOUCH "Read-only boot touch identification (no panel init)" OFF)
+  option(MAIA_NATIVE_PROBE_CAMERA_STANDBY
+    "Apply and verify the SC2356 standby mode in an isolated RAM-loaded probe" OFF)
   option(MAIA_NATIVE_PROBE_RNG_STATE "Read inherited ESP32-P4 RNG and ADC clock gates in RAM" OFF)
   option(MAIA_NATIVE_PROBE_SAR_ENTROPY "Collect SAR ADC entropy and verify state restoration in RAM" OFF)
   option(MAIA_NATIVE_PROBE_SERIAL_TX_EVENT "Exercise TX worker notifications and quiet waits" OFF)
@@ -1237,6 +1239,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     endif()
     set(MAIA_PROBE_APP tests/hardware/native_touch_probe.c drivers/i2c/bitbang.c
       boards/m5stack/tab5/touch_identify.c soc/espressif/esp32p4/soc_boot_i2c.c)
+  elseif(MAIA_NATIVE_PROBE_CAMERA_STANDBY)
+    set(MAIA_PROBE_APP tests/hardware/native_camera_standby_probe.c
+      boards/m5stack/tab5/camera.c drivers/camera/sc2356.c
+      drivers/camera/sc2356_mode.c drivers/i2c/bitbang.c
+      services/i2c_bus.c
+      soc/espressif/esp32p4/soc_boot_i2c.c)
   elseif(MAIA_NATIVE_PROBE_SERIAL_TX_EVENT)
     set(MAIA_PROBE_APP tests/hardware/native_serial_tx_event_probe.c services/serial_output.c kernel/ksync.c)
   elseif(MAIA_NATIVE_PROBE_NOTIFY)
@@ -1498,6 +1506,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   option(MAIA_NATIVE_PROBE_FP32 "Exercise native RV32F/ILP32F context (RAM diagnostic only)" OFF)
   option(MAIA_NATIVE_PROBE_MIXED "Exercise mixed FS states, yield, delay and priorities" OFF)
   option(MAIA_NATIVE_PROBE_LIFECYCLE "Stress atomic create/exit and snapshots in mixed profile" OFF)
+  if(MAIA_NATIVE_PROBE_CAMERA_STANDBY)
+    get_cmake_property(MAIA_CAMERA_PROBE_VARIABLES VARIABLES)
+    foreach(MAIA_CAMERA_PROBE_VARIABLE IN LISTS MAIA_CAMERA_PROBE_VARIABLES)
+      if(MAIA_CAMERA_PROBE_VARIABLE MATCHES "^MAIA_NATIVE_PROBE_" AND
+         NOT MAIA_CAMERA_PROBE_VARIABLE STREQUAL "MAIA_NATIVE_PROBE_CAMERA_STANDBY")
+        if(${MAIA_CAMERA_PROBE_VARIABLE})
+          message(FATAL_ERROR
+            "Camera standby requires an isolated probe; conflicts with ${MAIA_CAMERA_PROBE_VARIABLE}")
+        endif()
+      endif()
+    endforeach()
+  endif()
   if(MAIA_NATIVE_PROBE_LIFECYCLE)
     if(NOT MAIA_NATIVE_PROBE_MIXED)
       message(FATAL_ERROR "Lifecycle probe requires mixed scheduling profile")

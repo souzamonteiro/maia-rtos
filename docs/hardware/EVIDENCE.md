@@ -8282,6 +8282,107 @@ were in unrelated files. No flash, UART run or hardware test: **NOT RUN**.
 Host command:
 `cmake --build --preset maia-host --target esp32p4_mipi_owner_model_test esp32p4_mipi_owner_runtime_test -j4 && ctest --preset maia-host -R '^(esp32p4_mipi_owner_model_test|esp32p4_mipi_owner_runtime_test|camera_capture_session_test|camera_resource_lease_test|tab5_camera_test|tab5_camera_clock_test|sc2356_test)$' --output-on-failure`.
 
+## Native SC2356 warm standby qualification — 2026-12-10
+
+**HARDWARE-TESTED, bounded sensor standby only.** A separate core0-only MaiaRTOS
+RAM probe prepared GPIO31/32 and adopted them into the native I2C bus. It read
+the PI4IO E1.P6 configuration and output-latch bits before and after the sensor
+operation, aborting before sensor access unless they matched the expected
+steady-high BSP values.
+The probe did not write the expander, configure GPIO36, initialize display, SD,
+CSI, ISP or DMA, or start sensor streaming. The selected sensor mode table
+does issue its sensor soft-reset write (`0x0103=0x01`); it did not pulse the
+board CAM_RST line.
+
+On the attached Tab5, the RAM UART capture reported
+`CAMERA_STANDBY result=0 stage=6 id=0xEB52 writes=130 bus_error=0` followed by
+`MAIA_CAMERA_STANDBY_PASS`. The pass path requires readbacks `0x0100=0x00`
+(stream off), `0x3031=0x08` (RAW8), `0x3208/09=0x0500` (1280 pixels) and
+`0x320A/B=0x02D0` (720 lines), followed by successful P6 verification.
+Individual PI4IO bytes and sensor readbacks are not printed by this probe; the
+captured stage-6 PASS records completion of those checks, not a waveform or
+pixel measurement. The PI4IO reads do not measure CAM_RST pin voltage. No frame
+was captured.
+
+The 13,760-byte probe image was loaded on `/dev/cu.usbmodem1301` with esptool
+4.12.0 `load_ram`; `write_flash` was never used. After the run, a separate
+reset booted the preserved flash desktop; the recovery capture records
+`Camera: Ready / Idle (SC202CS MIPI CSI 1280x720)`. The first recovery check
+omitted the terminal-selection keystrokes and did not confirm idle; the
+corrected read-only sequence (`Esc Esc`, `t`, `echo`, then `camera status`)
+succeeded. No flash contents were changed.
+
+### Hardware/software references
+
+- [M5Stack Tab5 documentation](https://docs.m5stack.com/en/core/Tab5), no
+  published revision/date; consulted 2026-12-10, **PinMap → CAM** and
+  **PinMap → PI4IOE5V6408**: GPIO31/32 camera I2C and E1.P6 CAM_RST at
+  expander `0x43`.
+- [Tab5 schematic PDF](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1132/Tab5_Schematics_PDF.pdf),
+  B08, metadata creation date 2025-06-09, sheets 1–2: E1.P6/CAM_RST and the
+  camera power/clock circuit. The document does not establish component
+  stuffing on this unit.
+- Espressif `esp_cam_sensor` 0.7.1, Apache-2.0,
+  [`sc202cs_settings.h`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/private_include/sc202cs_settings.h#L144-L212),
+  revision `035775e81d911ebb6aee57e55fcb969c97331e54`, array
+  `init_reglist_MIPI_1lane_raw8_1280x720_30fps`: source of the 130 writes.
+  Its 24 MHz input is a profile precondition, not a measurement.
+- See also [the no-GPIO36 reference capture](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+  and [the pinned table port](#native-sc2356-raw8-1280x720-mode-table--2026-12-09).
+
+### Reproducible validation
+
+macOS arm64; GCC `riscv32-esp-elf` 14.2.0
+(`esp-14.2.0_20241119`); esptool 4.12.0; pyserial 3.5. Build and host
+regression:
+
+```sh
+cmake --preset maia-host
+cmake --build --preset maia-host --target tab5_camera_test sc2356_mode_test sc2356_test -j4
+ctest --test-dir build -R '^(tab5_camera_test|sc2356_mode_test|sc2356_test)$' --output-on-failure
+cmake -S . -B /tmp/maia-camera-standby-probe-20261210 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_NATIVE_PROBE_CAMERA_STANDBY=ON
+cmake --build /tmp/maia-camera-standby-probe-20261210 --target maia_sched_probe_ram -j4
+cmake -S . -B /tmp/maia-camera-standby-conflict-20261210 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_NATIVE_PROBE_CAMERA_STANDBY=ON -DMAIA_NATIVE_PROBE_TOUCH=ON
+printf '#include <maia/boards/tab5_camera.h>\nint main() { return MAIA_TAB5_CAMERA_STANDBY_OK; }\n' \
+  | c++ -std=c++98 -Wall -Wextra -Werror -Iinclude -x c++ -fsyntax-only -
+/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py \
+  --chip esp32p4 elf2image \
+  --output /tmp/maia-camera-standby-probe-20261210.bin \
+  /tmp/maia-camera-standby-probe-20261210/maia_sched_probe_ram.elf
+shasum -a 256 /tmp/maia-camera-standby-probe-20261210.bin
+```
+
+Host camera regressions: **PASS (3/3)**, including success, invalid P6 (no
+sensor access or write), wrong PID, failed fourth table write (three
+completed), and mismatched mode readback. Public camera header C++98 syntax
+check: **PASS**. The intentionally incompatible camera-standby + touch CMake
+profile was rejected with the expected fatal conflict message. The native
+runtime-symbol gate passed; the linker accepted the ELF in the RAM image's
+160 KiB region (`.text + .bss`: 54,292 bytes). The linker emitted an RWX
+LOAD-segment warning, and `objcopy` reported empty flash load segments while
+producing the RAM image; neither command failed, and the runtime-symbol gate
+passed.
+`elf2image` produced a one-segment image at `0x4FF00000`, entry `0x4FF00100`,
+13,760 bytes, SHA-256
+`09ae9d5d9f377f2b31a02758f1fbe56bde603a97719438770f01e533d4c460c1`.
+
+Raw device captures are archived outside Git:
+[probe UART](../../../maia-rtos-recovery/tab5-camera-standby-native-20261210/probe-uart.log)
+(SHA-256 `64e25fd688a3afe37f4f87cef15126b181255f3573f03121aa95bd3c27bd371f`)
+and [verified flash recovery](../../../maia-rtos-recovery/tab5-camera-standby-native-20261210/flash-recovery-verified-2.log)
+(SHA-256 `f5909b39cb87c79d2d183fc211b6347e9cd813a0d42207dd7ee4945ab2c44c41`).
+`git diff --check`: **PASS**.
+
+This qualifies only the tested unit's warm standby path. The board's fitted
+clock route, MCLK waveform/frequency, sensor electrical margins and cold-start
+reset behavior remain unverified under [UQ-027](OPEN_QUESTIONS.md). No native
+CSI/ISP setup, streaming, DMA capture or image-quality result is claimed;
+UQ-007/UQ-014/UQ-016 remain separate gates.
+
 ## Native DSI ownership and serialization trace (2026-12-09)
 
 **CODE AUDIT ONLY; no hardware claim.** The active source trace follows the

@@ -5,6 +5,20 @@ Date: 2026-12-10
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Qualificação nativa SC2356 em standby — 2026-12-10
+
+**HARDWARE-TESTED, apenas no perfil warm/standby.** Probe MaiaRTOS separado,
+RAM-only, confirmou PID `0xEB52`, completou as 130 escritas RAW8 e os readbacks
+do modo 1280x720/stream-off. Os registradores de configuração/latch PI4IO para
+P6 corresponderam aos valores esperados do BSP antes/depois; não houve medição
+da tensão física em CAM_RST. A tabela executa reset por software no sensor,
+mas não pulsou a linha CAM_RST. Nenhum GPIO36, CSI, ISP, DMA ou quadro foi
+ativado. Após o probe, o desktop preservado voltou da flash e `camera status`
+confirmou `Ready / Idle`.
+UQ-027 permanece aberta somente para montagem/rota física, forma de onda MCLK,
+margens elétricas e boot frio; UQ-007/UQ-014/UQ-016 continuam bloqueando captura.
+[Evidência e limites](../hardware/EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10).
+
 ## Captura de referência sem GPIO36 — 2026-12-10
 
 **HARDWARE-TESTED, somente no desktop preservado.** Dois testes no Tab5
@@ -15,7 +29,7 @@ o desktop preservado voltou com a câmera em idle; validação visual **NOT RUN*
 O porte nativo deve deixar GPIO36 sem saída. A rota do oscilador indicada no
 esquema é compatível com o resultado, mas a forma de onda MCLK, as margens
 elétricas e o boot frio não foram medidos. UQ-027 continua aberta para esses
-limites e para o teste nativo em standby, sem CSI/ISP.
+limites; a qualificação nativa warm em standby foi concluída sem CSI/ISP.
 [Evidência e procedimento](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
 ## Revisão do BSP oficial de câmera Tab5 — 2026-12-10
@@ -55,8 +69,8 @@ hash FNV-1a `2e28d3cea2a39687`) e exposta no comando manual
 `camera mode raw8-720p`. A sequência termina em standby; não inicia MCLK,
 streaming, CSI/ISP nem captura. Os testes focados passaram 3/3, a comparação
 contra a tabela Espressif passou e `maia_m0_image` passou pelo gate estrutural.
-Nenhum firmware foi gravado ou comando executado no Tab5 nesta unidade. A
-validação nativa em standby no perfil sem GPIO36, as margens elétricas e o
+O comando shell não foi executado no Tab5 nesta unidade; a tabela foi aplicada
+depois por um probe RAM isolado, documentado acima. As margens elétricas e o
 boot frio continuam pendentes na UQ-027.
 [Evidência](../hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09)
 e [auditoria](../audits/native-camera-raw8-mode.md).

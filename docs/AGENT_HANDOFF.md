@@ -3246,3 +3246,25 @@ stable, no GPIO36 writes, no STREAMON, no CSI/ISP and verified recovery.
 UQ-007/UQ-014/UQ-016 remain open for native capture. See
 [hardware evidence](hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10)
 and [UQ-027](hardware/OPEN_QUESTIONS.md).
+
+## Native SC2356 warm standby probe — 2026-12-10
+
+The separate core0 MaiaRTOS RAM probe passed on the Tab5: PI4IO P6
+configuration/output-latch readbacks matched expected BSP values before/after,
+PID `0xEB52` was read, all 130 Espressif RAW8 writes completed, and
+stream-off/RAW8/1280x720 registers matched. CAM_RST pin voltage was not measured.
+The table sends the sensor soft-reset register but never pulses board CAM_RST.
+No GPIO36, CSI, ISP, DMA or streaming was started; no frame was captured.
+esptool 4.12.0 `load_ram` was used on `/dev/cu.usbmodem1301`, not flash
+programming. A later read-only check confirmed the preserved flash desktop
+returned with `Camera: Ready / Idle`.
+
+This closes only the tested unit's warm-standby gate in UQ-027. The shell
+command `camera mode raw8-720p` remains unrun; component stuffing, MCLK
+waveform, electrical margins and cold start remain unknown. UQ-007/UQ-014/UQ-016
+still gate capture. Continue with evidence-led CSI/ISP prerequisite work; do
+not describe this result as frame capture or a complete camera driver.
+See [detailed evidence](hardware/EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10),
+[raw8 audit](audits/native-camera-raw8-mode.md),
+[open questions](hardware/OPEN_QUESTIONS.md) and
+[P4 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
