@@ -9,9 +9,9 @@ write the sensor, start CSI/ISP, or allocate a camera frame buffer.
 
 Native MaiaRTOS support currently includes read-only SC2356 identification,
 manual MCLK control, and an opt-in 130-write RAW8 1280x720 mode table. The
-physical `camera probe` read PID `0xEB52`; the MCLK command and mode table have
-not been run on hardware. The mode table leaves the sensor in standby. UQ-027
-still blocks activating the sensor or CSI path.
+physical `camera probe` read PID `0xEB52`; the native MCLK command and mode
+table have not been run on hardware. UQ-027 now has a verified reference path
+without GPIO36, but the native standby test and the CSI/ISP gates are pending.
 
 ## Sources and what they establish
 
@@ -59,9 +59,11 @@ The functioning desktop source is preserved at repository commit
 [`bf044d37e43c3b8db2011d6cbf81c9df2d2e1649`](https://github.com/souzamonteiro/maia-rtos/tree/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649);
 it is a software reference, not hardware proof for the native path.
 [`HalEsp32::init`](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/hal/hal_esp32.cpp)
-calls the BSP's `bsp_cam_osc_init()` before I2C initialization. That BSP
-configures nominal 24 MHz LEDC on GPIO36, but does not prove which clock route
-is populated or the signal at the sensor.
+calls the BSP's `bsp_cam_osc_init()` before I2C initialization, but it is not
+the desktop entry path in the tested recovery ELF. The preserved desktop
+dequeued 30 and 120 frames, with GPIO36 verified undriven before, during and
+after the instrumented capture. See
+[reference capture evidence](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
 The desktop's
 [`host_camera_init`](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/app_main.cpp)
@@ -80,8 +82,8 @@ buffer. Preview dequeues frames, rotates them through PPA into the LCD
 framebuffer, and requeues them. These details guide the eventual MaiaRTOS
 behavior, but V4L2, `esp_video`, PPA, their buffer allocator and lifecycle are
 not to be linked or adapted as runtime dependencies. The source does not prove
-the actual MCLK waveform, native DMA-to-PSRAM/cache ownership, active DSI/CSI
-coexistence, or that camera capture was exercised on the preserved device.
+the actual MCLK waveform, native DMA-to-PSRAM/cache ownership, or native
+DSI/CSI coexistence.
 
 ## Minimum proposed vertical slice
 
@@ -97,9 +99,9 @@ Keep the layers narrow:
 
 1. The SC2356 driver owns sensor identity, mode metadata, and SCCB operations;
    it does not own board pins or SoC MMIO.
-2. The Tab5 BSP owns the expander reset and the selected MCLK route, subject to
-   UQ-027. Do not drive GPIO36 or apply the mode table until its physical route
-   and reset margins are verified.
+2. The Tab5 BSP owns the expander state and the MCLK policy. On the tested
+   unit, keep GPIO36 undriven and qualify the native mode in standby with P6
+   stable before streaming; the cold-start reset contract remains open.
 3. ESP32-P4 SoC code owns CSI host/PHY, CSI bridge, ISP, DW-GDMA, cache
    handoff, and interrupt registration. A future API must return explicit
    failure stage/progress and define task-versus-ISR behavior. Do not expose a
@@ -211,9 +213,9 @@ target evidence. `soc_mipi_park`/`soc_mipi_gate` and
 
 ## Resource and proof gates
 
-- **Board clock/reset — UQ-027:** confirm the physical MCLK route and sensor
-  reset timing before sensor writes or streaming. Existing identification does
-  not resolve the clock route.
+- **Board clock/reset — UQ-027:** the reference capture establishes that
+  GPIO36 is not needed on the tested unit. Qualify native standby in the
+  warm, steady-P6 profile before streaming; do not infer timing margins.
 - **DMA memory/cache — UQ-007:** a boot-exclusive M2M probe now verifies a
   full-frame-sized destination write into PSRAM, alignment, cache handoff,
   guards, CPU readback and diagnostic-pattern restoration; see the
@@ -239,8 +241,9 @@ target evidence. `soc_mipi_park`/`soc_mipi_gate` and
 
 ## Acceptance sequence for future implementation
 
-1. Resolve the physical preconditions in UQ-027 without changing the working
-   firmware. Keep the current mode command in standby until this gate passes.
+1. Qualify the warm native standby path in isolation, using the reference
+   no-GPIO36 profile and preserving the working flash image. Do not stream
+   in this test.
 2. Define native ownership for VO3, MIPI/ISP, one DW-GDMA channel, interrupt
    state, and the caller-owned frame memory; prove that camera setup/teardown
    leaves the active native display intact.

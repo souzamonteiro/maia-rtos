@@ -777,7 +777,7 @@ pipeline. Keep the entry guards unchanged.
   distinguido.
   [Evidência](EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
 
-- [ ] **UQ-027 (SC2356 electrical preconditions; identification resolved):**
+- [ ] **UQ-027 (SC2356 electrical preconditions; identification and no-GPIO36 reference path verified):**
   Historical context: before 2026-12-09 the read-only probe had not been
   invoked on the Tab5. A partial review of the official B08 schematic (sheets
   1-2; PDF metadata creation date 2025-06-09) found E1.P6 connected to
@@ -786,7 +786,7 @@ pipeline. Keep the entry guards unchanged.
   `CAM_MCLK_1V8`; and an alternate GPIO36 route through R27/R109 marked
   `NC`. The reset line is shown through R104 to `CAM_RST_1V8` with R105 to
   ground. These observations do not verify the actual resistor stuffing on
-  the physical Tab5 v1.3 or establish SC2356 reset polarity/timing or whether
+  the tested Tab5 or establish SC2356 reset polarity/timing or whether
   SCCB identification requires MCLK.
 
   The official M5Stack PinMap calls GPIO36 CAM_MCLK, and the preserved BSP
@@ -805,29 +805,25 @@ pipeline. Keep the entry guards unchanged.
   reset pin and does not prove board stuffing or sensor electrical
   requirements. Its FreeRTOS/ESP-IDF and video-pipeline dependencies were not
   imported. The public Tab5 documentation does not list a SC2356 datasheet or
-  map physical v1.3 to B08 resistor stuffing.
+  identify the resistor population on the tested board.
 
   **Update 2026-12-09 (owner-directed reverse engineering):** the native
   `camera probe` placed only P6 in the factory BSP's steady state (pull-up,
   latch high, output) and read PID `0xEB52` on the physical Tab5 without the
   P4 driving GPIO36. Physical **identification is resolved** for this unit.
-  Still open: which MCLK route feeds the sensor during streaming (onboard
-  oscillator vs GPIO36; no scope/stuffing evidence), reset timing margins,
-  and whether GPIO36 LEDC must run before CSI streaming. A manual native
+  At that point the streaming clock dependency and reset timing margins
+  were unverified. A manual native
   `camera mclk on|off` control now exists; it uses LEDC timer 1/channel 0 while
   adjusting timer 0 to preserve the backlight's nominal frequency. This is
-  host/build validated only, and has **not** been activated on hardware. Before
-  any physical activation or streaming, verify the fitted clock route and
-  measure the resulting signal; the GPIO36 path may be unpopulated. See the
+  host/build validated only, and has **not** been activated on hardware. See the
   [MCLK audit](../audits/native-camera-mclk.md) and
   [physical identification](EVIDENCE.md#sc2356-physical-identification-via-native-camera-probe--2026-12-09).
   See [evidence](EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 
   **Update 2026-12-09:** the pinned 1280x720 RAW8 register table is now
   ported and host-tested, but was not applied to the physical sensor. Its
-  profile specifies 24 MHz input; the GPIO36/on-board clock route and reset
-  margins remain unverified. Keep UQ-027 open and do not execute the manual
-  mode command on the Tab5 until these electrical preconditions are confirmed.
+  profile specifies 24 MHz input; the warm standby profile and electrical
+  margins still need native validation.
   [Mode-table evidence](EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09).
 
   **Update 2026-12-10:** the official Espressif Tab5 BSP v1.3.4, pinned to
@@ -839,7 +835,19 @@ pipeline. Keep the entry guards unchanged.
   from GPIO36. It supports, but does not prove, use of the onboard oscillator:
   no physical stuffing inspection or waveform measurement is available, and
   no SC2356 electrical document has been found. Do not drive GPIO36 or pulse
-  CAM_RST based on this software precedent. The remaining gate is physical
-  route verification plus sensor-specific reset/clock requirements before
-  streaming or CSI/ISP activation.
+  CAM_RST based on this software precedent.
   [Pinned BSP evidence](EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10).
+
+  **Functional reverse engineering, 2026-12-10 (updates the gate above):**
+  the preserved desktop dequeued 30 and 120 frames on the attached Tab5.
+  USB-JTAG confirmed GPIO36 output disabled and no LEDC route before, during
+  and after the instrumented run. Thus the first native profile should leave
+  GPIO36 untouched and undriven, without waiting for visual inspection.
+  The MCLK waveform, exact component population, electrical reset
+  margins and cold-start behavior remain unverified. For the tested-unit warm
+  path, the next gate is a bounded native sensor-only standby test: verify PID,
+  keep the known P6 steady state (no reset pulse), apply the pinned standby
+  table, read back its stable mode fields and stream-off state, and verify
+  recovery. Do not start streaming/CSI/ISP or run `camera mclk on|off` in that
+  test. Camera-specific DMA and runtime ownership remain separate gates.
+  [Reference capture evidence](EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).

@@ -30,14 +30,15 @@ Review of official B08 schematic sheets 1 and 2 (same PDF, consulted
   `CAM_RST_1V8`, with R105 (5.1 kOhm) to ground.
 
 These are schematic observations, not proof of component stuffing on the
-physical Tab5 v1.3. The official PinMap labels GPIO36 as CAM_MCLK, while the
+tested Tab5. The official PinMap labels GPIO36 as CAM_MCLK, while the
 preserved M5Stack BSP snapshot (repository commit `1775c0d`) configures a
 24 MHz LEDC output on GPIO36 in `bsp_cam_osc_init()` and calls it from
 `HalEsp32::init()`. Its SC202CS/SC2356 mode table also specifies 24 MHz XCLK,
 but its camera HAL sets reset and power-down pins to `-1`. This software
 reference does not resolve which clock route is populated on the physical
-board or establish sensor reset polarity/timing. Do not copy its GPIO36 clock
-setup or infer a safe reset sequence until UQ-027 is resolved.
+board or establish sensor reset polarity/timing. The
+[live reference test below](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+shows why the tested-unit profile should not copy that GPIO36 setup.
 
 The preserved Espressif reference snapshot is in
 `platforms/tab5/components/esp_cam_sensor` and
@@ -110,9 +111,95 @@ and power-down pins disabled. In the official Tab5 pin map and B08 schematic,
 expander E1.P6 is `CAM_RST`. This BSP path therefore corroborates a steady-high
 P6 state and no P4-generated XCLK in that software configuration; it is
 consistent with the schematic's onboard oscillator route, but does not prove
-the physical v1.3 resistor stuffing, an MCLK waveform, or the sensor's
+the physical board's resistor stuffing, an MCLK waveform, or the sensor's
 electrical/reset requirements. Its use of FreeRTOS/ESP-IDF remains reference
 software only; no source or runtime dependency was imported.
+
+### Tab5 reference capture without GPIO36 output (2026-12-10)
+
+**HARDWARE-TESTED, reference firmware only.** The preserved desktop booted
+on the attached Tab5, reporting ESP32-P4 silicon rev. v1.3 (not a PCB
+revision) and ELF SHA prefix `f48695592`. The
+[recovery manifest](../../../maia-rtos-recovery/bf044d3-20261110/manifest.json)
+and `shasum -a 256` of the preserved ELF agree on
+`f486955925d7fa85539d4f5b8381ea187a04c9d7bb5df37e175a7260f6f1e45c`.
+The manifest ties the build to the `bf044d3` baseline; the boot log reports a
+dirty build, so the ELF and live state, not the source commit alone, identify
+the tested image. The manifest, ELF and serial/JTAG logs are archived in the
+local recovery directory, outside this repository.
+
+The reference source at `bf044d37e43c3b8db2011d6cbf81c9df2d2e1649`
+contains a `HalEsp32::init()` that invokes `bsp_cam_osc_init()`, but the
+separate [desktop entry point](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/app_main.cpp#L3162-L3169)
+calls the I2C and expander initialization directly. ELF symbol inspection and
+disassembly corroborated that path: `app_main` makes those calls, and
+`bsp_cam_osc_init` is absent as a linked symbol. The
+[expander boot path](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/m5stack_tab5/m5stack_tab5.c#L245-L286)
+leaves E1.P6 high as an output. The
+[desktop camera initializer](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/app_main.cpp#L1858-L1882)
+passes `reset_pin = -1` and `pwdn_pin = -1`. This is the observed software
+path, not a sensor reset-timing requirement.
+
+On macOS arm64 with pyserial 3.5 and Espressif OpenOCD
+`v0.12.0-esp32-20250422`, opening `/dev/cu.usbmodem1301` reset the board.
+Wait for the preserved desktop to boot, open its terminal and verify an
+`echo` marker before sending camera commands. Confirm `camera status` is
+idle, then issue `camera view 4`. Read the three registers before the command,
+after the `MIPI CSI Camera opened successfully` log (which follows successful
+`VIDIOC_STREAMON`), and after the frame report.
+Use OpenOCD `-f board/esp32p4-builtin.cfg` with the bundled script directory
+and the following read-only session; no halt, reset, or target register write
+is requested by OpenOCD:
+
+```text
+gdb port disabled; tcl port disabled; telnet port disabled; init
+riscv set_mem_access sysbus
+foreach addr {0x500e002c 0x500e05e8 0x500e1094} {
+    echo [format "REG %s %08x" $addr [lindex [read_memory $addr 32 1] 0]]
+}
+shutdown
+```
+
+All three samples reported the same values:
+
+| Register | Readback | Interpretation for GPIO36 |
+|---|---:|---|
+| `GPIO_ENABLE1_REG` (`0x500e002c`) | `0x00000401` | GPIO36 output enable (bit 4) clear |
+| `GPIO_FUNC36_OUT_SEL_CFG_REG` (`0x500e05e8`) | `0x00000100` | Selector 256: GPIO latch/enable, no LEDC route or inversion |
+| `IO_MUX_GPIO36_REG` (`0x500e1094`) | `0x00000800` | Function 0 is GPIO; no alternate peripheral output selected |
+
+Decode sources: [ESP32-P4 chip revision 1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf),
+chapter 9, GPIO36 pin-function table p.544 and registers 9.10, 9.30 and 9.43
+(pp.561, 574, 580–581); corresponding [GPIO definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/gpio_reg.h#L11057-L11091)
+and [IO MUX definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/io_mux_reg.h#L389-L394)
+at ESP-IDF commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`.
+
+The [first completed preview](../../../maia-rtos-recovery/tab5-camera-xclk-reference-20261210/reference-camera.log)
+read PID `0xEB52` and returned 30 frames. The
+[instrumented fresh preview](../../../maia-rtos-recovery/tab5-camera-xclk-reference-20261210/gpio36-stream-check.log)
+returned 120 frames with the GPIO readbacks above. The
+[preview loop](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/main/app_main.cpp#L2191-L2232)
+counts only iterations with a successful `VIDIOC_DQBUF`. The commands
+`camera view 1` and `camera view 4` set caps of 30 and 120 frames, not measured
+durations; the count does not verify pixels, display operations or frame rate.
+The [initial attempt](../../../maia-rtos-recovery/tab5-camera-xclk-reference-20261210/baseline.log)
+sent commands too early in boot and did not run the camera. The instrumented
+run's cleanup sent `Esc`, which left the terminal before `reboot`; the camera
+still reported active and the runner exited 1 despite passing the
+frame/readback checks. A separate
+[recovery capture](../../../maia-rtos-recovery/tab5-camera-xclk-reference-20261210/recovery.log)
+recorded a USB-serial reset, the same desktop ELF prefix, camera idle and
+terminal exit. No firmware was flashed, no diagnostic wrote a file on the
+Tab5, and the test did not explicitly pulse E1.P6. The preserved desktop's
+normal boot still initializes the expander and synchronizes its usual SD files.
+
+**Port decision:** leave GPIO36 untouched and undriven. The reference
+streams without a P4-generated clock on that pin at the sampled points,
+consistent with the B08 sheet 2 oscillator route above. The samples are not
+a continuous waveform measurement. This does not identify populated
+components or measure the sensor's MCLK waveform, electrical margins or
+cold-start sequence. It does not qualify native sensor writes, CSI/ISP,
+DMA or resource ownership.
 
 ### Native change and validation
 
@@ -7970,8 +8057,8 @@ listed below; no ESP-IDF/FreeRTOS runtime or vendor code is imported.
   4000 (nominal 80 MHz). `camera mclk off` stops channel 0, drives GPIO36 low,
   clears timer 1, and restores the original timer-0 divider/source.
 - The command is manual, requires serialized task-context use, and must not be
-  used while camera streaming. The GPIO36-to-sensor route remains unverified;
-  do not run it on the Tab5 until UQ-027 is resolved.
+  used while camera streaming. Neither `on` nor `off` belongs in the
+  [tested no-GPIO36 profile](#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
 ### Validation and limitations
 
@@ -8029,10 +8116,11 @@ entry `0x40000020`); image SHA-256:
 This was a build only, not a flash or a sensor test.
 
 **NOT RUN on hardware:** no sensor writes, MCLK activation/measurement,
-streaming, CSI/ISP initialization, or capture. The 24 MHz input-clock path
-and reset margins remain unverified in [UQ-027](OPEN_QUESTIONS.md);
-do not apply the mode on the physical Tab5 until the required clock/reset
-preconditions are confirmed. No camera functionality is claimed.
+streaming, CSI/ISP initialization, or capture in this native unit. Reset
+margins and the MCLK waveform remain unverified in [UQ-027](OPEN_QUESTIONS.md).
+The [later reference test](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+sets the profile for a separate, bounded warm standby diagnostic; it does not
+qualify this manual mode command on hardware.
 
 Full design and test record: [native RAW8 mode audit](../audits/native-camera-raw8-mode.md).
 
@@ -8073,9 +8161,10 @@ solicita o LDO channel ID 3/2500 mV, mapeado pelo LL fixado para VO3; consulte
 também a [evidência nativa do VO3](../audits/native-vo3-cycle.md) para a relação
 com `VDD_MIPI_DPHY` e os limites elétricos. UQ-014/UQ-016 continuam abertas para
 ownership runtime de VO3/MIPI/ISP/GDMA/IRQ e encerramento; UQ-007 para
-buffer/destino/cache PSRAM. UQ-027 continua bloqueando qualquer ativação física
-por causa da rota MCLK e das margens de reset não verificadas. O resultado de
-design e seus limites estão em
+buffer/destino/cache PSRAM. UQ-027 ainda exige qualificação nativa em standby
+no [perfil sem GPIO36](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+antes de streaming; as margens elétricas e o boot frio seguem em aberto.
+O resultado de design e seus limites estão em
 [native-camera-csi-isp-boundary.md](../audits/native-camera-csi-isp-boundary.md).
 
 O mesmo documento define um contrato proposto para a chamada síncrona em tarefa,

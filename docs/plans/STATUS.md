@@ -5,13 +5,26 @@ Date: 2026-12-10
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Captura de referência sem GPIO36 — 2026-12-10
+
+**HARDWARE-TESTED, somente no desktop preservado.** Dois testes no Tab5
+receberam 30 e 120 quadros em RGB565 1280x720. Leituras USB-JTAG antes, durante
+e depois do segundo teste mostraram a saída de GPIO36 desabilitada, sem
+roteamento LEDC. Nenhum firmware foi gravado. Foi confirmado por serial que
+o desktop preservado voltou com a câmera em idle; validação visual **NOT RUN**.
+O porte nativo deve deixar GPIO36 sem saída. A rota do oscilador indicada no
+esquema é compatível com o resultado, mas a forma de onda MCLK, as margens
+elétricas e o boot frio não foram medidos. UQ-027 continua aberta para esses
+limites e para o teste nativo em standby, sem CSI/ISP.
+[Evidência e procedimento](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
+
 ## Revisão do BSP oficial de câmera Tab5 — 2026-12-10
 
 O BSP Espressif `m5stack_tab5` v1.3.4 (commit
 `850ee485e9b03c32bc2a2bbc433dbfe98c132a6d`) configura XCLK e reset GPIO como
 desconectados, habilita E1.P6 e aguarda 100 ms antes de `esp_video_init()`.
 Isso reforça o estado estável já usado pela sonda e torna a rota do oscilador
-da placa consistente com o software oficial, mas não confirma a montagem v1.3,
+da placa consistente com o software oficial, mas não confirma a montagem,
 a forma de onda nem a especificação elétrica do SC2356. UQ-027 permanece aberta;
 nenhum firmware, pino, MCLK, sensor ou CSI/ISP foi ativado nesta revisão.
 [Fontes e limites](../hardware/EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10).
@@ -42,9 +55,9 @@ hash FNV-1a `2e28d3cea2a39687`) e exposta no comando manual
 `camera mode raw8-720p`. A sequência termina em standby; não inicia MCLK,
 streaming, CSI/ISP nem captura. Os testes focados passaram 3/3, a comparação
 contra a tabela Espressif passou e `maia_m0_image` passou pelo gate estrutural.
-Nenhum firmware foi gravado ou comando executado no Tab5. A rota de clock e
-as margens de reset continuam pendentes na UQ-027; não aplicar no hardware até
-confirmar os pré-requisitos elétricos.
+Nenhum firmware foi gravado ou comando executado no Tab5 nesta unidade. A
+validação nativa em standby no perfil sem GPIO36, as margens elétricas e o
+boot frio continuam pendentes na UQ-027.
 [Evidência](../hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09)
 e [auditoria](../audits/native-camera-raw8-mode.md).
 
@@ -52,8 +65,8 @@ e [auditoria](../audits/native-camera-raw8-mode.md).
 
 **DESIGN ONLY; captura NÃO IMPLEMENTADA; hardware NOT RUN.** Delimitada uma
 primeira entrega futura: um quadro RGB565 1280x720 em buffer de propriedade do
-chamador, sem vídeo, UI, JPEG ou PPA. O caminho exige concluir UQ-027 (rota
-MCLK/reset), UQ-007 (destino DMA/cache PSRAM), UQ-014 (ownership compartilhado
+chamador, sem vídeo, UI, JPEG ou PPA. O caminho exige qualificar UQ-027 (standby
+nativo sem GPIO36), UQ-007 (destino DMA/cache PSRAM), UQ-014 (ownership compartilhado
 de VO3) e UQ-016 (propriedade de MIPI/ISP/GDMA/IRQ e encerramento ativo). Não
 foi alterado nem executado firmware, sensor, MCLK, CSI, ISP ou DMA.
 [Auditoria de fronteira](../audits/native-camera-csi-isp-boundary.md)
@@ -136,8 +149,8 @@ Os três testes focados passaram, o cabeçalho público compilou em C++98, e
 `maia_m0_image` passou pelo gate estrutural. Hash da imagem:
 `0e1fc79aa1f2e4d8bf8e6778f246e0cbee16ed998a6252986f0041e16a7715f7`.
 Limitações: sem flash, comando no dispositivo, medição de frequência ou
-observação física do backlight. A rota GPIO36→sensor e as margens de reset
-continuam desconhecidas; não ativar em hardware antes de resolver a UQ-027.
+observação física do backlight. Não usar `on` nem `off` no perfil testado
+sem GPIO36.
 [Evidência](../hardware/EVIDENCE.md#native-opt-in-gpio36-camera-mclk-control--2026-12-09)
 e [auditoria](../audits/native-camera-mclk.md).
 

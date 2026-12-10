@@ -6,8 +6,10 @@ This unit adds a native, manually invoked LEDC setup for nominal 24 MHz on
 GPIO36. It does not configure camera power/reset, write sensor registers,
 start CSI/ISP, capture frames, or run during boot. The API requires serialized
 task-context calls and no active camera stream. Physical GPIO36-to-sensor
-routing on Tab5 v1.3 remains unverified; do not activate this command on the
-device until UQ-027 establishes that driving GPIO36 is appropriate.
+routing remains unverified, and the preserved desktop has now captured frames
+with GPIO36 undriven. Do not use either `on` or `off` in the tested-unit native
+camera profile: `off` actively drives the pad low. See
+[reference capture evidence](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
 ## Source provenance
 
@@ -17,7 +19,7 @@ device until UQ-027 establishes that driving GPIO36 is appropriate.
   sheet 2, shows the onboard oscillator route to `CAM_MCLK_1V8` and the
   alternate GPIO36 route through R27/R109 marked `NC`. The PDF metadata date is
   2025-06-09. Neither source proves which components are populated on the
-  physical v1.3 board.
+  tested board.
 - The [M5Stack `M5Tab5-UserDemo` BSP](https://github.com/m5stack/M5Tab5-UserDemo/tree/fe8aa051beb9385468f7e46b909e764169df3f7a),
   revision `fe8aa051beb9385468f7e46b909e764169df3f7a`,
   `platforms/tab5/components/m5stack_tab5/m5stack_tab5.c` function

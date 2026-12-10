@@ -3218,13 +3218,31 @@ and reset as not connected. It enables expander pin 6 (E1.P6/CAM_RST), waits
 100 ms, then calls `esp_video_init()`. This corroborates the steady-high P6
 state used by the native identification probe and makes the B08 onboard
 oscillator route consistent with the software setup, but does not verify the
-physical board stuffing, MCLK waveform or SC2356 electrical timing. It is
+board stuffing, MCLK waveform or SC2356 electrical timing. It is
 reference software only; no ESP-IDF/FreeRTOS code was imported or run.
 
-UQ-027 remains open. Do not issue `camera mclk on`, pulse CAM_RST, apply the
-mode table or start CSI/ISP. Next small task: obtain direct evidence of the
-physical clock route and a primary SC2356 clock/reset specification; then
-reassess whether a non-driving hardware measurement is needed before streaming.
+At this point, UQ-027 still lacked live reference evidence. The following
+entry records the result and the remaining native gate.
 See [evidence](hardware/EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10),
 [open questions](hardware/OPEN_QUESTIONS.md) and
 [MCLK audit](audits/native-camera-mclk.md).
+
+## Tab5 reference capture without GPIO36 output — 2026-12-10
+
+Owner directed functional reverse engineering instead of visual board
+inspection. The recovery desktop (boot ELF SHA prefix `f48695592`) bypasses
+the M5Stack `HalEsp32::init()` clock path; ELF inspection and live readback
+confirm the exercised path. Over USB serial, `camera view 1` and
+`camera view 4` reported 30 and 120 dequeued frames. Read-only USB-JTAG showed
+no GPIO36 output enable or LEDC route before camera init, after STREAMON, and
+after the preview. No alternate firmware or MMIO write was needed. A separate
+boot capture verified the same flash desktop and a camera idle report.
+
+For the tested unit, **leave GPIO36 undriven**; `camera mclk off` is not a
+high-impedance operation. No measured MCLK waveform, reset timing margin,
+cold startup or native capture claim. Next small unit: an isolated, bounded
+native standby test in the warm profile, with PID and mode readback, P6
+stable, no GPIO36 writes, no STREAMON, no CSI/ISP and verified recovery.
+UQ-007/UQ-014/UQ-016 remain open for native capture. See
+[hardware evidence](hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10)
+and [UQ-027](hardware/OPEN_QUESTIONS.md).

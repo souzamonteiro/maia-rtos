@@ -10,11 +10,13 @@ capture frames.
 
 The source sequence begins with software reset (`0x0103=0x01`) and places the
 sensor in standby (`0x0100=0x00`). A caller must first satisfy the documented
-sensor power, identity, reset, and 24 MHz input-clock preconditions. UQ-027
-remains open for the physical MCLK route and reset margins; do not execute the
-mode command on the Tab5 until those electrical preconditions are verified.
-A failed I2C transfer stops the sequence immediately; previous writes are not
-rolled back.
+sensor power, identity, reset, and 24 MHz input-clock preconditions. The
+[reference capture](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10)
+supports testing the native table on this unit in a bounded warm standby
+diagnostic without driving GPIO36 or pulsing E1.P6. The unqualified manual
+command is not the acceptance test. UQ-027 remains open for cold-start and
+electrical margins. A failed I2C transfer stops the sequence immediately;
+previous writes are not rolled back.
 
 ## Source provenance
 
