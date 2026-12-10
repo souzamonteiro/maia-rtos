@@ -3209,3 +3209,22 @@ advanced but remains open for camera-specific cache/layout/ownership and
 runtime concurrency. UQ-014/UQ-016/UQ-027 remain open. Next small task: resolve
 the physical MCLK/reset gate from primary board evidence before any sensor
 streaming or CSI activation.
+
+## Official Tab5 camera BSP cross-check — 2026-12-10
+
+The official Espressif `m5stack_tab5` BSP v1.3.4 at
+`esp-bsp` commit `850ee485e9b03c32bc2a2bbc433dbfe98c132a6d` defines GPIO XCLK
+and reset as not connected. It enables expander pin 6 (E1.P6/CAM_RST), waits
+100 ms, then calls `esp_video_init()`. This corroborates the steady-high P6
+state used by the native identification probe and makes the B08 onboard
+oscillator route consistent with the software setup, but does not verify the
+physical board stuffing, MCLK waveform or SC2356 electrical timing. It is
+reference software only; no ESP-IDF/FreeRTOS code was imported or run.
+
+UQ-027 remains open. Do not issue `camera mclk on`, pulse CAM_RST, apply the
+mode table or start CSI/ISP. Next small task: obtain direct evidence of the
+physical clock route and a primary SC2356 clock/reset specification; then
+reassess whether a non-driving hardware measurement is needed before streaming.
+See [evidence](hardware/EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10),
+[open questions](hardware/OPEN_QUESTIONS.md) and
+[MCLK audit](audits/native-camera-mclk.md).

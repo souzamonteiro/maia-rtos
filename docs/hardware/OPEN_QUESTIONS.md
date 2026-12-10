@@ -829,3 +829,17 @@ pipeline. Keep the entry guards unchanged.
   margins remain unverified. Keep UQ-027 open and do not execute the manual
   mode command on the Tab5 until these electrical preconditions are confirmed.
   [Mode-table evidence](EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09).
+
+  **Update 2026-12-10:** the official Espressif Tab5 BSP v1.3.4, pinned to
+  `esp-bsp` commit `850ee485e9b03c32bc2a2bbc433dbfe98c132a6d`, configures both
+  GPIO XCLK and GPIO reset as not connected. It instead sets IO-expander pin 6
+  high, waits 100 ms, then initializes `esp_video`. Since E1.P6 is `CAM_RST`
+  in the official Tab5 map/schematic, this is software evidence for the
+  existing steady-high state and for a camera path that does not generate MCLK
+  from GPIO36. It supports, but does not prove, use of the onboard oscillator:
+  no physical stuffing inspection or waveform measurement is available, and
+  no SC2356 electrical document has been found. Do not drive GPIO36 or pulse
+  CAM_RST based on this software precedent. The remaining gate is physical
+  route verification plus sensor-specific reset/clock requirements before
+  streaming or CSI/ISP activation.
+  [Pinned BSP evidence](EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10).

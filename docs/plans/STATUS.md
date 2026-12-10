@@ -5,6 +5,17 @@ Date: 2026-12-10
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Revisão do BSP oficial de câmera Tab5 — 2026-12-10
+
+O BSP Espressif `m5stack_tab5` v1.3.4 (commit
+`850ee485e9b03c32bc2a2bbc433dbfe98c132a6d`) configura XCLK e reset GPIO como
+desconectados, habilita E1.P6 e aguarda 100 ms antes de `esp_video_init()`.
+Isso reforça o estado estável já usado pela sonda e torna a rota do oscilador
+da placa consistente com o software oficial, mas não confirma a montagem v1.3,
+a forma de onda nem a especificação elétrica do SC2356. UQ-027 permanece aberta;
+nenhum firmware, pino, MCLK, sensor ou CSI/ISP foi ativado nesta revisão.
+[Fontes e limites](../hardware/EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10).
+
 ## Escrita DMA de quadro na PSRAM — 2026-12-10
 
 **HARDWARE-TESTED, LIMITADO; não é captura de câmera.** Uma imagem RAM-only

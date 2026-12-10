@@ -93,6 +93,27 @@ list an SC2356 datasheet in its **Datasheets** section, and its **Version
 Change** table does not map hardware revision v1.3 to B08 or publish resistor
 stuffing.
 
+### Official Espressif Tab5 camera BSP configuration (2026-12-10)
+
+The official Component Registry lists `espressif/m5stack_tab5` version 1.3.4.
+Its source is pinned here to
+[esp-bsp commit `850ee485e9b03c32bc2a2bbc433dbfe98c132a6d`](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/bsp/m5stack_tab5);
+the package manifest confirms version 1.3.4. The
+[public header](https://github.com/espressif/esp-bsp/blob/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/bsp/m5stack_tab5/include/bsp/m5stack_tab5.h#L115-L117)
+defines both `BSP_CAMERA_GPIO_XCLK` and `BSP_CAMERA_RST` as `GPIO_NUM_NC`, and
+`BSP_CAMERA_EN` as IO-expander pin 6. The
+[feature-enable path](https://github.com/espressif/esp-bsp/blob/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/bsp/m5stack_tab5/src/bsp_feature_en.c#L46-L50)
+sets that pin to the requested level; the
+[camera-start path](https://github.com/espressif/esp-bsp/blob/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/bsp/m5stack_tab5/src/bsp_camera.c#L15-L38)
+enables the feature, waits 100 ms, then calls `esp_video_init()` with reset
+and power-down pins disabled. In the official Tab5 pin map and B08 schematic,
+expander E1.P6 is `CAM_RST`. This BSP path therefore corroborates a steady-high
+P6 state and no P4-generated XCLK in that software configuration; it is
+consistent with the schematic's onboard oscillator route, but does not prove
+the physical v1.3 resistor stuffing, an MCLK waveform, or the sensor's
+electrical/reset requirements. Its use of FreeRTOS/ESP-IDF remains reference
+software only; no source or runtime dependency was imported.
+
 ### Native change and validation
 
 The Maia bit-banged I2C driver now supports a 16-bit register-address read

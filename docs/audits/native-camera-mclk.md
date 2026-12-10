@@ -23,6 +23,14 @@ device until UQ-027 establishes that driving GPIO36 is appropriate.
   `platforms/tab5/components/m5stack_tab5/m5stack_tab5.c` function
   `bsp_cam_osc_init()`, configures 24 MHz LEDC on GPIO36. This is software
   precedent, not board-assembly evidence.
+- The official Espressif
+  [`m5stack_tab5` BSP v1.3.4](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/bsp/m5stack_tab5),
+  pinned to commit `850ee485e9b03c32bc2a2bbc433dbfe98c132a6d`, instead defines
+  GPIO XCLK and GPIO reset as not connected, enables IO-expander pin 6, waits
+  100 ms, and then initializes `esp_video`. This narrows the software
+  precedent but does not verify the physical clock route or electrical
+  requirements; see
+  [hardware evidence](../hardware/EVIDENCE.md#official-espressif-tab5-camera-bsp-configuration-2026-12-10).
 - The pinned [ESP-IDF](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0)
   revision `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` was used only as a
   register/algorithm reference. In
