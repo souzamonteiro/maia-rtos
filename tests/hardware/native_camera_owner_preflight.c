@@ -1,5 +1,6 @@
 #include <maia/arch/irq.h>
 #include <maia/console.h>
+#include <maia/kernel.h>
 
 #include "mipi_owner_runtime_internal.h"
 
@@ -30,6 +31,9 @@ void maia_camera_owner_preflight_task(void *arg) {
             ? maia_esp32p4_mipi_owner_cancel(
                   MAIA_ESP32P4_MIPI_OWNER_CAMERA)
             : MAIA_ESP32P4_MIPI_OWNER_STATE;
+
+    /* Let one-shot shell/SDMMC startup diagnostics finish before this report. */
+    maia_task_delay_ticks(5000U);
 
     maia_console_puts("[CAMERA_OWNER_PREFLIGHT] claim=");
     print_result(claim);

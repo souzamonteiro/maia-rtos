@@ -3313,28 +3313,33 @@ It requires scheduler started, core0 and MIE enabled, then claims and performs
 bounded read-only RCC and channel-1 checks under the global lock. It requires
 CSI/ISP reset requests asserted, CSI clocks and FORCE_NORST fields clear, DMA
 bus clocks available before DMA reads, and channel-1 enable/suspend/abort/
-status/FIFO/signal idle. It rechecks only channel-1 bits in shared channel
-registers, so active channel0 does not cause a false conflict. Any preflight
-failure cancels before first effect; no MMIO writes occur.
+status/FIFO idle. The signal gate accepts only all-default or all-masked
+writable bits; mixed configurations fail. It rechecks only channel-1 bits in
+shared channel registers, so active channel0 does not cause a false conflict.
+Any preflight failure cancels before first effect; no MMIO writes occur.
 
 Host owner tests PASS (full suite 138/138); focused runtime test PASS under
-ASan/UBSan; normal and diagnostic P4 images pass the image gate. An opt-in
-product task ran on Tab5 after native LCD/touch reported ready. Its read-only
-preflight returned `BUSY`, `reason=0x00000400` (`DMA_SIGNAL` only), and emitted
-`MAIA_CAMERA_OWNER_PREFLIGHT_FAIL`. It cancelled before any effect; there was
-no MMIO write, IRQ attach, transfer or frame capture. The raw CH1 signal word
-is not reliably readable because SDMMC console text interleaved with the
-report; do not infer its exact bits or clear/mask the register. The flash/restore
-runner found the marker, reported no fatal and verified original-app restore.
-Its `probe_pass=true` indicates marker detection only, not preflight success.
+ASan/UBSan; updated diagnostic P4 image passes the image gate. The pinned
+Espressif `dw_gdma_reg.h` definition for `DMAC_CH2_INTSIGNAL_ENABLE0_REG`
+(`+0x290`) gives its writable signal fields reset default 1. The delayed Tab5
+readback `0xFFFFFFFF` matches that documented default; it does not identify
+which stage left the value or prove an external owner. The native preflight now
+accepts uniform all-default or all-masked writable bits and refuses partial
+configurations.
 
-Next small unit: identify the owner/boot stage that leaves DW-GDMA channel-1
-interrupt-signal enable nonzero and obtain an unambiguous read-only value.
-Repository write-site review found no native P4 source enabling channel 1:
-LCD setup targets channel 0, and the shared IRQ path only clears unowned
-signals on pending interrupts. This does not identify ROM, bootloader or other
-producer state. Preserve the safe refusal until owner and quiescence are
-proven. Only then consider channel-1 IRQ attachment; CSI/ISP writes and
-first-frame work remain out of scope. See [evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
+After LCD/touch ready, the read-only preflight returned
+`claim=0 cancel=0 core=0 reason=0x00000000 ch1_signal=0xFFFFFFFF`, followed by
+`MAIA_CAMERA_OWNER_PREFLIGHT_PASS`; `effect=not-started`. The 30-second guarded
+capture had `fatal=false`, `probe_pass=true`, and `restore_verified=true`.
+Original-app SHA-256 remained
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`. No
+MMIO write, DMA transfer, IRQ attach or frame capture occurred.
+
+Next small unit: qualify native channel-1 IRQ attach/detach and pending
+handling with no DMA/CSI/ISP activation. External-producer quiescence, channel
+availability under other owners, two-channel operation, live teardown and
+camera/display coexistence remain unverified. Only after the IRQ ownership
+contract is tested should a camera effect be considered; first-frame work
+remains out of scope. See [evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 [audit](audits/native-camera-csi-isp-boundary.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 and [UQ-016](hardware/OPEN_QUESTIONS.md).

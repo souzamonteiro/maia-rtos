@@ -8542,8 +8542,9 @@ UQ-014/UQ-015/UQ-016 remain open.
 
 ## Camera DMA channel reservation and parked-state preflight — 2026-12-11
 
-**HOST-TESTED; the opt-in read-only preflight was exercised on the Tab5 and
-safely refused the claim.** The runtime camera owner set now
+**HOST-TESTED; the opt-in read-only preflight was exercised on the Tab5. Its
+initial conservative gate safely refused; the corrected signal-state gate
+passed as recorded below.** The runtime camera owner set now
 includes native zero-based DW-GDMA channel 1 (hardware CH2), leaving channel 0
 (CH1) with the native DSI stream. This is an explicit native allocation policy:
 the pinned ESP-IDF camera driver configures `DW_GDMA_ROLE_PERIPH_CSI` and calls
@@ -8559,10 +8560,13 @@ CSI-specific system/PHY clocks must be off; CSI host/bridge and ISP resets must
 be asserted; `FORCE_NORST` fields must be clear. It reads no CSI/ISP peripheral
 register while their buses are gated or blocks held in reset. It reads DW-GDMA
 only after CPU and SYS bus-clock bits are enabled, and requires channel 1's
-enable/suspend/abort/status/FIFO/signal state clear. Shared words compare only
-channel-1 bits so activity on LCD channel0 or another channel does not
-invalidate this claim. Failed checks cancel the pre-effect reservation. The
-API has no MMIO write path and generic `reserve(CAMERA)` is rejected.
+enable/suspend/abort/status/FIFO state idle. The channel signal gate considers
+only documented writable bits and accepts the all-on reset default or the
+all-off state used by the unowned-channel IRQ mask; mixed signal settings remain
+a refusal. Shared words compare only channel-1 bits so activity on LCD channel0
+or another channel does not invalidate this claim. Failed checks cancel the
+pre-effect reservation. The API has no MMIO write path and generic
+`reserve(CAMERA)` is rejected.
 
 Sources, pinned ESP-IDF commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`:
 [`dw_gdma.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c),
@@ -8574,6 +8578,15 @@ and [`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c
 for register layout and clock/reset masks. Reset prerequisite:
 ESP32-P4 chip1.3 TRM pre-release v0.4, section 38.7.2 p1974. No third-party
 code was imported.
+
+Signal-state source: the pinned
+[`dw_gdma_reg.h` @ f5c3654a, `DMAC_CH2_INTSIGNAL_ENABLE0_REG` lines 3431–3618](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3431-L3618)
+defines register `+0x290`; the writable interrupt-signal fields have reset
+default 1, and the RO bit25 field also has default 1. The writable mask is
+`0xF83F7FFB` (complement `0x07C08004`). Thus the later observed
+`0xFFFFFFFF` matches the documented writable-field reset pattern; it does not
+identify which boot stage last left the register at that value or establish
+external-producer quiescence.
 
 Host (macOS, Apple Clang):
 `cmake --build build --target esp32p4_mipi_owner_runtime_test
@@ -8646,20 +8659,19 @@ Both passed the image structural gate. The normal image SHA-256 is
 The diagnostic image used for the device run has SHA-256
 `522e0d4170c75658f37d1677b9702d4bce0e2872ab83c035a5717db426503260`.
 
-The guarded `tests/hardware/run_f0_flash_probe.py` recovery runner, invoked
-with Espressif's `idf5.4_py3.14_env` Python, backed up the original app,
-loaded the diagnostic image, captured UART, restored the app and verified the
-backup SHA-256. On device, the report was `claim=-2` (`BUSY`),
-`reason=0x00000400`, `core=0`, followed by
-`MAIA_CAMERA_OWNER_PREFLIGHT_FAIL`. Thus the DMA signal-enable check was the
-only reported blocker; the claim was refused and no effect began. The printed
-raw `ch1_signal` value was interleaved with a concurrent SDMMC log and is not
-reliably recoverable from this capture. Do not infer its exact bits.
+The first guarded `tests/hardware/run_f0_flash_probe.py` run, invoked with
+Espressif's `idf5.4_py3.14_env` Python, backed up the original app, loaded the
+diagnostic image, captured UART, restored the app and verified the backup
+SHA-256. With the then-current conservative gate, it reported
+`claim=-2` (`BUSY`), `reason=0x00000400`, `core=0`, followed by
+`MAIA_CAMERA_OWNER_PREFLIGHT_FAIL`. The raw signal word was interleaved with a
+concurrent SDMMC log, so its bits were not inferred. This was a safe refusal
+and not a preflight pass; the corrected classification and repeat are below.
 
-The runner report has `marker=true`, `fatal=false`, and
-`restore_verified=true`; its `probe_pass=true` means only that the diagnostic
-marker appeared, not that the camera preflight passed. The restored app
-backup SHA-256 is
+That initial runner report had `marker=true`, `fatal=false`, and
+`restore_verified=true`; its `probe_pass=true` meant only that the diagnostic
+marker appeared, not that the camera preflight passed. The restored app backup
+SHA-256 is
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
 See the [captured boot log](../../../maia-rtos-recovery/tab5-camera-owner-preflight-20261211-1152/final/probe-boot-1.log)
 and [runner report](../../../maia-rtos-recovery/tab5-camera-owner-preflight-20261211-1152/final/report.json).
@@ -8667,15 +8679,76 @@ and [runner report](../../../maia-rtos-recovery/tab5-camera-owner-preflight-2026
 Repository write-site review found that native LCD setup programs channel 0's
 signal-enable register, while the shared IRQ demultiplexer only writes zero to
 unowned channel signal-enable registers when their interrupt is pending. No
-native P4 write enabling channel 1 was found in the repository. This does not
-identify the source of the nonzero hardware readback; ROM, bootloader, or
-another producer are not confirmed explanations.
+native P4 write enabling channel 1 was found. The all-one readback matches the
+documented default; the writer/stage is not attributed.
 
-This is a hardware-tested safe refusal only. It does not prove channel
-availability, IRQ attachment, camera/display coexistence, sensor operation or
-frame capture. No CSI/ISP/DMA write or camera interrupt was attempted.
+The delayed read-only run with the original gate then captured
+`claim=-2 cancel=skipped core=0 reason=0x00000400
+ch1_signal=0xFFFFFFFF effect=not-started`; the old `ch1_signal != 0` predicate
+therefore rejected the documented default. Its runner marker was not a
+preflight pass, and the original app restore/hash verified:
+[UART capture](../../../maia-rtos-recovery/tab5-camera-owner-preflight-delayed-f841a55/probe-boot-1.log),
+[runner report](../../../maia-rtos-recovery/tab5-camera-owner-preflight-delayed-f841a55/report.json).
 
-Not proven: physical channel availability under all possible DMA owners,
-camera IRQ attachment, two-channel device operation, camera/display
-coexistence, external producer quiescence, analog settling, or any captured
-frame. UQ-014/UQ-016 remain open.
+The initial run demonstrated safe refusal only. The corrected classification
+and successful read-only claim/cancel are recorded below; neither proves camera
+operation or frame capture.
+
+### Documented signal default and corrected Tab5 preflight — 2026-12-11
+
+The preflight now accepts a signal-register readback only when all writable
+fields are at the documented all-on default or all writable fields are off;
+mixed writable bits still report `DMA_SIGNAL`. The focused host test covers
+default-on acceptance, all-off acceptance with non-writable bits set, and
+partial-state refusal. Validation on macOS:
+
+```sh
+cmake --build build --target esp32p4_mipi_owner_runtime_test -j8
+ctest --test-dir build -R '^esp32p4_mipi_owner_runtime_test$' --output-on-failure
+cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+  -fsanitize=address,undefined -DMAIA_MIPI_OWNER_RUNTIME_TEST=1 \
+  -Iinclude -Isoc/espressif/esp32p4 \
+  tests/host/esp32p4_mipi_owner_runtime_test.c \
+  soc/espressif/esp32p4/mipi_owner_state.c \
+  soc/espressif/esp32p4/mipi_owner_runtime.c \
+  -o /tmp/maia_mipi_owner_runtime_preflight_asan
+/tmp/maia_mipi_owner_runtime_preflight_asan
+cmake --build build -j8
+ctest --test-dir build -j8 --output-on-failure
+```
+
+Result: focused test **1/1 PASS**, ASan/UBSan **PASS**, complete host suite
+**138/138 PASS** (3.32 s). The GCC 14.2 diagnostic P4 image build
+`cmake --build /tmp/maia-p4-camera-preflight-on-20261211 --target maia_m0_image -j8`
+passed the image structural gate: 1,262,432 bytes, SHA-256
+`4551795650f011d1934c6eeca3a57f0589ddfd90be96e7c1bd108cce7edf1e0d`,
+validation hash
+`99aed13cf2541a8df0d1ba258cfccae3feb784596b5a2d84c896ec7d5d167b82`.
+
+The first target capture used the runner's 8-second default and ended during
+LCD `fast_start` before the diagnostic marker; it had no fatal and restored
+the app (`restore_verified=true`). Repeating with a 30-second capture:
+
+```sh
+/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-p4-camera-preflight-on-20261211/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-owner-preflight-mask-retry30-20261211 \
+  --capture-seconds 30 \
+  --marker MAIA_CAMERA_OWNER_PREFLIGHT_PASS
+```
+
+Tab5 result: `claim=0 cancel=0 core=0 reason=0x00000000
+ch1_signal=0xFFFFFFFF effect=not-started`, followed by
+`MAIA_CAMERA_OWNER_PREFLIGHT_PASS`; runner `fatal=false`, `probe_pass=true`,
+`restore_verified=true`. The app was restored with SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+See the [UART capture](../../../maia-rtos-recovery/tab5-camera-owner-preflight-mask-retry30-20261211/probe-boot-1.log)
+and [runner report](../../../maia-rtos-recovery/tab5-camera-owner-preflight-mask-retry30-20261211/report.json).
+
+This proves only the read-only claim/cancel under the observed parked state.
+It does not prove channel availability under every external producer, IRQ
+attachment, two-channel operation, camera/display coexistence, sensor
+operation, analog settling, or frame capture. No CSI/ISP/DMA write or camera
+interrupt was attempted. UQ-014/UQ-016 remain open.

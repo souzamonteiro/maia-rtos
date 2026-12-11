@@ -654,10 +654,13 @@ CSI system/PHY clock fields off, CSI host/bridge and ISP reset requests
 asserted, and `FORCE_NORST` fields clear. It does not read CSI/ISP peripheral
 registers while their bus clocks are gated or their blocks are held in reset.
 Before reading DW-GDMA channel registers, it confirms the documented CPU/SYS
-DMA bus clocks are on. Channel 1's enable/suspend/abort, pending status, FIFO
-and interrupt-signal enable must be clear. Shared CHEN/status words are checked
-only in channel-1 bits so an active display channel or another channel does
-not cause a false conflict; the relevant values are read back for stability.
+DMA bus clocks are on. Channel 1's enable/suspend/abort, pending status and
+FIFO state must be idle. For `DMAC_CH2_INTSIGNAL_ENABLE0_REG`, it masks to the
+documented writable fields and accepts only the all-on reset default or the
+all-off state used by the unowned-channel IRQ mask; mixed settings remain
+`DMA_SIGNAL` conflicts. Shared CHEN/status words are checked only in channel-1
+bits so an active display channel or another channel does not cause a false
+conflict; the relevant values are read back for stability.
 
 Any invalid parked state returns `VERIFY`; active/unclear channel state returns
 `BUSY`; context violations return `CONTEXT`. A failed preflight cancels the
@@ -675,26 +678,32 @@ CSI role/handshake allocation around lines 183–211; [`dw_gdma_reg.h`
 @ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h)
 and [`hp_sys_clkrst_reg.h`
 @ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h).
-Reset prerequisites are bounded by ESP32-P4 chip1.3 TRM pre-release v0.4,
-38.7.2 p1974; see [native park audit](native-mipi-park.md) and
-[native gate audit](native-mipi-gate.md). No vendor implementation was
-imported.
+`dw_gdma_reg.h` section `DMAC_CH2_INTSIGNAL_ENABLE0_REG`, lines 3431–3618,
+defines the register at `+0x290`, RW signal fields with reset default 1, and
+the RO bit25 field with default 1. The writable mask is `0xF83F7FFB`; the
+complement is excluded from signal-state classification. Reset prerequisites
+are bounded by ESP32-P4 chip1.3 TRM pre-release v0.4, 38.7.2 p1974; see
+[native park audit](native-mipi-park.md) and [native gate audit](native-mipi-gate.md).
+No vendor implementation was imported.
 
-The opt-in diagnostic ran on the Tab5 after the native LCD and touch services
-reported ready. The read-only claim returned `BUSY` (`reason=0x00000400`):
-the DMA signal-enable check was the only reported blocker. The preflight
-cancelled its temporary claim before any effect; it performed no MMIO writes.
-Concurrent SDMMC console output interleaved with the report, so the raw
-channel-signal register word is not reliably readable and no bit-level value
-is inferred. The runner found the diagnostic marker and verified restoration
-of the original app; its marker result is not a preflight pass. This does not
-prove camera-channel availability, IRQ attachment, or camera/display
-coexistence. UQ-014/UQ-016 remain open; identify the signal-register owner
-before changing or clearing it.
+The first opt-in diagnostic safely returned `BUSY` (`reason=0x00000400`) but
+its raw signal value was interleaved with SDMMC output. The delayed diagnostic
+then captured `ch1_signal=0xFFFFFFFF`, matching the pinned register defaults.
+After the writable-bit classification update, the Tab5 preflight returned
+`claim=0 cancel=0 core=0 reason=0x00000000`, followed by
+`MAIA_CAMERA_OWNER_PREFLIGHT_PASS`. LCD/touch were ready; `effect=not-started`.
+The 30-second guarded capture had `fatal=false`, `probe_pass=true`, and
+`restore_verified=true`; the original app hash remained
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+No MMIO write, DMA transfer, IRQ attach or camera capture occurred. This
+qualifies the read-only claim/cancel only; it does not prove external-producer
+quiescence, camera-channel availability under all owners, IRQ attachment or
+camera/display coexistence. UQ-014/UQ-016 remain open.
 
 Repository write-site trace: native LCD setup writes DW-GDMA channel 0's
 signal-enable register; the shared IRQ demultiplexer only writes zero to an
 unowned channel's signal-enable register when that channel has a pending
-interrupt. No native P4 source write that enables channel 1 was found. This
-repository-only search does not attribute the observed state to ROM,
-bootloader, or another producer; that source remains unknown.
+interrupt. No native P4 source write enabling channel 1 was found. The
+observed all-one value is documented as the register default, but the stage
+that left it in that state is not attributed. Next, qualify channel-1 IRQ
+attach/detach and pending handling without DMA or CSI/ISP activation.

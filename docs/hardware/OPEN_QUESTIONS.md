@@ -163,20 +163,24 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   and [MIPI resource observations](../audits/native-mipi-state.md).
   Partial (2026-12-11): native owner policy reserves zero-based GDMA channel 1
   for camera after read-only scheduled-core0 verification of CSI/ISP reset/clock
-  fields and channel-idle state. The opt-in product preflight ran after the
-  native LCD/touch services reported ready and safely returned `BUSY` with only
-  `DMA_SIGNAL` (`reason=0x00000400`) reported. It cancelled before any effect;
-  no MMIO write, DMA transfer or IRQ attach occurred. Concurrent SDMMC console
-  output interleaved with the raw CH1 signal-enable value, so the exact bits
-  remain unqualified. Repository write-site review found LCD setup writes
-  channel 0's signal enable; the shared IRQ dispatcher only writes zero to an
-  unowned channel on a pending interrupt. No native P4 write enabling channel 1
-  was found, which does not identify the observed state source. Identify the
-  component/boot stage that owns or leaves this register nonzero, and obtain
-  an unambiguous read-only value before changing it. Do not clear or mask the
-  signal until its owner and safe quiescence procedure are established. The
-  SDK's automatic first-free allocation is software policy evidence, not proof
-  of target channel availability or CSI handshake routing.
+  fields and channel-idle state. The pinned Espressif register definition for
+  `DMAC_CH2_INTSIGNAL_ENABLE0_REG` (`+0x290`) marks all writable fields with
+  reset default 1; the observed `0xFFFFFFFF` matches that state. The preflight
+  now accepts either all writable signal bits at their documented default or
+  all writable signal bits masked, and refuses mixed configurations. The source
+  or stage that last left the default pattern cannot be attributed and is not
+  evidence of an active channel owner.
+  An opt-in product preflight after native LCD/touch ready returned
+  `claim=0 cancel=0 core=0 reason=0x00000000 ch1_signal=0xFFFFFFFF`; the
+  diagnostic marker followed with `effect=not-started`. The read-only path did
+  not write MMIO, attach IRQ, transfer DMA, or activate CSI/ISP. App restoration
+  was verified. This qualifies only the observed parked state under the native
+  coordinator; external-producer quiescence, channel/IRQ availability under
+  other owners, two-channel operation, live teardown and camera/display
+  coexistence remain open. Next, qualify channel-1 IRQ attach/detach and pending
+  handling without starting DMA or CSI/ISP. The SDK's automatic first-free
+  allocation is software policy evidence, not proof of target channel
+  availability or CSI handshake routing. See the [preflight evidence](EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11).
   The kernel's task-to-task notification path is tested, but cross-core ISR
   contention is unqualified; establish a same-core owner/IRQ route or qualify
   an alternative before enabling camera completion interrupts.

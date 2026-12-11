@@ -7,34 +7,32 @@ Progress checklist (owner-facing, Portuguese):
 
 ## Reserva do canal DMA da câmera e preflight CSI/ISP — 2026-12-11
 
-**HOST-TESTED; preflight read-only executado no Tab5 com recusa segura.** O
-conjunto da câmera reserva também o canal Maia 1 (DW-GDMA CH2), uma política
-nativa explícita distinta do handshake CSI=1. A tarefa diagnóstica opcional
-foi criada após a inicialização do LCD; o serviço nativo de LCD e touch
-reportou ready antes da execução. A API verifica por leitura clocks/reset
-CSI/ISP e o estado do canal, sem escrever MMIO, e cancela qualquer claim
-temporário antes de um efeito.
+**HOST-TESTED; preflight read-only passou no Tab5.** O conjunto da câmera
+reserva também o canal Maia 1 (DW-GDMA CH2), uma política nativa explícita
+distinta do handshake CSI=1. A tarefa diagnóstica opcional roda após a
+inicialização do LCD/touch; verifica por leitura os clocks/reset CSI/ISP e o
+estado do canal, sem escrever MMIO, e cancela o claim temporário antes de
+qualquer efeito.
+
+O readback `ch1_signal=0xFFFFFFFF` corresponde aos defaults `1` documentados
+para os campos graváveis de `DMAC_CH2_INTSIGNAL_ENABLE0_REG` no commit
+Espressif `f5c3654a`; não demonstra por si só um owner externo. O gate agora
+aceita os estados uniforme-default e totalmente mascarado dos bits graváveis,
+recusando configurações parciais. No Tab5, depois de LCD/touch ready, o
+preflight retornou `claim=0 cancel=0 core=0 reason=0x00000000`, sem iniciar
+efeito. A origem que deixou o valor default permanece não atribuída.
 
 Host: suíte completa **138/138 PASS**; teste focal sob ASan/UBSan PASS. Build
-P4 normal passou; SHA-256 `8c57e9805b2b1bab955aef4105e4207534b1d55eabd9711e21652db801f85618`.
-Imagem diagnóstica usada no Tab5: SHA-256
-`522e0d4170c75658f37d1677b9702d4bce0e2872ab83c035a5717db426503260`.
-No hardware, o claim retornou `BUSY` (`-2`), core `0`, com único motivo
-`DMA_SIGNAL` (`reason=0x00000400`), seguido de `MAIA_CAMERA_OWNER_PREFLIGHT_FAIL`.
-O valor bruto de `ch1_signal` ficou ilegível por interleaving com uma mensagem
-SDMMC; seus bits exatos não foram inferidos. A recusa não iniciou efeito e não
-houve escrita CSI/ISP/DMA, transferência, IRQ ou captura.
+P4 diagnóstico passou; SHA-256 `4551795650f011d1934c6eeca3a57f0589ddfd90be96e7c1bd108cce7edf1e0d`.
+No runner, `probe_pass=true` corresponde ao marcador específico
+`MAIA_CAMERA_OWNER_PREFLIGHT_PASS`, emitido somente após claim e cancel
+bem-sucedidos; `fatal=false`, `restore_verified=true`. App original restaurado
+com SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Não houve escrita CSI/ISP/DMA, transferência, IRQ attach ou captura.
 
-O runner encontrou o marcador, não registrou fatal e verificou a restauração
-do app original (`restore_verified=true`; backup SHA-256
-`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
-`probe_pass=true` do runner indica somente que o marcador apareceu, não que o
-preflight passou. Disponibilidade do canal e coexistência física seguem não
-qualificadas. UQ-014/UQ-016 permanecem abertas; identificar o owner do sinal
-DMA antes de qualquer alteração. A busca no código nativo encontrou setup de
-sinal apenas para o canal LCD 0; o demultiplexador compartilhado só zera sinal
-de canal sem owner em interrupção pendente. Nenhuma escrita nativa habilitando
-o canal 1 foi encontrada, e a origem do estado observado continua desconhecida.
+Disponibilidade do canal frente a todos os possíveis produtores, quiescência
+externa, IRQ e coexistência física seguem não qualificadas. UQ-014/UQ-016
+permanecem abertas; o readback default deixou de ser bloqueio do preflight.
 [Evidência](../hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11).
 
 ## Stream do LCD local ao canal DW-GDMA e IRQ compartilhada — 2026-12-10

@@ -103,7 +103,11 @@ static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
             MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_FIFO;
     }
     report->dma_ch1_signal = ch1_signal;
-    if (ch1_signal != 0U) {
+    uint32_t signal_writable =
+        ch1_signal & MAIA_ESP32P4_MIPI_OWNER_DMA_CH1_SIGNAL_WRITABLE_MASK;
+    if (signal_writable != 0U &&
+        signal_writable !=
+            MAIA_ESP32P4_MIPI_OWNER_DMA_CH1_SIGNAL_WRITABLE_MASK) {
         report->failure_flags |=
             MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_SIGNAL;
     }
