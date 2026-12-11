@@ -8414,3 +8414,58 @@ Environment: macOS; active checkout source/documentation review only.
 Firmware build, host tests, and hardware test: **NOT RUN** (documentation-only
 unit). `git diff --check`: **PASS**.
 UQ-014/UQ-016 remain open.
+
+## Native MIPI per-resource ownership and display settle — 2026-12-10
+
+**HOST-TESTED ownership model; HARDWARE smoke of the changed display boot path
+only.** The SoC owner coordinator now tracks `VO3_2500` (shared), `CLKRST`,
+`DSI`, `CSI`, `ISP` and `GDMA_CH0` per owner. The native display reserves all of
+them for boot preparation and settles to `VO3_2500 | DSI | GDMA_CH0` after DSI
+setup succeeds; the camera set is `VO3_2500 | CLKRST | CSI | ISP`. Contract and
+code trace: [audit](../audits/native-camera-csi-isp-boundary.md#per-resource-ownership-and-display-settle--2026-12-10).
+
+Primary software sources (pinned): ESP-IDF
+[`esp_ldo_regulator.c` @ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/ldo/esp_ldo_regulator.c),
+`esp_ldo_acquire_channel()` lines 44–116 (non-adjustable same-voltage
+consumers share `ref_cnt`) and `esp_ldo_release_channel()` lines 118–143;
+`esp_video` 0.7.0
+[`esp_video_csi_device.c` @ 4cf66fe7](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c)
+lines 25–26 and 277–296 (VO3/ID 3 at 2500 mV); M5Stack Tab5 BSP
+`include/bsp/display.h` lines 58–59 and `m5stack_tab5.c` lines 1164–1173 in the
+preserved reference tree. No voltage, current or physical coexistence was
+measured.
+
+Host (macOS, Apple Clang, `build/`): `make esp32p4_mipi_owner_model_test
+esp32p4_mipi_owner_runtime_test product_touch_test && ctest -j8` → **138/138
+PASS**. The model test also passed with `-fsanitize=address,undefined`.
+`product_touch_test` had stopped linking after `maia_tab5_camera_bind` joined
+product touch startup; its stub and bind mask were updated.
+
+P4 image: `cmake -S . -B /tmp/maia-p4-mipi-split-20261210
+-DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake
+-DMAIA_ESPTOOL_EXECUTABLE=$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
+&& cmake --build /tmp/maia-p4-mipi-split-20261210 --target maia_m0_image -j8` →
+**PASS** (6 segments; existing unrelated warnings).
+
+Hardware (Tab5, `/dev/cu.usbmodem1301`):
+`$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python
+tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+../maia-rtos-recovery/tab5-mipi-owner-split-20261210/maia_m0.bin --out
+../maia-rtos-recovery/tab5-mipi-owner-split-20261210/run --marker "Native module
+graphics integrated with LCD service" --observe-seconds 20 --capture-seconds 90`.
+Result: **PASS** — ST7121 reset/ID, all `NATIVE_LCD` steps `result=0`, LCD,
+touch and module-graphics services ready, no `MIPI owner` failure or fatal
+marker in 20 s of observation; original app restored and esptool-verified
+(`restore_verified: true`). No visual observation was requested.
+
+| Artifact (`../maia-rtos-recovery/tab5-mipi-owner-split-20261210/`) | SHA-256 |
+|---|---|
+| `maia_m0.bin` | `3317e38eba48cb0aa87e91c72b8b895ab28ff521c59d6316341e1a034da6d492` |
+| `run/probe-boot-1.log` | `9d793c14a9cf6bbd8277144a967bea9e9beb48ed1073446c1ff55766a40c2c83` |
+| `run/report.json` | `66b7ab8ecd3e465dac68f986df908b60bb423095794bf740402b932bee078494` |
+| `run/restore-boot.log` | `81c0b5b2b664a54ed89669f5c3eabc148ba0248be8e80c0fdf8b1514feaf8b3d` |
+| `run/factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
+
+Not established: camera claim from a real caller, CSI/ISP/DMA activation,
+camera GDMA channel/IRQ assignment, live teardown/release, VO3 voltage/load,
+and display/camera coexistence on hardware. UQ-014/UQ-015/UQ-016 remain open.

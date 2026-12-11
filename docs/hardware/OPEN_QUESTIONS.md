@@ -148,6 +148,11 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   DW-GDMA channel/IRQ resources, including non-interference with the native DSI
   refresh and bounded active-stream teardown. Native display uses GDMA channel0;
   the boot-only `maia_esp32p4_vdma_stop_all` claims all four channels until reset.
+  Partial (2026-12-10): the SoC coordinator now models VO3/2500 mV as shared and
+  DSI/CSI/ISP/MIPI clock-reset/GDMA channel0 as exclusive; the display settles to
+  VO3/DSI/GDMA0 after boot setup. Camera GDMA channel, IRQ route, live teardown
+  and release remain open; see
+  [per-resource ownership](../audits/native-camera-csi-isp-boundary.md#per-resource-ownership-and-display-settle--2026-12-10).
   Pinned SDK handshake values DSI0/CSI1/ISP2 are not channel availability or
   runtime allocation. Do not invoke the boot park/gate/stop primitives as a
   camera runtime lifecycle. See [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md)

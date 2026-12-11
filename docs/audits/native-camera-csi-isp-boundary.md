@@ -507,3 +507,64 @@ quiescence, staged DSI GDMA state, and all VO3 consumers without reusing the
 boot-only park/gate/stop probes as runtime cleanup. The exact sequence remains
 blocked by UQ-014/UQ-015/UQ-016. This design does not resolve those questions or
 authorize CSI activation.
+
+### Per-resource ownership and display settle — 2026-12-10
+
+**HOST-TESTED model; display boot path HARDWARE-SMOKE-TESTED; no camera
+caller, CSI/ISP activation or capture.** The single exclusive owner slot made
+display/camera coexistence impossible: after boot the display held the whole
+domain with no release, yet the preserved desktop dequeued frames while its
+DSI display was active. The coordinator now tracks resources per owner:
+
+| Resource | Meaning | Sharing |
+|---|---|---|
+| `VO3_2500` | VO3 consumer reservation at the fixed 2500 mV setting | shared |
+| `CLKRST` | `HP_SYS_CLKRST` MIPI system/PHY clock and `+0xC0` reset registers (read-modify-write), ISP clock | exclusive |
+| `DSI` | DSI host, bridge, PHY | exclusive |
+| `CSI` | CSI host, bridge, PHY | exclusive |
+| `ISP` | ISP block | exclusive |
+| `GDMA_CH0` | DW-GDMA channel 0 used by native DSI refresh | exclusive |
+
+VO3 sharing follows the pinned ESP-IDF
+[`esp_ldo_regulator.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/ldo/esp_ldo_regulator.c)
+`esp_ldo_acquire_channel()`: a second non-adjustable consumer requesting the
+same voltage only increments `ref_cnt`; a different voltage or an adjustable
+consumer is rejected; the regulator is disabled only when `ref_cnt` reaches 0.
+The M5Stack Tab5 BSP (`BSP_MIPI_DSI_PHY_PWR_LDO_CHAN 3`, 2500 mV, comment
+"LDO_VO3 is connected to VDD_MIPI_DPHY") and the pinned `esp_video`
+`esp_video_csi_device.c` (`CSI_LDO_UNIT_ID 3`, `CSI_LDO_CFG_VOL_MV 2500`, no
+adjustable flag) both request that same non-adjustable setting. This is
+software-reference evidence; rail voltage and load remain unmeasured (UQ-014).
+
+Display boot preparation (`display_native_prepare_csi`/`prepare_mipi`) parks
+CSI, touches the ISP clock/reset guards and rewrites shared MIPI clock/reset
+registers, so `DISPLAY` reserves all six resources. After
+`display_native_dsi_setup()` succeeds, the new `settle` transition keeps only
+`VO3_2500 | DSI | GDMA_CH0`. Code trace for that reduction: every
+`maia_esp32p4_dsi_*` access and every write to `HP_MIPI_SYS_CLK`,
+`HP_MIPI_PHY_CLK` or `HP_SYS_CLKRST+0xC0` occurs only in the boot-only
+(core0, interrupts-off) display preparation, PSRAM initialisation or boot
+probes; runtime readers (`soc_psram_window.c`, `soc_dw_dma_irq.c`) only test
+the MIPI system clock bit 5. LEDC/I2S/SDMMC runtime writers use different
+`HP_SYS_CLKRST` registers (`+0x20`, `+0xC4`, `+0x50..0x5C`, `+0x98`, `+0xA4`).
+
+Camera claims `VO3_2500 | CLKRST | CSI | ISP`. The claim is `BUSY` while the
+display is in its boot phase, while the camera already holds a claim, or while
+any owner is quarantined. A camera reservation may be cancelled only before
+its first effect; there is still no post-effect release, and the camera has no
+settle point. No camera DW-GDMA channel or IRQ source is assigned, so camera
+DMA remains blocked.
+
+Remaining caller preconditions for a future camera path (not implemented):
+claim only after the scheduler starts (boot PSRAM/display code compares whole
+clock/reset registers); re-verify by readback that CSI/ISP are still parked
+before the first write; reserve a non-zero DW-GDMA channel and an IRQ route;
+never acquire, reprogram or cycle VO3 independently. Live CSI/ISP teardown
+and release remain blocked by UQ-015/UQ-016.
+
+Validation: owner model/runtime tests pass (including ASan/UBSan on the model);
+full host CTest 138/138 after fixing the stale `product_touch_test` camera-bind
+stub. The P4 product image built and booted on the Tab5 through DSI setup and
+settle to the LCD, touch and module-graphics services with no fatal during 20 s;
+the original app was restored and verified. See
+[evidence](../hardware/EVIDENCE.md#native-mipi-per-resource-ownership-and-display-settle--2026-12-10).

@@ -21,6 +21,7 @@ void maia_tab5_bmi270_driver_bind(maia_i2c_bus_t *bus) { record_bind(bus, 1U << 
 void maia_tab5_battery_bind(maia_i2c_bus_t *bus) { record_bind(bus, 1U << 3); }
 void maia_tab5_power_bind(maia_i2c_bus_t *bus) { record_bind(bus, 1U << 4); }
 void maia_tab5_rtc_bind(maia_i2c_bus_t *bus) { record_bind(bus, 1U << 5); }
+void maia_tab5_camera_bind(maia_i2c_bus_t *bus) { record_bind(bus, 1U << 6); }
 maia_status_t maia_tab5_audio_start(maia_i2c_bus_t *bus) {
     assert(bus == &system_bus && adopted == 1);
     ++audio_started;
@@ -81,7 +82,7 @@ static void reset(void) {
 
 int main(void) {
     reset(); maia_tab5_product_touch_start(&lines);
-    assert(bound == 0x3fU);
+    assert(bound == 0x7fU);
     assert(adopted == 1 && audio_started == 1 && created == 1 &&
            initialized == 1 && touch_active && reads == 2);
     touch_poll_once(); assert(polls == 1 && redraws == 0);
@@ -92,7 +93,7 @@ int main(void) {
     poll_result = MAIA_OK; touch_poll_once(); assert(!poll_failed && logs == 3);
 
     reset(); identify_result = MAIA_I2C_TIMEOUT; maia_tab5_product_touch_start(&lines);
-    assert(bound == 0x3fU);
+    assert(bound == 0x7fU);
     assert(adopted == 1 && audio_started == 1 && !created && !touch_active && logs == 1);
     reset(); identity.firmware = 3; maia_tab5_product_touch_start(&lines);
     assert(adopted == 1 && audio_started == 1 && !created && !touch_active);

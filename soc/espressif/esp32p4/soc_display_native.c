@@ -513,5 +513,10 @@ int maia_esp32p4_display_st7121_prepare(uint8_t firmware) {
         }
         return -1;
     }
+    /* Boot preparation no longer needs CSI/ISP or the shared clock/reset RMW. */
+    owner_result = maia_esp32p4_mipi_owner_settle(MAIA_ESP32P4_MIPI_OWNER_DISPLAY);
+    if (owner_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        return display_native_fail("MIPI owner settle", owner_result);
+    }
     return 0;
 }

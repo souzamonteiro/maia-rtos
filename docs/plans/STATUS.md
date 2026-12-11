@@ -5,6 +5,21 @@ Date: 2026-12-10
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Ownership MIPI por recurso e settle do display — 2026-12-10
+
+**HOST-TESTED (modelo) + smoke de hardware do boot do display.** O coordenador
+SoC deixou de tratar display e câmera como um único domínio exclusivo: VO3 a
+2500 mV é compartilhado (mesma regra de `ref_cnt` do LDO do ESP-IDF; BSP Tab5 e
+`esp_video` pedem VO3/2500 mV), enquanto DSI, CSI, ISP, clock/reset MIPI e o
+canal 0 do DW-GDMA são exclusivos. O display reserva tudo no preparo de boot e,
+após o setup DSI, mantém só VO3/DSI/GDMA0; a câmera passa a poder reservar
+VO3/CLKRST/CSI/ISP. Sem chamador de câmera, canal GDMA/IRQ da câmera, CSI/ISP,
+teardown ou release pós-efeito. Host 138/138 (corrigido o stub desatualizado de
+`product_touch_test`); imagem P4 do produto gravada no Tab5 chegou a LCD,
+toque e gráficos sem fatal em 20 s; firmware original restaurado/verificado.
+UQ-014/UQ-015/UQ-016 continuam abertas.
+[Evidência](../hardware/EVIDENCE.md#native-mipi-per-resource-ownership-and-display-settle--2026-12-10).
+
 ## Qualificação nativa SC2356 em standby — 2026-12-10
 
 **HARDWARE-TESTED, apenas no perfil warm/standby.** Probe MaiaRTOS separado,

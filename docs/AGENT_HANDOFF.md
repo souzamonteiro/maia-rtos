@@ -3268,3 +3268,17 @@ See [detailed evidence](hardware/EVIDENCE.md#native-sc2356-warm-standby-qualific
 [raw8 audit](audits/native-camera-raw8-mode.md),
 [open questions](hardware/OPEN_QUESTIONS.md) and
 [P4 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Native MIPI per-resource ownership — 2026-12-10
+
+The SoC MIPI owner coordinator is now per resource: `VO3_2500` shared;
+`CLKRST`, `DSI`, `CSI`, `ISP`, `GDMA_CH0` exclusive. Display reserves all six
+before boot MIPI preparation and calls `maia_esp32p4_mipi_owner_settle()` after
+DSI setup, keeping `VO3_2500 | DSI | GDMA_CH0`. Camera may reserve
+`VO3_2500 | CLKRST | CSI | ISP` and cancel before its first effect; no
+post-effect release. No camera caller, GDMA channel/IRQ, CSI/ISP activation or
+teardown exists. Host 138/138; product image booted on the Tab5 to LCD/touch/
+module graphics without fatal and the original app was restored/verified.
+Next: assign camera DW-GDMA channel/IRQ and wire a scheduler-context camera
+claim that re-verifies parked CSI/ISP by readback before any write.
+See [evidence](hardware/EVIDENCE.md#native-mipi-per-resource-ownership-and-display-settle--2026-12-10).
