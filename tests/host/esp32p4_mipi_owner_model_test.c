@@ -57,6 +57,7 @@ static void test_display_boot_blocks_camera_until_settled(void) {
     assert((state.held[DISPLAY] & state.held[CAMERA]) ==
            MAIA_ESP32P4_MIPI_RES_VO3_2500);
     assert((state.held[CAMERA] & MAIA_ESP32P4_MIPI_RES_GDMA_CH0) == 0U);
+    assert((state.held[CAMERA] & MAIA_ESP32P4_MIPI_RES_GDMA_CH1) != 0U);
     assert(maia_esp32p4_mipi_owner_state_claim(&state, CAMERA) == BUSY);
     assert(maia_esp32p4_mipi_owner_state_settle(&state, CAMERA) == INVALID);
 }

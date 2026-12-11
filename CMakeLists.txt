@@ -2390,6 +2390,8 @@ else()
       soc/espressif/esp32p4/mipi_owner_runtime.c)
     target_include_directories(esp32p4_mipi_owner_runtime_test PRIVATE
       include soc/espressif/esp32p4)
+    target_compile_definitions(esp32p4_mipi_owner_runtime_test PRIVATE
+      MAIA_MIPI_OWNER_RUNTIME_TEST=1)
     target_compile_options(esp32p4_mipi_owner_runtime_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME esp32p4_mipi_owner_runtime_test

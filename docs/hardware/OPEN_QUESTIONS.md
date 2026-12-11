@@ -154,13 +154,19 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   channel/handshake are unverified on hardware.
   Partial (2026-12-10): the SoC coordinator now models VO3/2500 mV as shared and
   DSI/CSI/ISP/MIPI clock-reset/GDMA channel0 as exclusive; the display settles to
-  VO3/DSI/GDMA0 after boot setup. Camera GDMA channel, IRQ route, live teardown
-  and release remain open; see
+  VO3/DSI/GDMA0 after boot setup. Runtime camera-channel availability, IRQ
+  attachment, live teardown and release remain open; see
   [per-resource ownership](../audits/native-camera-csi-isp-boundary.md#per-resource-ownership-and-display-settle--2026-12-10).
   Pinned SDK handshake values DSI0/CSI1/ISP2 are not channel availability or
   runtime allocation. Do not invoke the boot park/gate/stop primitives as a
   camera runtime lifecycle. See [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md)
   and [MIPI resource observations](../audits/native-mipi-state.md).
+  Partial (2026-12-11): native owner policy reserves zero-based GDMA channel 1
+  for camera after read-only scheduled-core0 verification of CSI/ISP reset/clock
+  fields and channel-idle state. HOST-TESTED only; no target caller, DMA/IRQ
+  activity or two-channel hardware result. The SDK's automatic first-free
+  allocation is software policy evidence, not proof of target channel
+  availability or CSI handshake routing.
   The kernel's task-to-task notification path is tested, but cross-core ISR
   contention is unqualified; establish a same-core owner/IRQ route or qualify
   an alternative before enabling camera completion interrupts.

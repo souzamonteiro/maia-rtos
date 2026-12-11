@@ -556,19 +556,19 @@ DSI reference/LP words and VO3 against the boot snapshot
 controller as its own. Any CSI/ISP clock/reset write would have failed the
 stream. Fixed in the next section.
 
-Camera claims `VO3_2500 | CLKRST | CSI | ISP`. The claim is `BUSY` while the
-display is in its boot phase, while the camera already holds a claim, or while
-any owner is quarantined. A camera reservation may be cancelled only before
-its first effect; there is still no post-effect release, and the camera has no
-settle point. No camera DW-GDMA channel or IRQ source is assigned, so camera
-DMA remains blocked.
+Camera claims `VO3_2500 | CLKRST | CSI | ISP | GDMA_CH1`, where `GDMA_CH1` is
+native zero-based channel 1 (DW-GDMA CH2), a native allocation policy rather
+than a fixed CSI hardware route. The camera can reserve it only through the
+scheduled read-only preflight documented below. A reservation may be cancelled
+only before its first effect; there is still no post-effect release, no camera
+IRQ callback is attached, and the camera has no settle point.
 
 Remaining caller preconditions for a future camera path (not implemented):
-claim only after the scheduler starts (boot PSRAM/display code compares whole
-clock/reset registers); re-verify by readback that CSI/ISP are still parked
-before the first write; reserve a non-zero DW-GDMA channel and an IRQ route;
-never acquire, reprogram or cycle VO3 independently. Live CSI/ISP teardown
-and release remain blocked by UQ-015/UQ-016.
+use the preflight only from a scheduled core0 task with interrupts enabled;
+call `begin_effect()` immediately before the first hardware write; attach the
+per-channel callback only after the shared source is owned; never acquire,
+reprogram or cycle VO3 independently. Live CSI/ISP teardown and release remain
+blocked by UQ-015/UQ-016.
 
 Validation: owner model/runtime tests pass (including ASan/UBSan on the model);
 full host CTest 138/138 after fixing the stale `product_touch_test` camera-bind
@@ -631,3 +631,50 @@ Not established: INTSTATUS0 behaviour with two channels active on hardware,
 camera channel selection and handshake, frame-rate impact, and camera
 coexistence on hardware. See
 [evidence](../hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
+
+## Camera DMA channel reservation and parked-state preflight — 2026-12-11
+
+**HOST-TESTED resource claim/preflight only. No camera caller, CSI/ISP write,
+DMA transfer or IRQ callback was added.** The owner now includes native
+zero-based DW-GDMA channel 1 (hardware CH2) in the camera resource set, distinct
+from the display's channel 0 (hardware CH1). This is an explicit native
+allocation policy, not a claim that the CSI handshake ID selects a channel.
+The pinned ESP-IDF `dw_gdma.c` `channel_register_to_group()` searches software
+channel slots from index 0 and takes the first free slot; `esp_cam_ctlr_csi.c`
+sets the peripheral role/handshake and calls the generic channel allocator,
+not a channel-ID selector. With the native display's channel 0 occupied, the
+native camera chooses channel 1, subject to runtime readback that it is idle.
+
+`maia_esp32p4_mipi_owner_camera_reserve_parked()` is the only supported
+runtime camera reservation path; generic `reserve(CAMERA)` is rejected. It
+requires the scheduler started, core0, and local interrupts enabled, then
+holds the architecture lock across a bounded read-only check. It requires the
+CSI system/PHY clock fields off, CSI host/bridge and ISP reset requests
+asserted, and `FORCE_NORST` fields clear. It does not read CSI/ISP peripheral
+registers while their bus clocks are gated or their blocks are held in reset.
+Before reading DW-GDMA channel registers, it confirms the documented CPU/SYS
+DMA bus clocks are on. Channel 1's enable/suspend/abort, pending status, FIFO
+and interrupt-signal enable must be clear. Shared CHEN/status words are checked
+only in channel-1 bits so an active display channel or another channel does
+not cause a false conflict; the relevant values are read back for stability.
+
+Any invalid parked state returns `VERIFY`; active/unclear channel state returns
+`BUSY`; context violations return `CONTEXT`. A failed preflight cancels the
+reservation before returning. It performs no MMIO writes and does not cross
+the owner's first-effect boundary. It proves only the observed digital
+clock/reset and channel-register state under native-owner serialization, not
+external-producer quiescence, analog settling, a live CSI/ISP stop, IRQ
+availability, or hardware camera coexistence.
+
+Primary references: ESP-IDF
+[`dw_gdma.c` @ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c),
+`channel_register_to_group()` / `dw_gdma_new_channel()` (first-free allocation);
+[`esp_cam_ctlr_csi.c` @ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
+CSI role/handshake allocation around lines 183–211; [`dw_gdma_reg.h`
+@ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h)
+and [`hp_sys_clkrst_reg.h`
+@ f5c3654a](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h).
+Reset prerequisites are bounded by ESP32-P4 chip1.3 TRM pre-release v0.4,
+38.7.2 p1974; see [native park audit](native-mipi-park.md) and
+[native gate audit](native-mipi-gate.md). No vendor implementation was
+imported.

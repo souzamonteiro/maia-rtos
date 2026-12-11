@@ -8539,3 +8539,77 @@ in this unit.
 Not established: two channels active on hardware, camera channel/handshake,
 LCD frame rate under camera load, camera claim from a real caller.
 UQ-014/UQ-015/UQ-016 remain open.
+
+## Camera DMA channel reservation and parked-state preflight — 2026-12-11
+
+**HOST-TESTED only; hardware NOT RUN.** The runtime camera owner set now
+includes native zero-based DW-GDMA channel 1 (hardware CH2), leaving channel 0
+(CH1) with the native DSI stream. This is an explicit native allocation policy:
+the pinned ESP-IDF camera driver configures `DW_GDMA_ROLE_PERIPH_CSI` and calls
+the generic allocator; `dw_gdma.c` `channel_register_to_group()` searches
+software slots from index 0 and picks the first free one. The CSI handshake
+identifier is not a hardware channel number or availability check.
+
+`maia_esp32p4_mipi_owner_camera_reserve_parked()` rejects calls unless the
+scheduler has started, the caller is on core0 and local interrupts are enabled.
+It atomically claims ownership, then performs bounded read-only checks of the
+RCC clock/reset fields and DW-GDMA channel-1 state under the global lock.
+CSI-specific system/PHY clocks must be off; CSI host/bridge and ISP resets must
+be asserted; `FORCE_NORST` fields must be clear. It reads no CSI/ISP peripheral
+register while their buses are gated or blocks held in reset. It reads DW-GDMA
+only after CPU and SYS bus-clock bits are enabled, and requires channel 1's
+enable/suspend/abort/status/FIFO/signal state clear. Shared words compare only
+channel-1 bits so activity on LCD channel0 or another channel does not
+invalidate this claim. Failed checks cancel the pre-effect reservation. The
+API has no MMIO write path and generic `reserve(CAMERA)` is rejected.
+
+Sources, pinned ESP-IDF commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`:
+[`dw_gdma.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c),
+`channel_register_to_group()`/`dw_gdma_new_channel()` (first-free allocation);
+[`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
+lines 183–211 (CSI role/handshake and generic allocation);
+[`dw_gdma_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h)
+and [`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h)
+for register layout and clock/reset masks. Reset prerequisite:
+ESP32-P4 chip1.3 TRM pre-release v0.4, section 38.7.2 p1974. No third-party
+code was imported.
+
+Host (macOS, Apple Clang):
+`cmake --build build --target esp32p4_mipi_owner_runtime_test
+esp32p4_mipi_owner_model_test -j8 && ctest --test-dir build -R
+'esp32p4_mipi_owner_(runtime|model)_test' --output-on-failure` → **2/2 PASS**.
+The tests cover boot/ISR/core1 context refusal without MMIO, conflict with
+display boot, non-parked CSI fields, occupied channel1, stability changes,
+allowed concurrent changes on other channels, successful reservation, and
+pre-effect cancel.
+
+The focused runtime test also passed with
+`cc -std=c11 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined
+-DMAIA_MIPI_OWNER_RUNTIME_TEST=1 -Iinclude -Isoc/espressif/esp32p4
+tests/host/esp32p4_mipi_owner_runtime_test.c
+soc/espressif/esp32p4/mipi_owner_state.c
+soc/espressif/esp32p4/mipi_owner_runtime.c -o
+/tmp/maia_mipi_owner_runtime_asan && /tmp/maia_mipi_owner_runtime_asan`.
+
+Full host: `cmake --build build -j8 && ctest --test-dir build -j8
+--output-on-failure` → **138/138 PASS**.
+
+P4 image (toolchain GCC 14.2):
+`cmake -S . -B /tmp/maia-p4-camera-claim-20261211
+-DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake
+-DMAIA_ESPTOOL_EXECUTABLE=$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
+&& cmake --build /tmp/maia-p4-camera-claim-20261211 --target maia_m0_image -j8`
+→ **PASS**. Image SHA-256:
+`24bdb87077594caff0bad17e096160f5049e848321ddf8315f9e3e6046485347`.
+
+Hardware procedure: **NOT RUN** because this unit adds no firmware caller or
+probe command. Once an opt-in scheduled caller is added, run its read-only
+preflight on the Tab5 while the LCD remains active; require a successful
+channel-1/parked-state report, verify no CSI/ISP/DMA write was issued, then
+cancel before the first effect. Use RAM loading and the established recovery/
+restore runner; do not activate the sensor or CSI/ISP for this check.
+
+Not proven: physical channel availability under all possible DMA owners,
+camera IRQ attachment, two-channel device operation, camera/display
+coexistence, external producer quiescence, analog settling, or any captured
+frame. UQ-014/UQ-016 remain open.

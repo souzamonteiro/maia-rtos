@@ -30,7 +30,9 @@ typedef enum {
     MAIA_ESP32P4_MIPI_OWNER_OK = 0,
     MAIA_ESP32P4_MIPI_OWNER_INVALID = -1,
     MAIA_ESP32P4_MIPI_OWNER_BUSY = -2,
-    MAIA_ESP32P4_MIPI_OWNER_STATE = -3
+    MAIA_ESP32P4_MIPI_OWNER_STATE = -3,
+    MAIA_ESP32P4_MIPI_OWNER_CONTEXT = -4,
+    MAIA_ESP32P4_MIPI_OWNER_VERIFY = -5
 } maia_esp32p4_mipi_owner_result_t;
 
 /* VO3 consumer reservation at the fixed 2500 mV setting (shared). */
@@ -44,6 +46,8 @@ typedef enum {
 #define MAIA_ESP32P4_MIPI_RES_ISP (1U << 4U)
 /* DW-GDMA channel 0, used by the native DSI refresh path. */
 #define MAIA_ESP32P4_MIPI_RES_GDMA_CH0 (1U << 5U)
+/* Zero-based native channel 1 / DW-GDMA CH2; not the CSI handshake ID 1. */
+#define MAIA_ESP32P4_MIPI_RES_GDMA_CH1 (1U << 6U)
 
 #define MAIA_ESP32P4_MIPI_RES_SHARED MAIA_ESP32P4_MIPI_RES_VO3_2500
 
@@ -56,10 +60,11 @@ typedef enum {
 #define MAIA_ESP32P4_MIPI_DISPLAY_SETTLED_RESOURCES \
     (MAIA_ESP32P4_MIPI_RES_VO3_2500 | MAIA_ESP32P4_MIPI_RES_DSI | \
      MAIA_ESP32P4_MIPI_RES_GDMA_CH0)
-/* No camera DW-GDMA channel or IRQ source is assigned yet. */
+/* Channel 1 is the native camera policy slot; it is checked idle at claim. */
 #define MAIA_ESP32P4_MIPI_CAMERA_RESOURCES \
     (MAIA_ESP32P4_MIPI_RES_VO3_2500 | MAIA_ESP32P4_MIPI_RES_CLKRST | \
-     MAIA_ESP32P4_MIPI_RES_CSI | MAIA_ESP32P4_MIPI_RES_ISP)
+     MAIA_ESP32P4_MIPI_RES_CSI | MAIA_ESP32P4_MIPI_RES_ISP | \
+     MAIA_ESP32P4_MIPI_RES_GDMA_CH1)
 
 typedef struct {
     maia_esp32p4_mipi_owner_phase_t phase[MAIA_ESP32P4_MIPI_OWNER_COUNT];

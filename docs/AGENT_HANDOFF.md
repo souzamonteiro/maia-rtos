@@ -3299,3 +3299,33 @@ test bit 5" note was wrong and is corrected in the audit/evidence. Host
 Next: add the camera GDMA channel to the owner coordinator and wire a
 scheduler-context camera claim that re-verifies parked CSI/ISP by readback.
 See [evidence](hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
+
+## Camera channel reservation and parked-state preflight — 2026-12-11
+
+The camera owner resource set now includes native zero-based DW-GDMA channel
+1 (hardware CH2), separate from display channel 0 (CH1). This is a declared
+native policy; pinned ESP-IDF `dw_gdma.c` allocates the first free software
+channel, while `esp_cam_ctlr_csi.c` supplies the CSI role/handshake to that
+generic allocator. CSI handshake ID 1 is not used as the basis for channel
+selection. `maia_esp32p4_mipi_owner_camera_reserve_parked()` is the only
+runtime reservation path for CAMERA; generic `reserve(CAMERA)` returns STATE.
+It requires scheduler started, core0 and MIE enabled, then claims and performs
+bounded read-only RCC and channel-1 checks under the global lock. It requires
+CSI/ISP reset requests asserted, CSI clocks and FORCE_NORST fields clear, DMA
+bus clocks available before DMA reads, and channel-1 enable/suspend/abort/
+status/FIFO/signal idle. It rechecks only channel-1 bits in shared channel
+registers, so active channel0 does not cause a false conflict. Any preflight
+failure cancels before first effect; no MMIO writes occur.
+
+Host owner tests PASS (full suite 138/138); P4 `maia_m0_image` PASS. No camera
+caller, IRQ attach, CSI/ISP write, DMA transfer or target preflight exists;
+do not call this capture or hardware coexistence. The standalone product
+firmware was not flashed. UQ-014/UQ-016 remain open.
+
+Next small unit: integrate an opt-in scheduled camera preflight caller and
+verify its read-only report on target while the LCD remains active; keep the
+camera reservation cancellable before the first effect. Then wire channel-1
+IRQ attach and only afterward design the CSI/ISP/DMA first-frame boundary.
+See [evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
+[audit](audits/native-camera-csi-isp-boundary.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
+and [UQ-016](hardware/OPEN_QUESTIONS.md).

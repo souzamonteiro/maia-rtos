@@ -1,9 +1,29 @@
 # Project status
 
-Date: 2026-12-10
+Date: 2026-12-11
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Reserva do canal DMA da câmera e preflight CSI/ISP — 2026-12-11
+
+**HOST-TESTED; build P4 PASS.** O conjunto da câmera agora reserva também o
+canal Maia 1 (DW-GDMA CH2), uma política nativa explícita distinta do handshake
+CSI=1. A aquisição só ocorre pela API de preflight em tarefa core0 depois do
+scheduler; ela verifica por leitura que clocks CSI estão desligados, resets
+CSI/ISP continuam assertados, `FORCE_NORST` segue limpo e o canal 1 está
+inativo, sem escrever MMIO. Se a leitura falha, cancela o claim antes de
+qualquer efeito. Os bits compartilhados do DMA são comparados apenas para o
+canal 1, permitindo atividade independente dos canais 0 e 2/3.
+
+Host: os dois testes de ownership passaram; suíte completa 138/138. Build da
+imagem P4 `maia_m0_image` passou; SHA-256
+`24bdb87077594caff0bad17e096160f5049e848321ddf8315f9e3e6046485347`.
+Hardware **NOT RUN**: ainda não há chamador de câmera no firmware. Sem
+callback IRQ da câmera, escrita CSI/ISP, transferência ou captura; canal e
+coexistência física permanecem não qualificados. UQ-014/UQ-016 permanecem
+abertas.
+[Evidência](../hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11).
 
 ## Stream do LCD local ao canal DW-GDMA e IRQ compartilhada — 2026-12-10
 
