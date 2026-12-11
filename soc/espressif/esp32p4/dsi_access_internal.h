@@ -11,6 +11,16 @@
 #define DSI_REF_GATE (MAIA_ESP32P4_HP_SYS_CLKRST_BASE+0x2CU)
 #define DSI_REF_SOURCE (MAIA_ESP32P4_HP_SYS_CLKRST_BASE+0x38U)
 #define DSI_LP_GATE 0x50111040U
+/* CSI/ISP-owned fields inside the guarded HP_SYS_CLKRST words (pinned SDK
+ * f5c3654 hp_sys_clkrst_reg.h): CTRL1 CSI_BRG/CSI_HOST sys clk [11:10];
+ * PERI_CTRL03 CSI DPHY src/cfg clk [4:2]; PERI_CTRL25 ISP src/en [25:23];
+ * HP_RST_EN0 CSI_HOST/CSI_BRG/ISP [29:27]; FORCE_NORST0 same blocks [14:12].
+ * The running LCD stream ignores only these; boot guards stay exact. */
+#define DSI_CAMERA_SYS_FIELDS 0x00000C00U
+#define DSI_CAMERA_PHY_FIELDS 0x0000001CU
+#define DSI_CAMERA_ISP_FIELDS 0x03800000U
+#define DSI_CAMERA_RESET_FIELDS 0x38000000U
+#define DSI_CAMERA_NORST_FIELDS 0x00007000U
 #ifdef MAIA_DSI_ACCESS_TEST
 int maia_dsi_access_test_context(void);
 uint32_t maia_dsi_access_test_read(uintptr_t address);

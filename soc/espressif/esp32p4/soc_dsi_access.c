@@ -9,6 +9,8 @@ static unsigned state,reference_state,phy_state,command_state,transfer_state,dpi
 #include "lcd_async.h"
 #include "dw_dma_irq.h"
 static unsigned lcd_stream_mode;
+/* Set when the stream ISR masked its own channel signal after a bad frame. */
+static unsigned lcd_signal_masked;
 #ifdef MAIA_DSI_ACCESS_TEST
 static void lcd_async_reset_state(void);
 #endif
@@ -29,7 +31,7 @@ static uint32_t dma_staged_list;
 void maia_dsi_access_test_reset(void);
 void maia_dsi_access_test_reset(void) { state=UNCLAIMED;reference_state=UNCLAIMED;phy_state=UNCLAIMED;command_state=UNCLAIMED;transfer_state=UNCLAIMED;dpi_state=UNCLAIMED;dpi_clock_state=UNCLAIMED;dpi_pattern_state=UNCLAIMED;dpi_bridge_state=UNCLAIMED;dpi_dma_state=UNCLAIMED;dpi_frame_state=UNCLAIMED;dpi_refresh_state=UNCLAIMED;dpi_bridge_expected=0;
 #ifdef MAIA_DSI_LCD_STREAM
- lcd_stream_mode=0;lcd_async_reset_state();
+ lcd_stream_mode=lcd_signal_masked=0;lcd_async_reset_state();
 #endif
 #ifdef MAIA_DSI_FRAMEBUFFER_PROBE
  framebuffer_claim=0;
@@ -45,6 +47,14 @@ static int dma_quiet(void) {
     for (unsigned c=0;c<4U;++c) if (dsi_read(MAIA_ESP32P4_GDMA_BASE+0x134U+0x100U*c)&0x7FFFU) return 0;
     return 1;
 }
+#ifdef MAIA_DSI_LCD_STREAM
+/* The running stream owns only DW-GDMA channel index 0 (SDK CH1): enable and
+ * suspend bits 0/16 of CHEN0, abort bit 0 of CHEN1, its FIFO and the reset. */
+static int stream_dma_quiet(void) {
+    return !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&0x10001U) && !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x1CU)&1U) &&
+        !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x58U)&1U) && !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x134U)&0x7FFFU);
+}
+#endif
 static int supply_same(const maia_ldo3_snapshot_t *a) {
     maia_ldo3_snapshot_t b;
     return maia_esp32p4_ldo3_snapshot(&b) == MAIA_LDO3_OK && a->control == b.control && a->analog == b.analog &&
@@ -326,9 +336,17 @@ static int transfer_clock_valid(uint32_t phy,uint32_t divider) {
     return dpi_clock_state == OWNED ?
         (phy&0xFFF3U) == 0x2A3U && (divider&0x40000000U) : (phy&0x93U) == 3U;
 }
+static int bus_word_same(uintptr_t address,uint32_t expected,uint32_t camera_fields) {
+#ifdef MAIA_DSI_LCD_STREAM
+    if (lcd_stream_mode) return ((dsi_read(address)^expected)&~camera_fields) == 0U;
+#endif
+    (void)camera_fields;
+    return dsi_read(address) == expected;
+}
 static int transfer_bus_guard(const reference_guard_t *g) {
-    return dsi_read(DSI_CPU) == g->cpu && dsi_read(DSI_SYS) == g->sys && dsi_read(DSI_PHY) == g->phy &&
-        dsi_read(DSI_RESET) == g->reset && dsi_read(DSI_ISP) == g->isp && dsi_read(DSI_NORST) == g->norst &&
+    return dsi_read(DSI_CPU) == g->cpu && bus_word_same(DSI_SYS,g->sys,DSI_CAMERA_SYS_FIELDS) &&
+        bus_word_same(DSI_PHY,g->phy,DSI_CAMERA_PHY_FIELDS) && bus_word_same(DSI_RESET,g->reset,DSI_CAMERA_RESET_FIELDS) &&
+        bus_word_same(DSI_ISP,g->isp,DSI_CAMERA_ISP_FIELDS) && bus_word_same(DSI_NORST,g->norst,DSI_CAMERA_NORST_FIELDS) &&
         dsi_read(DSI_REF_DIV) == g->divider && dsi_read(DSI_LP_GATE) == g->lp &&
         dsi_read(DSI_REF_GATE) == g->provider && dsi_read(DSI_REF_SOURCE) == g->source;
 }

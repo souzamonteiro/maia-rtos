@@ -5,6 +5,21 @@ Date: 2026-12-10
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Stream do LCD local ao canal DW-GDMA e IRQ compartilhada — 2026-12-10
+
+**HOST-TESTED + smoke de hardware do produto.** Corrigido um bloqueio real à
+coexistência com a câmera: o stream do LCD comparava palavras inteiras do
+CLKRST e tratava todo o DW-GDMA como seu (desligava o controlador na pausa e
+regravava `CFG0` na ISR). Agora mascara só os campos CSI/ISP de clock/reset
+(fontes ESP-IDF `f5c3654`), mantém `DMAC_EN|INT_EN`, mexe só no canal 0, e a
+IRQ 24 faz demux por `DMAC_INTSTATUS0` com attach por canal (1..3) e máscara
+de canais sem dono. Também corrige a afirmação anterior de que, em runtime, só
+se lia o bit 5 do clock MIPI. Host 138/138 (+ASan/UBSan nos dois testes
+alterados); imagem do produto no Tab5 com LCD/toque/gráficos sem fatal em 60 s
+e firmware original restaurado/verificado. Contadores de quadros não
+capturados; sem canal/handshake da câmera e sem dois canais ativos no hardware.
+[Evidência](../hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
+
 ## Ownership MIPI por recurso e settle do display — 2026-12-10
 
 **HOST-TESTED (modelo) + smoke de hardware do boot do display.** O coordenador

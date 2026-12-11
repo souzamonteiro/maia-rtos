@@ -2,6 +2,7 @@
  * Original MaiaRTOS MIT. No SDK headers/runtime, no generalized IRQ allocator. */
 #include "dw_dma_irq.h"
 #include "psram_internal.h"
+#include <maia/arch/irq.h>
 #include <maia/soc/esp32p4_sdio_irq.h>
 enum { FREE,OWNED,FAULTED };
 static unsigned state,claim_stage,selected_line;
@@ -9,13 +10,23 @@ uint32_t maia_dw_irq_stage(void){return claim_stage;}
 static uint32_t saved_map,saved_ctrl,owned_map,owned_ctrl;
 uint32_t maia_dw_irq_line(void){return selected_line;}
 uint32_t maia_dw_irq_saved_ctrl(void){return saved_ctrl;}
-static maia_dw_irq_callback_t callback;
-static void *callback_arg;
+/* Index 0 is the claimant (LCD stream, SDK CH1); 1..3 are attached owners. */
+static maia_dw_irq_callback_t callback[MAIA_DW_IRQ_CHANNELS];
+static void *callback_arg[MAIA_DW_IRQ_CHANNELS];
+static uint32_t unowned_masked,common_masked;
+uint32_t maia_dw_irq_unowned_masked(void){return unowned_masked;}
+uint32_t maia_dw_irq_common_masked(void){return common_masked;}
+#define GDMA_INTSTATUS (MAIA_ESP32P4_GDMA_BASE+0x30U)
+#define GDMA_COMMON_SIGNAL (MAIA_ESP32P4_GDMA_BASE+0x48U)
+#define GDMA_SIGNAL(n) (MAIA_ESP32P4_GDMA_BASE+0x190U+(uintptr_t)(n)*0x100U)
 #define ROUTE MAIA_ESP32P4_INTR_CORE0_MAP_REG(MAIA_DW_IRQ_SOURCE)
 #define CONTROL MAIA_ESP32P4_CLIC_INT_CTRL_REG(selected_line)
 #ifdef MAIA_PSRAM_TEST
 void maia_dw_irq_test_reset(void);
-void maia_dw_irq_test_reset(void){state=FREE;claim_stage=selected_line=0;callback=0;}
+void maia_dw_irq_test_reset(void){
+    state=FREE;claim_stage=selected_line=0;unowned_masked=common_masked=0;
+    for(unsigned i=0;i<MAIA_DW_IRQ_CHANNELS;++i){callback[i]=0;callback_arg[i]=0;}
+}
 #endif
 static int idle(void){
     if(!(psram_read(MAIA_ESP32P4_HP_SYS_CLKRST_BASE+0x14U)&0x2000U)||!(psram_read(MAIA_ESP32P4_HP_MIPI_SYS_CLK_REG)&0x20U))return 0;
@@ -35,7 +46,7 @@ int maia_dw_irq_claim(maia_dw_irq_callback_t fn,void *arg){
         if(!(ctrl&0x101U)&&routes_free(line)){selected_line=line;saved_ctrl=ctrl;found=1;break;}
     }
     if(!found)return 0;
-    state=FAULTED;callback=fn;callback_arg=arg;
+    state=FAULTED;callback[0]=fn;callback_arg[0]=arg;
     owned_map=(saved_map&~63U)|selected_line;
     owned_ctrl=(saved_ctrl&~0xFFC70100U)|0x3FC00100U;
     claim_stage=4;psram_write(ROUTE,owned_map);
@@ -45,6 +56,7 @@ int maia_dw_irq_claim(maia_dw_irq_callback_t fn,void *arg){
     claim_stage=6;state=OWNED;return 1;
 }
 int maia_dw_irq_release(void){
+    for(unsigned i=1;i<MAIA_DW_IRQ_CHANNELS;++i)if(callback[i])return 0;
     if(!psram_context()||state!=OWNED||!idle()||psram_read(ROUTE)!=owned_map||(psram_read(CONTROL)&~1U)!=(owned_ctrl&~1U))return 0;
     state=FAULTED;
     psram_write(CONTROL,owned_ctrl&~0x100U);
@@ -52,10 +64,35 @@ int maia_dw_irq_release(void){
     psram_write(ROUTE,saved_map);if(psram_read(ROUTE)!=saved_map||!idle())return 0;
     psram_write(CONTROL,saved_ctrl);
     if((psram_read(CONTROL)&~1U)!=(saved_ctrl&~1U))return 0;
-    callback=0;state=FREE;return 1;
+    callback[0]=0;state=FREE;return 1;
+}
+int maia_dw_irq_attach(unsigned channel,maia_dw_irq_callback_t fn,void *arg){
+    if(channel==0U||channel>=MAIA_DW_IRQ_CHANNELS||!fn||!psram_context())return 0;
+    uintptr_t saved=maia_arch_irq_save();int ok=state==OWNED&&!callback[channel];
+    if(ok){callback_arg[channel]=arg;callback[channel]=fn;}
+    maia_arch_irq_restore(saved);return ok;
+}
+int maia_dw_irq_detach(unsigned channel){
+    if(channel==0U||channel>=MAIA_DW_IRQ_CHANNELS||!psram_context())return 0;
+    uintptr_t saved=maia_arch_irq_save();
+    /* The owner must have disabled the channel and its signal first. */
+    int ok=state==OWNED&&callback[channel]&&!(psram_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&(0x10001U<<channel))&&
+        !psram_read(GDMA_SIGNAL(channel));
+    if(ok){callback[channel]=0;callback_arg[channel]=0;}
+    maia_arch_irq_restore(saved);return ok;
 }
 int maia_soc_external_irq_dispatch(uint32_t id){
     if(maia_esp32p4_sdio_irq_dispatch(id))return 1;
-    if(id!=selected_line||state!=OWNED||!callback||!psram_context())return 0;
-    callback(callback_arg);return 1;
+    if(id!=selected_line||state!=OWNED||!callback[0]||!psram_context())return 0;
+    /* Shared source: demultiplex by DMAC_INTSTATUS0 (CHn bits, common bit16)
+     * as the pinned SDK does. A channel without an owner has its signal masked
+     * so a level source cannot storm the line. */
+    uint32_t pending=psram_read(GDMA_INTSTATUS);
+    for(unsigned i=0;i<MAIA_DW_IRQ_CHANNELS;++i){
+        if(!(pending&(1U<<i)))continue;
+        if(callback[i])callback[i](callback_arg[i]);
+        else{psram_write(GDMA_SIGNAL(i),0U);++unowned_masked;}
+    }
+    if(pending&0x10000U){psram_write(GDMA_COMMON_SIGNAL,0U);++common_masked;}
+    return 1;
 }

@@ -4,7 +4,8 @@
 void maia_dw_irq_test_reset(void);
 static uint32_t maps[128],controls[48];
 #define control controls[17]
-static unsigned context,reads,writes,drop,active,posts;
+static unsigned context,reads,writes,drop,active,posts,attached_posts;
+static uint32_t pending,chen,signals[4],common_signal=1U;
 uintptr_t maia_arch_irq_save(void){return 0U;}
 void maia_arch_irq_restore(uintptr_t previous){(void)previous;}
 int maia_psram_test_context(void){return (int)context;}
@@ -15,14 +16,20 @@ uint32_t maia_psram_test_read(uintptr_t p){
  if(p>=MAIA_ESP32P4_INTERRUPT_CORE0_BASE&&p<MAIA_ESP32P4_INTERRUPT_CORE0_BASE+512U)return maps[(p-MAIA_ESP32P4_INTERRUPT_CORE0_BASE)/4U];
  if(p>=MAIA_ESP32P4_CLIC_CTRL_BASE&&p<MAIA_ESP32P4_CLIC_CTRL_BASE+48U*4U)return controls[(p-MAIA_ESP32P4_CLIC_CTRL_BASE)/4U];
  if(p==MAIA_ESP32P4_GDMA_BASE+0x10U)return active;
- assert(p==MAIA_ESP32P4_GDMA_BASE+0x18U||p==MAIA_ESP32P4_GDMA_BASE+0x1CU);return 0;
+ if(p==MAIA_ESP32P4_GDMA_BASE+0x30U)return pending;
+ if(p==MAIA_ESP32P4_GDMA_BASE+0x18U)return chen;
+ for(unsigned i=0;i<4;++i)if(p==MAIA_ESP32P4_GDMA_BASE+0x190U+i*0x100U)return signals[i];
+ assert(p==MAIA_ESP32P4_GDMA_BASE+0x1CU);return 0;
 }
 void maia_psram_test_write(uintptr_t p,uint32_t v){++writes;if(writes==drop)return;
  if(p>=MAIA_ESP32P4_CLIC_CTRL_BASE&&p<MAIA_ESP32P4_CLIC_CTRL_BASE+48U*4U){controls[(p-MAIA_ESP32P4_CLIC_CTRL_BASE)/4U]=v;return;}
+ for(unsigned i=0;i<4;++i)if(p==MAIA_ESP32P4_GDMA_BASE+0x190U+i*0x100U){signals[i]=v;pending&=~(1U<<i);return;}
+ if(p==MAIA_ESP32P4_GDMA_BASE+0x48U){common_signal=v;pending&=~0x10000U;return;}
  assert(p==MAIA_ESP32P4_INTR_CORE0_MAP_REG(24));maps[24]=v;
 }
-static void irq(void *p){assert(p==&posts);++posts;}
-static void setup(void){maia_dw_irq_test_reset();context=1;reads=writes=drop=active=posts=0;for(unsigned i=0;i<48;++i)controls[i]=0xC00000U;for(unsigned i=0;i<128;++i)maps[i]=0;maps[24]=31;}
+static void irq(void *p){assert(p==&posts);++posts;pending&=~1U;}
+static void attached(void *p){assert(p==&attached_posts);++attached_posts;pending&=~2U;}
+static void setup(void){maia_dw_irq_test_reset();context=1;reads=writes=drop=active=posts=attached_posts=0;pending=1U;chen=0;common_signal=1U;for(unsigned i=0;i<4;++i)signals[i]=1U;for(unsigned i=0;i<48;++i)controls[i]=0xC00000U;for(unsigned i=0;i<128;++i)maps[i]=0;maps[24]=31;}
 int main(void){
  setup();assert(!maia_soc_external_irq_dispatch(17)&&!reads&&!writes);
  assert(!maia_dw_irq_claim(0,0)&&!reads&&!writes);
@@ -36,5 +43,21 @@ int main(void){
  active=1;assert(!maia_dw_irq_release());active=0;
  assert(maia_dw_irq_release()&&maps[24]==31&&control==0xC00000U);
  assert(!maia_soc_external_irq_dispatch(17));
+ /* Shared-source demux: zero pending is consumed without any callback. */
+ setup();assert(maia_dw_irq_claim(irq,&posts));pending=0;assert(maia_soc_external_irq_dispatch(17)&&!posts);
+ /* Attach is refused for channel 0, out-of-range channels and null owners. */
+ assert(!maia_dw_irq_attach(0,attached,&attached_posts)&&!maia_dw_irq_attach(4,attached,&attached_posts)&&!maia_dw_irq_attach(1,0,0));
+ /* Unowned channel1 is masked and counted; the LCD channel still runs. */
+ pending=3U;assert(maia_soc_external_irq_dispatch(17)&&posts==1&&!signals[1]&&signals[0]&&maia_dw_irq_unowned_masked()==1&&!pending);
+ /* Attached channel1 is served alongside channel0; common bit is masked. */
+ signals[1]=1U;assert(maia_dw_irq_attach(1,attached,&attached_posts)&&!maia_dw_irq_attach(1,attached,&attached_posts));
+ pending=0x10003U;assert(maia_soc_external_irq_dispatch(17)&&posts==2&&attached_posts==1&&signals[1]&&!common_signal&&maia_dw_irq_common_masked()==1);
+ pending=2U;assert(maia_soc_external_irq_dispatch(17)&&posts==2&&attached_posts==2);
+ /* Release refuses while attached; detach needs channel and signal off. */
+ assert(!maia_dw_irq_release());
+ chen=0x2U;assert(!maia_dw_irq_detach(1));chen=0x20000U;assert(!maia_dw_irq_detach(1));chen=0;assert(!maia_dw_irq_detach(1));
+ signals[1]=0;assert(maia_dw_irq_detach(1)&&!maia_dw_irq_detach(1)&&maia_dw_irq_release());
+ /* Attach without a claimed line is refused. */
+ assert(!maia_dw_irq_attach(2,attached,&attached_posts));
  for(unsigned i=1;i<=5;++i){setup();drop=i;if(i<=2)assert(!maia_dw_irq_claim(irq,&posts));else{assert(maia_dw_irq_claim(irq,&posts));assert(!maia_dw_irq_release());}n=reads;assert(!maia_dw_irq_claim(irq,&posts)&&reads==n);}
 }

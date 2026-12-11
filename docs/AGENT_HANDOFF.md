@@ -3282,3 +3282,20 @@ module graphics without fatal and the original app was restored/verified.
 Next: assign camera DW-GDMA channel/IRQ and wire a scheduler-context camera
 claim that re-verifies parked CSI/ISP by readback before any write.
 See [evidence](hardware/EVIDENCE.md#native-mipi-per-resource-ownership-and-display-settle--2026-12-10).
+
+## Channel-local LCD stream and shared DW-GDMA IRQ — 2026-12-10
+
+The running LCD stream no longer assumes the whole DW-GDMA controller or exact
+CLKRST words: in stream mode `transfer_bus_guard()` masks only CSI/ISP fields
+(`DSI_CAMERA_*_FIELDS` in `dsi_access_internal.h`); `CFG0=3` stays set; ISR,
+roots, guards and cleanup are channel-0-local; a bad frame masks only channel
+0's INTSIGNAL; `stop` returns BUSY (stays paused) while another channel runs.
+`soc_dw_dma_irq.c` demultiplexes source 24 on `DMAC_INTSTATUS0`; camera code
+must use `maia_dw_irq_attach(channel 1..3, fn, arg)` and disable its channel
+and signal before `maia_dw_irq_detach()`. The earlier "runtime readers only
+test bit 5" note was wrong and is corrected in the audit/evidence. Host
+138/138; product smoke PASS (no frame counters). The standalone
+`maia_sched_probe_ram` LCD-stream probe has bitrotted (see evidence).
+Next: add the camera GDMA channel to the owner coordinator and wire a
+scheduler-context camera claim that re-verifies parked CSI/ISP by readback.
+See [evidence](hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).

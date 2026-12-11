@@ -148,6 +148,10 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   DW-GDMA channel/IRQ resources, including non-interference with the native DSI
   refresh and bounded active-stream teardown. Native display uses GDMA channel0;
   the boot-only `maia_esp32p4_vdma_stop_all` claims all four channels until reset.
+  Partial (2026-12-10): the running LCD stream is now channel-0-local and masks
+  only CSI/ISP CLKRST fields; the source-24 IRQ demultiplexes per channel
+  (HOST-TESTED, product smoke only). Two simultaneous channels and the camera
+  channel/handshake are unverified on hardware.
   Partial (2026-12-10): the SoC coordinator now models VO3/2500 mV as shared and
   DSI/CSI/ISP/MIPI clock-reset/GDMA channel0 as exclusive; the display settles to
   VO3/DSI/GDMA0 after boot setup. Camera GDMA channel, IRQ route, live teardown

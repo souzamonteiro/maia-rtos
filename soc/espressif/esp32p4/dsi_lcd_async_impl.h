@@ -31,51 +31,44 @@ static int async_frame_snapshot(maia_dsi_dma_frame_report_t *r){
         r->count_raw==230399U && (r->observation.status&1U)!=0U &&
         (r->observation.error0&0x1FFFFFU)==0U && (r->observation.error1&0x81FFFU)==0U;
 }
+static void async_mask_signal(void){
+    /* Channel-local mask after a bad frame; the controller stays enabled for
+     * other DW-GDMA channels. cancel() restores it only with no error pending. */
+    dsi_write(dma_stage_address(11),0U);lcd_signal_masked=1;
+    async_irq_bad=1;async_phase=ASYNC_ERROR;
+}
 static void lcd_irq(void *unused){
     (void)unused;++async_report.irqs;
     /* Rearm at the completed-frame boundary unless the owner requested a safe
-     * pause for CPU drawing or shutdown. No cache scan, blocking or logging. */
+     * pause for CPU drawing or shutdown. No cache scan, blocking or logging.
+     * Only channel0 registers are written; DMAC_EN/INT_EN stay untouched. */
     uint32_t cfg=dsi_read(MAIA_ESP32P4_GDMA_BASE+0x10U);
-    dsi_write(MAIA_ESP32P4_GDMA_BASE+0x10U,cfg&~2U);
     maia_dsi_dma_frame_report_t *r=&async_report.last;
     uint32_t channels=dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
-    int irq_valid=(cfg==3U && async_phase==ASYNC_ACTIVE && (channels&1U)==0U &&
-        dsi_read(MAIA_ESP32P4_GDMA_BASE+0x10U)==1U);
+    int irq_valid=(cfg==3U && async_phase==ASYNC_ACTIVE && (channels&1U)==0U);
     int frame_valid=irq_valid?async_frame_snapshot(r):0;
     if(!frame_valid){
         if(!irq_valid||!(r->channel_status&2U))++async_report.spurious;
-        async_irq_bad=1;async_phase=ASYNC_ERROR;
+        async_mask_signal();
     }else{
         r->done=1;r->items=230400U;r->completed=8U;++async_report.frames;
-        if(async_pause_requested){
-            dsi_write(MAIA_ESP32P4_GDMA_BASE+0x10U,0U);
-            if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x10U)!=0U){
-                async_irq_bad=1;async_phase=ASYNC_ERROR;
-            }else async_phase=ASYNC_PAUSED;
-        }else{
-            dsi_write(MAIA_ESP32P4_GDMA_BASE+0x198U,0x4000001BU);
-            if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x188U)!=0U){
+        dsi_write(MAIA_ESP32P4_GDMA_BASE+0x198U,0x4000001BU);
+        if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x188U)!=0U)async_mask_signal();
+        else if(async_pause_requested)async_phase=ASYNC_PAUSED;
+        else{
+            if(async_swap_pending){
+                uint32_t source=async_source;async_source=async_back_source;async_back_source=source;
+                async_swap_pending=0;async_first_frame_pending=1;
+            }else if(async_first_frame_pending){
+                async_first_frame_pending=0;++async_report.presented;
+            }
+            dsi_write(dma_stage_address(0),async_source);
+            if(dsi_read(dma_stage_address(0))!=async_source){
                 async_irq_bad=1;async_phase=ASYNC_ERROR;
             }else{
-                if(async_swap_pending){
-                    uint32_t source=async_source;async_source=async_back_source;async_back_source=source;
-                    async_swap_pending=0;async_first_frame_pending=1;
-                }else if(async_first_frame_pending){
-                    async_first_frame_pending=0;++async_report.presented;
-                }
-                dsi_write(dma_stage_address(0),async_source);
-                if(dsi_read(dma_stage_address(0))!=async_source){
+                dsi_write(MAIA_ESP32P4_GDMA_BASE+0x18U,0x101U);
+                if(!(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&1U)){
                     async_irq_bad=1;async_phase=ASYNC_ERROR;
-                }else{
-                    dsi_write(MAIA_ESP32P4_GDMA_BASE+0x10U,3U);
-                    if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x10U)!=3U){
-                        async_irq_bad=1;async_phase=ASYNC_ERROR;
-                    }else{
-                        dsi_write(MAIA_ESP32P4_GDMA_BASE+0x18U,0x101U);
-                        if(!(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&1U)){
-                            async_irq_bad=1;async_phase=ASYNC_ERROR;
-                        }
-                    }
                 }
             }
         }
@@ -150,7 +143,7 @@ uint16_t *maia_lcd_async_edit_begin(void){
     if(!dsi_context()||(async_phase!=ASYNC_READY&&async_phase!=ASYNC_ACTIVE)||
        async_direct||async_editing||async_swap_pending||async_first_frame_pending||async_pause_requested)return 0;
     if(async_phase==ASYNC_READY){
-        if(async_video_active||!frame_guard(saved_command_table[0],dpi_staged_phy[3],dpi_staged_phy[4],0)||!dma_quiet())return 0;
+        if(async_video_active||!frame_guard(saved_command_table[0],dpi_staged_phy[3],dpi_staged_phy[4],0)||!stream_dma_quiet())return 0;
     }else if(!async_video_active||async_source==async_back_source)return 0;
     uint32_t source=async_back_source;
     if(maia_psram_window_edit_begin(source,DSI_FB_BYTES)!=source)return 0;
@@ -206,7 +199,7 @@ maia_dsi_access_result_t maia_lcd_async_start(void){
     uint32_t mode=resume?(saved_command_table[0]&~1U):saved_command_table[0];
     uint32_t lp=resume?(dpi_staged_phy[3]|3U):dpi_staged_phy[3];
     uint32_t dpi=resume?(dpi_staged_phy[4]|1U):dpi_staged_phy[4];
-    if(!frame_guard(mode,lp,dpi,0)||!dma_quiet())return MAIA_DSI_ACCESS_VERIFY;
+    if(lcd_signal_masked||!frame_guard(mode,lp,dpi,resume?3U:0U)||!stream_dma_quiet())return MAIA_DSI_ACCESS_VERIFY;
     uint32_t pending=dsi_read(MAIA_ESP32P4_GDMA_BASE+0x188U);
     if(pending&~0x4000001BU)return MAIA_DSI_ACCESS_IO;
     dsi_write(MAIA_ESP32P4_GDMA_BASE+0x198U,0x4000001BU);
@@ -217,7 +210,6 @@ maia_dsi_access_result_t maia_lcd_async_start(void){
     async_pending=async_irq_bad=async_pause_requested=0;async_phase=ASYNC_ERROR;dpi_frame_state=FAULTED;transfer_state=OWNED;
     if(resume){
         async_phase=ASYNC_ACTIVE;
-        if(!frame_store(r,0,MAIA_ESP32P4_GDMA_BASE+0x10U,3U))goto failed;
         dsi_write(MAIA_ESP32P4_GDMA_BASE+0x18U,0x101U);
         if(!frame_roots()||!(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&1U))goto failed;
         r->saw_active=1;return MAIA_DSI_ACCESS_OK;
@@ -260,12 +252,12 @@ maia_dsi_access_result_t maia_lcd_async_finish(void){
         if(!frame_guard(saved_command_table[0]&~1U,dpi_staged_phy[3]|3U,dpi_staged_phy[4]|1U,3U))goto bad;
         async_pending=0;return MAIA_DSI_ACCESS_OK;
     }
-    if(async_phase!=ASYNC_PAUSED||!frame_guard(saved_command_table[0]&~1U,dpi_staged_phy[3]|3U,dpi_staged_phy[4]|1U,0U))goto bad;
+    if(async_phase!=ASYNC_PAUSED||!frame_guard(saved_command_table[0]&~1U,dpi_staged_phy[3]|3U,dpi_staged_phy[4]|1U,3U))goto bad;
     for(unsigned i=0;i<32U;++i){
         if(!frame_roots())goto bad;
         r->dma_fifo=dsi_read(MAIA_ESP32P4_GDMA_BASE+0x134U)&0x7FFFU;
         r->bridge_fifo=dsi_read(MAIA_ESP32P4_DSI_BRG_BASE+0x14U)&0x3FFFU;
-        if(dma_quiet()&&!r->bridge_fifo){async_pending=0;return MAIA_DSI_ACCESS_OK;}
+        if(stream_dma_quiet()&&!r->bridge_fifo){async_pending=0;return MAIA_DSI_ACCESS_OK;}
         ++async_report.drain_retries;
     }
     return MAIA_DSI_ACCESS_BUSY;
@@ -278,6 +270,21 @@ maia_dsi_access_result_t maia_lcd_async_cancel(void){
     async_phase=ASYNC_ERROR;
     maia_dsi_dma_frame_report_t *r=&async_report.last;r->transfer_result=MAIA_DSI_ACCESS_TIMEOUT;
     maia_dsi_access_result_t result=frame_cleanup(32,r);r->recovery_result=(int32_t)result;
+    if(result==MAIA_DSI_ACCESS_OK&&lcd_signal_masked){
+        /* Controller is disabled now; re-enable the signal only if every
+         * pending channel0 bit is in the clearable completion set. */
+        if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x188U)&~0x4000001BU)result=MAIA_DSI_ACCESS_IO;
+        else{
+            dsi_write(MAIA_ESP32P4_GDMA_BASE+0x198U,0x4000001BU);
+            if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x188U))result=MAIA_DSI_ACCESS_VERIFY;
+            else{
+                dsi_write(dma_stage_address(11),dma_staged_words[11]);
+                if(dsi_read(dma_stage_address(11))!=dma_staged_words[11])result=MAIA_DSI_ACCESS_VERIFY;
+                else lcd_signal_masked=0;
+            }
+        }
+        r->recovery_result=(int32_t)result;
+    }
     if(result==MAIA_DSI_ACCESS_OK){async_video_active=0;dpi_frame_state=3U;transfer_state=UNCLAIMED;}
     return result;
 }
@@ -286,6 +293,7 @@ maia_dsi_access_result_t maia_lcd_async_stop(void){
     if(async_phase==ASYNC_PAUSED){
         maia_dsi_dma_frame_report_t *r=&async_report.last;
         maia_dsi_access_result_t stopped=frame_cleanup(32,r);r->recovery_result=(int32_t)stopped;
+        if(stopped==MAIA_DSI_ACCESS_BUSY)return stopped; /* another channel runs; stay paused */
         if(stopped!=MAIA_DSI_ACCESS_OK){async_phase=ASYNC_ERROR;return stopped;}
         async_video_active=0;dpi_frame_state=3U;transfer_state=UNCLAIMED;async_phase=ASYNC_READY;
     }
@@ -293,7 +301,7 @@ maia_dsi_access_result_t maia_lcd_async_stop(void){
     if(!dma_quiet()||!frame_guard(saved_command_table[0],dpi_staged_phy[3],dpi_staged_phy[4],0))return MAIA_DSI_ACCESS_VERIFY;
     dsi_write(dma_stage_address(11),async_signal_before);
     if(dsi_read(dma_stage_address(11))!=async_signal_before)return MAIA_DSI_ACCESS_VERIFY;
-    dma_staged_words[11]=async_signal_before;
+    dma_staged_words[11]=async_signal_before;lcd_signal_masked=0;
     if(!maia_dw_irq_release()||!maia_psram_window_dma_release())return MAIA_DSI_ACCESS_VERIFY;
     async_report.released=1;framebuffer_claim=0;lcd_stream_mode=0;async_phase=ASYNC_STOPPED;return MAIA_DSI_ACCESS_OK;
 }

@@ -83,6 +83,7 @@ int maia_psram_window_direct_flush(uint32_t address,uint32_t bytes){
 static maia_dw_irq_callback_t stream_irq;
 static void *stream_irq_arg;
 static unsigned stream_fake,stream_claimed,stream_posts;
+static uint32_t foreign_chen0;
 int maia_dw_irq_claim(maia_dw_irq_callback_t f,void *a){assert(!stream_claimed);stream_claimed=1;stream_irq=f;stream_irq_arg=a;return 1;}
 int maia_dw_irq_release(void){assert(!frame_cfg&&!frame_channels);stream_claimed=0;return 1;}
 static void stream_wake(void *arg){assert(arg==&stream_posts);++stream_posts;}
@@ -124,7 +125,11 @@ uint32_t maia_dsi_access_test_read(uintptr_t address) {
      }
     }
    }
-   return frame_channels;
+   return frame_channels
+#ifdef MAIA_DSI_LCD_STREAM
+    |foreign_chen0
+#endif
+    ;
   }
   if(address==MAIA_ESP32P4_GDMA_BASE+0x180U)return frame_gen;
   if(address==MAIA_ESP32P4_GDMA_BASE+0x40U)return frame_common_gen;
@@ -157,7 +162,7 @@ uint32_t maia_dsi_access_test_read(uintptr_t address) {
  }
  if (reference_mode == 7U || reference_mode == 8U || reference_mode == 9U || reference_mode == 10U || reference_mode == 11U || reference_mode == 12U) {
   for (unsigned i=0;i<19U;++i) if (address == dpi_extra_addresses[i]) {
-   assert((regs[2]&0x13U)==3 && (regs[1]&0x1000U));return dpi_regs[i];
+   assert((regs[2]&3U)==3 && (regs[1]&0x1000U));return dpi_regs[i]; /* bit4 is CSI DPHY cfg clk */
   }
  }
  for (unsigned i=0;i<53U;++i) if (addresses[i] == address) {
@@ -215,7 +220,7 @@ void maia_dsi_access_test_write(uintptr_t address,uint32_t value) {
 #endif
  ++writes;
 #ifdef MAIA_DSI_FRAMEBUFFER_PROBE
- if(fb_mode&&reference_mode==12U&&address==channel_addr(0)){assert((!frame_cfg||frame_cfg==1U)&&!frame_channels&&fb_lease&&(value==DSI_FB_SOURCE||value==DSI_FB_BACK_SOURCE));++fb_rewinds;if(!fb_drop_rewind){channel_words[0]=value;fb_current_source=value;}return;}
+ if(fb_mode&&reference_mode==12U&&address==channel_addr(0)){assert((!frame_cfg||frame_cfg==enabled_cfg)&&!frame_channels&&fb_lease&&(value==DSI_FB_SOURCE||value==DSI_FB_BACK_SOURCE));++fb_rewinds;if(!fb_drop_rewind){channel_words[0]=value;fb_current_source=value;}return;}
 #endif
  assert(writes<=(spatial_mode?50000U:reference_mode==12U?50000U:41U));
  if(spatial_mode){
@@ -230,7 +235,7 @@ void maia_dsi_access_test_write(uintptr_t address,uint32_t value) {
  }
  if(reference_mode == 12U){
 #ifdef MAIA_DSI_LCD_STREAM
-  if(stream_fake&&address==channel_addr(11)){assert(!frame_cfg&&!frame_channels);channel_words[11]=value;return;}
+  if(stream_fake&&address==channel_addr(11)){assert(!frame_channels&&(!frame_cfg||!value));channel_words[11]=value;return;}
 #endif
   ++frame_writes;
   if(address==MAIA_ESP32P4_GDMA_BASE+0x198U){assert(value==0x4000001BU);if(!refresh_drop_clear)channel_status&=~value;return;}
@@ -766,7 +771,7 @@ int main(void) {
  assert(maia_lcd_async_direct_flush(&direct)==MAIA_DSI_ACCESS_BUSY&&direct_flushes==1U);
  assert(maia_lcd_async_request_pause()==MAIA_DSI_ACCESS_OK);
  for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
- assert(!frame_channels);stream_irq(stream_irq_arg);assert(!frame_cfg&&!frame_channels);
+ assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==3U&&!frame_channels);
  assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_is_paused());
  maia_lcd_async_report(&ar);
  assert(ar.frames==15U&&ar.irqs==15U&&ar.notifications==15U&&ar.presented==1U&&stream_posts==15U&&!ar.spurious);
@@ -781,25 +786,57 @@ int main(void) {
   assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK);
   assert(maia_lcd_async_request_pause()==MAIA_DSI_ACCESS_OK);
   for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
-  assert(!frame_channels);stream_irq(stream_irq_arg);assert(!frame_cfg&&!frame_channels);
+  assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==3U&&!frame_channels);
   assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_is_paused());
   assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
  }
 
+ /* Camera coexistence: CSI/ISP clock/reset fields and other DW-GDMA
+  * channels may change while the stream runs; DSI fields may not. */
  setup_fb();stream_fake=1;assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
- frame_underrun=1;assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);
+ assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);
+ regs[1]^=DSI_CAMERA_SYS_FIELDS;regs[2]^=DSI_CAMERA_PHY_FIELDS;regs[3]^=DSI_CAMERA_RESET_FIELDS;regs[4]^=DSI_CAMERA_ISP_FIELDS;regs[5]^=DSI_CAMERA_NORST_FIELDS;
+ foreign_chen0=0x00020002U;regs[8]=2U;regs[11]=0x40U;
  for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
- assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==1U&&!frame_channels);
+ assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==3U&&frame_channels);
+ assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_request_pause()==MAIA_DSI_ACCESS_OK);
+ for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
+ assert(!frame_channels);stream_irq(stream_irq_arg);assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_is_paused());
+ /* Another active channel keeps the controller enabled and the stream paused. */
+ assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_BUSY&&frame_cfg==3U&&maia_lcd_async_is_paused()&&stream_claimed);
+ assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK&&frame_channels);
+ /* A changed field outside the camera mask still fails the frame. */
+ for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
+ stream_irq(stream_irq_arg);regs[5]^=1U;
+ assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_VERIFY);regs[5]^=1U;
+ foreign_chen0=0;regs[8]=0;regs[11]=0;
+ regs[1]^=DSI_CAMERA_SYS_FIELDS;regs[2]^=DSI_CAMERA_PHY_FIELDS;regs[3]^=DSI_CAMERA_RESET_FIELDS;regs[4]^=DSI_CAMERA_ISP_FIELDS;regs[5]^=DSI_CAMERA_NORST_FIELDS;
+ assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
+ /* Channel0's own suspend bit is never tolerated while streaming. */
+ setup_fb();stream_fake=1;assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
+ assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);foreign_chen0=0x10000U;
+ for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
+ stream_irq(stream_irq_arg);assert(maia_lcd_async_finish()!=MAIA_DSI_ACCESS_OK);foreign_chen0=0;
+ assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
+
+ setup_fb();stream_fake=1;assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
+ frame_underrun=1;assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);uint32_t stream_signal=channel_words[11];
+ for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
+ /* Bad frame: only channel0's signal is masked; DMAC_EN/INT_EN stay set. */
+ assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==3U&&!frame_channels&&!channel_words[11]);
  assert(maia_lcd_async_pending()&&maia_lcd_async_finish()==MAIA_DSI_ACCESS_FAILED);
  maia_lcd_async_report_t error_report;maia_lcd_async_report(&error_report);assert(error_report.frames==0U&&error_report.spurious==0U);
- assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
+ assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK&&!frame_cfg&&channel_words[11]==stream_signal&&stream_signal);
+ assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
 
  setup_fb();stream_fake=1;assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
  assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);refresh_drop_clear=1;
  for(unsigned p=0;p<8U&&frame_channels;++p)(void)maia_dsi_access_test_read(MAIA_ESP32P4_GDMA_BASE+0x18U);
- assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==1U&&!frame_channels);
+ assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==3U&&!frame_channels&&!channel_words[11]);
  assert(maia_lcd_async_pending()&&maia_lcd_async_finish()==MAIA_DSI_ACCESS_FAILED);
- assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
+ /* Uncleareable status keeps the signal masked and refuses restart. */
+ assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_VERIFY&&!channel_words[11]&&maia_lcd_async_start()==MAIA_DSI_ACCESS_FAILED);
+ assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
 
  setup_fb();stream_fake=1;assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
  assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);frame_timeout=1;

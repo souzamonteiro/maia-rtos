@@ -548,6 +548,14 @@ probes; runtime readers (`soc_psram_window.c`, `soc_dw_dma_irq.c`) only test
 the MIPI system clock bit 5. LEDC/I2S/SDMMC runtime writers use different
 `HP_SYS_CLKRST` registers (`+0x20`, `+0xC4`, `+0x50..0x5C`, `+0x98`, `+0xA4`).
 
+**Correction (2026-12-10, later unit):** the "runtime readers only test bit 5"
+statement above was incomplete. The running LCD stream also compared, on every
+frame, whole `HP_SYS_CLKRST` words `+0x14/+0x18/+0x3C/+0xA8/+0xC0/+0xCC`, the
+DSI reference/LP words and VO3 against the boot snapshot
+(`transfer_bus_guard()` via `frame_roots()`), and treated the whole DW-GDMA
+controller as its own. Any CSI/ISP clock/reset write would have failed the
+stream. Fixed in the next section.
+
 Camera claims `VO3_2500 | CLKRST | CSI | ISP`. The claim is `BUSY` while the
 display is in its boot phase, while the camera already holds a claim, or while
 any owner is quarantined. A camera reservation may be cancelled only before
@@ -568,3 +576,58 @@ stub. The P4 product image built and booted on the Tab5 through DSI setup and
 settle to the LCD, touch and module-graphics services with no fatal during 20 s;
 the original app was restored and verified. See
 [evidence](../hardware/EVIDENCE.md#native-mipi-per-resource-ownership-and-display-settle--2026-12-10).
+
+## Channel-local LCD stream and shared DW-GDMA IRQ — 2026-12-10
+
+**HOST-TESTED contract; HARDWARE smoke of the product LCD path only. No camera
+write, DMA or IRQ was exercised.** Prerequisite for any CSI/ISP/DW-GDMA camera
+effect while the display runs.
+
+Field guard (`soc_dsi_access.c`, `dsi_access_internal.h`). While the stream
+runs, `transfer_bus_guard()` compares the five CLKRST words with the CSI/ISP
+fields masked out; every other bit, `+0x14`, reference/LP words and VO3 stay
+exact. Boot paths are unchanged (exact compare). Masks from pinned ESP-IDF
+`f5c3654` `hp_sys_clkrst_reg.h`:
+
+| Word | Masked camera fields | Mask |
+|---|---|---|
+| `+0x18` SOC_CLK_CTRL1 | CSI_BRG/CSI_HOST sys clk [11:10] | `0x00000C00` |
+| `+0x3C` PERI_CLK_CTRL03 | CSI DPHY clk src [3:2], cfg clk en [4] | `0x0000001C` |
+| `+0xA8` PERI_CLK_CTRL25 | ISP clk src [24:23], en [25] | `0x03800000` |
+| `+0xC0` HP_RST_EN0 | CSI_HOST/CSI_BRG/ISP reset [29:27] | `0x38000000` |
+| `+0xCC` FORCE_NORST0 | same blocks [14:12] | `0x00007000` |
+
+Channel-local DMA (`dsi_dma_frame.h`, `dsi_lcd_async_impl.h`). The stream owns
+Maia channel 0 (SDK CH1) only. `DMAC_EN|INT_EN` (`CFG0=3`) stays set across
+frames and pauses, as in the SDK's once-per-group `dw_gdma_hal_init`. Frame
+roots tolerate other channels' enable/suspend/abort bits and FIFOs, but never
+channel 0's suspend/abort. The ISR writes only channel-0 registers: it clears
+`CH1_INTCLEAR`, rearms with `CHEN0=0x101`, or on a bad frame masks only its own
+`INTSIGNAL_ENABLE` and enters ERROR. `cancel` restores the signal only after
+the controller is off and channel-0 status cleared (else `VERIFY`, start
+refused). Cleanup drains channel 0 first and writes `CFG0=0` only when no
+other channel is enabled/suspended/aborting; otherwise `stop` returns `BUSY`
+and the stream remains paused. Init/prepare and release still require the
+whole controller idle.
+
+Shared IRQ (`soc_dw_dma_irq.c`). DW-GDMA source 24 is shared by all channels
+(SDK: `ESP_INTR_FLAG_SHARED`, `esp_intr_alloc_intrstatus` on `DMAC_INTSTATUS0`
+with mask `1<<chan`, `dw_gdma.c` 636–650). Dispatch now reads `INTSTATUS0`
+(`+0x30`): CHn bits call the claimant (channel 0) or an `attach()`ed owner
+(channels 1..3); an unowned channel's `INTSIGNAL_ENABLE` (`+0x190+n*0x100`) is
+cleared and counted; common bit 16 masks `COMMONREG_INTSIGNAL_ENABLE` and is
+counted. `detach` requires that channel's enable/suspend bits and signal clear;
+`release` refuses while any channel is attached.
+
+Host tests: CSI/ISP field flips plus an active foreign channel (CHEN0/CHEN1/
+FIFO) keep the stream running; a non-camera bit change in `+0xCC` still fails
+`VERIFY`; channel-0 suspend fails; `stop` with a foreign channel returns
+`BUSY` with `CFG0` still 3; bad frames mask only channel 0's signal; an
+uncleareable status keeps it masked and refuses restart; IRQ demux, attach,
+detach and unowned/common masking. The fake's old requirement that
+`+0x3C` bit 4 be zero was dropped: that bit is the CSI DPHY cfg clock.
+
+Not established: INTSTATUS0 behaviour with two channels active on hardware,
+camera channel selection and handshake, frame-rate impact, and camera
+coexistence on hardware. See
+[evidence](../hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).

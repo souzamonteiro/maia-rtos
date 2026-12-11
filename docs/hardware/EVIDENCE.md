@@ -8469,3 +8469,73 @@ marker in 20 s of observation; original app restored and esptool-verified
 Not established: camera claim from a real caller, CSI/ISP/DMA activation,
 camera GDMA channel/IRQ assignment, live teardown/release, VO3 voltage/load,
 and display/camera coexistence on hardware. UQ-014/UQ-015/UQ-016 remain open.
+
+**Correction (later the same day):** the claim in this unit's audit section
+that runtime readers only test the MIPI system clock bit 5 was incomplete; the
+running LCD stream compared whole CLKRST words and assumed the whole DW-GDMA
+controller. See the next section.
+
+## Channel-local LCD stream and shared DW-GDMA IRQ — 2026-12-10
+
+**HOST-TESTED contract; HARDWARE smoke of the product LCD path only.** The
+LCD stream now masks only CSI/ISP clock/reset fields in its runtime CLKRST
+guard, keeps `DMAC_EN|INT_EN` set, touches only DW-GDMA channel 0, and the
+shared source-24 IRQ demultiplexes on `DMAC_INTSTATUS0` with per-channel
+attach. Contract:
+[audit](../audits/native-camera-csi-isp-boundary.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
+
+Primary software sources (ESP-IDF `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`):
+`components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h` (SOC_CLK_CTRL1
+CSI_BRG/CSI_HOST bits 10/11; PERI_CLK_CTRL03 CSI DPHY bits 2–4, DSI DPHY bits
+0–1; PERI_CLK_CTRL25 ISP bits 23–25; HP_RST_EN0 bits 27–29; FORCE_NORST0
+bits 12–14); `components/soc/esp32p4/register/soc/dw_gdma_reg.h`
+(`DMAC_INTSTATUS0` +0x30 CHn bits 0–3; CHn INTSIGNAL_ENABLE0 +0x190+n*0x100);
+`components/hal/esp32p4/include/hal/dw_gdma_ll.h` (`CHANNEL_EVENT_MASK(chan)
+= 1<<chan`, common mask `1<<16`); `components/esp_hw_support/dma/dw_gdma.c`
+lines 578–650 (per-channel ISR, shared interrupt on `INTSTATUS0`);
+`components/hal/dw_gdma_hal.c` lines 12–18 (controller enabled once per group);
+`components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c` lines 183–211 and
+300–353 (CSI allocates its own channel). No measurement of two simultaneous
+channels was made.
+
+Host (macOS, Apple Clang, `build/`): `cmake --build build && ctest --test-dir
+build -j8` → **138/138 PASS**. `dw_dma_irq_test` and `dsi_lcd_async_test` also
+passed with `-fsanitize=address,undefined` (`/tmp/maia-asan-gdma-local`).
+
+P4 image: `cmake -S . -B /tmp/maia-p4-gdma-local-20261210
+-DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake
+-DMAIA_ESPTOOL_EXECUTABLE=$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
+&& cmake --build /tmp/maia-p4-gdma-local-20261210 --target maia_m0_image -j8`
+→ **PASS** (existing unrelated warnings).
+
+Hardware (Tab5, `/dev/cu.usbmodem1301`):
+`$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python
+tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 --image
+../maia-rtos-recovery/tab5-gdma-channel-local-20261210/maia_m0.bin --out
+../maia-rtos-recovery/tab5-gdma-channel-local-20261210/run --marker "Native module
+graphics integrated with LCD service" --observe-seconds 60 --capture-seconds 90`.
+Result: **PASS** — all `NATIVE_LCD` steps `result=0`, LCD, touch and
+module-graphics services ready, shell self-test ran, no fatal in 60 s; last
+trap `mcause=0xB8000011` (external line 17), 65 non-timer/non-ecall/non-sync
+traps versus 67 in the previous unit's smoke. Unknown external IRQs are fatal
+and a level source left pending would stall the system, so the demux served
+the LCD channel; LCD frame counters were not captured (the product prints none)
+and no visual observation was requested. Original app restored and
+esptool-verified (`restore_verified: true`).
+
+The standalone `maia_sched_probe_ram` LCD-stream probe was not used: it no
+longer builds without the PSRAM boot profile (unused `fb_boot_entry_report`,
+missing SDIO dispatch symbol, `L2MEM_LOW` overflow by 4640 bytes). Not fixed
+in this unit.
+
+| Artifact (`../maia-rtos-recovery/tab5-gdma-channel-local-20261210/`) | SHA-256 |
+|---|---|
+| `maia_m0.bin` | `5e5ae8ae685b89a546b48ff35708b62f57c163cb3cb6ac2b38dbc0d414f0e0a2` |
+| `run/probe-boot-1.log` | `0c4dffeff86493100971d94013d4be76bce349a9c478fd6c2bc56c01ba6580b6` |
+| `run/report.json` | `9b2c9daf22adb7fb983ac72cebb567b5845915f352ee46ac2d0d9c74a0f813c9` |
+| `run/restore-boot.log` | `68d0274645323ebbbde4b9622609769400d55ede1c7b27f7cb0ef49e0fb729d4` |
+| `run/factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
+
+Not established: two channels active on hardware, camera channel/handshake,
+LCD frame rate under camera load, camera claim from a real caller.
+UQ-014/UQ-015/UQ-016 remain open.

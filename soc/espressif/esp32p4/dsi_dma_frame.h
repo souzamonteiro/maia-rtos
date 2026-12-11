@@ -5,16 +5,17 @@
 #define FRAME_CHSTAT_REQUIRED (FRAME_ERRORS|3U)
 #define FRAME_COMMON_REQUIRED 0x001FFF8FU
 static int frame_roots(void){
-    uint32_t allowed_cfg=1U;
+    uint32_t allowed_cfg=1U,foreign_chen0=0xEU,foreign_chen1=~0U;
 #ifdef MAIA_DSI_LCD_STREAM
-    if(lcd_stream_mode)allowed_cfg=3U;
+    /* Stream: other channels may run; only channel0 suspend/abort are ours. */
+    if(lcd_stream_mode){allowed_cfg=3U;foreign_chen0=0x10000U;foreign_chen1=1U;}
 #endif
 #ifdef MAIA_DSI_FRAMEBUFFER_PROBE
     if(framebuffer_claim&&!maia_psram_window_dma_live())return 0;
 #endif
     if(!transfer_bus_guard(&dpi_staged_guard)||!supply_same(&dpi_staged_guard.supply))return 0;
     return (dsi_read(MAIA_ESP32P4_DSI_BRG_BASE+4U)&1U)==1U &&
-        !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&0xEU) && !dsi_read(MAIA_ESP32P4_GDMA_BASE+0x1CU) &&
+        !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&foreign_chen0) && !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x1CU)&foreign_chen1) &&
         !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x58U)&1U) && !(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x10U)&~allowed_cfg);
 }
 #ifdef MAIA_DSI_SPATIAL_PROBE
@@ -46,6 +47,9 @@ static int frame_guard(uint32_t mode,uint32_t lp,uint32_t dpi,uint32_t cfg){
     for(unsigned i=0;i<MAIA_DSI_DPI_WORDS;++i)if(dsi_read(dpi_address(i))!=dpi_staged_words[i])return 0;
     for(unsigned i=0;i<MAIA_DSI_DMA_STAGE_WORDS;++i){
         if(i==4U)continue; /* live block-progress observation is separate */
+#ifdef MAIA_DSI_LCD_STREAM
+        if(i==11U&&lcd_signal_masked&&!dsi_read(dma_stage_address(i)))continue;
+#endif
 #ifdef MAIA_DSI_FRAMEBUFFER_PROBE
         if(framebuffer_claim&&i==0U){
             uint32_t v=dsi_read(dma_stage_address(i));
@@ -58,6 +62,9 @@ static int frame_guard(uint32_t mode,uint32_t lp,uint32_t dpi,uint32_t cfg){
 #endif
         if((dsi_read(dma_stage_address(i))^dma_staged_words[i])&dma_stage_masks[i])return 0;
     }
+#ifdef MAIA_DSI_LCD_STREAM
+    if(!lcd_stream_mode)
+#endif
     for(unsigned c=1;c<4U;++c)if(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x134U+c*0x100U)&0x7FFFU)return 0;
     return (dsi_read(MAIA_ESP32P4_GDMA_BASE+0x180U)&FRAME_CHSTAT_REQUIRED)==FRAME_CHSTAT_REQUIRED &&
         (dsi_read(MAIA_ESP32P4_GDMA_BASE+0x40U)&FRAME_COMMON_REQUIRED)==FRAME_COMMON_REQUIRED;
@@ -85,8 +92,23 @@ static int frame_restore(maia_dsi_dma_frame_report_t *r,unsigned bit,uintptr_t a
 static maia_dsi_access_result_t frame_cleanup(uint32_t budget,maia_dsi_dma_frame_report_t *r){
     if(!frame_roots())return MAIA_DSI_ACCESS_VERIFY;
     r->attempted_mask|=1U<<6;dsi_write(MAIA_ESP32P4_GDMA_BASE+0x18U,0x100U);
-    if(!frame_store(r,7,MAIA_ESP32P4_GDMA_BASE+0x10U,0))return MAIA_DSI_ACCESS_VERIFY;
     unsigned idle=0;
+#ifdef MAIA_DSI_LCD_STREAM
+    if(lcd_stream_mode){
+        /* Drain channel0 first; the controller-wide disable is allowed only
+         * when no other channel is enabled, suspended or aborting. */
+        for(unsigned i=0;i<budget&&!idle;++i){
+            ++r->recovery_polls;
+            if(!frame_roots())return MAIA_DSI_ACCESS_VERIFY;
+            r->dma_fifo=dsi_read(MAIA_ESP32P4_GDMA_BASE+0x134U)&0x7FFFU;
+            idle=!(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&1U)&&!r->dma_fifo;
+        }
+        if(!idle)return MAIA_DSI_ACCESS_TIMEOUT;
+        if((dsi_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&0x000F000FU)||(dsi_read(MAIA_ESP32P4_GDMA_BASE+0x1CU)&0xFU))return MAIA_DSI_ACCESS_BUSY;
+        idle=0;
+    }
+#endif
+    if(!frame_store(r,7,MAIA_ESP32P4_GDMA_BASE+0x10U,0))return MAIA_DSI_ACCESS_VERIFY;
     for(unsigned i=0;i<budget;++i){
         ++r->recovery_polls;
         if(!frame_roots())return MAIA_DSI_ACCESS_VERIFY;
