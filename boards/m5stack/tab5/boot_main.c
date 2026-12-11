@@ -56,6 +56,11 @@ static uint8_t g_heap_pool[MAIA_LOW_HEAP_BYTES] __attribute__((aligned(16)));
 static uint8_t g_stack_idle[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_telem[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_shell[MAIA_SHELL_STACK_BYTES] MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
+#ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+static uint8_t g_stack_camera_owner_preflight[1024]
+    MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
+extern void maia_camera_owner_preflight_task(void *arg);
+#endif
 
 static maia_mutex_t g_telem_mutex;
 static maia_queue_t g_telem_queue;
@@ -1047,6 +1052,9 @@ void maia_boot_main(void) {
     maia_task_id_t tid_idle  = -1;
     maia_task_id_t tid_telem = -1;
     maia_task_id_t tid_shell = -1;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+    maia_task_id_t tid_camera_owner_preflight = -1;
+#endif
 
     (void)maia_task_create("idle", task_idle_entry, NULL, MAIA_PRIO_IDLE,
                            g_stack_idle, sizeof(g_stack_idle), &tid_idle);
@@ -1054,6 +1062,20 @@ void maia_boot_main(void) {
                            g_stack_telem, sizeof(g_stack_telem), &tid_telem);
     (void)maia_task_create("maia_shell", task_shell_entry, NULL, MAIA_PRIO_NORMAL,
                            g_stack_shell, sizeof(g_stack_shell), &tid_shell);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+    maia_status_t camera_preflight_task_status = maia_task_create(
+        "camera_owner_preflight", maia_camera_owner_preflight_task, NULL,
+        MAIA_PRIO_NORMAL, g_stack_camera_owner_preflight,
+        sizeof(g_stack_camera_owner_preflight), &tid_camera_owner_preflight);
+    if (camera_preflight_task_status == MAIA_OK) {
+        maia_console_puts(
+            "[F8] Read-only camera owner preflight task queued on boot core\n");
+    } else {
+        maia_console_puts("[F8] Camera owner preflight task creation failed (error=-");
+        print_u32((uint32_t)(-(int32_t)camera_preflight_task_status));
+        maia_console_puts(")\n");
+    }
+#endif
 #ifdef MAIA_PRODUCT_FATFS
     if (maia_tab5_wifi_rpc_init() != 0)
         maia_console_puts("[Wi-Fi] RPC service not initialized\n");
@@ -1065,12 +1087,16 @@ void maia_boot_main(void) {
         maia_console_puts("[NET] Wi-Fi netif service not started\n");
 #endif
 
-    maia_console_puts("[M2] Created 3 RTOS tasks (idle=");
+    maia_console_puts("[M2] Created RTOS tasks (idle=");
     print_u32((uint32_t)tid_idle);
     maia_console_puts(", telemetry=");
     print_u32((uint32_t)tid_telem);
     maia_console_puts(", maia_shell=");
     print_u32((uint32_t)tid_shell);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+    maia_console_puts(", camera_owner_preflight=");
+    print_u32((uint32_t)tid_camera_owner_preflight);
+#endif
     maia_console_puts(") — starting scheduler...\n");
 
 #ifdef MAIA_PRODUCT_SMP

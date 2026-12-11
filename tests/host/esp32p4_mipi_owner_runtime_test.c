@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <assert.h>
 #include <stdint.h>
 
@@ -124,6 +125,7 @@ static void set_parked_camera_registers(void) {
 }
 
 int main(void) {
+    maia_esp32p4_camera_preflight_report_t report = {0};
     assert(maia_esp32p4_mipi_owner_reserve(MAIA_ESP32P4_MIPI_OWNER_NONE) ==
            MAIA_ESP32P4_MIPI_OWNER_INVALID);
     assert(maia_esp32p4_mipi_owner_settle(MAIA_ESP32P4_MIPI_OWNER_NONE) ==
@@ -131,18 +133,23 @@ int main(void) {
     assert(lock_acquires == 0U && lock_releases == 0U);
 
     scheduler_started = 0;
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(NULL) ==
+           MAIA_ESP32P4_MIPI_OWNER_INVALID);
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_CONTEXT);
+    assert(report.failure_flags == MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CONTEXT);
     assert(mmio_reads == 0U);
     scheduler_started = 1;
     current_core = 1U;
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_CONTEXT);
+    assert(report.failure_flags == MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CONTEXT);
     assert(mmio_reads == 0U);
     current_core = 0U;
     irq_state = 0U;
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_CONTEXT);
+    assert(report.failure_flags == MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CONTEXT);
     assert(mmio_reads == 0U);
     irq_state = 8U;
 
@@ -152,8 +159,9 @@ int main(void) {
            MAIA_ESP32P4_MIPI_OWNER_STATE);
     assert(maia_esp32p4_mipi_owner_begin_effect(MAIA_ESP32P4_MIPI_OWNER_DISPLAY) ==
            MAIA_ESP32P4_MIPI_OWNER_OK);
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    assert(report.failure_flags == MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_OWNER);
     assert(mmio_reads == 0U);
     assert(maia_esp32p4_mipi_owner_settle(MAIA_ESP32P4_MIPI_OWNER_DISPLAY) ==
            MAIA_ESP32P4_MIPI_OWNER_OK);
@@ -177,8 +185,10 @@ int main(void) {
                     ? value & ~unparked_cases[i].mask
                     : value | unparked_cases[i].mask;
         set_register(unparked_cases[i].address, value);
-        assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+        assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
                MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+        assert(report.failure_flags ==
+               MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_PARKED_FIELDS);
         assert(maia_esp32p4_mipi_owner_cancel(
                    MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
                MAIA_ESP32P4_MIPI_OWNER_BUSY);
@@ -187,14 +197,24 @@ int main(void) {
     const struct {
         uintptr_t address;
         uint32_t mask;
+        uint32_t failure_flag;
     } busy_channels[] = {
-        {MAIA_ESP32P4_GDMA_BASE + 0x18U, 1U << 1U},
-        {MAIA_ESP32P4_GDMA_BASE + 0x18U, 1U << 17U},
-        {MAIA_ESP32P4_GDMA_BASE + 0x1CU, 1U << 1U},
-        {MAIA_ESP32P4_GDMA_BASE + 0x30U, 1U << 1U},
-        {MAIA_ESP32P4_GDMA_BASE + 0x234U, 1U},
-        {MAIA_ESP32P4_GDMA_BASE + 0x288U, 1U},
-        {MAIA_ESP32P4_GDMA_BASE + 0x290U, 1U},
+        {MAIA_ESP32P4_GDMA_BASE + 0x58U, 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_RESET},
+        {MAIA_ESP32P4_GDMA_BASE + 0x18U, 1U << 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_ENABLE},
+        {MAIA_ESP32P4_GDMA_BASE + 0x18U, 1U << 17U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_ENABLE},
+        {MAIA_ESP32P4_GDMA_BASE + 0x1CU, 1U << 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_ABORT},
+        {MAIA_ESP32P4_GDMA_BASE + 0x30U, 1U << 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_PENDING},
+        {MAIA_ESP32P4_GDMA_BASE + 0x234U, 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_FIFO},
+        {MAIA_ESP32P4_GDMA_BASE + 0x288U, 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_STATUS},
+        {MAIA_ESP32P4_GDMA_BASE + 0x290U, 1U,
+         MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_SIGNAL},
     };
     for (unsigned i = 0U; i < sizeof busy_channels / sizeof busy_channels[0];
          ++i) {
@@ -202,8 +222,12 @@ int main(void) {
         set_register(busy_channels[i].address,
                      get_register(busy_channels[i].address) |
                          busy_channels[i].mask);
-        assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+        assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
                MAIA_ESP32P4_MIPI_OWNER_BUSY);
+        assert(report.failure_flags == busy_channels[i].failure_flag);
+        if (busy_channels[i].address == MAIA_ESP32P4_GDMA_BASE + 0x290U) {
+            assert(report.dma_ch1_signal == busy_channels[i].mask);
+        }
         assert(maia_esp32p4_mipi_owner_cancel(
                    MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
                MAIA_ESP32P4_MIPI_OWNER_BUSY);
@@ -211,8 +235,10 @@ int main(void) {
 
     set_parked_camera_registers();
     set_register(MAIA_ESP32P4_HP_MIPI_SYS_CLK_REG, 0U);
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    assert(report.failure_flags ==
+           MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_DMA_BUS_CLOCK);
     assert(mmio_reads == 6U);
     assert(maia_esp32p4_mipi_owner_cancel(MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
            MAIA_ESP32P4_MIPI_OWNER_BUSY);
@@ -221,8 +247,10 @@ int main(void) {
     change_read = 21U;
     change_address = MAIA_ESP32P4_GDMA_BASE + 0x18U;
     change_mask = 1U;
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(report.failure_flags == 0U);
+    assert(report.dma_ch1_signal == 0U);
     assert(maia_esp32p4_mipi_owner_cancel(MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
            MAIA_ESP32P4_MIPI_OWNER_OK);
 
@@ -230,16 +258,19 @@ int main(void) {
     change_read = 14U;
     change_address = MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x14U;
     change_mask = 1U << 13U;
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+    assert(report.failure_flags == MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_READBACK);
     assert(maia_esp32p4_mipi_owner_cancel(MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
            MAIA_ESP32P4_MIPI_OWNER_BUSY);
 
     set_parked_camera_registers();
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_OK);
-    assert(maia_esp32p4_mipi_owner_camera_reserve_parked() ==
+    assert(report.failure_flags == 0U);
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&report) ==
            MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    assert(report.failure_flags == MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_OWNER);
     assert(maia_esp32p4_mipi_owner_reserve(MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
            MAIA_ESP32P4_MIPI_OWNER_STATE);
     assert(maia_esp32p4_mipi_owner_cancel(MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==

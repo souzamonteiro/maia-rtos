@@ -3317,15 +3317,24 @@ status/FIFO/signal idle. It rechecks only channel-1 bits in shared channel
 registers, so active channel0 does not cause a false conflict. Any preflight
 failure cancels before first effect; no MMIO writes occur.
 
-Host owner tests PASS (full suite 138/138); P4 `maia_m0_image` PASS. No camera
-caller, IRQ attach, CSI/ISP write, DMA transfer or target preflight exists;
-do not call this capture or hardware coexistence. The standalone product
-firmware was not flashed. UQ-014/UQ-016 remain open.
+Host owner tests PASS (full suite 138/138); focused runtime test PASS under
+ASan/UBSan; normal and diagnostic P4 images pass the image gate. An opt-in
+product task ran on Tab5 after native LCD/touch reported ready. Its read-only
+preflight returned `BUSY`, `reason=0x00000400` (`DMA_SIGNAL` only), and emitted
+`MAIA_CAMERA_OWNER_PREFLIGHT_FAIL`. It cancelled before any effect; there was
+no MMIO write, IRQ attach, transfer or frame capture. The raw CH1 signal word
+is not reliably readable because SDMMC console text interleaved with the
+report; do not infer its exact bits or clear/mask the register. The flash/restore
+runner found the marker, reported no fatal and verified original-app restore.
+Its `probe_pass=true` indicates marker detection only, not preflight success.
 
-Next small unit: integrate an opt-in scheduled camera preflight caller and
-verify its read-only report on target while the LCD remains active; keep the
-camera reservation cancellable before the first effect. Then wire channel-1
-IRQ attach and only afterward design the CSI/ISP/DMA first-frame boundary.
-See [evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
+Next small unit: identify the owner/boot stage that leaves DW-GDMA channel-1
+interrupt-signal enable nonzero and obtain an unambiguous read-only value.
+Repository write-site review found no native P4 source enabling channel 1:
+LCD setup targets channel 0, and the shared IRQ path only clears unowned
+signals on pending interrupts. This does not identify ROM, bootloader or other
+producer state. Preserve the safe refusal until owner and quiescence are
+proven. Only then consider channel-1 IRQ attachment; CSI/ISP writes and
+first-frame work remain out of scope. See [evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 [audit](audits/native-camera-csi-isp-boundary.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 and [UQ-016](hardware/OPEN_QUESTIONS.md).

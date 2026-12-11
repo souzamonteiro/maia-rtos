@@ -634,8 +634,9 @@ coexistence on hardware. See
 
 ## Camera DMA channel reservation and parked-state preflight — 2026-12-11
 
-**HOST-TESTED resource claim/preflight only. No camera caller, CSI/ISP write,
-DMA transfer or IRQ callback was added.** The owner now includes native
+**HOST-TESTED resource claim/preflight with an opt-in product diagnostic. No
+operational camera caller, CSI/ISP write, DMA transfer or IRQ callback was
+added.** The owner now includes native
 zero-based DW-GDMA channel 1 (hardware CH2) in the camera resource set, distinct
 from the display's channel 0 (hardware CH1). This is an explicit native
 allocation policy, not a claim that the CSI handshake ID selects a channel.
@@ -678,3 +679,22 @@ Reset prerequisites are bounded by ESP32-P4 chip1.3 TRM pre-release v0.4,
 38.7.2 p1974; see [native park audit](native-mipi-park.md) and
 [native gate audit](native-mipi-gate.md). No vendor implementation was
 imported.
+
+The opt-in diagnostic ran on the Tab5 after the native LCD and touch services
+reported ready. The read-only claim returned `BUSY` (`reason=0x00000400`):
+the DMA signal-enable check was the only reported blocker. The preflight
+cancelled its temporary claim before any effect; it performed no MMIO writes.
+Concurrent SDMMC console output interleaved with the report, so the raw
+channel-signal register word is not reliably readable and no bit-level value
+is inferred. The runner found the diagnostic marker and verified restoration
+of the original app; its marker result is not a preflight pass. This does not
+prove camera-channel availability, IRQ attachment, or camera/display
+coexistence. UQ-014/UQ-016 remain open; identify the signal-register owner
+before changing or clearing it.
+
+Repository write-site trace: native LCD setup writes DW-GDMA channel 0's
+signal-enable register; the shared IRQ demultiplexer only writes zero to an
+unowned channel's signal-enable register when that channel has a pending
+interrupt. No native P4 source write that enables channel 1 was found. This
+repository-only search does not attribute the observed state to ROM,
+bootloader, or another producer; that source remains unknown.

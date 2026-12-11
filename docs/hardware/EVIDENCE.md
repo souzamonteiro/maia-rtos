@@ -8542,7 +8542,8 @@ UQ-014/UQ-015/UQ-016 remain open.
 
 ## Camera DMA channel reservation and parked-state preflight — 2026-12-11
 
-**HOST-TESTED only; hardware NOT RUN.** The runtime camera owner set now
+**HOST-TESTED; the opt-in read-only preflight was exercised on the Tab5 and
+safely refused the claim.** The runtime camera owner set now
 includes native zero-based DW-GDMA channel 1 (hardware CH2), leaving channel 0
 (CH1) with the native DSI stream. This is an explicit native allocation policy:
 the pinned ESP-IDF camera driver configures `DW_GDMA_ROLE_PERIPH_CSI` and calls
@@ -8602,12 +8603,77 @@ P4 image (toolchain GCC 14.2):
 → **PASS**. Image SHA-256:
 `24bdb87077594caff0bad17e096160f5049e848321ddf8315f9e3e6046485347`.
 
-Hardware procedure: **NOT RUN** because this unit adds no firmware caller or
-probe command. Once an opt-in scheduled caller is added, run its read-only
-preflight on the Tab5 while the LCD remains active; require a successful
-channel-1/parked-state report, verify no CSI/ISP/DMA write was issued, then
-cancel before the first effect. Use RAM loading and the established recovery/
-restore runner; do not activate the sensor or CSI/ISP for this check.
+### Opt-in LCD-adjacent preflight on Tab5 — 2026-12-11
+
+The diagnostic is disabled by default and was enabled only for the flash-XIP
+product image. It creates a normal-priority core-0 task after native display
+initialization. The task calls the read-only camera claim/preflight, cancels
+immediately if it succeeds, and never starts a hardware effect. The LCD and
+touch services reported ready before the task ran.
+
+Validation on macOS arm64:
+
+```sh
+cmake --build build -j8
+ctest --test-dir build -j8 --output-on-failure
+```
+
+Result: **138/138 host tests passed** (3.33 s). The focused runtime test also
+passed with AddressSanitizer and UndefinedBehaviorSanitizer:
+
+```sh
+cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+  -fsanitize=address,undefined -DMAIA_MIPI_OWNER_RUNTIME_TEST=1 \
+  -Iinclude -Isoc/espressif/esp32p4 \
+  tests/host/esp32p4_mipi_owner_runtime_test.c \
+  soc/espressif/esp32p4/mipi_owner_state.c \
+  soc/espressif/esp32p4/mipi_owner_runtime.c \
+  -o /tmp/maia_mipi_owner_runtime_preflight_asan
+/tmp/maia_mipi_owner_runtime_preflight_asan
+```
+
+P4 image builds (GCC 14.2):
+
+```sh
+cmake --build /tmp/maia-p4-camera-preflight-off-20261211 \
+  --target maia_m0_image -j8
+cmake --build /tmp/maia-p4-camera-preflight-on-20261211 \
+  --target maia_m0_image -j8
+```
+
+Both passed the image structural gate. The normal image SHA-256 is
+`8c57e9805b2b1bab955aef4105e4207534b1d55eabd9711e21652db801f85618`.
+The diagnostic image used for the device run has SHA-256
+`522e0d4170c75658f37d1677b9702d4bce0e2872ab83c035a5717db426503260`.
+
+The guarded `tests/hardware/run_f0_flash_probe.py` recovery runner, invoked
+with Espressif's `idf5.4_py3.14_env` Python, backed up the original app,
+loaded the diagnostic image, captured UART, restored the app and verified the
+backup SHA-256. On device, the report was `claim=-2` (`BUSY`),
+`reason=0x00000400`, `core=0`, followed by
+`MAIA_CAMERA_OWNER_PREFLIGHT_FAIL`. Thus the DMA signal-enable check was the
+only reported blocker; the claim was refused and no effect began. The printed
+raw `ch1_signal` value was interleaved with a concurrent SDMMC log and is not
+reliably recoverable from this capture. Do not infer its exact bits.
+
+The runner report has `marker=true`, `fatal=false`, and
+`restore_verified=true`; its `probe_pass=true` means only that the diagnostic
+marker appeared, not that the camera preflight passed. The restored app
+backup SHA-256 is
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+See the [captured boot log](../../../maia-rtos-recovery/tab5-camera-owner-preflight-20261211-1152/final/probe-boot-1.log)
+and [runner report](../../../maia-rtos-recovery/tab5-camera-owner-preflight-20261211-1152/final/report.json).
+
+Repository write-site review found that native LCD setup programs channel 0's
+signal-enable register, while the shared IRQ demultiplexer only writes zero to
+unowned channel signal-enable registers when their interrupt is pending. No
+native P4 write enabling channel 1 was found in the repository. This does not
+identify the source of the nonzero hardware readback; ROM, bootloader, or
+another producer are not confirmed explanations.
+
+This is a hardware-tested safe refusal only. It does not prove channel
+availability, IRQ attachment, camera/display coexistence, sensor operation or
+frame capture. No CSI/ISP/DMA write or camera interrupt was attempted.
 
 Not proven: physical channel availability under all possible DMA owners,
 camera IRQ attachment, two-channel device operation, camera/display
