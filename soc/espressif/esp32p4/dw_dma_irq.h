@@ -6,9 +6,11 @@
  * Any post-store guard failure sticky until reset; reports are not ownership.
  * The source is shared by DW-GDMA channels: dispatch demultiplexes on
  * DMAC_INTSTATUS0; the claimant serves channel 0, attach() adds owners for
- * channels 1..3 (any context, IRQ-safe, only while claimed). detach() needs
- * the channel disabled and its INTSIGNAL_ENABLE cleared. Release refuses while
- * any channel is attached. Unowned channel/common signals are masked, counted. */
+ * channels 1..3 (core0 with local IRQs disabled, IRQ-safe, only while claimed).
+ * detach() needs the channel disabled/unsuspended/not aborting, no pending
+ * INTSTATUS bit, and all writable INTSIGNAL_ENABLE bits clear (RO bits ignored).
+ * Release refuses while any channel is attached. Unowned channel/common signals
+ * are masked, counted. */
 #ifndef MAIA_DW_DMA_IRQ_H
 #define MAIA_DW_DMA_IRQ_H
 #include <stdint.h>

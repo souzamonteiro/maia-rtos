@@ -254,6 +254,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: capture Tab5 microphone slot statistics after native audio init" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
     "DIAGNOSTIC ONLY: run a read-only camera owner preflight beside the native LCD" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP
+    "DIAGNOSTIC ONLY: qualify parked DW-GDMA channel-1 IRQ attach/detach" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -285,6 +287,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT AND
      NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "Camera owner preflight requires the flash-XIP product")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP AND
+     (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR
+      NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT))
+    message(FATAL_ERROR "Camera IRQ ownership diagnostic requires the flash-XIP camera preflight")
   endif()
   if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
@@ -402,6 +409,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         tests/hardware/native_camera_owner_preflight.c)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=1)
+      target_include_directories(maia_m0.elf PRIVATE
+        soc/espressif/esp32p4)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP)
+      target_sources(maia_m0.elf PRIVATE
+        tests/hardware/native_camera_irq_ownership.c)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP=1)
       target_include_directories(maia_m0.elf PRIVATE
         soc/espressif/esp32p4)
     endif()

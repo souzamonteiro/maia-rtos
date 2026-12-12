@@ -8752,3 +8752,65 @@ It does not prove channel availability under every external producer, IRQ
 attachment, two-channel operation, camera/display coexistence, sensor
 operation, analog settling, or frame capture. No CSI/ISP/DMA write or camera
 interrupt was attempted. UQ-014/UQ-016 remain open.
+
+## Channel-1 DW-GDMA IRQ attach/detach — 2026-12-11
+
+**HARDWARE-TESTED limited attach/detach; no physical interrupt delivery.**
+With the Tab5 LCD/touch path ready, the opt-in diagnostic reserved the camera
+owner, attached the Maia channel-1 callback to the active shared CLIC route,
+checked the parked channel state, masked only writable CH2 signal-enable
+fields, detached, and restored the original writable signal state. Observed
+`line=0x00000012 signal_before=0xFFFFFFFF callbacks=0 result=PASS`; no DMA
+transfer, pending event, CSI/ISP write, or camera capture was performed. The
+runner reported `probe_pass=true`, `fatal=false`, and verified restoration of
+the original application, SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+The diagnostic build completed; image SHA-256
+`c86df015a910530f19034edaaaed45a10c7324c84f510805b0ac61eda9b74705`.
+Bundled esptool 4.12.0 `image_info` accepted the image and validated its
+checksum and validation hash. Host suite: **138/138 PASS**; focused test under
+ASan/UBSan: **PASS**. Host tests establish only the software contract: masking
+signal-enable preserves the pending status in the fake, dispatch invokes the
+attached callback for a simulated pending CH1, and detach rejects abort/pending
+state until cleared. They do not prove physical CH1 IRQ delivery.
+
+Capture: [Tab5 diagnostic log](../../../maia-rtos-recovery/tab5-camera-irq-ownership-20261211/probe-boot-1.log)
+and [runner report](../../../maia-rtos-recovery/tab5-camera-irq-ownership-20261211/report.json).
+Register layout and writable fields follow the pinned Espressif source already
+cited in [channel-local LCD/shared IRQ evidence](#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10),
+including `dw_gdma_reg.h` and the shared-source ISR in `dw_gdma.c`; the test
+reports observations, not a new board-routing claim.
+
+Validation on macOS arm64, Apple Clang 21.0.0:
+
+```sh
+cmake --build build --target dw_dma_irq_test -j8
+ctest --test-dir build -R '^dw_dma_irq_test$' --output-on-failure
+cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+  -fsanitize=address,undefined -DMAIA_PSRAM_TEST=1 \
+  -Iinclude -Isoc/espressif/esp32p4 \
+  tests/host/dw_dma_irq_test.c \
+  soc/espressif/esp32p4/soc_dw_dma_irq.c \
+  soc/espressif/esp32p4/soc_tab5_sdio_irq.c \
+  -o /tmp/maia-dw-dma-irq-asan-20261211
+/tmp/maia-dw-dma-irq-asan-20261211
+cmake --build build -j8
+ctest --test-dir build -j8 --output-on-failure
+cmake --build /tmp/maia-p4-camera-irq-ownership-20261211 \
+  --target maia_m0_image -j8
+shasum -a 256 /tmp/maia-p4-camera-irq-ownership-20261211/maia_m0.bin
+/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py \
+  --chip esp32p4 image_info \
+  /tmp/maia-p4-camera-irq-ownership-20261211/maia_m0.bin
+```
+
+Results: focused CTest **1/1 PASS**; direct ASan/UBSan test **PASS**; complete
+host suite **138/138 PASS** (3.33 s); GCC 14.2 P4 image build **PASS** with
+the SHA-256 above; esptool 4.12.0 reported a valid checksum and validation
+hash.
+
+Still open: a bounded, real CH1 pending-event/CLIC-delivery test; external
+producer quiescence; concurrent-channel behavior; camera/display coexistence;
+and actual frame capture. Do not mark the camera IRQ delivery or capture
+implemented based on this attach/detach smoke.

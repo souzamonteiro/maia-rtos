@@ -30,10 +30,16 @@ bem-sucedidos; `fatal=false`, `restore_verified=true`. App original restaurado
 com SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
 Não houve escrita CSI/ISP/DMA, transferência, IRQ attach ou captura.
 
-Disponibilidade do canal frente a todos os possíveis produtores, quiescência
-externa, IRQ e coexistência física seguem não qualificadas. UQ-014/UQ-016
-permanecem abertas; o readback default deixou de ser bloqueio do preflight.
-[Evidência](../hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11).
+O diagnóstico complementar qualificou no Tab5 o attach/detach de CH2 na rota
+compartilhada já usada pelo LCD: CLIC line `0x12`, sinal originalmente
+`0xFFFFFFFF`, contador de callback zero; os bits graváveis foram mascarados
+para detach e restaurados. O teste não gerou pendência nem iniciou DMA/CSI/ISP.
+Host: suíte **138/138 PASS**, incluindo dispatch de status pendente simulado,
+rejeição de detach enquanto há pendência e bits RO no readback. A restauração
+do app original foi verificada. Disponibilidade frente a produtores externos,
+entrega física de uma IRQ CH2 pendente e coexistência com captura seguem sem
+prova; UQ-014/UQ-016 permanecem abertas.
+[Evidência](../hardware/EVIDENCE.md#channel-1-dw-gdma-irq-attachdetach--2026-12-11).
 
 ## Stream do LCD local ao canal DW-GDMA e IRQ compartilhada — 2026-12-10
 

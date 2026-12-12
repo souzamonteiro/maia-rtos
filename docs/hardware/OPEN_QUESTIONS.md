@@ -177,10 +177,18 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   was verified. This qualifies only the observed parked state under the native
   coordinator; external-producer quiescence, channel/IRQ availability under
   other owners, two-channel operation, live teardown and camera/display
-  coexistence remain open. Next, qualify channel-1 IRQ attach/detach and pending
-  handling without starting DMA or CSI/ISP. The SDK's automatic first-free
+  coexistence remain open.
+  Update (2026-12-11): Tab5 attach/detach was tested on channel1 via active
+  shared CLIC route `0x12`, masking/restoring only writable signal bits while
+  channel state and pending status were idle; callback count remained zero.
+  Host tests exercise a synthetic pending CH1 status and confirm detach refuses
+  until it is serviced. A real CH1 pending hardware event and its CLIC delivery
+  remain untested; no DMA event was generated. External-producer quiescence
+  and camera/display coexistence remain open. The SDK's automatic first-free
   allocation is software policy evidence, not proof of target channel
-  availability or CSI handshake routing. See the [preflight evidence](EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11).
+  availability or CSI handshake routing. See the
+  [preflight evidence](EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11)
+  and [IRQ evidence](EVIDENCE.md#channel-1-dw-gdma-irq-attachdetach--2026-12-11).
   The kernel's task-to-task notification path is tested, but cross-core ISR
   contention is unqualified; establish a same-core owner/IRQ route or qualify
   an alternative before enabling camera completion interrupts.

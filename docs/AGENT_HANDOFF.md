@@ -3291,13 +3291,15 @@ CLKRST words: in stream mode `transfer_bus_guard()` masks only CSI/ISP fields
 roots, guards and cleanup are channel-0-local; a bad frame masks only channel
 0's INTSIGNAL; `stop` returns BUSY (stays paused) while another channel runs.
 `soc_dw_dma_irq.c` demultiplexes source 24 on `DMAC_INTSTATUS0`; camera code
-must use `maia_dw_irq_attach(channel 1..3, fn, arg)` and disable its channel
-and signal before `maia_dw_irq_detach()`. The earlier "runtime readers only
-test bit 5" note was wrong and is corrected in the audit/evidence. Host
+must use `maia_dw_irq_attach(channel 1..3, fn, arg)`. `detach` requires the
+channel disabled, not suspended or aborting, no pending `INTSTATUS0` bit, and
+all writable signal-enable fields masked; RO/reserved bits are ignored.
+Masking the signal does not clear pending status. The earlier "runtime readers
+only test bit 5" note was wrong and is corrected in the audit/evidence. Host
 138/138; product smoke PASS (no frame counters). The standalone
 `maia_sched_probe_ram` LCD-stream probe has bitrotted (see evidence).
-Next: add the camera GDMA channel to the owner coordinator and wire a
-scheduler-context camera claim that re-verifies parked CSI/ISP by readback.
+Completed in the following entry: add the camera GDMA channel to the owner
+coordinator and scheduler-context read-only preflight for parked CSI/ISP.
 See [evidence](hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
 
 ## Camera channel reservation and parked-state preflight — 2026-12-11
@@ -3335,11 +3337,22 @@ Original-app SHA-256 remained
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`. No
 MMIO write, DMA transfer, IRQ attach or frame capture occurred.
 
-Next small unit: qualify native channel-1 IRQ attach/detach and pending
-handling with no DMA/CSI/ISP activation. External-producer quiescence, channel
-availability under other owners, two-channel operation, live teardown and
-camera/display coexistence remain unverified. Only after the IRQ ownership
-contract is tested should a camera effect be considered; first-frame work
-remains out of scope. See [evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
+Update 2026-12-11: shared IRQ attach/detach was exercised on Tab5 after LCD/touch
+ready. It used active CLIC route `0x12`, registered channel1, masked its
+documented writable signal fields while CHEN/status/FIFO were idle, detached,
+and restored the original writable signal state. Callback count stayed zero;
+no pending event was generated. The guarded runner reported no fatal and
+restored the original app/hash. Host tests cover a synthetic pending channel1
+status and verify pending is not cleared by signal masking, dispatch reaches
+the attached owner, and detach refuses until pending status is serviced.
+
+Next small unit: establish a safe real channel1 pending event and prove target
+CLIC delivery before operating CSI/ISP. This requires a separately bounded
+DMA source test; do not fake a pending register or treat the host test as
+physical IRQ evidence. External-producer quiescence, availability under other
+owners, two-channel operation, live teardown and camera/display coexistence
+remain unverified. First-frame work remains out of scope. See
+[preflight evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
+[IRQ evidence](hardware/EVIDENCE.md#channel-1-dw-gdma-irq-attachdetach--2026-12-11),
 [audit](audits/native-camera-csi-isp-boundary.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 and [UQ-016](hardware/OPEN_QUESTIONS.md).

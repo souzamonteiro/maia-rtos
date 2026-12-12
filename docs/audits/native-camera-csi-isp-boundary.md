@@ -616,21 +616,33 @@ with mask `1<<chan`, `dw_gdma.c` 636–650). Dispatch now reads `INTSTATUS0`
 (`+0x30`): CHn bits call the claimant (channel 0) or an `attach()`ed owner
 (channels 1..3); an unowned channel's `INTSIGNAL_ENABLE` (`+0x190+n*0x100`) is
 cleared and counted; common bit 16 masks `COMMONREG_INTSIGNAL_ENABLE` and is
-counted. `detach` requires that channel's enable/suspend bits and signal clear;
-`release` refuses while any channel is attached.
+counted. `detach` refuses while that channel is enabled, suspended, aborting,
+pending in `INTSTATUS0`, or has any writable signal-enable field set; RO and
+reserved readback bits are ignored. Masking signal-enable does not clear
+`INTSTATUS0`. `release` refuses while any channel is attached.
 
 Host tests: CSI/ISP field flips plus an active foreign channel (CHEN0/CHEN1/
 FIFO) keep the stream running; a non-camera bit change in `+0xCC` still fails
 `VERIFY`; channel-0 suspend fails; `stop` with a foreign channel returns
 `BUSY` with `CFG0` still 3; bad frames mask only channel 0's signal; an
 uncleareable status keeps it masked and refuses restart; IRQ demux, attach,
-detach and unowned/common masking. The fake's old requirement that
-`+0x3C` bit 4 be zero was dropped: that bit is the CSI DPHY cfg clock.
+detach and unowned/common masking. The CH1 fake preserves RO bits and pending
+status when signal-enable is masked, dispatches an attached callback for a
+pending event, and rejects detach until pending is serviced. The fake's old
+requirement that `+0x3C` bit 4 be zero was dropped: that bit is the CSI DPHY
+cfg clock.
 
-Not established: INTSTATUS0 behaviour with two channels active on hardware,
-camera channel selection and handshake, frame-rate impact, and camera
-coexistence on hardware. See
-[evidence](../hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
+Tab5 attach/detach smoke: with LCD/touch ready, the diagnostic observed the
+shared CLIC route `0x12`, attached CH1, masked its writable signal bits while
+the channel and status were idle, detached, and restored the signal state.
+Callback count remained zero. This did not produce or deliver a physical
+pending event and did not start DMA, CSI or ISP.
+
+Not established: physical delivery of a CH1 pending IRQ, INTSTATUS0 behaviour
+with two channels active on hardware, camera channel selection and handshake,
+frame-rate impact, and camera coexistence on hardware. See
+[IRQ evidence](../hardware/EVIDENCE.md#channel-1-dw-gdma-irq-attachdetach--2026-12-11)
+and [LCD/shared-IRQ evidence](../hardware/EVIDENCE.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10).
 
 ## Camera DMA channel reservation and parked-state preflight — 2026-12-11
 
@@ -705,5 +717,7 @@ signal-enable register; the shared IRQ demultiplexer only writes zero to an
 unowned channel's signal-enable register when that channel has a pending
 interrupt. No native P4 source write enabling channel 1 was found. The
 observed all-one value is documented as the register default, but the stage
-that left it in that state is not attributed. Next, qualify channel-1 IRQ
-attach/detach and pending handling without DMA or CSI/ISP activation.
+that left it in that state is not attributed. Attach/detach has now been
+qualified on hardware without generating an IRQ. Next, establish safe physical
+CH1 pending-event delivery; this requires a bounded DMA source test and must
+not be represented by the host-only synthetic pending event.

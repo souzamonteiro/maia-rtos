@@ -17,8 +17,11 @@ static uint32_t unowned_masked,common_masked;
 uint32_t maia_dw_irq_unowned_masked(void){return unowned_masked;}
 uint32_t maia_dw_irq_common_masked(void){return common_masked;}
 #define GDMA_INTSTATUS (MAIA_ESP32P4_GDMA_BASE+0x30U)
+#define GDMA_CHEN0 (MAIA_ESP32P4_GDMA_BASE+0x18U)
+#define GDMA_CHEN1 (MAIA_ESP32P4_GDMA_BASE+0x1CU)
 #define GDMA_COMMON_SIGNAL (MAIA_ESP32P4_GDMA_BASE+0x48U)
 #define GDMA_SIGNAL(n) (MAIA_ESP32P4_GDMA_BASE+0x190U+(uintptr_t)(n)*0x100U)
+#define GDMA_SIGNAL_WRITABLE_MASK UINT32_C(0xF83F7FFB)
 #define ROUTE MAIA_ESP32P4_INTR_CORE0_MAP_REG(MAIA_DW_IRQ_SOURCE)
 #define CONTROL MAIA_ESP32P4_CLIC_INT_CTRL_REG(selected_line)
 #ifdef MAIA_PSRAM_TEST
@@ -75,9 +78,17 @@ int maia_dw_irq_attach(unsigned channel,maia_dw_irq_callback_t fn,void *arg){
 int maia_dw_irq_detach(unsigned channel){
     if(channel==0U||channel>=MAIA_DW_IRQ_CHANNELS||!psram_context())return 0;
     uintptr_t saved=maia_arch_irq_save();
-    /* The owner must have disabled the channel and its signal first. */
-    int ok=state==OWNED&&callback[channel]&&!(psram_read(MAIA_ESP32P4_GDMA_BASE+0x18U)&(0x10001U<<channel))&&
-        !psram_read(GDMA_SIGNAL(channel));
+    int ok=0;
+    if(state==OWNED&&callback[channel]){
+        uint32_t channel_bit=1U<<channel;
+        uint32_t channel_state_mask=channel_bit|(channel_bit<<16U);
+        uint32_t signal=psram_read(GDMA_SIGNAL(channel));
+        /* RO/reserved bits are not part of the channel's interrupt signal state. */
+        ok=!(psram_read(GDMA_CHEN0)&channel_state_mask)&&
+            !(psram_read(GDMA_CHEN1)&channel_bit)&&
+            !(psram_read(GDMA_INTSTATUS)&channel_bit)&&
+            !(signal&GDMA_SIGNAL_WRITABLE_MASK);
+    }
     if(ok){callback[channel]=0;callback_arg[channel]=0;}
     maia_arch_irq_restore(saved);return ok;
 }
