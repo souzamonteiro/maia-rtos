@@ -32,7 +32,10 @@ composição do pulso de reset antes de qualquer MMIO e planejar a validação d
 stop/drain físico. [Auditoria](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12),
 [modelo host-only](../audits/native-camera-csi-isp-boundary.md#host-only-dma-completion-and-stop-acknowledgement--2026-12-12),
 [evidência](../hardware/EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12)
-e [UQ-016](../hardware/OPEN_QUESTIONS.md).
+e [UQ-016](../hardware/OPEN_QUESTIONS.md). A checagem da errata oficial
+ESP32-P4 v1.6 não encontrou correção CSI/ISP para a composição do reset;
+sequência continua sem resolução e sem qualquer escrita física. [Registro da
+errata](../hardware/EVIDENCE.md#official-esp32-p4-errata-cross-check-for-csiisp-reset--2026-12-12).
 
 ## Auditoria do lifecycle CSI/ISP (TRM v0.4; histórica) — 2026-12-12
 

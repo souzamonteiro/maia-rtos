@@ -9078,3 +9078,20 @@ and [pinned CSI controller transfer mode](https://github.com/espressif/esp-idf/b
 
 **Hardware validation: NOT RUN.** No camera register writes, sensor stream,
 VDMA CSI transaction or frame capture was performed.
+
+## Official ESP32-P4 errata cross-check for CSI/ISP reset — 2026-12-12
+
+**DOCUMENT REVIEW ONLY; no hardware test or register write.** The current
+official ESP32-P4 Series SoC Errata is v1.6, dated 2026-12-11 in its revision
+history (Table 5). Its current summary (Tables 3–4) lists no CSI/ISP reset
+erratum or correction to the official ESP32-P4 TRM v1.0 sequence. This does
+not resolve the ordering conflict: TRM v1.0 §39.7.1 and §39.7.5 (pp.2154–2156)
+specify/reference a `1`→`0` reset pulse, while §43.7.1.1 (p.2607) later
+specifies setting the same field to `1` without stating its release in that
+procedure. UQ-016 remains open; no order is inferred and no CSI/ISP reset was
+written.
+
+Sources: [ESP32-P4 TRM v1.0, §39.7.1 and §39.7.5, pp.2154–2156](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154),
+[TRM v1.0, §43.7.1.1–§43.7.1.2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
+[ESP32-P4 Series SoC Errata v1.6, Tables 3–4](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html),
+and [errata revision history v1.6, Table 5](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html).

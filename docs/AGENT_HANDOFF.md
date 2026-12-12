@@ -3482,9 +3482,10 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   pulse and §39.7.5 refers to it. Keep runtime reset writes blocked until this
   composition is explicit. LLI setup, status handling, target STOPSTATE,
   ownership and buffer/cache behavior remain unvalidated.
-- **Next small task:** extend the private host-only camera session model with
-  normal completion versus stop/drain (`CH_DISABLED`), ordered ISP/host reset
-  gates, timeout, and quarantine transitions. Do not add MMIO in that unit.
+- **Next small task at that checkpoint:** extend the private host-only camera
+  session model with normal completion versus stop/drain (`CH_DISABLED`),
+  timeout, and quarantine transitions. Completed in the next handoff entry;
+  reset ordering was intentionally not encoded.
 
 ## Host-only DMA/stop lifecycle model — 2026-12-12
 
@@ -3511,6 +3512,32 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   observation but cannot establish its source, ordering, timeout bounds, or
   correspondence to actual hardware. The reset composition, CSI target STOPSTATE,
   LLI accessibility, and capture buffer/cache behavior remain unverified.
-- **Next small task:** resolve the combined reset sequence from authoritative
-  evidence and update UQ-016 before designing bounded hardware stop/reset
-  operations. Continue to prohibit CSI/ISP MMIO until that gate is resolved.
+- **Next small task at that checkpoint:** resolve the combined reset sequence
+  from authoritative evidence and update UQ-016 before designing bounded
+  hardware stop/reset operations. The following errata cross-check found no
+  clarification; the gate remains open.
+
+## Official CSI/ISP reset errata cross-check — 2026-12-12
+
+- **Implemented:** reviewed the current official ESP32-P4 Series SoC Errata
+  v1.6, dated 2026-12-11, including summary Tables 3–4. It has no CSI/ISP reset
+  correction. Reconciled that result against TRM v1.0 §39.7.1/§39.7.5 and
+  §43.7.1.1–§43.7.1.2: the combined placement/release is still unspecified.
+- **Not implemented:** no reset ordering was inferred, no source code or
+  register definitions changed, and no MMIO, reset, stream, DMA, or capture
+  was performed.
+- **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  handoff.
+- **Tests:** documentation-only; `git diff --check` **PASS**; added local
+  Markdown targets/anchors **4/4 PASS**. No build or host tests were needed.
+- **Hardware evidence:** none; camera validation remains **NOT RUN**.
+- **Known risks:** the TRM sequence remains ambiguous despite the errata
+  cross-check; software references are not authority for choosing the order.
+  CSI/ISP ownership, hardware stop timing, and capture prerequisites also
+  remain unverified.
+- **Next small task:** obtain an explicit vendor clarification or prepare a
+  separately reviewed controlled reverse-engineering procedure with clear
+  preconditions, observations and recovery. No CSI/ISP reset write until that
+  procedure resolves the ambiguity.

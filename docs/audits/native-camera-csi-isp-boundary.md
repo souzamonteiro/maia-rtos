@@ -1022,6 +1022,34 @@ and [VDMA linked-list and single-block programming procedures](https://documenta
 
 **Disposition:** the v1.0 CSI-specific LLI is the design basis for the
 one-frame transfer; `CH_DISABLED` remains the required stop/drain condition.
-Resolve the combined reset-step placement and define/test a bounded
-host-only stop state model before any runtime CSI/ISP write. Hardware
-validation: **NOT RUN**.
+The host-only state model is documented separately; physical stop timing,
+combined reset-step placement, and any runtime CSI/ISP write remain unresolved.
+Hardware validation: **NOT RUN**.
+
+## Official errata cross-check for the CSI/ISP reset sequence — 2026-12-12
+
+The official ESP32-P4 Series SoC Errata is at v1.6 (revision history dated
+2026-12-11). Its current summary tables 3 and 4 contain no CSI/ISP reset
+erratum or correction to the TRM sequence. This negative cross-check does not
+amend the TRM or resolve the ordering.
+
+The remaining textual conflict is specific: §39.7.1 says to pulse
+`RST_EN_CSI_BRG` from `1` to `0`; integrated procedure §39.7.5 refers to that
+configuration, then directs software to configure the MIPI CSI Host per
+Chapter 43. The referenced §43.7.1.1 later says to set the same field to `1`
+but gives no release step there. §43.7.1.2's later release of
+`CSI_HOST_CSI2_RESETN` is for the host controller's internal logic and does
+not specify release of `RST_EN_CSI_BRG`. The document does not say whether
+the pulse is to be repeated, deferred, or otherwise composed across these
+procedures.
+
+**Disposition:** UQ-016 remains open. Do not infer reset ordering from the
+pinned implementation or from the errata summary; no reset write or camera
+capture was performed. Resolve through an explicit Espressif clarification or
+a separately reviewed, controlled reverse-engineering procedure with defined
+preconditions, observations and recovery before any runtime CSI/ISP reset.
+
+Sources: [ESP32-P4 TRM v1.0, §39.7.1 and §39.7.5, pp.2154–2156](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154),
+[TRM v1.0, §43.7.1.1–§43.7.1.2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
+[ESP32-P4 Series SoC Errata v1.6, Tables 3–4](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html),
+and [errata revision history, Table 5](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html).

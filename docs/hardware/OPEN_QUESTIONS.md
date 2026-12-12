@@ -174,6 +174,13 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   combined sequence. Do not issue the runtime reset until this duplicate step
   is reconciled. This corrects the older v0.4 “release” wording.
 
+  **Errata cross-check (2026-12-12):** official ESP32-P4 Series SoC Errata
+  v1.6 (revision history dated 2026-12-11; summary Tables 3–4) lists no CSI/ISP
+  reset correction. This does not resolve the TRM sequence. The integrated
+  procedure does not specify whether to repeat, defer, or otherwise compose
+  the §39.7.1 pulse with the later §43.7.1.1 reset assertion. Keep this
+  question open; do not infer an order from software reference code.
+
   **VDMA design selection:** CSI-specific §39.7.3 p2155 calls for linked-list
   mode; generic contiguous single-block mode is a separate procedure
   (§7.5.4.1 p783 / §7.7.4 p795). The design selects a one-entry CSI list with
@@ -186,13 +193,16 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   has no explicit wait. The pinned ISP helper's input-gate-before-`ISP_EN`
   order differs from v1.0 §39.7.5.
 
-  Next: define and host-test bounded stop/drain behavior, distinct normal
-  transfer completion from `CH_DISABLED`, and quarantine ownership on any
-  timeout/partial cleanup. Keep CSI/ISP effects blocked until that model and
-  the combined reset placement are resolved. See the
+  The private host-only model now distinguishes normal DMA completion from
+  `CH_DISABLED` and quarantines ownership when acknowledgement is absent; it
+  does not implement a bounded hardware wait or reset ordering. Next: obtain
+  explicit vendor clarification or prepare a separately reviewed controlled
+  reverse-engineering procedure. Keep CSI/ISP effects blocked until the reset
+  placement is resolved. See the
   [lifecycle audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-lifecycle-audit-2026-12-12)
-  and [current v1.0 reconciliation](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12).
-  [Evidence](EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12).
+  and [official errata cross-check](../audits/native-camera-csi-isp-boundary.md#official-errata-cross-check-for-the-csiisp-reset-sequence--2026-12-12).
+  [TRM evidence](EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12)
+  and [official errata cross-check](EVIDENCE.md#official-esp32-p4-errata-cross-check-for-csiisp-reset--2026-12-12).
   [Native boot reset parking](../audits/native-mipi-park.md) only accepts already-
   shutdown hosts/analog PHYs and inactive VDMA, with fresh checks and four digital
   control clears. Actual digital arm/park PASS; no live stream/analog shutdown
