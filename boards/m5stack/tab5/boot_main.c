@@ -1068,8 +1068,12 @@ void maia_boot_main(void) {
         MAIA_PRIO_NORMAL, g_stack_camera_owner_preflight,
         sizeof(g_stack_camera_owner_preflight), &tid_camera_owner_preflight);
     if (camera_preflight_task_status == MAIA_OK) {
+#ifdef MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS
+        maia_console_puts("[F8] Camera CSI access diagnostic queued on boot core\n");
+#else
         maia_console_puts(
             "[F8] Read-only camera owner preflight task queued on boot core\n");
+#endif
     } else {
         maia_console_puts("[F8] Camera owner preflight task creation failed (error=-");
         print_u32((uint32_t)(-(int32_t)camera_preflight_task_status));

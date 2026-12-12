@@ -9095,3 +9095,52 @@ Sources: [ESP32-P4 TRM v1.0, §39.7.1 and §39.7.5, pp.2154–2156](https://docu
 [TRM v1.0, §43.7.1.1–§43.7.1.2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
 [ESP32-P4 Series SoC Errata v1.6, Tables 3–4](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html),
 and [errata revision history v1.6, Table 5](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html).
+
+## Native parked CSI access with LCD refresh — 2026-12-12
+
+**HARDWARE-TESTED: register access only, not camera capture.** No Espressif
+clarification was requested. The native port follows the pinned reference
+sequence and verifies each step. At ESP-IDF `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`,
+[`s_csi_claim_controller`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L55-L79)
+enables the host bus clock and pulses its reset; the first
+[`mipi_csi_brg_claim`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L60)
+enables the bridge bus clock, pulses its reset and enables the bridge's internal
+clock. The [CSI constructor](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129)
+then selects and enables the D-PHY configuration clock. The
+[ISP claim](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_isp/src/isp_core.c#L34-L57)
+has its own later clock/reset sequence. This is implementation evidence, not
+an amendment to the integrated TRM procedure.
+
+The MaiaRTOS preflight already established asserted host/bridge/ISP resets,
+disabled CSI clocks, `PLL_F20M` mux selection and idle DW-GDMA CH2. The port
+releases the host and bridge resets in reference order without reasserting
+them. It reuses the LCD's nominal 20 MHz reference after checking its gate and
+divider, without reprogramming it or releasing the ISP reset. Verified reads
+require the host controller reset and D-PHY shutdown/reset to stay asserted
+and bridge reception to stay off. Primary register references:
+[ESP32-P4 TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154),
+[§43.7.1, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
+[ESP-IDF f5c3654 CSI LL clock/reset functions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137),
+[ESP32-P4 peripheral addresses](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99),
+and [CSI bridge HOST_CTRL register](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L378).
+
+Initial CSI readback succeeded but the LCD stopped. A controlled run proved
+the LCD had reached 133 frames before the CSI operation and stayed at 133 with
+two LCD service errors afterward. The PSRAM window's guard compared all of
+`HP_RST_EN0`, even though the display's own guard already ignored camera
+fields. The window guard now excludes only CSI host/bridge and ISP reset bits
+[29:27]; Dual MSPI AXI/APB reset bits [23,25] and other fields remain checked.
+Sources: [TRM v1.0 HP_RST_EN0 fields, p.1162](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1162)
+and [ESP-IDF f5c3654 HP_RST_EN0 field definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h#L3226-L3274).
+
+**Corrected Tab5 result:** both reset boots returned `claim=0 access=0
+finish=0 preflight=0 stage=5 host_version=0x3135302A`. LCD frames advanced
+133→460 in each boot with zero service errors/timeouts and ST7121 touch
+service initialized. The runner found both `MAIA_CAMERA_CSI_ACCESS_PASS`
+markers, no fatal, and `restore_verified=true` for the backed-up app. Logs:
+`../maia-rtos-recovery/tab5-camera-csi-access-coexist-20261212/` (image SHA-256
+`bda65ea989c383ec9af0b19705198758fab835adcf4f76415bf99e75a48f644c`). Failure
+logs: `../maia-rtos-recovery/tab5-camera-csi-access-lcd-fault-20261212/`.
+This proves electronic scanout progress, not visual/touch interaction, cold
+power-on, D-PHY readiness, ISP operation, CSI DMA, or capture. Those tests are
+**NOT RUN** for this port. See the [diagnostic and reproduction](../audits/native-camera-csi-isp-boundary.md#native-parked-csi-access--2026-12-12).

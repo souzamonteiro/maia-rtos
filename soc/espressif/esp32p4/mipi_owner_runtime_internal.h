@@ -26,12 +26,25 @@ typedef struct {
     uint32_t dma_ch1_signal;
 } maia_esp32p4_camera_preflight_report_t;
 
+typedef enum {
+    MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED = 0,
+    MAIA_ESP32P4_CAMERA_CSI_EFFECT_STARTED,
+    MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_ACCESS,
+    MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS
+} maia_esp32p4_camera_csi_stage_t;
+
+typedef struct {
+    maia_esp32p4_camera_csi_stage_t stage;
+    uint32_t host_version;
+} maia_esp32p4_camera_csi_report_t;
+
 /*
  * Internal boot/task-context coordinator. Calls are not ISR-safe. Each call
  * holds the global architecture lock for short state transitions and the
- * bounded read-only camera preflight, never across peripheral setup. No
- * post-effect release exists until a complete shared-resource teardown is
- * verified.
+ * bounded camera preflight/clock-reset accesses, never across a hardware
+ * wait. No post-effect release exists until teardown is verified.
  */
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_reserve(
     maia_esp32p4_mipi_owner_id_t owner);
@@ -43,6 +56,12 @@ maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_reserve(
 maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_reserve_parked(
     maia_esp32p4_camera_preflight_report_t *report);
+/* Core0 task only, with a parked camera reservation and settled LCD. Inherits
+ * the live 20 MHz reference; leaves the ISP in reset and CSI reception off.
+ * On success the camera retains the effect-started lease. On refusal before
+ * the first write it can still be cancelled; any later failure quarantines it. */
+maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_camera_prepare_csi(
+    maia_esp32p4_camera_csi_report_t *report);
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_cancel(
     maia_esp32p4_mipi_owner_id_t owner);
 maia_esp32p4_mipi_owner_result_t

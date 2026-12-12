@@ -7,6 +7,7 @@
  * Immutable ROM cache API bindings from esp32p4.rom.ld/cache.h; no ROM SPI calls.
  * License: LICENSES/Apache-2.0.txt. */
 #include "psram_window_internal.h"
+#include "mipi_clock_fields_internal.h"
 typedef struct {uint32_t size;uint16_t line;uint8_t ways;uint32_t type;} cache_mode;
 enum { FREE,OWNED,FAULTED,DMA_OWNED,DMA_EDIT_OWNED };
 static unsigned cache_state,window_state;
@@ -74,8 +75,18 @@ static maia_psram_result_t cache_finish(const maia_psram_snapshot_t *sp,maia_psr
     if(!psram_axi_quiet())return MAIA_PSRAM_CHANGED;
     r->stage=3;cache_state=OWNED;return MAIA_PSRAM_OK;
 }
+static __attribute__((noinline)) int window_roots_same(unsigned count){
+    for(unsigned i=0;i<count;++i){
+        uintptr_t address=psram_roots[i];
+        uint32_t changed=psram_read(address)^reference.roots[i];
+        /* CSI/ISP resets share HP_RST_EN0 but do not reset the memory controller. */
+        if(address==PSRAM_RESET)changed&=~MAIA_MIPI_CAMERA_RESET_FIELDS;
+        if(changed)return 0;
+    }
+    return 1;
+}
 static int guards(void){
-    for(unsigned i=0;i<9U;++i)if(psram_read(psram_roots[i])!=reference.roots[i])return 0;
+    if(!window_roots_same(MAIA_PSRAM_ROOT_WORDS))return 0;
     if(psram_read(WINDOW_CRYPT)!=crypt||psram_read(WINDOW_ECC)!=ecc)return 0;
     if(psram_read(PSRAM_MSPI0+0x140U)!=pms_base||psram_read(PSRAM_MSPI0+0x150U)!=pms_size)return 0;
     for(unsigned i=0;i<4U;++i)if(psram_read(PSRAM_MSPI0+0x130U+i*4U)!=pms[i])return 0;
@@ -92,7 +103,7 @@ static int reg_write(unsigned i,uint32_t value){
     if(!guards())return 0;
     psram_write(window_plan[i].address,value);
     /* Roots before controller readback; no access through a newly lost gate. */
-    for(unsigned j=0;j<3U;++j)if(psram_read(psram_roots[j])!=reference.roots[j])return 0;
+    if(!window_roots_same(3U))return 0;
     if(psram_read(window_plan[i].address)!=value)return 0;
     current[i]=value;return guards();
 }

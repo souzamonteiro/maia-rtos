@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <assert.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <maia/arch/irq.h>
 #include <maia/soc/esp32p4_regs.h>
@@ -17,6 +18,7 @@ static uint32_t mmio_reads;
 static uint32_t change_read;
 static uintptr_t change_address;
 static uint32_t change_mask;
+static unsigned drop_write;
 
 enum {
     TEST_REG_CPU,
@@ -32,6 +34,14 @@ enum {
     TEST_REG_CH1_FIFO,
     TEST_REG_CH1_STATUS,
     TEST_REG_CH1_SIGNAL,
+    TEST_REG_REF20_DIV,
+    TEST_REG_REF20_GATE,
+    TEST_REG_CSI_VERSION,
+    TEST_REG_CSI_RESETN,
+    TEST_REG_CSI_SHUTDOWNZ,
+    TEST_REG_CSI_PHY_RSTZ,
+    TEST_REG_CSI_ENABLE,
+    TEST_REG_CSI_HOST_CTRL,
     TEST_REG_COUNT
 };
 
@@ -49,8 +59,41 @@ static const uintptr_t test_addresses[TEST_REG_COUNT] = {
     MAIA_ESP32P4_GDMA_BASE + 0x234U,
     MAIA_ESP32P4_GDMA_BASE + 0x288U,
     MAIA_ESP32P4_GDMA_BASE + 0x290U,
+    MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x28U,
+    MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x2CU,
+    0x5009F000U,
+    0x5009F008U,
+    0x5009F040U,
+    0x5009F044U,
+    0x5009F804U,
+    0x5009F840U,
 };
 static uint32_t registers[TEST_REG_COUNT];
+static struct {
+    unsigned index;
+    uint32_t value;
+} writes[6];
+static unsigned write_count;
+
+static unsigned register_index(uintptr_t address) {
+    for (unsigned index = 0U; index < TEST_REG_COUNT; ++index) {
+        if (test_addresses[index] == address) {
+            return index;
+        }
+    }
+    assert(!"unknown test register");
+    return 0U;
+}
+
+static void assert_register_accessible(unsigned index) {
+    if (index >= TEST_REG_CSI_VERSION && index <= TEST_REG_CSI_PHY_RSTZ) {
+        assert((registers[TEST_REG_SYS] & (1U << 11U)) != 0U);
+        assert((registers[TEST_REG_RESET] & (1U << 27U)) == 0U);
+    } else if (index == TEST_REG_CSI_ENABLE || index == TEST_REG_CSI_HOST_CTRL) {
+        assert((registers[TEST_REG_SYS] & (1U << 10U)) != 0U);
+        assert((registers[TEST_REG_RESET] & (1U << 28U)) == 0U);
+    }
+}
 
 uintptr_t maia_arch_irq_save(void) {
     ++lock_acquires;
@@ -71,13 +114,8 @@ int maia_mipi_owner_test_scheduler_started(void) {
 }
 
 uint32_t maia_mipi_owner_test_read(uintptr_t address) {
-    unsigned index;
-    for (index = 0U; index < TEST_REG_COUNT; ++index) {
-        if (test_addresses[index] == address) {
-            break;
-        }
-    }
-    assert(index < TEST_REG_COUNT);
+    unsigned index = register_index(address);
+    assert_register_accessible(index);
     ++mmio_reads;
     if (change_read == mmio_reads && change_address == address) {
         registers[index] ^= change_mask;
@@ -85,15 +123,16 @@ uint32_t maia_mipi_owner_test_read(uintptr_t address) {
     return registers[index];
 }
 
-static unsigned register_index(uintptr_t address) {
-    unsigned index;
-    for (index = 0U; index < TEST_REG_COUNT; ++index) {
-        if (test_addresses[index] == address) {
-            return index;
-        }
+void maia_mipi_owner_test_write(uintptr_t address, uint32_t value) {
+    unsigned index = register_index(address);
+    assert(lock_acquires == lock_releases + 1U);
+    assert_register_accessible(index);
+    assert(write_count < sizeof writes / sizeof writes[0]);
+    writes[write_count].index = index;
+    writes[write_count++].value = value;
+    if (write_count != drop_write) {
+        registers[index] = value;
     }
-    assert(!"unknown test register");
-    return 0U;
 }
 
 static void set_register(uintptr_t address, uint32_t value) {
@@ -125,7 +164,74 @@ static void set_parked_camera_registers(void) {
     change_mask = 0U;
 }
 
-int main(void) {
+static void test_csi_access(int fault) {
+    const maia_esp32p4_mipi_owner_id_t display = MAIA_ESP32P4_MIPI_OWNER_DISPLAY;
+    const maia_esp32p4_mipi_owner_id_t camera = MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    maia_esp32p4_camera_csi_report_t access = {0};
+    maia_esp32p4_camera_preflight_report_t preflight = {0};
+    scheduler_started = 1;
+    assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
+           MAIA_ESP32P4_MIPI_OWNER_STATE);
+    assert(mmio_reads == 0U && write_count == 0U);
+    assert(maia_esp32p4_mipi_owner_reserve(display) == MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_begin_effect(display) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_settle(display) == MAIA_ESP32P4_MIPI_OWNER_OK);
+    set_parked_camera_registers();
+    registers[TEST_REG_SYS] |= 1U << 12U;
+    registers[TEST_REG_RESET] |= 1U << 6U;
+    registers[TEST_REG_CSI_VERSION] = 0x3135302AU;
+    registers[TEST_REG_CSI_HOST_CTRL] = 2U;
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
+           MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    assert(access.stage == MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED && write_count == 0U);
+    assert(maia_esp32p4_mipi_owner_cancel(camera) == MAIA_ESP32P4_MIPI_OWNER_OK);
+
+    registers[TEST_REG_REF20_DIV] = 23U << 16U;
+    registers[TEST_REG_REF20_GATE] = 1U << 8U;
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    if (fault) {
+        drop_write = 4U; /* Bridge reset never releases. */
+        assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
+               MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+        assert(access.stage == MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS);
+        assert(write_count == 4U);
+        assert(maia_esp32p4_mipi_owner_quarantine(camera) ==
+               MAIA_ESP32P4_MIPI_OWNER_STATE);
+    } else {
+        assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
+               MAIA_ESP32P4_MIPI_OWNER_OK);
+        assert(access.stage == MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS);
+        assert(access.host_version == 0x3135302AU);
+        assert(write_count == 6U);
+        assert(writes[0].index == TEST_REG_SYS && writes[0].value == 0x1820U);
+        assert(writes[1].index == TEST_REG_RESET && writes[1].value == 0x30000040U);
+        assert(writes[2].index == TEST_REG_SYS && writes[2].value == 0x1C20U);
+        assert(writes[3].index == TEST_REG_RESET && writes[3].value == 0x20000040U);
+        assert(writes[4].index == TEST_REG_CSI_HOST_CTRL && writes[4].value == 3U);
+        assert(writes[5].index == TEST_REG_PHY && writes[5].value == 0x13U);
+    }
+    assert(maia_esp32p4_mipi_owner_cancel(camera) == MAIA_ESP32P4_MIPI_OWNER_STATE);
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight) ==
+           MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    unsigned writes_before_retry = write_count;
+    assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
+           MAIA_ESP32P4_MIPI_OWNER_STATE);
+    assert(write_count == writes_before_retry);
+    assert(lock_releases == lock_acquires);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2) {
+        assert(strcmp(argv[1], "csi-access") == 0 ||
+               strcmp(argv[1], "csi-fault") == 0);
+        test_csi_access(strcmp(argv[1], "csi-fault") == 0);
+        return 0;
+    }
+    assert(argc == 1);
     maia_esp32p4_camera_preflight_report_t report = {0};
     assert(maia_esp32p4_mipi_owner_reserve(MAIA_ESP32P4_MIPI_OWNER_NONE) ==
            MAIA_ESP32P4_MIPI_OWNER_INVALID);
@@ -299,6 +405,7 @@ int main(void) {
            MAIA_ESP32P4_MIPI_OWNER_STATE);
     assert(maia_esp32p4_mipi_owner_quarantine(MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
            MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    assert(write_count == 0U);
     assert(lock_releases == lock_acquires);
     return 0;
 }

@@ -171,15 +171,22 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   `RST_EN_CSI_BRG=1` is reset and `0` release; §39.7.1 p2154 specifies a
   `1`→`0` pulse, and integrated §39.7.5 p2156 refers to it. §43.7.1.1 p2607
   says `1` resets the Bridge/ISP but does not state where to release it in the
-  combined sequence. Do not issue the runtime reset until this duplicate step
-  is reconciled. This corrects the older v0.4 “release” wording.
+  combined sequence. This corrects the older v0.4 “release” wording.
 
   **Errata cross-check (2026-12-12):** official ESP32-P4 Series SoC Errata
   v1.6 (revision history dated 2026-12-11; summary Tables 3–4) lists no CSI/ISP
   reset correction. This does not resolve the TRM sequence. The integrated
   procedure does not specify whether to repeat, defer, or otherwise compose
   the §39.7.1 pulse with the later §43.7.1.1 reset assertion. Keep this
-  question open; do not infer an order from software reference code.
+  question open; the software implementation does not resolve the TRM text.
+
+  **Parked access qualified (2026-12-12):** the bounded native port follows
+  the pinned vendor driver for host reset release, bridge reset release and
+  D-PHY configuration clock. It passed two Tab5 boots with continued LCD DMA.
+  ISP is still in reset and CSI reception is off. This is separate from the
+  integrated start/stop ambiguity; no vendor reply is needed to start the
+  remaining port from the working reference. Active teardown remains open.
+  [Hardware evidence](EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12).
 
   **VDMA design selection:** CSI-specific §39.7.3 p2155 calls for linked-list
   mode; generic contiguous single-block mode is a separate procedure
@@ -195,10 +202,10 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
 
   The private host-only model now distinguishes normal DMA completion from
   `CH_DISABLED` and quarantines ownership when acknowledgement is absent; it
-  does not implement a bounded hardware wait or reset ordering. Next: obtain
-  explicit vendor clarification or prepare a separately reviewed controlled
-  reverse-engineering procedure. Keep CSI/ISP effects blocked until the reset
-  placement is resolved. See the
+  does not implement a bounded hardware wait or reset ordering. Next: port
+  actual PHY/bridge setup, ISP and DMA from the pinned working path for a
+  guarded single frame. Require measured write extent/cache handoff and
+  observe `CH_DISABLED` separately before teardown/release. See the
   [lifecycle audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-lifecycle-audit-2026-12-12)
   and [official errata cross-check](../audits/native-camera-csi-isp-boundary.md#official-errata-cross-check-for-the-csiisp-reset-sequence--2026-12-12).
   [TRM evidence](EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12)

@@ -1,3 +1,9 @@
+/*
+ * CSI clock/reset sequence adapted from ESP-IDF f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0.
+ * SPDX-FileCopyrightText: 2023-2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-License-Identifier: MIT AND Apache-2.0
+ */
+
 #include <maia/arch/irq.h>
 #include <maia/kernel.h>
 #include <maia/soc/esp32p4_regs.h>
@@ -8,11 +14,17 @@
 #ifdef MAIA_MIPI_OWNER_RUNTIME_TEST
 int maia_mipi_owner_test_scheduler_started(void);
 uint32_t maia_mipi_owner_test_read(uintptr_t address);
+void maia_mipi_owner_test_write(uintptr_t address, uint32_t value);
 #define owner_scheduler_started maia_mipi_owner_test_scheduler_started
 #define owner_read maia_mipi_owner_test_read
+#define owner_write maia_mipi_owner_test_write
 #else
 #define owner_scheduler_started maia_sched_started
 #define owner_read(address) MAIA_MMIO32(address)
+static void owner_write(uintptr_t address, uint32_t value) {
+    MAIA_MMIO32(address) = value;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+}
 #endif
 
 #define OWNER_CAMERA_SYS_CLK MAIA_ESP32P4_HP_MIPI_SYS_CLK_REG
@@ -21,6 +33,15 @@ uint32_t maia_mipi_owner_test_read(uintptr_t address);
 #define OWNER_CAMERA_RESET (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0xC0U)
 #define OWNER_CAMERA_NORST (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0xCCU)
 #define OWNER_CPU_CLK (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x14U)
+#define OWNER_REF20_DIV (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x28U)
+#define OWNER_REF20_GATE (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x2CU)
+#define OWNER_CSI_HOST 0x5009F000U
+#define OWNER_CSI_BRIDGE 0x5009F800U
+#define OWNER_CSI_HOST_CLOCK (1U << 11U)
+#define OWNER_CSI_BRIDGE_CLOCK (1U << 10U)
+#define OWNER_CSI_CONFIG_CLOCK (1U << 4U)
+#define OWNER_CSI_HOST_RESET (1U << 27U)
+#define OWNER_CSI_BRIDGE_RESET (1U << 28U)
 #define OWNER_DMA_CHEN0 (MAIA_ESP32P4_GDMA_BASE + 0x18U)
 #define OWNER_DMA_CHEN1 (MAIA_ESP32P4_GDMA_BASE + 0x1CU)
 #define OWNER_DMA_INTSTATUS0 (MAIA_ESP32P4_GDMA_BASE + 0x30U)
@@ -137,6 +158,95 @@ static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
     }
 
     return MAIA_ESP32P4_MIPI_OWNER_OK;
+}
+
+static int camera_update_field(uintptr_t address, uint32_t mask,
+                               uint32_t bits) {
+    uint32_t before = owner_read(address);
+    uint32_t expected = (before & ~mask) | bits;
+    if (before != expected) {
+        owner_write(address, expected);
+    }
+    return owner_read(address) == expected;
+}
+
+static maia_esp32p4_mipi_owner_result_t camera_prepare_csi_locked(
+    maia_esp32p4_camera_csi_report_t *report) {
+    const maia_esp32p4_mipi_owner_id_t camera = MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    if (s_mipi_owner.phase[camera] != MAIA_ESP32P4_MIPI_OWNER_PHASE_RESERVED ||
+        s_mipi_owner.phase[MAIA_ESP32P4_MIPI_OWNER_DISPLAY] !=
+            MAIA_ESP32P4_MIPI_OWNER_PHASE_SETTLED) {
+        return MAIA_ESP32P4_MIPI_OWNER_STATE;
+    }
+    maia_esp32p4_camera_preflight_report_t preflight = {0};
+    maia_esp32p4_mipi_owner_result_t result = camera_parked_readback(&preflight);
+    if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        return result;
+    }
+    if ((owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
+        ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U) {
+        return MAIA_ESP32P4_MIPI_OWNER_BUSY;
+    }
+    result = maia_esp32p4_mipi_owner_state_begin_first_effect(&s_mipi_owner,
+                                                            camera);
+    if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        return result;
+    }
+    report->stage = MAIA_ESP32P4_CAMERA_CSI_EFFECT_STARTED;
+
+    /*
+     * ESP-IDF f5c3654: s_csi_claim_controller, then the first mipi_csi_brg_claim,
+     * then the PHY config clock. Parked preflight already established asserted
+     * host/bridge resets, disabled clocks and PLL_F20M mux selection.
+     */
+    if (!camera_update_field(OWNER_CAMERA_SYS_CLK, OWNER_CSI_HOST_CLOCK,
+                             OWNER_CSI_HOST_CLOCK) ||
+        !camera_update_field(OWNER_CAMERA_RESET, OWNER_CSI_HOST_RESET, 0U)) {
+        goto failed;
+    }
+    report->stage = MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS;
+    if (!camera_update_field(OWNER_CAMERA_SYS_CLK, OWNER_CSI_BRIDGE_CLOCK,
+                             OWNER_CSI_BRIDGE_CLOCK) ||
+        !camera_update_field(OWNER_CAMERA_RESET, OWNER_CSI_BRIDGE_RESET, 0U) ||
+        !camera_update_field(OWNER_CSI_BRIDGE + 0x40U, 1U, 1U)) {
+        goto failed;
+    }
+    report->stage = MAIA_ESP32P4_CAMERA_CSI_BRIDGE_ACCESS;
+    if (!camera_update_field(OWNER_CAMERA_PHY_CLK, OWNER_CSI_CONFIG_CLOCK,
+                             OWNER_CSI_CONFIG_CLOCK)) {
+        goto failed;
+    }
+    report->stage = MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK;
+    report->host_version = owner_read(OWNER_CSI_HOST);
+    if (report->host_version != 0x3135302AU ||
+        (owner_read(OWNER_CSI_HOST + 0x08U) & 1U) != 0U ||
+        (owner_read(OWNER_CSI_HOST + 0x40U) & 1U) != 0U ||
+        (owner_read(OWNER_CSI_HOST + 0x44U) & 1U) != 0U ||
+        (owner_read(OWNER_CSI_BRIDGE + 0x04U) & 1U) != 0U) {
+        goto failed;
+    }
+    report->stage = MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS;
+    return MAIA_ESP32P4_MIPI_OWNER_OK;
+
+failed:
+    result = maia_esp32p4_mipi_owner_state_quarantine(&s_mipi_owner, camera);
+    return result == MAIA_ESP32P4_MIPI_OWNER_OK
+               ? MAIA_ESP32P4_MIPI_OWNER_VERIFY : result;
+}
+
+maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_camera_prepare_csi(
+    maia_esp32p4_camera_csi_report_t *report) {
+    if (report == 0) {
+        return MAIA_ESP32P4_MIPI_OWNER_INVALID;
+    }
+    *report = (maia_esp32p4_camera_csi_report_t){0};
+    if (!camera_task_context()) {
+        return MAIA_ESP32P4_MIPI_OWNER_CONTEXT;
+    }
+    uintptr_t irq = maia_arch_irq_save();
+    maia_esp32p4_mipi_owner_result_t result = camera_prepare_csi_locked(report);
+    maia_arch_irq_restore(irq);
+    return result;
 }
 
 static maia_esp32p4_mipi_owner_result_t run_locked(

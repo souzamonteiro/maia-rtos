@@ -90,8 +90,14 @@ int main(void){
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
     assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);
     dma_active=1;
+    root[2]^=(1U<<27U)|(1U<<28U);
+    assert(maia_psram_window_dma_live());
+    root[2]^=1U<<23U; /* Dual MSPI AXI reset is not a camera field. */
+    assert(!maia_psram_window_dma_live());
+    root[2]^=1U<<23U;
     uint32_t back=MAIA_PSRAM_WINDOW_VADDR+128U+1843200U;
     assert(maia_psram_window_edit_begin(back,1843200U)==back&&maia_psram_window_dma_live());
+    root[2]^=1U<<29U;
     assert(maia_esp32p4_psram_window_sync(3,&r)==MAIA_PSRAM_BUSY);
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_BUSY);
     unsigned calls=rom_calls;assert(maia_psram_window_edit_publish(back,1843200U)&&rom_calls==calls+1U);

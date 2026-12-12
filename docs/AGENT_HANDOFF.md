@@ -3541,3 +3541,28 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   separately reviewed controlled reverse-engineering procedure with clear
   preconditions, observations and recovery. No CSI/ISP reset write until that
   procedure resolves the ambiguity.
+
+## Native parked CSI access with LCD refresh — 2026-12-12
+
+- **Implemented:** adapted the pinned Espressif host/bridge access and D-PHY
+  configuration clock order into the native MIPI coordinator. Fixed the
+  PSRAM window guard to exclude only the CSI/ISP reset bits in `HP_RST_EN0`.
+  The opt-in test requires LCD scanout progress before and after CSI access;
+  it quarantines the camera lease until reset, without enabling reception.
+- **Not implemented:** actual D-PHY initialization, active bridge/ISP, sensor
+  streaming, CSI DMA, capture and active-channel teardown/release.
+- **Files changed:** `mipi_owner_runtime*`, `soc_psram_window.c`, product
+  diagnostic wiring in CMake and boot, native camera preflight, focused MIPI
+  and PSRAM host tests, and the camera audit/evidence/checklist/status.
+- **Tests and hardware evidence:** host CTest 6/6, P4 structural image check,
+  and two Tab5 reset boots passed. Host version `0x3135302A`, LCD 133→460
+  frames per boot, zero LCD errors/timeouts, touch service initialized.
+  Backup app restore verified. [Evidence and sources](hardware/EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12),
+  [reproduction](audits/native-camera-csi-isp-boundary.md#native-parked-csi-access--2026-12-12).
+- **Known risks:** UQ-016 remains open for the integrated TRM sequence and
+  active stop. No visual/touch test, cold boot, PHY lock, camera frame
+  extent or DMA/cache correctness proven. No vendor clarification sent or
+  required for the next incremental port.
+- **Next small task:** port effective D-PHY/bridge initialization from the same
+  pinned reference as the next step toward a single guarded photo. Continue
+  with ISP and camera DMA, then reuse the verified path for recording.

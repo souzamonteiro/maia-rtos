@@ -1,9 +1,10 @@
 # Native SC2356 CSI/ISP integration boundary — 2026-12-09
 
-**CAPTURE DESIGN; CSI/ISP NOT IMPLEMENTED; NO HARDWARE TEST.** This document
-defines a small native integration target for one camera frame and records the
-display-side owner guard added on 2026-12-10. It does not enable camera MCLK,
-write the sensor, start CSI/ISP, or allocate a camera frame buffer.
+**CAPTURE DESIGN; PARKED CSI REGISTER ACCESS HARDWARE-TESTED.** This document
+defines a small native integration target for one camera frame. The
+[parked access diagnostic](#native-parked-csi-access--2026-12-12)
+does not enable camera MCLK, write the sensor, start CSI reception/ISP,
+or allocate a camera frame buffer.
 
 ## Current stopping point
 
@@ -18,8 +19,8 @@ waveform, cold-start margins, CSI/ISP operation, or frame capture.
 
 The 2026-12-12 source-only geometry audit found unresolved differences between
 the pinned TRM and software references for CSI-Bridge horizontal units and
-RAW8-input/RGB565-output transfer sizing. No CSI/ISP effect is authorized from
-these sources alone; see
+RAW8-input/RGB565-output transfer sizing. Neither candidate has been qualified
+by native camera capture; see
 [source reconciliation](#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
 
 ## Sources and what they establish
@@ -1053,3 +1054,65 @@ Sources: [ESP32-P4 TRM v1.0, §39.7.1 and §39.7.5, pp.2154–2156](https://docu
 [TRM v1.0, §43.7.1.1–§43.7.1.2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
 [ESP32-P4 Series SoC Errata v1.6, Tables 3–4](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html),
 and [errata revision history, Table 5](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html).
+
+## Native parked CSI access — 2026-12-12
+
+The first part of the working vendor sequence is now native: reserve the
+parked camera from a scheduled core0 task, then enable host access, bridge
+access and the D-PHY configuration clock in that order. The adaptation
+retains Apache-2.0 attribution from ESP-IDF
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` (v5.4.2); no ESP-IDF headers,
+queues, locks, runtime libraries or FreeRTOS remain in this path. The native
+coordinator serializes the bounded writes and readback, with no delay or
+hardware wait under the lock. The opt-in diagnostic requires a progressing
+LCD and retains the camera lease until reset. Refusal before writing can
+cancel; an uncertain post-write state cannot release.
+
+The initial attempt found a second, independent display guard: the PSRAM
+window rejected the CSI reset release even though the DSI guard allowed it.
+Only the camera reset bits in the shared word are exempted now. The host
+regression failed before the fix and passes afterward, including refusal of
+a Dual MSPI AXI reset-bit change.
+
+**Reproduction (macOS arm64; connected Tab5, exclusive serial access, existing
+application must be recoverable):**
+
+```sh
+cmake -S . -B /tmp/maia-p4-camera-csi-access-20261212 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_PRODUCT_SHELL_AFFINITY=2 \
+  -DMAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
+cmake --build /tmp/maia-p4-camera-csi-access-20261212 --target maia_m0_image -j8
+PYTHONDONTWRITEBYTECODE=1 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-p4-camera-csi-access-20261212/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-camera-csi-access-repeat \
+  --boots 2 --capture-seconds 30 --observe-seconds 3 \
+  --marker MAIA_CAMERA_CSI_ACCESS_PASS
+```
+
+Use a fresh output directory. Leave IRQ ownership/event diagnostics off.
+Check both boot logs for frames increasing after CSI access, zero LCD errors
+and timeouts, and touch service ready. Check `report.json` for both markers,
+no fatal, and verified restore. The tested P4 image passed its structural
+check using standalone Espressif GCC 14.2.0/esptool 4.12.0; the original stack
+and linker bounds were retained. Host build and CTest **6/6 PASS**:
+
+```sh
+cmake --build build --target esp32p4_mipi_owner_runtime_test \
+  esp32p4_mipi_owner_model_test dsi_lcd_async_test psram_window_test -j8
+ctest --test-dir build \
+  -R '^(esp32p4_mipi_owner_(runtime|model|csi_access|csi_fault)_test|dsi_lcd_async_test|psram_window_test)$' \
+  --output-on-failure
+```
+
+Configuring CSI access together with the IRQ ownership diagnostic was rejected
+as expected. [Physical results, failure logs and source references](../hardware/EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12).
+
+**Next:** port actual PHY/bridge setup and ISP/DMA from the working reference
+for one bounded frame. Verify the bytes, stride, guards and cache handoff
+before exposing a photo. Active stop must separately observe `CH_DISABLED`;
+no streaming, capture, active teardown, or release was exercised here.

@@ -5,7 +5,24 @@ Date: 2026-12-12
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
-## Revisão CSI/ISP pelo TRM oficial v1.0 — 2026-12-12
+## Acesso nativo ao CSI com LCD ativo — 2026-12-12
+
+**HARDWARE-TESTED, apenas acesso estacionado.** O diagnóstico opt-in porta a
+ordem da referência Espressif: habilita o host, depois a ponte e o clock de
+configuração do D-PHY. Reutiliza a referência do LCD e mantém ISP em reset,
+recepção CSI desligada e recursos em quarentena até reset. Corrigimos a guarda
+da janela PSRAM que interpretava a liberação do reset CSI como alteração da
+memória; só os bits de reset CSI/ISP foram excluídos da comparação.
+
+Host **6/6 PASS** e imagem P4 estrutural **PASS**. Dois boots do Tab5 leram a
+versão CSI `0x3135302A`; o LCD avançou de 133 a 460 quadros em cada um, sem
+erros ou timeouts, e o serviço de toque inicializou. O app original foi
+restaurado com hash verificado. Ainda não há stream do sensor, DMA de câmera,
+foto ou vídeo. UQ-016 segue aberta para o fluxo integrado e o teardown.
+Próximo: portar PHY/ponte/ISP/DMA da referência para medir um quadro completo.
+[Evidência](../hardware/EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12).
+
+## Revisão CSI/ISP pelo TRM oficial v1.0 (histórica) — 2026-12-12
 
 **DESIGN / reconciliação de fontes; sem implementação ou teste físico.** O
 TRM oficial v1.0 marca os capítulos VDMA, ISP e MIPI CSI como publicados.

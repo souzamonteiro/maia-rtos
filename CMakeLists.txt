@@ -258,6 +258,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: qualify parked DW-GDMA channel-1 IRQ attach/detach" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT
     "DIAGNOSTIC ONLY: qualify a bounded channel-1 SRAM DMA completion IRQ" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS
+    "DIAGNOSTIC ONLY: qualify the vendor-derived CSI clock/reset access sequence" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -299,6 +301,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
       NOT MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP))
     message(FATAL_ERROR "Camera IRQ event diagnostic requires the camera preflight and IRQ ownership diagnostic")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP))
+    message(FATAL_ERROR "Camera CSI access diagnostic requires camera preflight without IRQ diagnostics")
   endif()
   if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
@@ -418,6 +425,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=1)
       target_include_directories(maia_m0.elf PRIVATE
         soc/espressif/esp32p4)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS=1)
     endif()
     if(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP)
       target_sources(maia_m0.elf PRIVATE
@@ -2440,6 +2451,10 @@ else()
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME esp32p4_mipi_owner_runtime_test
       COMMAND esp32p4_mipi_owner_runtime_test)
+    add_test(NAME esp32p4_mipi_owner_csi_access_test
+      COMMAND esp32p4_mipi_owner_runtime_test csi-access)
+    add_test(NAME esp32p4_mipi_owner_csi_fault_test
+      COMMAND esp32p4_mipi_owner_runtime_test csi-fault)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
