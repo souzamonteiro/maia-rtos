@@ -50,7 +50,7 @@ static void owner_write(uintptr_t address, uint32_t value) {
 #define OWNER_CSI_PHY_TEST_DOUT_MASK (0x7FU << 8U)
 #define OWNER_CSI_PHY_TEST_CODE_NORMAL 0x00U
 #define OWNER_CSI_PHY_TEST_CODE_HS_FREQ 0x44U
-/* Keep the pinned v5.4.2 value; the TRM encoding mismatch is tracked in UQ-028. */
+/* Pinned v5.4.2 selector; see EVIDENCE.md for the reference-capture scope. */
 #define OWNER_CAMERA_HS_FREQ_RANGE 0x07U
 #define OWNER_CAMERA_HS_FREQ_DATA (OWNER_CAMERA_HS_FREQ_RANGE << 1U)
 #define OWNER_DMA_CHEN0 (MAIA_ESP32P4_GDMA_BASE + 0x18U)

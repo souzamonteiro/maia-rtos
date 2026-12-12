@@ -9203,9 +9203,43 @@ PYTHONDONTWRITEBYTECODE=1 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/pyt
 
 Captured logs and `report.json`:
 [`tab5-camera-csi-dphy-config-20261212-01`](../../../maia-rtos-recovery/tab5-camera-csi-dphy-config-20261212-01/).
-UQ-028 remains open: no PHY release, sensor stream, CSI reception, DMA, frame
-capture, photo, or video was attempted. The next gate is to resolve the
-TRM-versus-pinned-driver frequency encoding before any active camera link test.
+At this test checkpoint UQ-028 was still open; the later
+[reference-capture correlation](#csi-d-phy-frequency-selection-correlated-with-reference-capture-2026-12-12)
+closes it only for the tested profile's selector choice. No native PHY release,
+sensor stream, CSI reception, DMA, frame capture, photo, or video was attempted.
 Sources: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2595),
-[pinned ESP-IDF frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L19-L24),
+[pinned ESP-IDF frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L27-L31),
 and [pinned HAL test-port write](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L31-L60).
+
+## CSI D-PHY frequency selection correlated with reference capture — 2026-12-12
+
+**SOURCE-TO-REFERENCE-CAPTURE CORRELATION; no new hardware run.** The
+[preserved reference capture](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+on this Tab5 opened the camera and successfully dequeued 30 and 120 frames.
+The preserved firmware profile selects 1280x720 RAW8 at 30 fps and
+576,000,000 Hz on one lane. The CSI device path converts `mipi_clk` to Mbps
+and passes that rate to the CSI HAL. The pinned ESP-IDF v5.4.2 source table
+maps 576 Mbps to `0x07`; the HAL writes `0x07 << 1` (`0x0E`) to D-PHY test
+register `0x44`.
+
+The preserved boot reports `ESP-IDF v5.4.2-dirty`, and its build metadata
+points to `/Users/roberto/esp-idf`. That checkout is currently at the exact
+v5.4.2 commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`; the relevant
+frequency-table and HAL files are unmodified. This is source-to-capture
+correlation, not byte-for-byte proof of the reference ELF's source or an
+electrical measurement.
+
+**Disposition:** the reference result supports selecting `0x07` for this
+576 Mbps profile on this Tab5. The TRM v1.0 §43.5.2 Table 43.5-2 still
+specifies `0x17` for 550–599 Mbps; this remains a documented source
+discrepancy, not evidence that the TRM is incorrect. UQ-028 is closed only
+for this profile's selector choice. No native PHY release/readiness, CSI
+reception, DMA, pixel validity, photo/video capture, or integrated reset/stop
+behavior is established; UQ-016 remains open.
+
+Primary references: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2595);
+[pinned frequency table, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L27-L31);
+[pinned D-PHY setup, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L25-L53);
+[sensor profile at the preserved baseline](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_cam_sensor/sensors/sc202cs/sc202cs.c#L924-L936);
+[rate propagation](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L238-L245);
+[preserved preview logs](../../../maia-rtos-recovery/tab5-camera-xclk-reference-20261210/).

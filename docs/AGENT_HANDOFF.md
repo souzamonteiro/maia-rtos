@@ -3601,6 +3601,35 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   Mbps; pinned ESP-IDF v5.4.2 uses `0x07` and writes `0x0E`. UQ-028 remains
   open. PHY shutdown/reset stayed asserted and CSI reception disabled; the
   run proves only test-port readback, not lane readiness or camera capture.
-- **Next small task:** resolve the frequency-code discrepancy without
-  releasing PHY reset or enabling CSI reception; then proceed to the next
-  source-grounded, bounded camera-link step.
+- **Next small task at that checkpoint:** resolve the frequency-code
+  discrepancy without releasing PHY reset or enabling CSI reception; then
+  proceed to the next source-grounded, bounded camera-link step.
+
+## CSI D-PHY frequency selector correlation — 2026-12-12
+
+- **Implemented:** correlated the preserved reference firmware's successful
+  30/120-frame Tab5 capture with its 576 Mbps one-lane profile and the pinned
+  v5.4.2 table/HAL path (`0x07`, test-port write `0x0E`). Closed UQ-028 only
+  for selecting that value for the tested profile; updated its limits and
+  directly related source comment.
+- **Not implemented:** native D-PHY release/readiness, CSI reception, ISP,
+  camera DMA, pixels, photo, video, or integrated active teardown.
+- **Files changed:** `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  and this handoff.
+- **Validation:** documentation/source-reference review and
+  `git diff --check`; no functional test was required or run for this
+  documentation plus comment-only unit.
+- **Hardware evidence:** reused the preserved 2026-12-10 reference capture
+  logs (30 and 120 successful dequeues); no new hardware run. This does not
+  prove electrical rate, native PHY readiness, or pixel correctness.
+- **Known risks:** TRM v1.0 still says `0x17` for the range; the v5.4.2 source
+  and reference result support `0x07` only for this Tab5 profile. UQ-016's
+  integrated CSI/ISP reset and live-stop sequence remains open.
+- **Next small task:** source-audit the TRM's D-PHY-only startup/readiness
+  sequence against the already released host/bridge access state. If it is
+  independent of the unresolved UQ-016 composition, add a guarded diagnostic
+  that releases only D-PHY, keeps ISP/CSI reception/DMA and sensor streaming
+  inactive, and observes the documented stop-state signals with reset recovery.

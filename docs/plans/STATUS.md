@@ -15,11 +15,14 @@ erros/timeouts; o app original foi restaurado com hash verificado.
 
 O TRM v1.0 §43.5.2 tabela 43.5-2 especifica `0x17` para 550–599 Mbps,
 enquanto a tabela fixada do driver especifica `0x07` (escrito como `0x0E`).
-Isso permanece em UQ-028: o readback comprova apenas a escrita no test port,
-não a taxa elétrica nem prontidão da PHY. Reset/shutdown continuam assertados,
-CSI reception continua desabilitada; nenhuma captura, foto ou gravação foi
-feita. [Evidência](../hardware/EVIDENCE.md#native-parked-d-phy-test-port-writereadback--2026-12-12)
-e [auditoria](../audits/native-camera-csi-isp-boundary.md#parked-d-phy-frequency-test-port-readback--2026-12-12).
+A captura preservada da referência no mesmo Tab5 correlaciona essa escolha ao
+perfil de 576 Mbps/uma lane, com 30 e 120 quadros retirados com sucesso.
+UQ-028 está resolvida somente para essa escolha de perfil; a diferença textual
+do TRM continua registrada. Isso não mede a taxa elétrica nem prova prontidão
+da PHY nativa. Reset/shutdown nativos continuam assertados, CSI reception
+continua desabilitada; nenhuma captura nativa, foto ou gravação foi feita.
+[Evidência](../hardware/EVIDENCE.md#csi-d-phy-frequency-selection-correlated-with-reference-capture-2026-12-12)
+e [auditoria](../audits/native-camera-csi-isp-boundary.md#csi-d-phy-frequency-selection-correlation-2026-12-12).
 
 ## Acesso nativo ao CSI com LCD ativo — 2026-12-12
 

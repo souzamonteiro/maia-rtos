@@ -984,18 +984,19 @@ pipeline. Keep the entry guards unchanged.
   [Native probe evidence](EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10).
   [Reference capture evidence](EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
-- [ ] **UQ-028 (CSI D-PHY HS-frequency encoding differs between TRM and pinned ESP-IDF):**
+- [x] **UQ-028 (RESOLVED for the tested Tab5 reference profile; TRM/source discrepancy remains):**
   ESP32-P4 TRM v1.0 §43.5.2 Table 43.5-2 maps 550–599 Mbps to
   `hsfreqrange=0x17`; pinned ESP-IDF v5.4.2 commit
   `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` maps the same interval to
-  `0x07`, then writes `0x0E` for test code `0x44`. The SC2356 software profile
-  requests 576 Mbps on one lane, but neither source proves the Tab5 electrical
-  lane rate. The native parked diagnostic follows the pinned driver and checks
-  test-port readback only, with D-PHY shutdown/reset asserted and CSI reception
-  disabled. Before releasing D-PHY reset or enabling camera reception, resolve
-  the encoding discrepancy with a controlled, observable camera-link test or
-  authoritative revision-specific evidence; do not silently substitute the
-  TRM or vendor value.
+  `0x07`, then writes `0x0E` for test code `0x44`. The preserved reference
+  firmware uses the 576 Mbps, one-lane sensor profile and successfully
+  dequeued 30 and 120 frames on this Tab5. Its source path maps that profile's
+  rate through the pinned table and HAL. This is sufficient to select `0x07`
+  for that tested reference profile; it does not prove the electrical lane
+  rate, resolve the TRM text, or validate native PHY readiness/capture. Keep
+  the residual source discrepancy documented and do not generalize this
+  selection to other profiles. See the [reference-capture correlation and
+  limits](EVIDENCE.md#csi-d-phy-frequency-selection-correlated-with-reference-capture-2026-12-12).
   [TRM v1.0 §43.5.2, p.2595](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2595);
-  [pinned frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L19-L24);
+  [pinned frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L27-L31);
   [pinned HAL write](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L31-L60).

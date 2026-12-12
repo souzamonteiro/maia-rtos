@@ -1134,9 +1134,40 @@ Host CTest passed 6/6, and the P4 product image passed the structural gate.
 See the [hardware evidence](../hardware/EVIDENCE.md#native-parked-d-phy-test-port-writereadback--2026-12-12).
 
 This does **not** establish D-PHY lock/readiness, sensor transmission, CSI
-reception, DMA, frame capture, photo, or video. The TRM v1.0 §43.5.2
-Table 43.5-2 maps 550–599 Mbps to `0x17`, while the pinned driver maps it to
-`0x07` and writes `0x0E`. UQ-028 remains open; do not release PHY reset or
-enable reception until the discrepancy is resolved with revision-specific
-evidence or a controlled, observable active-link test. The next small task is
-to reconcile this encoding without changing the existing parked-state gate.
+reception, DMA, frame capture, photo, or video. At the time of this test, the
+TRM v1.0 §43.5.2 Table 43.5-2 (`0x17`) and pinned-driver (`0x07`, writes
+`0x0E`) difference was still open. A later source-to-reference-capture
+correlation resolves the selector only for the tested 576 Mbps Tab5 profile;
+see the [reconciliation](#csi-d-phy-frequency-selection-correlation-2026-12-12).
+It does not establish native readiness or resolve the separate UQ-016
+integrated reset/stop sequence.
+
+## CSI D-PHY frequency selection correlation — 2026-12-12
+
+**SOURCE-TO-REFERENCE-CAPTURE CORRELATION; no new hardware run.** The preserved
+reference capture on this Tab5 opened the camera and successfully dequeued 30
+and 120 frames. The firmware profile selects 1280x720 RAW8 at 30 fps,
+576,000,000 Hz on one lane. Its CSI device path converts `mipi_clk` to Mbps
+and passes the result to the CSI HAL; the pinned ESP-IDF v5.4.2 table maps
+576 Mbps to `0x07`, and the HAL writes `0x07 << 1`, or `0x0E`, to D-PHY test
+register `0x44`.
+
+The preserved build reports `ESP-IDF v5.4.2-dirty`; its project metadata points
+to `/Users/roberto/esp-idf`. That checkout is currently at the exact v5.4.2
+commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, and the relevant table and
+HAL files are unmodified. This correlates the reference capture with the
+selector used by the pinned source, but is not a byte-for-byte ELF/source
+proof or an electrical measurement.
+
+**Disposition:** UQ-028 is closed only for choosing `0x07` with the tested
+576 Mbps reference profile on this Tab5. The TRM table's `0x17` entry remains
+a documented source discrepancy. This evidence does not prove the actual
+electrical lane rate, native D-PHY readiness, CSI reception, DMA, pixels,
+photo/video capture, or safe integrated reset/stop. UQ-016 remains open.
+
+References: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2595);
+[pinned frequency table, v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L27-L31);
+[pinned D-PHY setup, v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L25-L53);
+[sensor profile at the preserved baseline](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_cam_sensor/sensors/sc202cs/sc202cs.c#L924-L936);
+[rate propagation](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L238-L245);
+[reference capture evidence](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
