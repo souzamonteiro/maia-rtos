@@ -10,12 +10,17 @@
 
   **Camera source gap (2026-12-12):** the ESP32-P4 chip revision 1.3 TRM
   pre-release v0.4 defines CSI-Bridge HADR width in 64-bit data units
-  (§34.7.2 p.1573; register 34.133 p.1652), while the pinned ESP-IDF LL
-  setter documents pixels and writes the value directly. The pinned RAW8-to-
-  RGB565 reference also computes GDMA `size` from input BPP but buffer capacity
-  and callback length from output BPP. These source facts do not establish the
-  actual DMA byte count, stride, or correct register value. Reconcile them
-  before CSI/ISP effects; see the [source audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12)
+  (§34.7.2 p.1573; register 34.133 p.1652) and `BLOCK_TS` in source-width
+  transfer items, encoded as count minus one (§5.8 p.353). For tightly packed
+  1280x720 RGB565, this yields a design candidate of HADR=320, 230,400 64-bit
+  GDMA items, `BLOCK_TS=230,399`, 2,560 nominal bytes per row and 1,843,200
+  bytes per frame. The pinned ESP-IDF path instead passes HADR as pixels and
+  computes 115,200 items from RAW8 input BPP (921,600 bytes), while capacity
+  and callback length use RGB565 output BPP (1,843,200 bytes). This is a
+  source discrepancy, not a confirmed defect or hardware result. Before
+  enabling CSI/ISP, audit the complete source-grounded start/stop sequence;
+  then verify actual HADR, transfer extent, stride and cache handoff on target.
+  See the [source audit](../audits/native-camera-csi-isp-boundary.md#trm-derived-csi-bridge-and-frame-size-candidate)
   and [evidence](EVIDENCE.md#pinned-csiisp-source-geometry-review--2026-12-12).
 - [ ] **UQ-008 (Tab5 Peripheral Power & Reset Sequencing):** Exact `PI4IOE5V6408` I2C0 (GPIO31/GPIO32) expander I2C addresses and bit masks for LCD backlight, MIPI-DSI bridge (`ILI9881C` / `ST7123`), touch (`GT911` / `ST7123`), audio (`ES8388` / `ES7210`), and SD card slot power rails.
 - [ ] **SDMMC native bring-up and media safety:** Verify Tab5 slot power routing,
@@ -207,11 +212,12 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   quiescence, continuous coexistence, or frame capture; the owner is quarantined
   until reset. See the [M2M/IRQ evidence](EVIDENCE.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06).
   Source audit (2026-12-12): CSI handshake ID 1 is a peripheral ID, not the
-  native zero-based channel 1 / hardware CH2 allocation. The TRM's CSI-Bridge
-  HADR unit and the pinned LL's direct pixel assignment remain unreconciled.
-  The M2M event is not evidence for the CSI handshake or HADR behavior; do not
-  enable CSI/ISP until these source differences and the live stop/drain contract
-  are resolved. See the [source audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
+  native zero-based channel 1 / hardware CH2 allocation. The TRM now gives a
+  source-derived HADR/transfer-size candidate, but the pinned LL's direct pixel
+  assignment and input-BPP sizing remain different and are not hardware
+  validated. The M2M event is not evidence for the CSI handshake, HADR or frame
+  extent; do not enable CSI/ISP until the live stop/drain contract is also
+  source-grounded. See the [source audit](../audits/native-camera-csi-isp-boundary.md#trm-derived-csi-bridge-and-frame-size-candidate).
   The kernel task-to-task notification path is tested, but cross-core ISR
   contention remains unqualified. Before production camera interrupts are
   enabled, qualify the intended same-core ownership/notification path under

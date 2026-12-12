@@ -8925,8 +8925,36 @@ Pinned software evidence:
 For the 1280x720 RAW8-to-RGB565 reference profile, those expressions produce a
 GDMA `size` value of 115,200 and an output buffer capacity of 1,843,200 bytes.
 This is a source-level difference only: it does not prove actual transferred
-bytes, frame layout/stride, or a software or hardware defect. The TRM/HAL HADR
-unit discrepancy and the input/output size relationship remain unresolved and
-are recorded in [UQ-007](OPEN_QUESTIONS.md) and [UQ-016](OPEN_QUESTIONS.md).
+bytes, frame layout/stride, or a software or hardware defect. The following
+subsection quantifies a TRM-derived design candidate; hardware behavior and
+the reason for the pinned-source differences remain unverified. See
+[UQ-007](OPEN_QUESTIONS.md) and [UQ-016](OPEN_QUESTIONS.md).
 No CSI/ISP/sensor writes, DMA transfer, frame capture or firmware changes were
 performed for this audit. Hardware validation: **NOT RUN**.
+
+### TRM-derived one-frame geometry candidate
+
+The ESP32-P4 rev.1.3 pre-release v0.4 TRM defines CSI-Bridge HADR in 64-bit
+data units (§34.7.2, p.1573; register 34.133, p.1652) and defines
+`DMAC_CHn_BLOCK_TS` in source-width transfer items, encoded as item count minus
+one (§5.8, p.353). The documented ISP-tail-to-CSI-Bridge path uses Image
+Interface 64 (§34.5.3–.5, p.1569). These are the primary hardware references:
+[TRM p.1569](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1569),
+[TRM p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573),
+[TRM p.353](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=353),
+[TRM p.1652](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1652).
+
+For a tightly packed 1280x720 RGB565 frame, the resulting source-derived
+candidate is 320 64-bit HADR units per row, nominal 2,560-byte rows, 230,400
+64-bit GDMA items, `BLOCK_TS=230,399`, and 1,843,200 output bytes. The pinned
+ESP-IDF commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` maps RAW8/RGB565 to
+8/16 bpp, computes GDMA `size=115,200` from input BPP, and sets 64-bit transfer
+widths; the LL stores `size-1` in `BLOCK_TS`. That is 921,600 bytes of
+configured transfer items versus the 1,843,200-byte output capacity reported
+by the source. This discrepancy is static source evidence only: neither the
+actual write extent nor a defect is established.
+
+**Classification:** DESIGN/source-derived candidate only. No firmware or
+register changes, no DMA, no frame capture. Actual HADR interpretation,
+output stride, cache handoff, bytes written and bounded live teardown remain
+unverified. Hardware validation: **NOT RUN**.

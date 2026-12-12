@@ -8,19 +8,23 @@ Progress checklist (owner-facing, Portuguese):
 ## Auditoria das fontes de geometria CSI/ISP — 2026-12-12
 
 **DESIGN / auditoria de fontes; sem implementação ou teste físico.** O TRM
-ESP32-P4 rev.1.3 pre-release v0.4 define HADR da CSI Bridge em unidades de
-dados de 64 bits (§34.7.2 p.1573; registrador 34.133 p.1652). Já a HAL fixada
-comenta pixels e grava a resolução sem conversão visível. Além disso, no
-perfil de referência RAW8→RGB565, o tamanho GDMA é calculado com o BPP de
-entrada, enquanto capacidade e comprimento reportado usam o BPP de saída.
-Não escolhi valores nem classifiquei isso como bug: a relação de transferência,
-stride e tamanho efetivamente recebido segue sem reconciliação.
+ESP32-P4 rev.1.3 pre-release v0.4 define HADR em unidades de 64 bits e
+`BLOCK_TS` em itens de largura de origem, codificados como contagem menos um.
+Para 1280x720 RGB565 compacto, sem padding entre linhas, isso dá candidato
+HADR=320 e 230.400 transferências de 64 bits (`BLOCK_TS=230.399`), linhas
+nominais de 2.560 bytes e capacidade de 1.843.200 bytes. A referência ESP-IDF
+fixada usa HADR como pixels e calcula 115.200 itens a partir de RAW8
+(921.600 bytes); capacidade e tamanho reportado usam RGB565 (1.843.200 bytes).
+É uma discrepância estática entre fontes; não prova bug, layout efetivo nem
+bytes escritos. O candidato
+derivado do TRM ainda não foi testado no hardware.
 
 Handshake CSI=1 é ID de periférico, distinto da política nativa de alocar Maia
 canal 1 (DW-GDMA CH2). O evento físico anterior continua sendo somente M2M
 SRAM; não houve escrita em CSI/ISP, teste de handshake CSI, captura ou mudança
-de firmware. A câmera segue bloqueada antes do primeiro efeito até que
-geometria, buffers/cache e stop/drain estejam fundamentados.
+de firmware. A câmera segue bloqueada antes do primeiro efeito até que a
+sequência completa de start e stop/drain esteja fundamentada; buffers/cache,
+stride e a extensão efetiva da transferência ainda exigem validação física.
 [Auditoria](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12),
 [evidência](../hardware/EVIDENCE.md#pinned-csiisp-source-geometry-review--2026-12-12)
 e [questões abertas](../hardware/OPEN_QUESTIONS.md).

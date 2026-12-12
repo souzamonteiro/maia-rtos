@@ -3402,28 +3402,28 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 ## CSI/ISP geometry and handshake source audit — 2026-12-12
 
 - **Implemented:** reviewed the pinned ESP32-P4 rev.1.3 TRM v0.4 against the
-  pinned ESP-IDF and `esp-video` sources. Recorded that CSI handshake ID 1 is a
-  peripheral ID, not the native DW-GDMA channel index; documented the
-  unresolved TRM/HAL HADR-unit discrepancy and the input-BPP/output-BPP
-  difference in CSI transfer sizing versus framebuffer capacity.
+  pinned ESP-IDF and `esp-video` sources. Confirmed CSI handshake ID 1 is a
+  peripheral ID, not the native DW-GDMA channel index. Derived a
+  source-grounded 1280x720 RGB565 candidate: 320 HADR units, 230,400 64-bit
+  transfer items (`BLOCK_TS=230,399`) and 1,843,200 output bytes. Recorded the
+  pinned reference's different direct-pixel HADR and RAW8-based transfer-size
+  values without asserting a defect.
 - **Not implemented:** no CSI/ISP start, sensor streaming, camera DMA/frame
   buffer, cache contract, runtime teardown or register changes.
 - **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
   handoff.
-- **Tests:** documentation-only; `git diff --check` PASS. No host/build suite
-  was run because no code changed.
+- **Tests:** documentation-only; `git diff --check` and the listed geometry
+  arithmetic were checked. No host/build suite was run because no code changed.
 - **Hardware evidence:** none from this unit; no CSI/ISP/sensor write, DMA
   transfer or frame capture was performed. TRM revision, sections and pages
   and the pinned software revisions are cited in the audit/evidence entry.
-- **Known risks:** the TRM says CSI-Bridge HADR is in 64-bit data units, while
-  the pinned LL helper documents pixels and directly stores the supplied value.
-  The pinned reference computes GDMA size from RAW8 input BPP but buffer
-  capacity and callback length from RGB565 output BPP. These remain unresolved
-  source differences, not confirmed defects; neither value is approved for a
-  native port. UQ-007/UQ-016 remain open.
-- **Next small task:** reconcile HADR encoding and horizontal/vertical mapping,
-  GDMA size units versus output bytes, stride/alignment and cache ownership
-  against the exact TRM and pinned path. Maintain the no-effect gate until
-  those contracts and a bounded live stop/drain path are established.
+- **Known risks:** the calculated values are a tightly packed output candidate,
+  not hardware-validated register values. The pinned source differs in HADR
+  assignment and transfer sizing; actual bytes, stride, cache handoff and
+  complete-frame contents remain unproven. UQ-007/UQ-016 remain open.
+- **Next small task:** audit the full CSI/ISP/GDMA start and stop/drain sequence
+  against the exact TRM and pinned driver sources. Keep the no-effect gate
+  until every write and bounded cleanup path is source-grounded; then implement
+  one controlled native capture and verify its actual destination extent.

@@ -778,7 +778,7 @@ Sources: [pinned `dw_gdma_ll.h`, enum and role mapping](https://github.com/espre
 [pinned `esp_cam_ctlr_csi.c`, CSI role and generic allocation](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L182-L205),
 and [pinned `dw_gdma.c`, first-free channel-slot allocation](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c#L171-L197).
 
-### CSI-Bridge width and frame-size sources do not yet agree
+### TRM-derived CSI-Bridge and frame-size candidate
 
 The same TRM says `CSI_BRIG_HADR_NUM` counts 64-bit data units across the
 image width ([§34.7.2, p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573);
@@ -815,9 +815,37 @@ the [GDMA size formula](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a
 [64-bit transfer widths](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L310-L324),
 and [completion size reporting](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L327-L361).
 
-Before any CSI/ISP effect, reconcile the HADR encoding and horizontal/vertical
-mapping against the exact TRM revision, then reconcile GDMA size units with the
-RAW8-to-ISP output path, stride, capacity and cache ownership. Preserve the
-existing no-effect preflight and post-effect quarantine until a source-grounded
-start and bounded stop/drain contract exists. This review made no firmware
-changes, register writes, sensor writes, DMA transfers or captures.
+#### Transfer-size interpretation and candidate values
+
+The same TRM defines `DMAC_CHn_BLOCK_TS` as a count of source-width transfer
+items, with the programmed value representing the item count minus one
+([§5.8, p.353](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=353)).
+The pinned LL takes `sz` as a number of transfer items and writes `sz - 1`;
+the CSI setup uses 64-bit source and destination widths
+([`dw_gdma_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h#L373-L380),
+[`dw_gdma.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c#L490-L493)).
+The pinned color HAL maps RAW8 to 8 bpp and RGB565 to 16 bpp
+([`color_hal.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/color_hal.c#L11-L31)).
+
+For a tightly packed 1280x720 RGB565 output, the TRM-derived design candidate
+is 320 64-bit units per image row (`1280 * 16 / 64`), a nominal packed row
+size of 2,560 bytes, and 230,400 64-bit transfer items for the frame
+(`320 * 720`). The corresponding `BLOCK_TS` field value is 230,399 and the
+frame capacity is 1,843,200 bytes. This is a source-derived candidate, not an
+approved or hardware-validated register configuration; actual layout, stride,
+and completion behavior remain unverified.
+
+By comparison, the pinned RAW8-to-RGB565 reference computes `size=115,200`
+items (`1280 * 720 * 8 / 64`), corresponding to 921,600 bytes at 64 bits per
+item and a `BLOCK_TS` field value of 115,199. Its output-derived buffer
+capacity and callback length remain 1,843,200 bytes. The pinned code and the
+TRM therefore describe different transfer geometry. This is not proof of a
+software or hardware defect, nor proof that the callback's full reported
+length was written.
+
+Before any CSI/ISP effect, audit the full source-grounded start and stop/drain
+sequence, then validate the candidate against the actual transfer, output
+layout/stride and cache ownership. Preserve the no-effect preflight and
+post-effect quarantine until a bounded live stop/drain contract exists. This
+review made no firmware changes, register writes, sensor writes, DMA transfers
+or captures.
