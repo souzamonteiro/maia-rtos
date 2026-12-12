@@ -3485,3 +3485,32 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** extend the private host-only camera session model with
   normal completion versus stop/drain (`CH_DISABLED`), ordered ISP/host reset
   gates, timeout, and quarantine transitions. Do not add MMIO in that unit.
+
+## Host-only DMA/stop lifecycle model — 2026-12-12
+
+- **Implemented:** separated observed DMA completion, disable request, and
+  caller-confirmed channel-disabled state in the private capture session.
+  Finalization quarantines and retains leases when `CH_DISABLED` is not
+  confirmed. Timeout and failure transitions also record the disable request.
+- **Not implemented:** no reset ordering, bounded hardware wait, event/ISR
+  synchronization, MMIO, camera DMA/cache operation, runtime integration, or
+  physical capture. The unresolved combined reset sequence still blocks CSI/
+  ISP writes.
+- **Files changed:** `drivers/camera/capture_session.h`,
+  `drivers/camera/capture_session.c`,
+  `tests/host/camera_capture_session_test.c`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff.
+- **Tests:** on macOS ARM64 with CMake 4.4.4,
+  `cmake --build build --target camera_capture_session_test` **PASS**;
+  `ctest --test-dir build -R '^camera_capture_session_test$' --output-on-failure`
+  **1/1 PASS**; `git diff --check` **PASS** after documentation edits.
+- **Hardware evidence:** none from this unit; camera validation remains
+  **NOT RUN**. The CH2 event remains an SRAM M2M result, not camera evidence.
+- **Known risks:** this pure model treats caller-supplied `CH_DISABLED` as an
+  observation but cannot establish its source, ordering, timeout bounds, or
+  correspondence to actual hardware. The reset composition, CSI target STOPSTATE,
+  LLI accessibility, and capture buffer/cache behavior remain unverified.
+- **Next small task:** resolve the combined reset sequence from authoritative
+  evidence and update UQ-016 before designing bounded hardware stop/reset
+  operations. Continue to prohibit CSI/ISP MMIO until that gate is resolved.

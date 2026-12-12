@@ -45,6 +45,9 @@ typedef struct {
     size_t expected_bytes;
     size_t received_bytes;
     bool leases_held;
+    bool dma_completion_observed;
+    bool disable_requested;
+    bool channel_disabled;
     bool hardware_quiescent;
 } maia_camera_capture_session_t;
 
@@ -87,7 +90,7 @@ maia_camera_capture_result_t maia_camera_capture_fail(
 maia_camera_capture_result_t maia_camera_capture_timeout(
     maia_camera_capture_session_t *session);
 maia_camera_capture_result_t maia_camera_capture_finish(
-    maia_camera_capture_session_t *session, bool hardware_quiescent,
+    maia_camera_capture_session_t *session, bool channel_disabled,
     bool cache_synchronized);
 maia_camera_capture_result_t maia_camera_capture_release_complete(
     maia_camera_capture_session_t *session);

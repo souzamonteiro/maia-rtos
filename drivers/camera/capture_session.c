@@ -22,6 +22,11 @@ static bool can_quiesce(const maia_camera_capture_session_t *session) {
            session->phase == MAIA_CAMERA_CAPTURE_FRAME_OBSERVED;
 }
 
+static void enter_quiescing(maia_camera_capture_session_t *session) {
+    session->disable_requested = true;
+    set_phase(session, MAIA_CAMERA_CAPTURE_QUIESCING);
+}
+
 static void reset_attempt(maia_camera_capture_session_t *session,
                           bool hardware_quiescent) {
     session->last_phase = MAIA_CAMERA_CAPTURE_IDLE;
@@ -30,6 +35,9 @@ static void reset_attempt(maia_camera_capture_session_t *session,
     session->expected_bytes = 0U;
     session->received_bytes = 0U;
     session->leases_held = false;
+    session->dma_completion_observed = false;
+    session->disable_requested = false;
+    session->channel_disabled = false;
     session->hardware_quiescent = hardware_quiescent;
 }
 
@@ -134,16 +142,17 @@ maia_camera_capture_result_t maia_camera_capture_frame_observed(
     }
 
     session->received_bytes = received_bytes;
+    session->dma_completion_observed = true;
     if (!completion_ok) {
         session->result = MAIA_CAMERA_CAPTURE_IO_ERROR;
         session->buffer_state = MAIA_CAMERA_BUFFER_INVALID;
-        set_phase(session, MAIA_CAMERA_CAPTURE_QUIESCING);
+        enter_quiescing(session);
         return session->result;
     }
     if (received_bytes != session->expected_bytes) {
         session->result = MAIA_CAMERA_CAPTURE_VERIFY;
         session->buffer_state = MAIA_CAMERA_BUFFER_INVALID;
-        set_phase(session, MAIA_CAMERA_CAPTURE_QUIESCING);
+        enter_quiescing(session);
         return session->result;
     }
 
@@ -161,7 +170,7 @@ maia_camera_capture_result_t maia_camera_capture_begin_quiesce(
         session->result != MAIA_CAMERA_CAPTURE_OK) {
         return state_error(session);
     }
-    set_phase(session, MAIA_CAMERA_CAPTURE_QUIESCING);
+    enter_quiescing(session);
     return MAIA_CAMERA_CAPTURE_OK;
 }
 
@@ -184,7 +193,7 @@ maia_camera_capture_result_t maia_camera_capture_fail(
     if (session->buffer_state == MAIA_CAMERA_BUFFER_MAY_BE_MODIFIED) {
         session->buffer_state = MAIA_CAMERA_BUFFER_INVALID;
     }
-    set_phase(session, MAIA_CAMERA_CAPTURE_QUIESCING);
+    enter_quiescing(session);
     return session->result;
 }
 
@@ -204,12 +213,12 @@ maia_camera_capture_result_t maia_camera_capture_timeout(
     if (session->buffer_state == MAIA_CAMERA_BUFFER_MAY_BE_MODIFIED) {
         session->buffer_state = MAIA_CAMERA_BUFFER_INVALID;
     }
-    set_phase(session, MAIA_CAMERA_CAPTURE_QUIESCING);
+    enter_quiescing(session);
     return session->result;
 }
 
 maia_camera_capture_result_t maia_camera_capture_finish(
-    maia_camera_capture_session_t *session, bool hardware_quiescent,
+    maia_camera_capture_session_t *session, bool channel_disabled,
     bool cache_synchronized) {
     if (session == NULL) {
         return MAIA_CAMERA_CAPTURE_INVALID;
@@ -217,8 +226,12 @@ maia_camera_capture_result_t maia_camera_capture_finish(
     if (session->phase != MAIA_CAMERA_CAPTURE_QUIESCING) {
         return state_error(session);
     }
+    if (!session->disable_requested) {
+        return MAIA_CAMERA_CAPTURE_INVALID;
+    }
 
-    if (!hardware_quiescent) {
+    if (!channel_disabled) {
+        session->channel_disabled = false;
         session->hardware_quiescent = false;
         session->result = MAIA_CAMERA_CAPTURE_QUARANTINED_RESULT;
         if (session->buffer_state != MAIA_CAMERA_BUFFER_UNTOUCHED) {
@@ -228,6 +241,7 @@ maia_camera_capture_result_t maia_camera_capture_finish(
         return session->result;
     }
 
+    session->channel_disabled = true;
     session->hardware_quiescent = true;
     session->leases_held = false;
     if (session->result == MAIA_CAMERA_CAPTURE_OK) {

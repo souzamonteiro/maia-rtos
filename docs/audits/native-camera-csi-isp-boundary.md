@@ -294,6 +294,30 @@ validated stride.
 Passing these cases validates this pure state model only; it does not resolve
 UQ-007/UQ-014/UQ-016/UQ-027 or enable future camera hardware work.
 
+## Host-only DMA completion and stop acknowledgement — 2026-12-12
+
+**HOST-TESTED; NO CAMERA DRIVER; NO HARDWARE TEST.** The private session now
+tracks DMA completion observation, a disable request, and the channel-disabled
+acknowledgement as separate facts. A completed frame does not imply
+`CH_DISABLED`; finalization releases logical leases only when the caller
+reports that acknowledgement after entering the quiescing phase. Without it,
+the session is quarantined and retains its leases. Timeout and failure paths
+also record that disable was requested before finalization.
+
+The focused regression verifies both the successful distinct milestones and
+the negative case where DMA completed but `CH_DISABLED` was not observed. Run
+on the macOS ARM64 host with CMake 4.4.4:
+
+```text
+cmake --build build --target camera_capture_session_test
+ctest --test-dir build -R '^camera_capture_session_test$' --output-on-failure
+```
+
+Result: build **PASS**; CTest **1/1 PASS**. This model has no event
+synchronization, bounded wait, MMIO, reset ordering, DMA/cache operation, or
+hardware source for either observation. Reset composition remains unresolved;
+camera hardware validation is **NOT RUN**.
+
 ## Host-only shared-resource lease model — 2026-12-09
 
 **HOST-TESTED; NOT A RUNTIME RESOURCE MANAGER; NO HARDWARE TEST.** The private

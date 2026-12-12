@@ -23,10 +23,14 @@ também exige observar `STOPSTATE` antes de iniciar captura. A geometria
 anterior foi confirmada textualmente, mas stride, cache e bytes escritos
 continuam sem validação.
 
-Nenhuma escrita CSI/ISP/sensor, DMA ou captura foi feita; a evidência CH2
-continua limitada a M2M SRAM. Próxima unidade: modelo privado host-only para
-sequência de parada, timeout e quarentena; esclarecer a composição do pulso de
-reset antes de qualquer MMIO. [Auditoria](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12),
+O modelo privado host-only agora separa observação de conclusão DMA, pedido de
+disable e confirmação de canal desabilitado; ausência de `CH_DISABLED` retém
+leases em quarentena. Build do teste focado e CTest 1/1 passaram em macOS ARM64
+com CMake 4.4.4. Nenhuma escrita CSI/ISP/sensor, DMA ou captura foi feita; a
+evidência CH2 continua limitada a M2M SRAM. Próxima unidade: resolver a
+composição do pulso de reset antes de qualquer MMIO e planejar a validação de
+stop/drain físico. [Auditoria](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12),
+[modelo host-only](../audits/native-camera-csi-isp-boundary.md#host-only-dma-completion-and-stop-acknowledgement--2026-12-12),
 [evidência](../hardware/EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12)
 e [UQ-016](../hardware/OPEN_QUESTIONS.md).
 
