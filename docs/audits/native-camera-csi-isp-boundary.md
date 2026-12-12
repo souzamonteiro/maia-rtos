@@ -849,3 +849,87 @@ layout/stride and cache ownership. Preserve the no-effect preflight and
 post-effect quarantine until a bounded live stop/drain contract exists. This
 review made no firmware changes, register writes, sensor writes, DMA transfers
 or captures.
+
+### Pinned CSI/ISP lifecycle audit 2026-12-12
+
+**DESIGN / source audit only.** No CSI/ISP or sensor writes, DMA transfer,
+capture, build, or hardware test was performed.
+
+#### TRM sequence and reset wording
+
+The ESP32-P4 rev.1.3 pre-release v0.4 TRM register description says
+`RST_EN_CSI_BRG=1` resets CSI Bridge and ISP, while `0` releases them
+([register description, p.700](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=700)).
+The ISP procedure says to pulse that field `1` then `0` to reset the ISP and
+CSI Bridge ([§34.7.1, p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573)).
+However, the MIPI start procedure says to set the same field to `1` “to release
+the CSI_Bridge module ... and reset the ISP”
+([§38.7.1.1, p.1974](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1974)).
+That “release” wording conflicts with the field description and does not state
+when the bridge reset is released. The pinned SDK helper pulses `1` then `0`,
+but that software is not authority to silently resolve the TRM conflict.
+**Do not choose a runtime reset value/order until this wording is resolved.**
+
+The TRM stop procedure requires disabling the related VDMA channels, waiting
+until VDMA is disabled, then resetting the ISP and CSI host
+([§38.7.2, p.1974](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1974)).
+Channel disable is asynchronous: VDMA finishes already-issued AXI work, drains
+its FIFO and indicates `CH_DISABLED`; software must wait for that state before
+re-enabling or treating the channel as stopped
+([§5.5.7, pp.337–338](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=337)).
+The earlier M2M `DMA_TFR_DONE` callback is not evidence that a live CSI channel
+has reached `CH_DISABLED`.
+
+#### Pinned reference start and stop
+
+The pinned `esp_video` `csi_video_start()` path creates and enables the camera
+controller, starts it, creates/enables the ISP, then starts the sensor stream.
+The controller start configures and enables GDMA before enabling the CSI
+Bridge. The ISP processor setup selects CSI input, which sets
+`ISP_MIPI_DATA_EN=1`, before `esp_isp_enable()` sets `ISP_EN=1`; the TRM's
+general setup procedure lists enabling `ISP_EN` before `ISP_MIPI_DATA_EN`
+([§34.7.5, p.1574](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1574)).
+The source ordering is recorded as a difference, not as a proven hardware
+failure. The pinned CSI HAL/controller path has no explicit `STOPSTATE` poll
+before capture start.
+
+The pinned stop path turns the sensor stream off, stops the ISP, then stops,
+disables and deletes the camera controller. ISP stop disables ISP submodules
+and clears `ISP_EN`; processor deletion disables the ISP module clock. The
+CSI-controller stop disables the Bridge and requests GDMA disable, then
+returns without waiting for `CH_DISABLED`. Deletion releases the software DMA
+channel handle without a hardware-disabled check, and this path does not reset
+the CSI host. CSI input setup sets `MIPI_DATA_EN=1`; the examined stop path has
+no explicit clear of that input gate before clock-off. A later processor claim
+performs a module reset; this is not a reset in the stop path.
+
+This differs from the TRM stop sequence: the reference stops ISP before
+requesting VDMA disable, does not wait for VDMA drain, and does not reset the
+CSI host. Its cleanup is also fail-fast: an error stopping the sensor or ISP
+prevents later controller cleanup; the start unwind calls stop/disable/delete
+without checking those cleanup results. Do not copy this as MaiaRTOS's
+teardown contract.
+
+The TRM's CSI-specific VDMA procedure calls for linked-list mode
+([§34.7.3, p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573)),
+while its generic single-block procedure describes contiguous mode
+([§5.7.4, p.343](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=343)).
+The pinned CSI controller selects contiguous transfer types. The mode needed
+for a one-frame CSI transfer remains to be explicitly reconciled; do not
+silently assume the generic procedure overrides the CSI-specific one.
+
+Sources: [pinned `esp_video_csi_device.c`, start/stop and error cleanup](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c#L298-L367),
+[pinned `esp_video_isp_device.c`, ISP setup/stop](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_isp_device.c#L1499-L1644),
+[pinned `esp_cam_ctlr_csi.c`, GDMA allocation/start/stop/delete](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L173-L205),
+[pinned CSI controller start/stop](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L421-L495),
+[pinned CSI HAL initialization](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L25-L75),
+[GDMA disable and channel deletion](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c#L200-L220),
+[GDMA disable request](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c#L303-L323),
+[ISP input selection and enable/disable](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/isp_ll.h#L283-L312),
+[pinned ISP module claim/reset/clock-off](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_isp/src/isp_core.c#L38-L71),
+and [pinned reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L44-L52).
+
+**Disposition:** retain the no-effect gate. Resolve the TRM reset wording and
+CSI VDMA transfer-mode interpretation, then define a bounded stop/drain contract
+that observes `CH_DISABLED` and quarantines ownership on timeout or partial
+cleanup. No runtime register sequence is approved by this audit.

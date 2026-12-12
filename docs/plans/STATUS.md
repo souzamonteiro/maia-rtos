@@ -5,6 +5,25 @@ Date: 2026-12-12
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Auditoria do lifecycle CSI/ISP — 2026-12-12
+
+**DESIGN / auditoria de fontes; sem implementação ou teste físico.** O TRM
+v0.4 exige desabilitar o VDMA e observar `CH_DISABLED` após dreno de AXI/FIFO,
+antes de resetar ISP e host CSI. A referência fixada solicita disable sem
+espera por `CH_DISABLED`, para ISP antes do VDMA e não reseta o host; sua
+limpeza também retorna no primeiro erro. O próprio TRM tem conflito textual
+entre a polaridade de `RST_EN_CSI_BRG` no registro e a frase de start em
+§38.7.1.1. A diferença linked-list vs. contiguous e a ordem de habilitação
+`ISP_EN`/`MIPI_DATA_EN` também permanecem sem resolução.
+
+Nenhuma escrita CSI/ISP/sensor, DMA ou captura foi feita; a evidência CH2
+continua limitada a M2M SRAM. Não autoriza sequência nativa de reset nem
+teardown. Próximo passo: resolver essas interpretações em fontes primárias,
+definir parada limitada com quarentena em falha e só então prosseguir à
+captura. [Auditoria](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-lifecycle-audit-2026-12-12),
+[evidência](../hardware/EVIDENCE.md#pinned-csiisp-lifecycle-source-comparison--2026-12-12)
+e [UQ-016](../hardware/OPEN_QUESTIONS.md).
+
 ## Auditoria das fontes de geometria CSI/ISP — 2026-12-12
 
 **DESIGN / auditoria de fontes; sem implementação ou teste físico.** O TRM

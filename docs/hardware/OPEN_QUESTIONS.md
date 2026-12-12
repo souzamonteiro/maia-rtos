@@ -150,8 +150,31 @@ pinned ROM range operation), not a general allocator or PSRAM ownership solution
 DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain open.
 
 - [ ] **UQ-016 (Live MIPI/ISP shutdown vs boot parking):** TRM chip1.3 v0.4
-  38.7.2 p1974 requires DMA completion, ISP reset and CSI host reset to stop RX.
-  Shared ISP ownership/reset and active DSI/CSI/PHY drain/settling remain open.
+  §38.7.2 p1974 requires related VDMA channels disabled and observed disabled,
+  then ISP reset and CSI-host reset. §5.5.7 pp337–338 says disable is
+  asynchronous and `CH_DISABLED` follows outstanding AXI completion and FIFO
+  drain; `DMA_TFR_DONE` alone does not establish that state. The pinned software
+  stop requests disable but does not wait for `CH_DISABLED`, reset the CSI host,
+  or explicitly clear `MIPI_DATA_EN` before ISP module clock-off. Shared ISP
+  ownership/reset and active DSI/CSI/PHY drain/settling remain open.
+
+  **TRM wording conflict (2026-12-12):** the reset field description on p700
+  says `RST_EN_CSI_BRG=1` is reset and `0` is release; §34.7.1 p1573 says pulse
+  1 then 0, but §38.7.1.1 p1974 says set 1 “to release” CSI Bridge and reset
+  ISP. Resolve the wording/order before any runtime reset write. The pinned SDK
+  helper pulses 1 then 0, but is not a substitute for resolving the primary
+  document.
+
+  **Additional source differences:** CSI-specific §34.7.3 p1573 specifies
+  linked-list VDMA, generic single-block §5.7.4 p343 describes contiguous mode,
+  and the pinned controller chooses contiguous. TRM §34.7.5 p1574 lists
+  `ISP_EN` before `MIPI_DATA_EN`, while the pinned ISP helper sets the CSI input
+  gate first. The pinned stop order is sensor off, ISP stop, then Bridge/GDMA
+  stop; its cleanup is fail-fast and does not establish the TRM drain/reset
+  sequence. Keep CSI/ISP effects blocked until these points have a source-grounded
+  native policy and a bounded failure/quarantine contract. See the
+  [lifecycle audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-lifecycle-audit-2026-12-12)
+  and [evidence](EVIDENCE.md#pinned-csiisp-lifecycle-source-comparison--2026-12-12).
   [Native boot reset parking](../audits/native-mipi-park.md) only accepts already-
   shutdown hosts/analog PHYs and inactive VDMA, with fresh checks and four digital
   control clears. Actual digital arm/park PASS; no live stream/analog shutdown

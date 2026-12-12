@@ -3427,3 +3427,30 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   against the exact TRM and pinned driver sources. Keep the no-effect gate
   until every write and bounded cleanup path is source-grounded; then implement
   one controlled native capture and verify its actual destination extent.
+
+## CSI/ISP lifecycle source audit — 2026-12-12
+
+- **Implemented:** compared the exact ESP32-P4 rev.1.3 pre-release v0.4 TRM
+  start/stop procedures with pinned ESP-IDF `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`
+  and `esp-video` `4cf66fe7aa60df51e6d858047651d089e44e6a2e`. Recorded the
+  `CH_DISABLED` drain requirement and the pinned driver's non-waiting stop,
+  reset omissions, fail-fast cleanup and source-order differences.
+- **Not implemented:** no CSI/ISP/sensor register access, native runtime
+  lifecycle, camera DMA/frame buffer, or capture.
+- **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  handoff.
+- **Tests:** `git diff --check` **PASS**; added local Markdown links and anchors
+  **9/9 PASS**. No build or host suite was run because no code changed.
+- **Hardware evidence:** none from this unit; camera validation is **NOT RUN**.
+  The prior CH2 `DMA_TFR_DONE` event was SRAM M2M and does not prove a CSI
+  transfer or VDMA `CH_DISABLED`.
+- **Known risks:** TRM §38.7.1.1 reset wording conflicts with the reset-field
+  definition and §34.7.1. CSI-specific linked-list and generic contiguous
+  procedures differ; `ISP_EN`/`MIPI_DATA_EN` order also differs between TRM and
+  pinned helper. UQ-007/UQ-016 remain open; preserve the no-effect gate.
+- **Next small task:** resolve the reset wording and CSI VDMA mode/terminal
+  status from authoritative sources, then specify a bounded stop/drain and
+  quarantine contract. No runtime reset sequence or hardware capture until
+  these prerequisites are explicit.
