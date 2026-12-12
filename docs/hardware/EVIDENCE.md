@@ -8810,7 +8810,65 @@ host suite **138/138 PASS** (3.33 s); GCC 14.2 P4 image build **PASS** with
 the SHA-256 above; esptool 4.12.0 reported a valid checksum and validation
 hash.
 
-Still open: a bounded, real CH1 pending-event/CLIC-delivery test; external
-producer quiescence; concurrent-channel behavior; camera/display coexistence;
-and actual frame capture. Do not mark the camera IRQ delivery or capture
-implemented based on this attach/detach smoke.
+At the time of this 2026-12-11 attach/detach test, still open were a bounded,
+real CH1 pending-event/CLIC-delivery test; external producer quiescence;
+concurrent-channel behavior; camera/display coexistence; and actual frame
+capture. The subsequent bounded event test is recorded below. Do not mark
+camera capture implemented based on the attach/detach smoke.
+
+## Bounded physical CH2 DMA completion IRQ (runner artifact 20261212-06)
+
+**HARDWARE-TESTED, diagnostic-only.** On the Tab5 with the native LCD/touch
+path active, the opt-in probe copied 256 bytes between two SRAM buffers using
+DW-GDMA hardware channel CH2 (native Maia channel 1), then received the
+completion callback on shared CLIC route `0x12`. The captured callback reported
+`callback_intstatus=0x00000002` and `callback_irq_status=0x00000002`, matching
+`DMA_TFR_DONE` bit 1; `callbacks=1`, `bytes=0x100`, and the fixture verified the
+copy. `intstatus_after_callback=0` is expected after the callback masks its
+signal. The signal used for the test was `0x07C08006`.
+
+The probe accepted only the observed reset configuration (`CH2_CTL0=0x1200`,
+`CH2_CFG1=0x0004001B`; nonzero-word mask `0x120`) and restored the saved
+configuration and interrupt state. Its owner is quarantined until reset after
+the transfer, rather than released based on an unqualified post-effect
+teardown. This verifies one bounded SRAM M2M completion and callback while the
+LCD channel was active; it does not verify camera handshake routing, CSI/ISP,
+sensor streaming, PSRAM/frame buffers, sustained two-channel operation,
+external-producer quiescence, or camera/display coexistence during capture.
+No CSI/ISP or sensor register was written and no frame was captured.
+
+Runner result: `probe_pass=true`, `fatal=false`, `restore_verified=true`.
+Original application restoration was verified; its SHA-256 remained
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Capture: [probe log](../../../maia-rtos-recovery/tab5-camera-irq-event-20261212-06/probe-boot-1.log)
+and [runner report](../../../maia-rtos-recovery/tab5-camera-irq-event-20261212-06/report.json).
+
+Register facts are grounded in the pinned Espressif ESP-IDF source revision
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`: [CH2 CTL0 fields and defaults](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L2432-L2477),
+[CH2 CFG1 fields and defaults](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L2629-L2685),
+[DMA transfer-done status bit](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3222-L3228),
+[signal-enable bit](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3442-L3448),
+and [clear-status bit](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3664-L3670).
+The ESP32-P4 TRM, revision 0.4 pre-release, §5.8, pp. 344–347, is the
+primary register-map reference; the pinned source supplies the exact field
+definitions used by the fixture.
+
+Automated validation on macOS arm64:
+
+```sh
+cmake --build build --target vdma_transfer_fixture_test -j8
+ctest --test-dir build -R '^vdma_transfer_fixture_test$' --output-on-failure
+ctest --test-dir build -j8 --output-on-failure
+cmake --build /tmp/maia-p4-camera-irq-ownership-20261211 \
+  --target maia_m0_image -j8
+git diff --check
+```
+
+Results: focused fixture test **PASS**; complete host suite **138/138 PASS**;
+P4 image build and structural gate **PASS**, image SHA-256
+`73d1747697256e7ced1655f59300ff6f3a901deea8eefc5cbe47596536ee53b1`,
+size 1,268,656 bytes; `git diff --check` **PASS**. The device result is a
+bounded diagnostic proof only, not implementation or qualification of camera
+frame capture. External-producer availability, production interrupt ownership,
+cross-core contention, camera handshake, CSI/ISP setup, buffer/cache ownership,
+and post-effect teardown remain open.

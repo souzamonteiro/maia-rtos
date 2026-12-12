@@ -185,13 +185,21 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   until it is serviced. A real CH1 pending hardware event and its CLIC delivery
   remain untested; no DMA event was generated. External-producer quiescence
   and camera/display coexistence remain open. The SDK's automatic first-free
-  allocation is software policy evidence, not proof of target channel
+  allocation is software policy evidence, not proof of general target channel
   availability or CSI handshake routing. See the
   [preflight evidence](EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11)
   and [IRQ evidence](EVIDENCE.md#channel-1-dw-gdma-irq-attachdetach--2026-12-11).
-  The kernel's task-to-task notification path is tested, but cross-core ISR
-  contention is unqualified; establish a same-core owner/IRQ route or qualify
-  an alternative before enabling camera completion interrupts.
+  Update (latest captured run, runner artifact `20261212-06`): a bounded
+  256-byte SRAM M2M transfer on DW-GDMA CH2 produced a real `DMA_TFR_DONE`
+  status and one callback on CLIC route `0x12`, while the LCD channel was active.
+  This proves the fixture's physical completion path only. It does not prove a
+  CSI camera handshake, general channel availability, external-producer
+  quiescence, continuous coexistence, or frame capture; the owner is quarantined
+  until reset. See the [M2M/IRQ evidence](EVIDENCE.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06).
+  The kernel task-to-task notification path is tested, but cross-core ISR
+  contention remains unqualified. Before production camera interrupts are
+  enabled, qualify the intended same-core ownership/notification path under
+  its real workload or qualify an alternative.
 
   The host-only camera lease fixture now models persistent VO3/MIPI/GDMA
   claims separately from operation-scoped framebuffer/IRQ claims. A synthetic

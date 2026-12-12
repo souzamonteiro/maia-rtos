@@ -3346,13 +3346,55 @@ restored the original app/hash. Host tests cover a synthetic pending channel1
 status and verify pending is not cleared by signal masking, dispatch reaches
 the attached owner, and detach refuses until pending status is serviced.
 
-Next small unit: establish a safe real channel1 pending event and prove target
-CLIC delivery before operating CSI/ISP. This requires a separately bounded
-DMA source test; do not fake a pending register or treat the host test as
-physical IRQ evidence. External-producer quiescence, availability under other
-owners, two-channel operation, live teardown and camera/display coexistence
-remain unverified. First-frame work remains out of scope. See
+At this 2026-12-11 checkpoint, the next unit was a bounded real channel1 event;
+the following update records that test. External-producer quiescence,
+availability under other owners, live teardown and camera/display coexistence
+during capture remain unverified. First-frame work remains out of scope. See
 [preflight evidence](hardware/EVIDENCE.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 [IRQ evidence](hardware/EVIDENCE.md#channel-1-dw-gdma-irq-attachdetach--2026-12-11),
 [audit](audits/native-camera-csi-isp-boundary.md#camera-dma-channel-reservation-and-parked-state-preflight--2026-12-11),
 and [UQ-016](hardware/OPEN_QUESTIONS.md).
+
+## Bounded physical CH2 completion IRQ
+
+- **Implemented:** opt-in diagnostic-only SRAM M2M fixture used DW-GDMA CH2
+  (Maia channel 1) for 256 bytes; callback observed status `0x2` on CLIC route
+  `0x12`, exactly once. Its configuration preflight accepts only the captured
+  reset defaults and the post-effect owner remains quarantined until reset.
+- **Not implemented:** camera frame capture; CSI/ISP activation; sensor
+  streaming; CSI handshake/DMAs; PSRAM frame buffers; production interrupt
+  lifecycle or post-effect channel release.
+- **Files changed:** `CMakeLists.txt`,
+  `boards/m5stack/tab5/flash_product.ld`,
+  `tests/hardware/native_camera_irq_event.c`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/hardware/vdma_transfer_fixture.h`,
+  `tests/host/vdma_transfer_fixture_test.c`,
+  `docs/hardware/EVIDENCE.md`,
+  `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/plans/STATUS.md`, and this handoff.
+- **Tests:** fixture positive/negative host test PASS; complete host suite
+  138/138 PASS; P4 image/build gate PASS; `git diff --check` PASS. Image
+  SHA-256: `73d1747697256e7ced1655f59300ff6f3a901deea8eefc5cbe47596536ee53b1`.
+- **Hardware evidence:** runner artifact `20261212-06` reports
+  `probe_pass=true`, `fatal=false`, and `restore_verified=true`. Callback-time
+  `INTSTATUS0=0x2`, channel status `0x2`, `callbacks=1`, `bytes=0x100`.
+  The original application hash
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`
+  was restored and verified. See
+  [capture log](../../maia-rtos-recovery/tab5-camera-irq-event-20261212-06/probe-boot-1.log),
+  [runner report](../../maia-rtos-recovery/tab5-camera-irq-event-20261212-06/report.json),
+  [evidence](hardware/EVIDENCE.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06),
+  and [audit](audits/native-camera-csi-isp-boundary.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06).
+- **Known risks/limits:** this was a short SRAM M2M diagnostic with the LCD
+  channel active, not camera data. It does not establish CSI routing,
+  availability against external producers, sustained channel coexistence,
+  cross-core ISR behavior, frame/cache ownership or live teardown. No
+  CSI/ISP/sensor writes occurred; UQ-014/UQ-016 remain open.
+- **Next small task:** use the verified register/source boundary to plan the
+  smallest reversible CSI/ISP camera-start preflight, first resolving the
+  specific handshake, frame-buffer/stride/cache, and ownership prerequisites.
+  Keep unknown hardware facts in `docs/hardware/OPEN_QUESTIONS.md`; do not
+  activate CSI/ISP until every write and cleanup path is source-grounded.

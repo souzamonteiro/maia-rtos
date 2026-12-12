@@ -256,6 +256,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: run a read-only camera owner preflight beside the native LCD" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP
     "DIAGNOSTIC ONLY: qualify parked DW-GDMA channel-1 IRQ attach/detach" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT
+    "DIAGNOSTIC ONLY: qualify a bounded channel-1 SRAM DMA completion IRQ" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -292,6 +294,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR
       NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT))
     message(FATAL_ERROR "Camera IRQ ownership diagnostic requires the flash-XIP camera preflight")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
+      NOT MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP))
+    message(FATAL_ERROR "Camera IRQ event diagnostic requires the camera preflight and IRQ ownership diagnostic")
   endif()
   if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
@@ -419,6 +426,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP=1)
       target_include_directories(maia_m0.elf PRIVATE
         soc/espressif/esp32p4)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT)
+      target_sources(maia_m0.elf PRIVATE
+        tests/hardware/native_camera_irq_event.c)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT=1)
+      target_include_directories(maia_m0.elf PRIVATE
+        soc/espressif/esp32p4 tests/hardware)
     endif()
     if(MAIA_DIAGNOSTIC_HTTPS_TIMING)
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_HTTPS_TIMING=1)

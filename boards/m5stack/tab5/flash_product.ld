@@ -23,9 +23,6 @@ MEMORY
     SRAM_HIGH  (rwx) : ORIGIN = 0x4FF40000, LENGTH = 0x40000
 }
 
-__maia_sram_reclaim_start = ORIGIN(SRAM_RECLAIM);
-__maia_sram_reclaim_end = ORIGIN(SRAM_RECLAIM) + LENGTH(SRAM_RECLAIM);
-
 __maia_psram_window_start = 0x4B800000;
 __maia_psram_window_end = 0x4BC00000;
 
@@ -41,6 +38,14 @@ PHDRS
 
 SECTIONS
 {
+    .maia_dma_irq_probe (NOLOAD) : ALIGN(128)
+    {
+        __maia_dma_irq_probe_start = ABSOLUTE(.);
+        KEEP(*(.maia_dma_irq_probe))
+        . = ALIGN(128);
+        __maia_dma_irq_probe_end = ABSOLUTE(.);
+    } > SRAM_RECLAIM :NONE
+
     .maia_flash_iram : ALIGN(16)
     {
         _maia_flash_iram_start = ABSOLUTE(.);
@@ -199,6 +204,8 @@ SECTIONS
     }
 }
 
+__maia_sram_reclaim_start = __maia_dma_irq_probe_end;
+__maia_sram_reclaim_end = ORIGIN(SRAM_RECLAIM) + LENGTH(SRAM_RECLAIM);
 __maia_tls_alignment = MAX(ALIGNOF(.tdata), ALIGNOF(.tbss));
 ASSERT(__maia_tls_tdata_end - __maia_tls_tdata_start <= 1024,
        "TLS initialized template exceeds 1024 bytes")
@@ -247,6 +254,10 @@ ASSERT(maia_psram_x8_claimed >= _maia_psram_iram_start &&
 ASSERT(__bss_end <= __stack_bottom, "BSS overlaps the primary boot stack")
 ASSERT(__stack_top <= ORIGIN(SRAM_LOW) + LENGTH(SRAM_LOW),
        "Internal SRAM image exceeds the validated low-memory window")
+ASSERT(__maia_dma_irq_probe_end <= __maia_sram_reclaim_end,
+       "DMA IRQ probe buffers overlap the ROM-reserved SRAM window")
+ASSERT(__maia_sram_reclaim_start <= __maia_sram_reclaim_end,
+       "DMA IRQ probe reservation consumes the reclaimed SRAM region")
 ASSERT(__maia_high_heap_end <= ORIGIN(SRAM_HIGH) + LENGTH(SRAM_HIGH),
        "High SRAM data overlaps the L2 cache")
 ASSERT(__maia_psram_window_end - __maia_psram_window_start == 0x400000,

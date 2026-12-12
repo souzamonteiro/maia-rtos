@@ -5,6 +5,27 @@ Date: 2026-12-11
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## IRQ de conclusão física do DW-GDMA CH2
+
+**HARDWARE-TESTED limitado, apenas diagnóstico M2M.** O último probe no Tab5
+(runner artifact `20261212-06`), com LCD/touch ativos, copiou 256 bytes entre
+buffers SRAM usando o canal Maia 1 (DW-GDMA CH2) e recebeu uma IRQ de conclusão
+pela rota CLIC compartilhada `0x12`. O callback observou `INTSTATUS0=0x2`,
+status do canal `0x2`, `callbacks=1` e `bytes=0x100`; a fixture validou a cópia.
+O estado pós-callback `INTSTATUS0=0` decorre do mascaramento feito pelo callback.
+O owner permanece em quarentena até reset após o efeito.
+
+O runner reportou `probe_pass=true`, `fatal=false` e
+`restore_verified=true`; o app original foi restaurado com o hash já conhecido.
+Suíte host: **138/138 PASS**; teste focal da fixture PASS; build/gate P4 PASS,
+imagem SHA-256 `73d1747697256e7ced1655f59300ff6f3a901deea8eefc5cbe47596536ee53b1`.
+Não houve escrita em CSI/ISP ou no sensor, nem captura de quadro. Isso prova
+somente a cópia M2M curta e a entrega do callback nesse arranjo; não prova
+roteamento CSI, buffers de quadro, operação sustentada, disponibilidade
+frente a todos os produtores, teardown ou coexistência durante captura.
+[Evidência](../hardware/EVIDENCE.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06)
+e [auditoria](../audits/native-camera-csi-isp-boundary.md).
+
 ## Reserva do canal DMA da câmera e preflight CSI/ISP — 2026-12-11
 
 **HOST-TESTED; preflight read-only passou no Tab5.** O conjunto da câmera
