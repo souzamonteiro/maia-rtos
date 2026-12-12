@@ -5,6 +5,22 @@ Date: 2026-12-12
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Readback do test port D-PHY estacionado — 2026-12-12
+
+**HARDWARE-TESTED limitado ao test port; PHY ainda estacionada.** O porte
+programa o código `0x44` e o valor `0x0E` da tabela ESP-IDF v5.4.2, e lê de
+volta `dphy_test_dout=0x0E`. CTest focado **6/6 PASS**; imagem P4 passou o gate
+estrutural. Dois boots no Tab5 avançaram o LCD de 133 para 460 quadros, sem
+erros/timeouts; o app original foi restaurado com hash verificado.
+
+O TRM v1.0 §43.5.2 tabela 43.5-2 especifica `0x17` para 550–599 Mbps,
+enquanto a tabela fixada do driver especifica `0x07` (escrito como `0x0E`).
+Isso permanece em UQ-028: o readback comprova apenas a escrita no test port,
+não a taxa elétrica nem prontidão da PHY. Reset/shutdown continuam assertados,
+CSI reception continua desabilitada; nenhuma captura, foto ou gravação foi
+feita. [Evidência](../hardware/EVIDENCE.md#native-parked-d-phy-test-port-writereadback--2026-12-12)
+e [auditoria](../audits/native-camera-csi-isp-boundary.md#parked-d-phy-frequency-test-port-readback--2026-12-12).
+
 ## Acesso nativo ao CSI com LCD ativo — 2026-12-12
 
 **HARDWARE-TESTED, apenas acesso estacionado.** O diagnóstico opt-in porta a

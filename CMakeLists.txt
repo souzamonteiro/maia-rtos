@@ -259,7 +259,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   option(MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT
     "DIAGNOSTIC ONLY: qualify a bounded channel-1 SRAM DMA completion IRQ" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS
-    "DIAGNOSTIC ONLY: qualify the vendor-derived CSI clock/reset access sequence" OFF)
+    "DIAGNOSTIC ONLY: qualify parked CSI access and D-PHY frequency setup" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -2455,6 +2455,10 @@ else()
       COMMAND esp32p4_mipi_owner_runtime_test csi-access)
     add_test(NAME esp32p4_mipi_owner_csi_fault_test
       COMMAND esp32p4_mipi_owner_runtime_test csi-fault)
+    add_test(NAME esp32p4_mipi_owner_csi_dphy_write_fault_test
+      COMMAND esp32p4_mipi_owner_runtime_test csi-dphy-write-fault)
+    add_test(NAME esp32p4_mipi_owner_csi_dphy_readback_fault_test
+      COMMAND esp32p4_mipi_owner_runtime_test csi-dphy-readback-fault)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)

@@ -105,7 +105,7 @@ static void camera_csi_access_probe(void) {
     int lcd_after = maia_lcd_output_stats(&after) == MAIA_OK &&
                     camera_probe_lcd_running(&after) &&
                     after.frames > before.frames;
-    maia_console_puts("[CAMERA_CSI_ACCESS] claim=");
+    maia_console_puts("[CAMERA_CSI_DPHY] claim=");
     print_result(claim);
     maia_console_puts(" access=");
     print_result(access);
@@ -117,6 +117,8 @@ static void camera_csi_access_probe(void) {
     print_hex32((uint32_t)report.stage);
     maia_console_puts(" host_version=");
     print_hex32(report.host_version);
+    maia_console_puts(" dphy_test_dout=");
+    print_hex32(report.dphy_test_dout);
     maia_console_puts(" lcd_frames_before=");
     print_hex32(before.frames);
     maia_console_puts(" lcd_frames_after=");
@@ -134,8 +136,8 @@ static void camera_csi_access_probe(void) {
     maia_console_puts(lcd_before && lcd_after &&
                               access == MAIA_ESP32P4_MIPI_OWNER_OK &&
                               finish == MAIA_ESP32P4_MIPI_OWNER_OK
-                          ? "MAIA_CAMERA_CSI_ACCESS_PASS\n"
-                          : "MAIA_CAMERA_CSI_ACCESS_FAIL\n");
+                          ? "MAIA_CAMERA_CSI_DPHY_CONFIG_PASS\n"
+                          : "MAIA_CAMERA_CSI_DPHY_CONFIG_FAIL\n");
 }
 #endif
 

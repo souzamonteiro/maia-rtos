@@ -3566,3 +3566,41 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** port effective D-PHY/bridge initialization from the same
   pinned reference as the next step toward a single guarded photo. Continue
   with ISP and camera DMA, then reuse the verified path for recording.
+
+## Parked D-PHY test-port write/readback — 2026-12-12
+
+- **Implemented:** followed pinned ESP-IDF v5.4.2 test-port sequence, code
+  `0x44`, data `0x0E`, and verified `dphy_test_dout`. Added host regressions
+  for write failure and incorrect readback. Added UQ-028 for TRM-vs-driver
+  frequency-code mismatch.
+- **Not implemented:** D-PHY release/analog bring-up, CSI reception, ISP,
+  sensor streaming, DMA, capture, photo, or video. The test readback does not
+  establish the correct electrical frequency encoding.
+- **Files changed:** `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `tests/hardware/native_camera_owner_preflight.c`, `CMakeLists.txt`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, `docs/plans/STATUS.md`,
+  and this handoff. The unrelated dirty
+  `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  must remain excluded.
+- **Tests:** focused host build and CTest **6/6 PASS**; P4
+  `maia_m0_image` structural check **PASS** (image SHA-256
+  `760ceefc97f3152b1384b533f0e56e74209ad99aebc27e1d79f7e111ea9dc851`);
+  `git diff --check` **PASS** after documentation edits.
+- **Hardware evidence:** protected two-boot Tab5 run reported
+  `dphy_test_dout=0x0E`, host version `0x3135302A`, LCD 133→460 frames, zero
+  LCD errors/timeouts, no fatal, and `restore_verified=true`; the original
+  application SHA-256 is
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Logs/report:
+  `../maia-rtos-recovery/tab5-camera-csi-dphy-config-20261212-01/`.
+- **Known risks:** TRM v1.0 §43.5.2 Table 43.5-2 gives `0x17` for 550–599
+  Mbps; pinned ESP-IDF v5.4.2 uses `0x07` and writes `0x0E`. UQ-028 remains
+  open. PHY shutdown/reset stayed asserted and CSI reception disabled; the
+  run proves only test-port readback, not lane readiness or camera capture.
+- **Next small task:** resolve the frequency-code discrepancy without
+  releasing PHY reset or enabling CSI reception; then proceed to the next
+  source-grounded, bounded camera-link step.

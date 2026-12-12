@@ -9144,3 +9144,68 @@ logs: `../maia-rtos-recovery/tab5-camera-csi-access-lcd-fault-20261212/`.
 This proves electronic scanout progress, not visual/touch interaction, cold
 power-on, D-PHY readiness, ISP operation, CSI DMA, or capture. Those tests are
 **NOT RUN** for this port. See the [diagnostic and reproduction](../audits/native-camera-csi-isp-boundary.md#native-parked-csi-access--2026-12-12).
+
+## Native parked D-PHY test-port write/readback — 2026-12-12
+
+**HARDWARE-TESTED, parked test-port access only.** The ESP32-P4 TRM v1.0
+§43.5.2 Table 43.5-2 (PDF p.2595) maps 550–599 Mbps to `hsfreqrange=0x17`.
+Pinned ESP-IDF v5.4.2 commit
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` maps the same interval to `0x07`
+and writes `0x0E` for test code `0x44`; the TRM §43.5.3.1–§43.5.3.2 defines
+the test-port sequence and DOUT readback. The native diagnostic follows the
+pinned implementation, reads back `dphy_test_dout=0x0E`, and keeps D-PHY
+shutdown/reset asserted and CSI reception disabled. This validates the
+test-port readback only; it does not determine which frequency encoding is
+electrically correct or prove the lane rate.
+
+The focused host build and CTest selection passed **6/6**:
+
+```sh
+cmake --build build --target esp32p4_mipi_owner_runtime_test \
+  esp32p4_mipi_owner_model_test -j8
+ctest --test-dir build \
+  -R '^(esp32p4_mipi_owner_(runtime|model|csi_access|csi_fault)_test|dsi_lcd_async_test|psram_window_test)$' \
+  --output-on-failure
+```
+
+The P4 `maia_m0_image` target passed its structural image gate with standalone
+ESP RISC-V GCC 14.2.0 and esptool 4.12.0. Image SHA-256:
+`760ceefc97f3152b1384b533f0e56e74209ad99aebc27e1d79f7e111ea9dc851`.
+The protected runner executed two Tab5 reset boots. Both reported
+`claim=0 access=0 finish=0 preflight=0 stage=9`,
+`host_version=0x3135302A`, `dphy_test_dout=0x0000000E`, LCD frames
+133→460, zero LCD errors/timeouts, and
+`MAIA_CAMERA_CSI_DPHY_CONFIG_PASS`; neither report had a fatal marker.
+`probe_pass=true` and `restore_verified=true`; the original app was restored
+with SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+Reproduction (macOS arm64, exclusive serial access, connected Tab5, recoverable
+original app):
+
+```sh
+cmake -S . -B /tmp/maia-p4-csi-dphy-config-20261212 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_PRODUCT_SHELL_AFFINITY=2 \
+  -DMAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
+cmake --build /tmp/maia-p4-csi-dphy-config-20261212 \
+  --target maia_m0_image -j8
+PYTHONDONTWRITEBYTECODE=1 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-p4-csi-dphy-config-20261212/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-camera-csi-dphy-config-20261212-01 \
+  --boots 2 --capture-seconds 30 --observe-seconds 3 \
+  --marker MAIA_CAMERA_CSI_DPHY_CONFIG_PASS
+```
+
+Captured logs and `report.json`:
+[`tab5-camera-csi-dphy-config-20261212-01`](../../../maia-rtos-recovery/tab5-camera-csi-dphy-config-20261212-01/).
+UQ-028 remains open: no PHY release, sensor stream, CSI reception, DMA, frame
+capture, photo, or video was attempted. The next gate is to resolve the
+TRM-versus-pinned-driver frequency encoding before any active camera link test.
+Sources: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2595),
+[pinned ESP-IDF frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L19-L24),
+and [pinned HAL test-port write](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L31-L60).

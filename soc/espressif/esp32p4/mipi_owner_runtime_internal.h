@@ -32,12 +32,17 @@ typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK,
-    MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS
+    MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED
 } maia_esp32p4_camera_csi_stage_t;
 
 typedef struct {
     maia_esp32p4_camera_csi_stage_t stage;
     uint32_t host_version;
+    uint32_t dphy_test_dout;
 } maia_esp32p4_camera_csi_report_t;
 
 /*
@@ -57,9 +62,11 @@ maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_reserve_parked(
     maia_esp32p4_camera_preflight_report_t *report);
 /* Core0 task only, with a parked camera reservation and settled LCD. Inherits
- * the live 20 MHz reference; leaves the ISP in reset and CSI reception off.
- * On success the camera retains the effect-started lease. On refusal before
- * the first write it can still be cancelled; any later failure quarantines it. */
+ * the live 20 MHz reference; writes and verifies the SC2356 profile's D-PHY
+ * HS-frequency test code while shutdown/reset remain asserted, and leaves the
+ * ISP in reset and CSI reception off. On success the camera retains the
+ * effect-started lease. On refusal before the first write it can still be
+ * cancelled; any later failure quarantines it. */
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_camera_prepare_csi(
     maia_esp32p4_camera_csi_report_t *report);
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_cancel(

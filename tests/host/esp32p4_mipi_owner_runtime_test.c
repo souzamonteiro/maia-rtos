@@ -42,6 +42,8 @@ enum {
     TEST_REG_CSI_PHY_RSTZ,
     TEST_REG_CSI_ENABLE,
     TEST_REG_CSI_HOST_CTRL,
+    TEST_REG_CSI_PHY_TEST_CTRL0,
+    TEST_REG_CSI_PHY_TEST_CTRL1,
     TEST_REG_COUNT
 };
 
@@ -67,13 +69,17 @@ static const uintptr_t test_addresses[TEST_REG_COUNT] = {
     0x5009F044U,
     0x5009F804U,
     0x5009F840U,
+    0x5009F050U,
+    0x5009F054U,
 };
 static uint32_t registers[TEST_REG_COUNT];
 static struct {
     unsigned index;
     uint32_t value;
-} writes[6];
+} writes[32];
 static unsigned write_count;
+static uint32_t dphy_test_code;
+static int dphy_testout_mismatch;
 
 static unsigned register_index(uintptr_t address) {
     for (unsigned index = 0U; index < TEST_REG_COUNT; ++index) {
@@ -86,9 +92,19 @@ static unsigned register_index(uintptr_t address) {
 }
 
 static void assert_register_accessible(unsigned index) {
-    if (index >= TEST_REG_CSI_VERSION && index <= TEST_REG_CSI_PHY_RSTZ) {
+    if (index >= TEST_REG_CSI_VERSION &&
+        index <= TEST_REG_CSI_PHY_TEST_CTRL1) {
         assert((registers[TEST_REG_SYS] & (1U << 11U)) != 0U);
         assert((registers[TEST_REG_RESET] & (1U << 27U)) == 0U);
+        if (index == TEST_REG_CSI_PHY_TEST_CTRL0 ||
+            index == TEST_REG_CSI_PHY_TEST_CTRL1) {
+            assert((registers[TEST_REG_RESET] & (7U << 27U)) ==
+                   (1U << 29U));
+            assert((registers[TEST_REG_CSI_RESETN] & 1U) == 0U);
+            assert((registers[TEST_REG_CSI_SHUTDOWNZ] & 1U) == 0U);
+            assert((registers[TEST_REG_CSI_PHY_RSTZ] & 1U) == 0U);
+            assert((registers[TEST_REG_CSI_ENABLE] & 1U) == 0U);
+        }
     } else if (index == TEST_REG_CSI_ENABLE || index == TEST_REG_CSI_HOST_CTRL) {
         assert((registers[TEST_REG_SYS] & (1U << 10U)) != 0U);
         assert((registers[TEST_REG_RESET] & (1U << 28U)) == 0U);
@@ -131,7 +147,23 @@ void maia_mipi_owner_test_write(uintptr_t address, uint32_t value) {
     writes[write_count].index = index;
     writes[write_count++].value = value;
     if (write_count != drop_write) {
+        uint32_t before = registers[index];
         registers[index] = value;
+        if (index == TEST_REG_CSI_PHY_TEST_CTRL0) {
+            uint32_t test_ctrl1 = registers[TEST_REG_CSI_PHY_TEST_CTRL1];
+            uint32_t old_clock = before & 2U;
+            uint32_t new_clock = value & 2U;
+            if (old_clock != 0U && new_clock == 0U &&
+                (test_ctrl1 & (1U << 16U)) != 0U) {
+                dphy_test_code = test_ctrl1 & 0xFFU;
+            } else if (old_clock == 0U && new_clock != 0U &&
+                       (test_ctrl1 & (1U << 16U)) == 0U &&
+                       dphy_test_code == 0x44U) {
+                uint32_t dout = dphy_testout_mismatch ? 0x0CU : 0x0EU;
+                registers[TEST_REG_CSI_PHY_TEST_CTRL1] =
+                    (test_ctrl1 & 0x000100FFU) | (dout << 8U);
+            }
+        }
     }
 }
 
@@ -162,6 +194,8 @@ static void set_parked_camera_registers(void) {
     change_read = 0U;
     change_address = 0U;
     change_mask = 0U;
+    dphy_test_code = 0U;
+    dphy_testout_mismatch = 0;
 }
 
 static void test_csi_access(int fault) {
@@ -204,15 +238,41 @@ static void test_csi_access(int fault) {
     } else {
         assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
                MAIA_ESP32P4_MIPI_OWNER_OK);
-        assert(access.stage == MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS);
+        assert(access.stage == MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED);
         assert(access.host_version == 0x3135302AU);
-        assert(write_count == 6U);
+        assert(access.dphy_test_dout == 0x0EU);
+        assert(write_count == 16U);
         assert(writes[0].index == TEST_REG_SYS && writes[0].value == 0x1820U);
         assert(writes[1].index == TEST_REG_RESET && writes[1].value == 0x30000040U);
         assert(writes[2].index == TEST_REG_SYS && writes[2].value == 0x1C20U);
         assert(writes[3].index == TEST_REG_RESET && writes[3].value == 0x20000040U);
         assert(writes[4].index == TEST_REG_CSI_HOST_CTRL && writes[4].value == 3U);
         assert(writes[5].index == TEST_REG_PHY && writes[5].value == 0x13U);
+        static const unsigned dphy_indices[10] = {
+            TEST_REG_CSI_PHY_TEST_CTRL1,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+            TEST_REG_CSI_PHY_TEST_CTRL1,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+            TEST_REG_CSI_PHY_TEST_CTRL1,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+            TEST_REG_CSI_PHY_TEST_CTRL0,
+        };
+        static const uint32_t dphy_values[10] = {
+            0x10000U, 1U, 0U, 0U, 0x10044U, 2U, 0U, 0x0EU, 2U, 0U,
+        };
+        for (unsigned i = 0U; i < 10U; ++i) {
+            assert(writes[i + 6U].index == dphy_indices[i]);
+            assert(writes[i + 6U].value == dphy_values[i]);
+        }
+        assert(dphy_test_code == 0x44U);
+        assert((registers[TEST_REG_RESET] & (7U << 27U)) == (1U << 29U));
+        assert((registers[TEST_REG_CSI_RESETN] & 1U) == 0U);
+        assert((registers[TEST_REG_CSI_SHUTDOWNZ] & 1U) == 0U);
+        assert((registers[TEST_REG_CSI_PHY_RSTZ] & 1U) == 0U);
+        assert((registers[TEST_REG_CSI_ENABLE] & 1U) == 0U);
     }
     assert(maia_esp32p4_mipi_owner_cancel(camera) == MAIA_ESP32P4_MIPI_OWNER_STATE);
     assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight) ==
@@ -224,11 +284,66 @@ static void test_csi_access(int fault) {
     assert(lock_releases == lock_acquires);
 }
 
+static void test_csi_dphy_fault(int fault) {
+    const maia_esp32p4_mipi_owner_id_t display = MAIA_ESP32P4_MIPI_OWNER_DISPLAY;
+    const maia_esp32p4_mipi_owner_id_t camera = MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    maia_esp32p4_camera_csi_report_t access = {0};
+    maia_esp32p4_camera_preflight_report_t preflight = {0};
+    scheduler_started = 1;
+    assert(maia_esp32p4_mipi_owner_reserve(display) == MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_begin_effect(display) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_settle(display) == MAIA_ESP32P4_MIPI_OWNER_OK);
+    set_parked_camera_registers();
+    registers[TEST_REG_SYS] |= 1U << 12U;
+    registers[TEST_REG_RESET] |= 1U << 6U;
+    registers[TEST_REG_CSI_VERSION] = 0x3135302AU;
+    registers[TEST_REG_CSI_HOST_CTRL] = 2U;
+    registers[TEST_REG_REF20_DIV] = 23U << 16U;
+    registers[TEST_REG_REF20_GATE] = 1U << 8U;
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    if (fault == 1) {
+        drop_write = 14U;
+    } else {
+        dphy_testout_mismatch = 1;
+    }
+    assert(maia_esp32p4_mipi_owner_camera_prepare_csi(&access) ==
+           MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+    if (fault == 1) {
+        assert(access.stage == MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE);
+        assert(write_count == 14U);
+    } else {
+        assert(access.stage ==
+               MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN);
+        assert(access.dphy_test_dout == 0x0CU);
+        assert(write_count == 16U);
+    }
+    assert((registers[TEST_REG_RESET] & (7U << 27U)) == (1U << 29U));
+    assert((registers[TEST_REG_CSI_RESETN] & 1U) == 0U);
+    assert((registers[TEST_REG_CSI_SHUTDOWNZ] & 1U) == 0U);
+    assert((registers[TEST_REG_CSI_PHY_RSTZ] & 1U) == 0U);
+    assert((registers[TEST_REG_CSI_ENABLE] & 1U) == 0U);
+    assert(maia_esp32p4_mipi_owner_cancel(camera) ==
+           MAIA_ESP32P4_MIPI_OWNER_STATE);
+    assert(maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight) ==
+           MAIA_ESP32P4_MIPI_OWNER_BUSY);
+    assert(lock_releases == lock_acquires);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2) {
         assert(strcmp(argv[1], "csi-access") == 0 ||
-               strcmp(argv[1], "csi-fault") == 0);
-        test_csi_access(strcmp(argv[1], "csi-fault") == 0);
+               strcmp(argv[1], "csi-fault") == 0 ||
+               strcmp(argv[1], "csi-dphy-write-fault") == 0 ||
+               strcmp(argv[1], "csi-dphy-readback-fault") == 0);
+        if (strcmp(argv[1], "csi-dphy-write-fault") == 0) {
+            test_csi_dphy_fault(1);
+        } else if (strcmp(argv[1], "csi-dphy-readback-fault") == 0) {
+            test_csi_dphy_fault(2);
+        } else {
+            test_csi_access(strcmp(argv[1], "csi-fault") == 0);
+        }
         return 0;
     }
     assert(argc == 1);

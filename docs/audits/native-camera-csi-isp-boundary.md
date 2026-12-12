@@ -1112,7 +1112,31 @@ ctest --test-dir build \
 Configuring CSI access together with the IRQ ownership diagnostic was rejected
 as expected. [Physical results, failure logs and source references](../hardware/EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12).
 
-**Next:** port actual PHY/bridge setup and ISP/DMA from the working reference
-for one bounded frame. Verify the bytes, stride, guards and cache handoff
-before exposing a photo. Active stop must separately observe `CH_DISABLED`;
-no streaming, capture, active teardown, or release was exercised here.
+**Next:** resolve the TRM-versus-pinned-driver frequency encoding in UQ-028
+before releasing PHY reset or enabling CSI reception. The current test-port
+readback does not establish lane readiness; no streaming, capture, active
+teardown, or release was exercised here.
+
+## Parked D-PHY frequency test-port readback — 2026-12-12
+
+The native CSI diagnostic now follows the pinned ESP-IDF v5.4.2 test-port
+sequence for test code `0x44`, writes data `0x0E`, and verifies DOUT. The
+frequency field comes from the pinned driver's `0x07` value for 550–599 Mbps.
+This is deliberately limited to test-port programming while D-PHY shutdown
+and reset remain asserted and CSI reception stays disabled; the camera owner
+remains quarantined until reset. No FreeRTOS or ESP-IDF runtime dependency was
+added.
+
+On the Tab5, two reset boots read back `dphy_test_dout=0x0E`; both retained
+LCD progress from 133 to 460 frames with zero LCD errors/timeouts. The
+protected runner restored the original application and verified its hash.
+Host CTest passed 6/6, and the P4 product image passed the structural gate.
+See the [hardware evidence](../hardware/EVIDENCE.md#native-parked-d-phy-test-port-writereadback--2026-12-12).
+
+This does **not** establish D-PHY lock/readiness, sensor transmission, CSI
+reception, DMA, frame capture, photo, or video. The TRM v1.0 §43.5.2
+Table 43.5-2 maps 550–599 Mbps to `0x17`, while the pinned driver maps it to
+`0x07` and writes `0x0E`. UQ-028 remains open; do not release PHY reset or
+enable reception until the discrepancy is resolved with revision-specific
+evidence or a controlled, observable active-link test. The next small task is
+to reconcile this encoding without changing the existing parked-state gate.
