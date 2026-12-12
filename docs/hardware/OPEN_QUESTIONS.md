@@ -7,6 +7,16 @@
 - [ ] **UQ-005 (Executable Memory Matrix):** Exact instruction-fetch (`X`) permissions and cache mapping windows for mapped SPI Flash (XIP) and 32 MB Octal PSRAM, plus required `fence.i` and L1/L2 cache writeback/invalidation instructions before executing dynamically loaded `.mobj` code (`L2MEM_LOW` execution at `0x4FF00000` is now `HARDWARE-TESTED`).
 - [ ] **UQ-006 (Secondary Core Bring-Up & IPI — startup partially hardware-tested):** The pinned vendor clock/reset/unstall/ROM boot-mailbox protocol started an isolated SRAM worker on HP core 1 twice on the Tab5 rev-v1.3 (26/11). Both boots verified `hart=1`, a dedicated stack, 1,024 release/acquire mailbox exchanges and a stop acknowledgement. Original app restored/hash-verified. This does not qualify IPI/CLIC, per-core traps/TLS, cache/PSRAM access, scheduler SMP or concurrent drivers; those remain open. See the core-1 startup section of `EVIDENCE.md` and `../../../maia-rtos-recovery/native-tab5-core1-startup-20261126-02/`.
 - [ ] **UQ-007 (Cache, PSRAM & DMA Coherency):** Preserved sdkconfig sets L2 lines to128B (L1 64B); native cache/MMU setup, PSRAM initialization and runtime ownership remain open; see [display baseline audit](../audits/display-baseline-audit.md). A boot-exclusive 200 MHz M2M probe now verified one 1280x720-sized PSRAM destination write, cache handoff, guards, CPU readback and diagnostic-pattern restoration ([audit](../audits/native-psram-dma-write.md)). This does not establish CSI/ISP camera writes, camera buffer layout/stride, runtime concurrency, cold startup or a general cache API. Resolve those camera-specific contracts before capture; see the [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md). The earlier [PSRAM source DMA qualification](../audits/native-psram-dma.md) remains limited to PSRAM-to-SRAM reads.
+
+  **Camera source gap (2026-12-12):** the ESP32-P4 chip revision 1.3 TRM
+  pre-release v0.4 defines CSI-Bridge HADR width in 64-bit data units
+  (§34.7.2 p.1573; register 34.133 p.1652), while the pinned ESP-IDF LL
+  setter documents pixels and writes the value directly. The pinned RAW8-to-
+  RGB565 reference also computes GDMA `size` from input BPP but buffer capacity
+  and callback length from output BPP. These source facts do not establish the
+  actual DMA byte count, stride, or correct register value. Reconcile them
+  before CSI/ISP effects; see the [source audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12)
+  and [evidence](EVIDENCE.md#pinned-csiisp-source-geometry-review--2026-12-12).
 - [ ] **UQ-008 (Tab5 Peripheral Power & Reset Sequencing):** Exact `PI4IOE5V6408` I2C0 (GPIO31/GPIO32) expander I2C addresses and bit masks for LCD backlight, MIPI-DSI bridge (`ILI9881C` / `ST7123`), touch (`GT911` / `ST7123`), audio (`ES8388` / `ES7210`), and SD card slot power rails.
 - [ ] **SDMMC native bring-up and media safety:** Verify Tab5 slot power routing,
   physical LDO4 voltage and cold power-on sequence, runtime ownership, and
@@ -196,6 +206,12 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   CSI camera handshake, general channel availability, external-producer
   quiescence, continuous coexistence, or frame capture; the owner is quarantined
   until reset. See the [M2M/IRQ evidence](EVIDENCE.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06).
+  Source audit (2026-12-12): CSI handshake ID 1 is a peripheral ID, not the
+  native zero-based channel 1 / hardware CH2 allocation. The TRM's CSI-Bridge
+  HADR unit and the pinned LL's direct pixel assignment remain unreconciled.
+  The M2M event is not evidence for the CSI handshake or HADR behavior; do not
+  enable CSI/ISP until these source differences and the live stop/drain contract
+  are resolved. See the [source audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
   The kernel task-to-task notification path is tested, but cross-core ISR
   contention remains unqualified. Before production camera interrupts are
   enabled, qualify the intended same-core ownership/notification path under

@@ -389,6 +389,8 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Implementar o coordenador SoC de ownership MIPI e reservar o display antes do setup nativo DSI. **HOST-TESTED; build P4 estrutural PASS.** O lock serializa somente o estado; reserva persistente sem release. Sem claim de câmera, CSI/ISP/DMA, canal/IRQ físico, teardown ou teste físico. UQ-014/UQ-015/UQ-016 continuam abertas. [Contrato e limites](../audits/native-camera-csi-isp-boundary.md#runtime-soc-owner-coordinator--2026-12-10).
 - [x] Qualificar uma escrita M2M de quadro completo para destino PSRAM: 450 blocos/1.843.200 bytes, conteúdo, guardas, handoff de cache e restauração verificados no perfil warm nominal de 200 MHz (**HARDWARE-TESTED; não é captura de câmera**). UQ-007 permanece aberta para CSI/ISP, ownership runtime e coexistência com display. [Auditoria](../audits/native-psram-dma-write.md) e [evidência](../hardware/EVIDENCE.md#native-full-frame-psram-dma-destination-write--2026-12-10).
 - [ ] MIPI CSI e ISP
+  - [x] Auditar fontes fixadas: handshake CSI=1 é ID de periférico, não índice do canal; TRM v0.4 e HAL divergem sobre unidade HADR, e o caminho RAW8→RGB565 calcula tamanho GDMA com BPP diferente da capacidade da saída (**DESIGN; sem efeito ou teste físico**). [Auditoria](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12) e [evidência](../hardware/EVIDENCE.md#pinned-csiisp-source-geometry-review--2026-12-12).
+  - [ ] Reconciliar unidade HADR, mapeamento horizontal/vertical, unidades/tamanho GDMA, stride e bytes efetivamente recebidos antes de qualquer escrita CSI/ISP. [Questões abertas](../hardware/OPEN_QUESTIONS.md).
 - [ ] PPA
 - [ ] JPEG por hardware
 - [ ] Captura e visualização 👀

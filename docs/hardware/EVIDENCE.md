@@ -8872,3 +8872,61 @@ bounded diagnostic proof only, not implementation or qualification of camera
 frame capture. External-producer availability, production interrupt ownership,
 cross-core contention, camera handshake, CSI/ISP setup, buffer/cache ownership,
 and post-effect teardown remain open.
+
+## Pinned CSI/ISP source geometry review — 2026-12-12
+
+**SOURCE AUDIT ONLY; no native CSI/ISP test or register write.** The exact
+primary reference used was the ESP32-P4 chip revision 1.3 Technical Reference
+Manual, pre-release v0.4:
+
+- [§34.5.3–.5, p.1569](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1569):
+  ISP tail outputs Image Interface 64 data to CSI Bridge; the bridge uses VDMA
+  to transfer data to system memory.
+- [§34.7.2–.3, p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573):
+  CSI-Bridge HADR width is measured in 64-bit data units; the documented
+  handshake IDs are CSI source 1 and ISP destination 2 for the corresponding
+  VDMA paths.
+- [Register 34.133, p.1652](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1652):
+  `CSI_BRIG_HADR_NUM` is described as the amount of 64-bit data in an image
+  frame's width.
+
+Pinned software evidence:
+
+- ESP-IDF [`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0):
+  [`mipi_csi_brg_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L58-L67)
+  documents a horizontal pixel count and directly assigns it to `hadr_num`;
+  [`mipi_csi_hal.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L67-L74)
+  passes `frame_height` to that setter. The pinned CSI controller
+  ([dimension mapping](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L173-L179))
+  sets `frame_height=config->h_res` and `frame_width=config->v_res`, so the
+  direct HADR input is the horizontal resolution in the caller's
+  configuration; no conversion is visible in this path.
+- The pinned [`dw_gdma_ll.h` enum](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h#L79-L85)
+  maps DSI/CSI/ISP to handshake IDs 0/1/2, but
+  [`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L182-L205)
+  requests the CSI peripheral role and calls the generic allocator.
+  [`dw_gdma.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c#L171-L197)
+  allocates the first free software channel slot. A peripheral handshake ID
+  is therefore distinct from the native zero-based channel allocation policy.
+- In the pinned `esp-video-components`
+  [`4cf66fe7aa60df51e6d858047651d089e44e6a2e`](https://github.com/espressif/esp-video-components/tree/4cf66fe7aa60df51e6d858047651d089e44e6a2e),
+  [`esp_video_csi_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c#L56-L64)
+  maps RAW8 input to 8 bpp; the ISP path defaults to RGB565/16 bpp and derives
+  buffer capacity from output BPP
+  ([lines 243–271](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c#L243-L271)).
+  The pinned CSI controller computes GDMA `size` from input BPP
+  ([lines 182–205](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L182-L205))
+  and configures 64-bit transfer widths
+  ([lines 310–324](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L310-L324)),
+  while checking capacity and reporting `received_size` from output BPP
+  ([lines 131–156](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L131-L156),
+  [327–361](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L327-L361)).
+
+For the 1280x720 RAW8-to-RGB565 reference profile, those expressions produce a
+GDMA `size` value of 115,200 and an output buffer capacity of 1,843,200 bytes.
+This is a source-level difference only: it does not prove actual transferred
+bytes, frame layout/stride, or a software or hardware defect. The TRM/HAL HADR
+unit discrepancy and the input/output size relationship remain unresolved and
+are recorded in [UQ-007](OPEN_QUESTIONS.md) and [UQ-016](OPEN_QUESTIONS.md).
+No CSI/ISP/sensor writes, DMA transfer, frame capture or firmware changes were
+performed for this audit. Hardware validation: **NOT RUN**.

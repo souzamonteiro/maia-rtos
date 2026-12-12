@@ -16,6 +16,12 @@ without driving GPIO36 or pulsing CAM_RST. The manual MCLK command and shell
 waveform, cold-start margins, CSI/ISP operation, or frame capture.
 [Warm standby evidence](../hardware/EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10).
 
+The 2026-12-12 source-only geometry audit found unresolved differences between
+the pinned TRM and software references for CSI-Bridge horizontal units and
+RAW8-input/RGB565-output transfer sizing. No CSI/ISP effect is authorized from
+these sources alone; see
+[source reconciliation](#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
+
 ## Sources and what they establish
 
 - The [ESP32-P4 chip revision 1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
@@ -749,3 +755,69 @@ contention, frame-buffer/cache ownership, camera/display coexistence during
 capture, or post-effect teardown. UQ-014/UQ-016 remain open. See the
 [hardware evidence](../hardware/EVIDENCE.md#bounded-physical-ch2-dma-completion-irq-runner-artifact-20261212-06)
 and [open questions](../hardware/OPEN_QUESTIONS.md).
+
+## Pinned CSI/ISP geometry and handshake reconciliation — 2026-12-12
+
+**SOURCE AUDIT ONLY; no implementation or hardware test.** This review narrows
+the next gate but does not choose register values or authorize CSI/ISP writes.
+
+### Handshake IDs are not DW-GDMA channel indices
+
+The ESP32-P4 chip revision 1.3 TRM pre-release v0.4 assigns CSI source
+handshake ID 1 and ISP destination handshake ID 2 for the documented VDMA
+paths ([§34.7.3, p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573)).
+The pinned ESP-IDF LL enum likewise assigns DSI=0, CSI=1, ISP=2. Its CSI
+controller requests a CSI hardware-handshake source and calls the generic
+`dw_gdma_new_channel()` allocator; the pinned allocator searches software
+channel slots for the first free slot. Thus CSI handshake ID 1 is not a
+selection of Maia channel 1 / DW-GDMA CH2. The native CH2 choice remains an
+allocation policy, and the physical CH2 event remains an SRAM M2M test, not a
+CSI-handshake test.
+
+Sources: [pinned `dw_gdma_ll.h`, enum and role mapping](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h#L79-L85),
+[pinned `esp_cam_ctlr_csi.c`, CSI role and generic allocation](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L182-L205),
+and [pinned `dw_gdma.c`, first-free channel-slot allocation](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dw_gdma.c#L171-L197).
+
+### CSI-Bridge width and frame-size sources do not yet agree
+
+The same TRM says `CSI_BRIG_HADR_NUM` counts 64-bit data units across the
+image width ([§34.7.2, p.1573](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1573);
+[register 34.133, p.1652](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1652)).
+The pinned `mipi_csi_brg_ll.h` instead documents its setter argument as a pixel
+count and stores it directly in `hadr_num`; `mipi_csi_hal.c` passes
+`frame_height` to that setter, while
+[`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L173-L179)
+assigns `config->h_res` to `frame_height` and `config->v_res` to
+`frame_width`. No 64-bit conversion appears on this path. This is an
+unresolved source discrepancy, not a confirmed hardware defect or a value to
+copy into MaiaRTOS.
+
+The TRM also describes ISP-tail output in Image Interface 64 format to the
+CSI Bridge and the bridge's VDMA path to system memory
+([§34.5.3–.5, p.1569](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1569)).
+In the pinned `esp_video` path, RAW8 input is 8 bpp and an ISP-equipped sensor
+defaults to RGB565 output at 16 bpp; its buffer capacity is computed from the
+output BPP and uses a 64-byte alignment. The pinned CSI controller computes
+its GDMA `size` from `h_res * v_res * in_bpp / 64`, configures 64-bit source
+and destination widths, checks buffer capacity against the output-derived
+frame size, and reports that output-derived size as `received_size` after
+completion. For 1280x720, the source expressions therefore yield a `size`
+value of 115,200 and an output capacity of 1,843,200 bytes. The sources do not
+reconcile the resulting transfer count, output layout/stride, or actual
+received bytes; do not infer a complete RGB565 frame from the callback length.
+
+Sources: [pinned bridge setter](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L58-L67),
+[pinned `mipi_csi_hal.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L67-L74),
+[pinned CSI size and buffer handling](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L131-L156),
+[pinned `esp_video` format and buffer setup](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c#L56-L64),
+[ISP output selection and capacity](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c#L243-L271),
+the [GDMA size formula](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L182-L205),
+[64-bit transfer widths](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L310-L324),
+and [completion size reporting](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L327-L361).
+
+Before any CSI/ISP effect, reconcile the HADR encoding and horizontal/vertical
+mapping against the exact TRM revision, then reconcile GDMA size units with the
+RAW8-to-ISP output path, stride, capacity and cache ownership. Preserve the
+existing no-effect preflight and post-effect quarantine until a source-grounded
+start and bounded stop/drain contract exists. This review made no firmware
+changes, register writes, sensor writes, DMA transfers or captures.
