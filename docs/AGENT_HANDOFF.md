@@ -3454,3 +3454,34 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   status from authoritative sources, then specify a bounded stop/drain and
   quarantine contract. No runtime reset sequence or hardware capture until
   these prerequisites are explicit.
+
+## Current TRM v1.0 CSI/ISP reconciliation — 2026-12-12
+
+- **Implemented:** reviewed the current official ESP32-P4 TRM Version 1.0.
+  Chapters 7, 39 and 43 are marked Published. The old v0.4 “set reset bit to
+  release” wording is corrected: the current register says 1=reset/0=release;
+  §39.7.1 specifies the pulse and integrated §39.7.5 references it. Selected
+  the CSI-specific linked-list procedure as the DESIGN basis, with a one-entry
+  `LAST=1` descriptor in internal memory. Distinguished normal transfer-done
+  status from `CH_DISABLED` stop acknowledgement and confirmed the existing
+  geometry candidate from v1.0.
+- **Not implemented:** no firmware, MMIO, sensor stream, CSI VDMA transaction,
+  camera buffer, or hardware capture.
+- **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  handoff.
+- **Tests:** documentation-only; `git diff --check` **PASS**; added local
+  links/anchors **10/10 PASS**. No build or host suite was run because no code
+  changed.
+- **Hardware evidence:** none; camera validation remains **NOT RUN**. The
+  previous CH2 event was M2M SRAM and proves neither the selected CSI LLI nor
+  camera `CH_DISABLED`.
+- **Known risks:** v1.0 §43.7.1.1 separately asserts the Bridge/ISP reset but
+  does not specify release placement in the combined flow; §39.7.1 gives a
+  pulse and §39.7.5 refers to it. Keep runtime reset writes blocked until this
+  composition is explicit. LLI setup, status handling, target STOPSTATE,
+  ownership and buffer/cache behavior remain unvalidated.
+- **Next small task:** extend the private host-only camera session model with
+  normal completion versus stop/drain (`CH_DISABLED`), ordered ISP/host reset
+  gates, timeout, and quarantine transitions. Do not add MMIO in that unit.

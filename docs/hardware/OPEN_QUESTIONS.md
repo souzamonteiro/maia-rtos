@@ -22,6 +22,14 @@
   then verify actual HADR, transfer extent, stride and cache handoff on target.
   See the [source audit](../audits/native-camera-csi-isp-boundary.md#trm-derived-csi-bridge-and-frame-size-candidate)
   and [evidence](EVIDENCE.md#pinned-csiisp-source-geometry-review--2026-12-12).
+
+  **Current TRM confirmation (2026-12-12):** official ESP32-P4 TRM v1.0
+  §39.7.2 p2155 confirms HADR is measured in 64-bit units; register 7.10
+  p805 confirms `BLOCK_TS` is source-width transfer count minus one. The prior
+  1280x720 RGB565 geometry candidate is unchanged, still DESIGN-only, and has
+  no measured CSI write/stride/cache validation. See the
+  [v1.0 reconciliation](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12)
+  and [evidence](EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12).
 - [ ] **UQ-008 (Tab5 Peripheral Power & Reset Sequencing):** Exact `PI4IOE5V6408` I2C0 (GPIO31/GPIO32) expander I2C addresses and bit masks for LCD backlight, MIPI-DSI bridge (`ILI9881C` / `ST7123`), touch (`GT911` / `ST7123`), audio (`ES8388` / `ES7210`), and SD card slot power rails.
 - [ ] **SDMMC native bring-up and media safety:** Verify Tab5 slot power routing,
   physical LDO4 voltage and cold power-on sequence, runtime ownership, and
@@ -149,32 +157,42 @@ Native memory/cache handling is fixture-specific (NOLOAD reservation/NC alias/
 pinned ROM range operation), not a general allocator or PSRAM ownership solution.
 DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain open.
 
-- [ ] **UQ-016 (Live MIPI/ISP shutdown vs boot parking):** TRM chip1.3 v0.4
-  §38.7.2 p1974 requires related VDMA channels disabled and observed disabled,
-  then ISP reset and CSI-host reset. §5.5.7 pp337–338 says disable is
-  asynchronous and `CH_DISABLED` follows outstanding AXI completion and FIFO
-  drain; `DMA_TFR_DONE` alone does not establish that state. The pinned software
-  stop requests disable but does not wait for `CH_DISABLED`, reset the CSI host,
-  or explicitly clear `MIPI_DATA_EN` before ISP module clock-off. Shared ISP
-  ownership/reset and active DSI/CSI/PHY drain/settling remain open.
+- [ ] **UQ-016 (Live MIPI/ISP shutdown vs boot parking):** current official
+  ESP32-P4 TRM v1.0 §43.7.2 p2607 requires related VDMA channels disabled and
+  observed disabled, then ISP reset and CSI-host reset. VDMA disable is
+  asynchronous; `CH_DISABLED` follows the disable request and transfer drain
+  (§7.5.7, pp789–790). Normal `DMA_TFR_DONE`/`BLOCK_TFR_DONE` completion is not
+  the stop acknowledgement. The pinned software stop does not wait for
+  `CH_DISABLED`, reset the CSI host, or explicitly clear `MIPI_DATA_EN` before
+  ISP module clock-off. Shared ISP ownership/reset and live DSI/CSI/PHY drain
+  remain open.
 
-  **TRM wording conflict (2026-12-12):** the reset field description on p700
-  says `RST_EN_CSI_BRG=1` is reset and `0` is release; §34.7.1 p1573 says pulse
-  1 then 0, but §38.7.1.1 p1974 says set 1 “to release” CSI Bridge and reset
-  ISP. Resolve the wording/order before any runtime reset write. The pinned SDK
-  helper pulses 1 then 0, but is not a substitute for resolving the primary
-  document.
+  **Reset polarity resolved; combined placement open:** v1.0 p1162 says
+  `RST_EN_CSI_BRG=1` is reset and `0` release; §39.7.1 p2154 specifies a
+  `1`→`0` pulse, and integrated §39.7.5 p2156 refers to it. §43.7.1.1 p2607
+  says `1` resets the Bridge/ISP but does not state where to release it in the
+  combined sequence. Do not issue the runtime reset until this duplicate step
+  is reconciled. This corrects the older v0.4 “release” wording.
 
-  **Additional source differences:** CSI-specific §34.7.3 p1573 specifies
-  linked-list VDMA, generic single-block §5.7.4 p343 describes contiguous mode,
-  and the pinned controller chooses contiguous. TRM §34.7.5 p1574 lists
-  `ISP_EN` before `MIPI_DATA_EN`, while the pinned ISP helper sets the CSI input
-  gate first. The pinned stop order is sensor off, ISP stop, then Bridge/GDMA
-  stop; its cleanup is fail-fast and does not establish the TRM drain/reset
-  sequence. Keep CSI/ISP effects blocked until these points have a source-grounded
-  native policy and a bounded failure/quarantine contract. See the
+  **VDMA design selection:** CSI-specific §39.7.3 p2155 calls for linked-list
+  mode; generic contiguous single-block mode is a separate procedure
+  (§7.5.4.1 p783 / §7.7.4 p795). The design selects a one-entry CSI list with
+  `SHADOWREG_OR_LLI_LAST=1` (§7.5.5 p786 / §7.7.3 pp794–795); if
+  `CHn_SSTAT` and `CHn_DSTAT` write-back are off, the descriptor must not be in
+  PSRAM (§7.5.5 p787), and its DMA-accessible internal region remains unverified.
+  Pinned software still selects contiguous mode; this is a source difference,
+  not a confirmed defect. v1.0 also requires waiting for host data/clock
+  `STOPSTATE` before capture (§43.7.1.2 p2607); the pinned HAL/controller path
+  has no explicit wait. The pinned ISP helper's input-gate-before-`ISP_EN`
+  order differs from v1.0 §39.7.5.
+
+  Next: define and host-test bounded stop/drain behavior, distinct normal
+  transfer completion from `CH_DISABLED`, and quarantine ownership on any
+  timeout/partial cleanup. Keep CSI/ISP effects blocked until that model and
+  the combined reset placement are resolved. See the
   [lifecycle audit](../audits/native-camera-csi-isp-boundary.md#pinned-csiisp-lifecycle-audit-2026-12-12)
-  and [evidence](EVIDENCE.md#pinned-csiisp-lifecycle-source-comparison--2026-12-12).
+  and [current v1.0 reconciliation](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12).
+  [Evidence](EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12).
   [Native boot reset parking](../audits/native-mipi-park.md) only accepts already-
   shutdown hosts/analog PHYs and inactive VDMA, with fresh checks and four digital
   control clears. Actual digital arm/park PASS; no live stream/analog shutdown

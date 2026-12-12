@@ -5,7 +5,32 @@ Date: 2026-12-12
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
-## Auditoria do lifecycle CSI/ISP — 2026-12-12
+## Revisão CSI/ISP pelo TRM oficial v1.0 — 2026-12-12
+
+**DESIGN / reconciliação de fontes; sem implementação ou teste físico.** O
+TRM oficial v1.0 marca os capítulos VDMA, ISP e MIPI CSI como publicados.
+Corrige a frase ambígua do v0.4: `RST_EN_CSI_BRG=1` reseta; o procedimento ISP
+especifica pulso `1`→`0` e o fluxo integrado referencia esse procedimento.
+Permanece sem definição explícita onde a instrução separada de §43.7.1.1
+libera o reset no fluxo combinado.
+
+Para captura CSI, o procedimento específico v1.0 escolhe VDMA linked-list;
+o desenho MaiaRTOS passa a usar como candidato um LLI único com `LAST=1` em
+memória interna (região acessível pelo DMA ainda não qualificada).
+`DMA_TFR_DONE`/`BLOCK_TFR_DONE` são conclusão normal da
+transferência, distintos de `CH_DISABLED` exigido para stop/drain. O TRM
+também exige observar `STOPSTATE` antes de iniciar captura. A geometria
+anterior foi confirmada textualmente, mas stride, cache e bytes escritos
+continuam sem validação.
+
+Nenhuma escrita CSI/ISP/sensor, DMA ou captura foi feita; a evidência CH2
+continua limitada a M2M SRAM. Próxima unidade: modelo privado host-only para
+sequência de parada, timeout e quarentena; esclarecer a composição do pulso de
+reset antes de qualquer MMIO. [Auditoria](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12),
+[evidência](../hardware/EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12)
+e [UQ-016](../hardware/OPEN_QUESTIONS.md).
+
+## Auditoria do lifecycle CSI/ISP (TRM v0.4; histórica) — 2026-12-12
 
 **DESIGN / auditoria de fontes; sem implementação ou teste físico.** O TRM
 v0.4 exige desabilitar o VDMA e observar `CH_DISABLED` após dreno de AXI/FIFO,

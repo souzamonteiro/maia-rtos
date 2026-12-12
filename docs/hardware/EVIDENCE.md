@@ -9024,3 +9024,57 @@ diagnostic, not CSI traffic or proof of `CH_DISABLED`. No register sequence,
 live teardown, or camera frame is qualified.
 
 [ESP32-P4 rev.1.3 pre-release v0.4 TRM]: https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf
+
+## Current ESP32-P4 TRM v1.0 camera-procedure reconciliation — 2026-12-12
+
+**DESIGN / source reconciliation only.** The current official PDF identifies
+itself as ESP32-P4 TRM Version 1.0. Its release-status pages mark chapters 7
+(VDMA), 39 (ISP) and 43 (MIPI CSI) as published (pp.3–4). This supersedes the
+v0.4 reset-wording conclusion above; it does not supersede hardware-test
+limitations or the pinned software revisions.
+
+The v1.0 reset-field description says `RST_EN_CSI_BRG=1` is reset and `0` is
+release (p.1162); §39.7.1 specifies a `1` then `0` pulse (p.2154), and §39.7.5
+refers the integrated capture flow to that procedure (p.2156). §43.7.1.1 now
+also says `1` resets the CSI Bridge and ISP (p.2607), correcting v0.4's
+“release” wording. However, that separate MIPI procedure does not state where
+the field is released in the combined sequence. Keep the exact combined
+placement unresolved; do not write the reset register.
+
+For CSI, v1.0 §39.7.3 explicitly selects linked-list mode and directs software
+to establish the list (p.2155). The generic contiguous single-block mode is
+described separately in §§7.5.4.1 and 7.7.4 (pp.783, 795). The MaiaRTOS design
+choice is therefore a one-entry CSI LLI with `SHADOWREG_OR_LLI_LAST=1`
+(§§7.5.5, 7.7.3; pp.786–787, 794–795). If `CHn_SSTAT` and `CHn_DSTAT`
+write-back are not enabled, the LLI must not reside in PSRAM (§7.5.5, p.787);
+the internal-memory location remains a design candidate whose DMA access must
+be verified. This selects the TRM-specific CSI procedure; it neither
+invalidates the pinned contiguous driver nor proves hardware operation.
+
+The final LLI block's transfer-done indications are distinct from `CH_DISABLED`
+after a channel-disable request (§7.5.5, p.787; §7.5.7, pp.789–790). Stop
+must wait for `CH_DISABLED` before ISP/host reset. The host procedure also
+requires data-lane and clock `STOPSTATE` before capture (§43.7.1.2, p.2607).
+The ISP procedure retains `ISP_EN` before `ISP_MIPI_DATA_EN` (§39.7.5, p.2156),
+while the pinned helper sets the CSI input gate first. The pinned controller
+still uses contiguous mode and does not show the explicit `STOPSTATE` wait or
+the TRM's full live-stop sequence.
+
+The v1.0 geometry statements preserve the prior candidate: HADR width is in
+64-bit units (§39.7.2, p.2155), and `BLOCK_TS` counts source-width transfers
+with programmed value plus one (register 7.10, p.805). This confirms only the
+source arithmetic; actual stride, bytes written, cache handoff and frame
+contents remain unverified.
+
+Sources: [official ESP32-P4 TRM Version 1.0 and chapter release status, pp.3–4](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3),
+[reset field](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1162),
+[ISP reset and CSI LLI configuration](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2155),
+[integrated capture order and geometry](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2156),
+[host start/stop](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
+[VDMA LLI and status write-back](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=786),
+[VDMA disable semantics](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=789),
+[VDMA linked-list programming procedure](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=794),
+and [pinned CSI controller transfer mode](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L182-L205).
+
+**Hardware validation: NOT RUN.** No camera register writes, sensor stream,
+VDMA CSI transaction or frame capture was performed.

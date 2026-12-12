@@ -933,3 +933,71 @@ and [pinned reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2
 CSI VDMA transfer-mode interpretation, then define a bounded stop/drain contract
 that observes `CH_DISABLED` and quarantines ownership on timeout or partial
 cleanup. No runtime register sequence is approved by this audit.
+
+### Current official TRM v1.0 follow-up 2026-12-12
+
+This follow-up supersedes the v0.4 reset-wording conclusion above and updates
+the camera design references. The official ESP32-P4 TRM is now **Version 1.0**;
+its release-status pages list VDMA, ISP and MIPI CSI as published chapters
+(pp.3–4).
+
+#### Reset procedure
+
+The v1.0 reset-field description states `RST_EN_CSI_BRG=1` means reset and
+`0` means release (p.1162). The ISP procedure explicitly pulses `1` then `0`
+(§39.7.1, p.2154), and the integrated ISP/CSI capture procedure refers to that
+clock/reset procedure (§39.7.5, p.2156). This resolves the v0.4 sentence that
+called setting `1` a release: v1.0 §43.7.1.1 now says setting `1` resets the
+CSI Bridge and ISP (p.2607).
+
+One ordering detail remains unresolved: §43.7.1.1 says to set the field to `1`
+but does not state its release there, while §39.7.5 directs the integrated path
+to use the pulse in §39.7.1. Do not add a second assertion or infer its
+placement in the combined sequence without clarification. No native reset
+write is authorized by this source review.
+
+#### VDMA transfer and completion design
+
+The CSI-specific VDMA procedure in v1.0 §39.7.3 (p.2155) explicitly selects
+linked-list transfer for source and destination and says to establish the
+linked list. The generic single-block procedure separately describes
+contiguous transfer (§7.5.4.1, p.783; §7.7.4, p.795). For MaiaRTOS's one-frame
+CSI design, select the CSI-specific linked-list procedure: one descriptor with
+`SHADOWREG_OR_LLI_LAST=1` is the documented one-block final-list candidate
+(§7.5.5, p.786; §7.7.3, pp.794–795). This is a source-based design choice,
+not a claim that the pinned contiguous reference is defective or that this
+candidate has run on hardware.
+
+If `CHn_SSTAT` and `CHn_DSTAT` write-back are not enabled, the TRM says not to
+place the descriptor in PSRAM (§7.5.5, p.787); the design candidate therefore
+keeps the LLI in internal memory, with the exact DMA-accessible region still
+to be verified. The final linked-list block sets the transfer-done status
+(`DMA_TFR_DONE` and `BLOCK_TFR_DONE`, §7.5.5, p.787). That normal-transfer
+completion is distinct from live-stop completion: after a disable request,
+wait for `CH_DISABLED` before reset/release (§7.5.7, pp.789–790). The TRM also
+requires waiting for the CSI host data/clock `STOPSTATE` signals before
+starting capture (§43.7.1.2, p.2607); the pinned HAL/controller path has no
+such explicit wait.
+
+The v1.0 ISP procedure retains `ISP_EN` before `ISP_MIPI_DATA_EN`
+(§39.7.5, p.2156), unlike the pinned helper order. HADR remains measured in
+64-bit units (§39.7.2, p.2155), and VDMA block size remains source-width items
+with programmed value plus one (register 7.10, p.805), confirming the earlier
+geometry candidate without validating its actual frame layout or write extent.
+
+Sources: [official ESP32-P4 TRM v1.0 release status and version, pp.3–4](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=3),
+[reset field](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1162),
+[ISP reset and integrated capture procedure](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154),
+[CSI-specific VDMA and HADR procedures](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2155),
+[ISP enable order and block-size register](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2156),
+[MIPI host start/stop and STOPSTATE](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
+[VDMA contiguous single-block procedure](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=783),
+[VDMA LLI descriptor and status](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=786),
+[VDMA channel-disable/drain procedure](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=789),
+and [VDMA linked-list and single-block programming procedures](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=794).
+
+**Disposition:** the v1.0 CSI-specific LLI is the design basis for the
+one-frame transfer; `CH_DISABLED` remains the required stop/drain condition.
+Resolve the combined reset-step placement and define/test a bounded
+host-only stop state model before any runtime CSI/ISP write. Hardware
+validation: **NOT RUN**.
