@@ -1,9 +1,29 @@
 # Project status
 
-Date: 2026-12-12
+Date: 2026-12-14
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Localização do bloqueio no setup D-PHY — 2026-12-14
+
+**DIAGNÓSTICO FÍSICO COM FALHA; D-PHY não ficou pronto.** Os testes host
+focados passaram **10/10** e a imagem P4 passou o gate estrutural. No Tab5,
+o sensor terminou o standby e o setup avançou por clocks/reset até tentar ler
+a versão do host CSI em `0x5009F000`; esse passo não retornou durante a captura
+de 30 s. Sem fatal, mas sem marcador de sucesso. O runner protegido confirmou
+a restauração do app original/hash.
+
+O TRM v1.0 determina que o reset da ponte/ISP permaneça assertado antes da
+inicialização do host CSI; portanto, o reset da ponte sozinho não explica o
+bloqueio com base nas fontes. A leitura específica da versão não é citada pelo
+TRM, e a causa física continua desconhecida. O próximo passo é registrar
+readbacks dos clocks e resets de sistema antes de tentar novamente a leitura
+do host. Não houve leitura de STOPSTATE, recepção CSI, ISP ativo, DMA de câmera
+ou captura. **UQ-029 permanece aberta; câmera continua não implementada.**
+[Evidência](../hardware/EVIDENCE.md#native-d-phy-setup-host-read-stall--2026-12-14),
+[questão](../hardware/OPEN_QUESTIONS.md) e
+[auditoria](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
 
 ## Readback do test port D-PHY estacionado — 2026-12-12
 

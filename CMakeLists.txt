@@ -260,6 +260,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: qualify a bounded channel-1 SRAM DMA completion IRQ" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS
     "DIAGNOSTIC ONLY: qualify parked CSI access and D-PHY frequency setup" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY
+    "DIAGNOSTIC ONLY: release camera D-PHY and observe STOPSTATE with CSI/ISP/DMA parked" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -306,6 +308,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
       MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP))
     message(FATAL_ERROR "Camera CSI access diagnostic requires camera preflight without IRQ diagnostics")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
+      MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT))
+    message(FATAL_ERROR "Camera D-PHY readiness requires standalone camera preflight without CSI-access or IRQ diagnostics")
   endif()
   if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
@@ -429,6 +438,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_DPHY_READY=1)
     endif()
     if(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP)
       target_sources(maia_m0.elf PRIVATE
@@ -2459,6 +2472,16 @@ else()
       COMMAND esp32p4_mipi_owner_runtime_test csi-dphy-write-fault)
     add_test(NAME esp32p4_mipi_owner_csi_dphy_readback_fault_test
       COMMAND esp32p4_mipi_owner_runtime_test csi-dphy-readback-fault)
+    add_test(NAME esp32p4_mipi_owner_dphy_ready_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-ready)
+    add_test(NAME esp32p4_mipi_owner_dphy_split_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-split)
+    add_test(NAME esp32p4_mipi_owner_dphy_timeout_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-timeout)
+    add_test(NAME esp32p4_mipi_owner_dphy_write_fault_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-write-fault)
+    add_test(NAME esp32p4_mipi_owner_dphy_clock_stall_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-clock-stall)
     add_executable(rtc_rx8130_test tests/host/rtc_rx8130_test.c services/rtc_rx8130.c)
     target_include_directories(rtc_rx8130_test PRIVATE include)
     target_compile_options(rtc_rx8130_test PRIVATE -Wall -Wextra -Wpedantic -Werror)

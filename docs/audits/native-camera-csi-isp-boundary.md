@@ -1171,3 +1171,43 @@ References: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documenta
 [sensor profile at the preserved baseline](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_cam_sensor/sensors/sc202cs/sc202cs.c#L924-L936);
 [rate propagation](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L238-L245);
 [reference capture evidence](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
+
+## Native D-PHY setup localization — 2026-12-14
+
+The diagnostic setup API now advances through independently observable
+preflight, host-clock/reset, D-PHY-clock, host-version/control-readback, and
+D-PHY test-port operations. The composed setup path keeps the global
+serialization lock while applying the same sequence; the diagnostic step API
+releases it between bounded steps and remains task-context-only. Host
+regressions cover each successful stage and the composed ready path.
+
+On the Tab5, the protected run returned from the sensor standby routine and
+completed the first three setup transitions. The next transition, stage
+`CAMERA_CSI_PHY_CLOCK`, did not return during the 30-second capture. Its only
+peripheral operation is reading the CSI host version at `0x5009F000`. The
+runner observed no fatal, no setup return, and `restore_verified=true`. The
+CSI bridge and ISP remained reset; CSI reception and camera DMA remained
+inactive. This is a failure-localization result, not evidence that the read
+is electrically or architecturally invalid, and not a D-PHY readiness result.
+
+The immediately preceding native parked-CSI path that read host version
+`0x3135302A` enabled host access, then bridge access, then the D-PHY
+configuration clock; that path also released the bridge reset. The D-PHY-only
+probe intentionally kept the bridge reset asserted and did not perform the
+bridge-access step. TRM v1.0 §43.7.1.1–2 puts bridge reset before CSI host
+initialization, so the held reset alone is not a source-supported explanation
+for the host-version read stall. The pinned bridge-claim helper's separate
+clock/reset sequence does not establish that it is required for host access.
+Next, record system-level host-clock, host-reset, and D-PHY-config-clock
+readbacks before another host-version read. Do not enable CSI reception, ISP,
+or camera DMA while resolving [UQ-029](../hardware/OPEN_QUESTIONS.md).
+
+The focused MIPI CTests passed **10/10** and the P4 product image structural
+gate passed. Hardware evidence, image hash, restore result, and exact
+reproduction command are recorded in
+[EVIDENCE.md](../hardware/EVIDENCE.md#native-d-phy-setup-host-read-stall--2026-12-14).
+Primary references: [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
+[TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+[pinned peripheral address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).

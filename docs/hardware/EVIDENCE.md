@@ -9243,3 +9243,69 @@ Primary references: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://d
 [sensor profile at the preserved baseline](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_cam_sensor/sensors/sc202cs/sc202cs.c#L924-L936);
 [rate propagation](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L238-L245);
 [preserved preview logs](../../../maia-rtos-recovery/tab5-camera-xclk-reference-20261210/).
+
+## Native D-PHY setup host-read stall — 2026-12-14
+
+**HARDWARE-TESTED failure localization only; D-PHY readiness was not reached.**
+The diagnostic task now has a 2 KiB stack; in the opt-in high-SRAM diagnostic
+build, its stack is reserved from the low-SRAM heap pool. This followed an
+earlier 1 KiB run that ended with the stack guard fault during sensor standby.
+With the larger stack, the sensor standby routine returned successfully and
+the probe advanced through the camera parked-state checks, host clock/reset
+setup, and D-PHY configuration clock setup.
+
+The last captured marker is
+`setup_step_begin stage=0x00000005`, with no corresponding step-return marker
+in the 30-second capture. Stage `0x5` is `CAMERA_CSI_PHY_CLOCK`; that one-step
+branch reads the CSI host version at `OWNER_CSI_HOST` (`0x5009F000`). The
+capture therefore localizes the non-return to that read or its immediate
+execution path; it does not establish why the access stalls. There was no
+`MAIA_STACK_FAULT` or `MAIA_NATIVE_FATAL`. The probe did not reach the D-PHY
+test port or STOPSTATE wait. CSI bridge and ISP resets remained asserted; CSI
+reception and camera DMA remained inactive.
+
+The TRM v1.0 startup sequence enables the CSI host clock, releases host reset,
+enables the D-PHY configuration clock, and asserts CSI bridge/ISP reset before
+the following CSI host initialization steps. This makes bridge reset alone
+an unsupported explanation for the host-version read stall; the TRM does not
+specifically describe reading the host-version register. The pinned
+ESP-IDF bridge-claim helper separately enables the bridge module clock, pulses
+bridge reset, then enables the bridge's internal clock. That sequence is for
+claiming the bridge and does not establish a host-register access dependency.
+UQ-029 therefore remains open for system clock/reset readback before another
+host-version access.
+
+The protected runner reported `marker=false`, `fatal=false`, and
+`restore_verified=true`. The preserved application backup SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Artifacts: [probe boot, report, and restore log](../../../maia-rtos-recovery/tab5-camera-dphy-ready-20261214-07/).
+The image SHA-256 was `e5e950dfd2db396a4b395dbf93367673767234c2bc26cf36bbf3e55be1669755`.
+
+Host validation: focused MIPI CTest **10/10 PASS** with
+`cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test`
+and
+`ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`.
+The P4 `maia_m0_image` structural gate **PASS** using standalone Espressif
+GCC 14.2.0 and esptool 4.12.0. These results validate the staged software and
+image structure only, not host-register accessibility or PHY operation.
+
+Reproduction from the repository root (connected Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up/restores the application region):
+
+```sh
+cmake --build /tmp/maia-camera-dphy-ready --target maia_m0_image -j4
+PYTHONDONTWRITEBYTECODE=1 \
+  /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-camera-dphy-ready/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-dphy-ready-20261214-07 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 30 \
+  --marker MAIA_CAMERA_DPHY_READY_PASS --boots 1
+```
+
+Primary references: [ESP32-P4 TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
+[TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned ESP-IDF v5.4.2 CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+[pinned CSI host address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).
+See [UQ-029](OPEN_QUESTIONS.md) and the [D-PHY setup audit](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).

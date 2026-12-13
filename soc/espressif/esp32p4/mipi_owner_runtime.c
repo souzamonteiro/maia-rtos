@@ -53,6 +53,11 @@ static void owner_write(uintptr_t address, uint32_t value) {
 /* Pinned v5.4.2 selector; see EVIDENCE.md for the reference-capture scope. */
 #define OWNER_CAMERA_HS_FREQ_RANGE 0x07U
 #define OWNER_CAMERA_HS_FREQ_DATA (OWNER_CAMERA_HS_FREQ_RANGE << 1U)
+#define OWNER_CSI_HOST_N_LANES_MASK 0x7U
+#define OWNER_CSI_DPHY_STOPSTATE_MASK ((1U << 0U) | (1U << 16U))
+#define OWNER_CAMERA_DPHY_READY_TIMEOUT_TICKS 100U
+#define OWNER_CAMERA_DPHY_READY_MAX_POLLS 100000U
+#define OWNER_CAMERA_DPHY_TICK_SAMPLE_INTERVAL 1024U
 #define OWNER_DMA_CHEN0 (MAIA_ESP32P4_GDMA_BASE + 0x18U)
 #define OWNER_DMA_CHEN1 (MAIA_ESP32P4_GDMA_BASE + 0x1CU)
 #define OWNER_DMA_INTSTATUS0 (MAIA_ESP32P4_GDMA_BASE + 0x30U)
@@ -187,73 +192,143 @@ static int camera_write_dphy_test_register(uintptr_t address, uint32_t value,
     return (owner_read(address) & mask) == (value & mask);
 }
 
+static int camera_program_dphy_hs_frequency_step(
+    maia_esp32p4_camera_csi_report_t *report,
+    int bridge_reset_asserted) {
+    switch (report->stage) {
+    case MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS: {
+        uint32_t reset = owner_read(OWNER_CAMERA_RESET);
+        uint32_t phy_clock = owner_read(OWNER_CAMERA_PHY_CLK);
+        uint32_t expected_resets =
+            OWNER_CSI_ISP_RESET |
+            (bridge_reset_asserted ? OWNER_CSI_BRIDGE_RESET : 0U);
+        if ((reset & (OWNER_CSI_HOST_RESET | OWNER_CSI_BRIDGE_RESET |
+                      OWNER_CSI_ISP_RESET)) != expected_resets ||
+            (phy_clock & (OWNER_CSI_CONFIG_CLOCK | 0x3U)) !=
+                (OWNER_CSI_CONFIG_CLOCK | 0x3U) ||
+            (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
+            ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U ||
+            (owner_read(OWNER_CSI_HOST + 0x08U) & 1U) != 0U ||
+            (owner_read(OWNER_CSI_HOST + 0x40U) & 1U) != 0U ||
+            (owner_read(OWNER_CSI_HOST + 0x44U) & 1U) != 0U ||
+            (!bridge_reset_asserted &&
+             (owner_read(OWNER_CSI_BRIDGE + 0x04U) & 1U) != 0U)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_ACCESS_VERIFIED;
+        return 1;
+    }
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_ACCESS_VERIFIED:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL1,
+                (1U << 16U) | OWNER_CSI_PHY_TEST_CODE_NORMAL,
+                OWNER_CSI_PHY_TEST_CTRL1_MASK)) {
+            return 0;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL0, 1U,
+                OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_ASSERTED;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_ASSERTED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_RELEASED:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL0, 0U,
+                OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
+            return 0;
+        }
+        report->stage =
+            report->stage == MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_ASSERTED
+                ? MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_RELEASED
+                : MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_IDLE;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_IDLE:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL1,
+                (1U << 16U) | OWNER_CSI_PHY_TEST_CODE_HS_FREQ,
+                OWNER_CSI_PHY_TEST_CTRL1_MASK)) {
+            return 0;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL0, 2U,
+                OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCH_ASSERTED;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCH_ASSERTED:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL0, 0U,
+                OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCHED;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCHED:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL1, OWNER_CAMERA_HS_FREQ_DATA,
+                OWNER_CSI_PHY_TEST_CTRL1_MASK)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_REGISTER_WRITTEN;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_REGISTER_WRITTEN:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL0, 2U,
+                OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_LATCH_ASSERTED;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_LATCH_ASSERTED:
+        if (!camera_write_dphy_test_register(
+                OWNER_CSI_PHY_TEST_CTRL0, 0U,
+                OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
+            return 0;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN;
+        return 1;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN: {
+        uint32_t test_ctrl1 = owner_read(OWNER_CSI_PHY_TEST_CTRL1);
+        report->dphy_test_dout = (test_ctrl1 >> 8U) & 0x7FU;
+        if ((test_ctrl1 & OWNER_CSI_PHY_TEST_DOUT_MASK) !=
+            (OWNER_CAMERA_HS_FREQ_DATA << 8U)) {
+            return 0;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED;
+        return 1;
+    }
+    default:
+        return report->stage ==
+               MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED;
+    }
+}
+
 static int camera_program_dphy_hs_frequency(
-    maia_esp32p4_camera_csi_report_t *report) {
-    uint32_t reset = owner_read(OWNER_CAMERA_RESET);
-    uint32_t phy_clock = owner_read(OWNER_CAMERA_PHY_CLK);
-    if ((reset & (OWNER_CSI_HOST_RESET | OWNER_CSI_BRIDGE_RESET |
-                  OWNER_CSI_ISP_RESET)) != OWNER_CSI_ISP_RESET ||
-        (phy_clock & (OWNER_CSI_CONFIG_CLOCK | 0x3U)) !=
-            (OWNER_CSI_CONFIG_CLOCK | 0x3U) ||
-        (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
-        ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U ||
-        (owner_read(OWNER_CSI_HOST + 0x08U) & 1U) != 0U ||
-        (owner_read(OWNER_CSI_HOST + 0x40U) & 1U) != 0U ||
-        (owner_read(OWNER_CSI_HOST + 0x44U) & 1U) != 0U ||
-        (owner_read(OWNER_CSI_BRIDGE + 0x04U) & 1U) != 0U) {
-        return 0;
+    maia_esp32p4_camera_csi_report_t *report,
+    int bridge_reset_asserted) {
+    while (report->stage !=
+           MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED) {
+        if (!camera_program_dphy_hs_frequency_step(
+                report, bridge_reset_asserted)) {
+            return 0;
+        }
     }
-
-    if (!camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL1,
-            (1U << 16U) | OWNER_CSI_PHY_TEST_CODE_NORMAL,
-            OWNER_CSI_PHY_TEST_CTRL1_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 1U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 0U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
-        return 0;
-    }
-    report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET;
-
-    if (!camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 0U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL1,
-            (1U << 16U) | OWNER_CSI_PHY_TEST_CODE_HS_FREQ,
-            OWNER_CSI_PHY_TEST_CTRL1_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 2U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 0U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
-        return 0;
-    }
-    report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE;
-
-    if (!camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL1, OWNER_CAMERA_HS_FREQ_DATA,
-            OWNER_CSI_PHY_TEST_CTRL1_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 2U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK) ||
-        !camera_write_dphy_test_register(
-            OWNER_CSI_PHY_TEST_CTRL0, 0U,
-            OWNER_CSI_PHY_TEST_CTRL0_MASK)) {
-        return 0;
-    }
-    report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN;
-    uint32_t test_ctrl1 = owner_read(OWNER_CSI_PHY_TEST_CTRL1);
-    report->dphy_test_dout = (test_ctrl1 >> 8U) & 0x7FU;
-    if ((test_ctrl1 & OWNER_CSI_PHY_TEST_DOUT_MASK) !=
-        (OWNER_CAMERA_HS_FREQ_DATA << 8U)) {
-        return 0;
-    }
-    report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED;
     return 1;
 }
 
@@ -313,7 +388,7 @@ static maia_esp32p4_mipi_owner_result_t camera_prepare_csi_locked(
         goto failed;
     }
     report->stage = MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS;
-    if (!camera_program_dphy_hs_frequency(report)) {
+    if (!camera_program_dphy_hs_frequency(report, 0)) {
         goto failed;
     }
     return MAIA_ESP32P4_MIPI_OWNER_OK;
@@ -322,6 +397,237 @@ failed:
     result = maia_esp32p4_mipi_owner_state_quarantine(&s_mipi_owner, camera);
     return result == MAIA_ESP32P4_MIPI_OWNER_OK
                ? MAIA_ESP32P4_MIPI_OWNER_VERIFY : result;
+}
+
+static maia_esp32p4_mipi_owner_result_t camera_dphy_setup_advance_locked(
+    maia_esp32p4_camera_csi_report_t *report) {
+    const maia_esp32p4_mipi_owner_id_t camera =
+        MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    if (s_mipi_owner.phase[camera] !=
+        MAIA_ESP32P4_MIPI_OWNER_PHASE_EFFECT_STARTED) {
+        return MAIA_ESP32P4_MIPI_OWNER_STATE;
+    }
+    if (s_mipi_owner.phase[MAIA_ESP32P4_MIPI_OWNER_DISPLAY] !=
+        MAIA_ESP32P4_MIPI_OWNER_PHASE_SETTLED) {
+        goto failed;
+    }
+
+    maia_esp32p4_mipi_owner_result_t result;
+    switch (report->stage) {
+    case MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED: {
+        maia_esp32p4_camera_preflight_report_t preflight = {0};
+        result = camera_parked_readback(&preflight);
+        if (result != MAIA_ESP32P4_MIPI_OWNER_OK ||
+            (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
+            ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_PREFLIGHT_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    }
+    case MAIA_ESP32P4_CAMERA_CSI_PREFLIGHT_VERIFIED:
+        if (!camera_update_field(OWNER_CAMERA_SYS_CLK, OWNER_CSI_HOST_CLOCK,
+                                 OWNER_CSI_HOST_CLOCK) ||
+            !camera_update_field(OWNER_CAMERA_RESET, OWNER_CSI_HOST_RESET,
+                                 0U)) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS:
+        if (!camera_update_field(OWNER_CAMERA_PHY_CLK,
+                                 OWNER_CSI_CONFIG_CLOCK,
+                                 OWNER_CSI_CONFIG_CLOCK)) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK:
+        report->host_version = owner_read(OWNER_CSI_HOST);
+        if (report->host_version != 0x3135302AU) {
+            goto failed;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_HOST_VERSION_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_HOST_VERSION_VERIFIED:
+        if ((owner_read(OWNER_CAMERA_RESET) &
+             (OWNER_CSI_HOST_RESET | OWNER_CSI_BRIDGE_RESET |
+              OWNER_CSI_ISP_RESET)) !=
+            (OWNER_CSI_BRIDGE_RESET | OWNER_CSI_ISP_RESET)) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_VERIFIED:
+        if ((owner_read(OWNER_CSI_HOST + 0x08U) & 1U) != 0U) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_HOST_ENABLE_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_HOST_ENABLE_VERIFIED:
+        if ((owner_read(OWNER_CSI_HOST + 0x40U) & 1U) != 0U) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_HOST_SHUTDOWN_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_HOST_SHUTDOWN_VERIFIED:
+        if ((owner_read(OWNER_CSI_HOST + 0x44U) & 1U) != 0U) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_ACCESS_VERIFIED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_ASSERTED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_RELEASED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_IDLE:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCH_ASSERTED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCHED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_REGISTER_WRITTEN:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_LATCH_ASSERTED:
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN:
+        if (!camera_program_dphy_hs_frequency_step(report, 1)) {
+            goto failed;
+        }
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED:
+        if (!camera_update_field(OWNER_CSI_HOST + 0x04U,
+                                 OWNER_CSI_HOST_N_LANES_MASK, 0U)) {
+            goto failed;
+        }
+        report->active_lanes = 1U;
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_LANES_CONFIGURED;
+        if (!camera_update_field(OWNER_CSI_HOST + 0x40U, 1U, 1U)) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_SHUTDOWN_RELEASED;
+        if (!camera_update_field(OWNER_CSI_HOST + 0x44U, 1U, 1U)) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_RESET_RELEASED;
+        if (!camera_update_field(OWNER_CSI_HOST + 0x08U, 1U, 1U)) {
+            goto failed;
+        }
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_RELEASED;
+        report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_WAIT;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    default:
+        return MAIA_ESP32P4_MIPI_OWNER_STATE;
+    }
+
+failed:
+    result = maia_esp32p4_mipi_owner_state_quarantine(&s_mipi_owner, camera);
+    return result == MAIA_ESP32P4_MIPI_OWNER_OK
+               ? MAIA_ESP32P4_MIPI_OWNER_VERIFY : result;
+}
+
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_setup_advance(
+    maia_esp32p4_camera_csi_report_t *report) {
+    if (report == 0) {
+        return MAIA_ESP32P4_MIPI_OWNER_INVALID;
+    }
+    if (!camera_task_context()) {
+        return MAIA_ESP32P4_MIPI_OWNER_CONTEXT;
+    }
+
+    uintptr_t irq = maia_arch_irq_save();
+    maia_esp32p4_mipi_owner_result_t result =
+        camera_dphy_setup_advance_locked(report);
+    maia_arch_irq_restore(irq);
+    return result;
+}
+
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_setup(
+    maia_esp32p4_camera_csi_report_t *report) {
+    if (report == 0) {
+        return MAIA_ESP32P4_MIPI_OWNER_INVALID;
+    }
+    *report = (maia_esp32p4_camera_csi_report_t){0};
+    if (!camera_task_context()) {
+        return MAIA_ESP32P4_MIPI_OWNER_CONTEXT;
+    }
+
+    uintptr_t irq = maia_arch_irq_save();
+    maia_esp32p4_mipi_owner_result_t result = MAIA_ESP32P4_MIPI_OWNER_OK;
+    while (result == MAIA_ESP32P4_MIPI_OWNER_OK &&
+           report->stage != MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_WAIT) {
+        result = camera_dphy_setup_advance_locked(report);
+    }
+    maia_arch_irq_restore(irq);
+    return result;
+}
+
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_wait_stopstate(
+    maia_esp32p4_camera_csi_report_t *report) {
+    if (report == 0) {
+        return MAIA_ESP32P4_MIPI_OWNER_INVALID;
+    }
+    if (!camera_task_context()) {
+        return MAIA_ESP32P4_MIPI_OWNER_CONTEXT;
+    }
+    if (report->stage != MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_WAIT) {
+        return MAIA_ESP32P4_MIPI_OWNER_STATE;
+    }
+
+    const maia_esp32p4_mipi_owner_id_t camera =
+        MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    uintptr_t irq = maia_arch_irq_save();
+    int owner_active = s_mipi_owner.phase[camera] ==
+                       MAIA_ESP32P4_MIPI_OWNER_PHASE_EFFECT_STARTED;
+    maia_arch_irq_restore(irq);
+    if (!owner_active) {
+        return MAIA_ESP32P4_MIPI_OWNER_STATE;
+    }
+
+    const uint64_t start_us = maia_time_us();
+    const uint64_t start_ticks = maia_tick_get();
+    for (uint32_t poll = 0U;
+         poll < OWNER_CAMERA_DPHY_READY_MAX_POLLS; ++poll) {
+        report->dphy_poll_count = poll + 1U;
+        report->dphy_stopstate = owner_read(OWNER_CSI_HOST + 0x4CU);
+        if ((report->dphy_stopstate & OWNER_CSI_DPHY_STOPSTATE_MASK) ==
+            OWNER_CSI_DPHY_STOPSTATE_MASK) {
+            const uint64_t elapsed_us = maia_time_us() - start_us;
+            report->dphy_elapsed_us =
+                elapsed_us > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed_us;
+            report->stage = MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_READY;
+            return MAIA_ESP32P4_MIPI_OWNER_OK;
+        }
+        if ((poll % OWNER_CAMERA_DPHY_TICK_SAMPLE_INTERVAL) == 0U ||
+            poll + 1U == OWNER_CAMERA_DPHY_READY_MAX_POLLS) {
+            if (maia_tick_get() - start_ticks >=
+                OWNER_CAMERA_DPHY_READY_TIMEOUT_TICKS) {
+                break;
+            }
+        }
+    }
+
+    const uint64_t elapsed_us = maia_time_us() - start_us;
+    report->dphy_elapsed_us =
+        elapsed_us > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed_us;
+    irq = maia_arch_irq_save();
+    maia_esp32p4_mipi_owner_result_t result =
+        maia_esp32p4_mipi_owner_state_quarantine(&s_mipi_owner, camera);
+    maia_arch_irq_restore(irq);
+    return result == MAIA_ESP32P4_MIPI_OWNER_OK
+               ? MAIA_ESP32P4_MIPI_OWNER_VERIFY : result;
+}
+
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_ready(
+    maia_esp32p4_camera_csi_report_t *report) {
+    maia_esp32p4_mipi_owner_result_t result =
+        maia_esp32p4_mipi_owner_camera_dphy_setup(report);
+    if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        return result;
+    }
+    return maia_esp32p4_mipi_owner_camera_dphy_wait_stopstate(report);
 }
 
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_camera_prepare_csi(

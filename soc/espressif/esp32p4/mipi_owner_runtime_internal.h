@@ -28,21 +28,44 @@ typedef struct {
 
 typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED = 0,
+    MAIA_ESP32P4_CAMERA_CSI_PREFLIGHT_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_EFFECT_STARTED,
     MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_HOST_VERSION_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_HOST_ENABLE_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_HOST_SHUTDOWN_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_PARKED_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_ACCESS_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_ASSERTED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_RESET_RELEASED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_TEST_IDLE,
     MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCH_ASSERTED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_CODE_LATCHED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_REGISTER_WRITTEN,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_LATCH_ASSERTED,
     MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_DATA_WRITTEN,
-    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_HS_FREQ_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_LANES_CONFIGURED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_SHUTDOWN_RELEASED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_RESET_RELEASED,
+    MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_RELEASED,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_WAIT,
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_READY
 } maia_esp32p4_camera_csi_stage_t;
 
 typedef struct {
     maia_esp32p4_camera_csi_stage_t stage;
     uint32_t host_version;
     uint32_t dphy_test_dout;
+    uint32_t active_lanes;
+    uint32_t dphy_stopstate;
+    uint32_t dphy_elapsed_us;
+    uint32_t dphy_poll_count;
 } maia_esp32p4_camera_csi_report_t;
 
 /*
@@ -68,6 +91,29 @@ maia_esp32p4_mipi_owner_camera_reserve_parked(
  * effect-started lease. On refusal before the first write it can still be
  * cancelled; any later failure quarantines it. */
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_camera_prepare_csi(
+    maia_esp32p4_camera_csi_report_t *report);
+/* Diagnostic-only setup from a reserved, effect-started camera lease. The
+ * caller must put the sensor in stream-off standby first. Keeps CSI Bridge/ISP
+ * reset and DMA inactive and releases only the host D-PHY. On success, report
+ * is left at STOPSTATE_WAIT and the camera lease remains effect-started; call
+ * wait_stopstate next, or use camera_dphy_ready when no phase marker is needed.
+ * The first call requires a zero-initialized report. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_setup_advance(
+    maia_esp32p4_camera_csi_report_t *report);
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_setup(
+    maia_esp32p4_camera_csi_report_t *report);
+/* Wait outside the coordinator lock for lane-0 and clock STOPSTATE. Requires
+ * a successful setup report. A 100-scheduler-tick timeout plus a finite poll
+ * ceiling are diagnostic policies, not silicon timing guarantees. Any
+ * post-effect failure quarantines the lease until reset. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_wait_stopstate(
+    maia_esp32p4_camera_csi_report_t *report);
+/* Compose setup and STOPSTATE wait as one call. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_dphy_ready(
     maia_esp32p4_camera_csi_report_t *report);
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_cancel(
     maia_esp32p4_mipi_owner_id_t owner);

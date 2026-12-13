@@ -3633,3 +3633,53 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   independent of the unresolved UQ-016 composition, add a guarded diagnostic
   that releases only D-PHY, keeps ISP/CSI reception/DMA and sensor streaming
   inactive, and observes the documented stop-state signals with reset recovery.
+
+## Native D-PHY setup host-read stall — 2026-12-14
+
+- **Implemented:** staged the diagnostic D-PHY setup through preflight,
+  host-clock/reset, D-PHY clock, individual host readbacks, and individual
+  D-PHY test-port writes. The composed setup path retains one lock across the
+  whole sequence. Increased only the opt-in camera diagnostic task stack to
+  2 KiB, reserving it from the low-SRAM heap pool in that configuration; this
+  followed a 1 KiB stack-guard fault during sensor standby.
+- **Not implemented:** D-PHY ready/STOPSTATE, CSI reception, active bridge,
+  ISP, camera DMA, frame capture, photo, or video. The physical diagnostic
+  failed to return from the CSI host-version read.
+- **Files changed:** `CMakeLists.txt`, `boards/m5stack/tab5/audio.c`,
+  `boards/m5stack/tab5/boot_main.c`, `include/maia/boards/tab5_audio.h`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The
+  unrelated dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  must remain excluded.
+- **Validation:** focused MIPI CTests **10/10 PASS** with
+  `cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test`
+  and
+  `ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`.
+  The P4 `maia_m0_image` structural gate passed with standalone GCC 14.2.0
+  and esptool 4.12.0. `git diff --check` passed after the final
+  documentation/source edits.
+- **Hardware evidence:** protected one-boot Tab5 run reached
+  `sensor_standby_returned`, then `setup_step_begin stage=0x00000005`
+  (`CAMERA_CSI_PHY_CLOCK`) and emitted no step-return marker within 30 s.
+  That branch reads the CSI host version at `0x5009F000`; the physical cause
+  is unproved. No fatal marker; no STOPSTATE or camera capture. The runner
+  reported `restore_verified=true`; original app SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Image SHA-256
+  `e5e950dfd2db396a4b395dbf93367673767234c2bc26cf36bbf3e55be1669755`.
+  Logs/report:
+  `../maia-rtos-recovery/tab5-camera-dphy-ready-20261214-07/`.
+- **Known risks:** this probe intentionally holds CSI bridge and ISP reset,
+  while the previously successful parked-CSI sequence also performed bridge
+  access and released bridge reset. UQ-029 tracks whether bridge clock/access
+  is required to read the host while preserving the bridge-reset invariant.
+  No unsupported reset or clock value may be tried without source evidence.
+- **Next small task:** add a staged readback of host-clock, host-reset, and
+  D-PHY-config-clock system registers before the next host-version read.
+  Preserve bridge/ISP reset and CSI reception/ISP/DMA inactivity; run one
+  protected probe and verify app restore.

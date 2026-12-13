@@ -87,6 +87,9 @@ int32_t host_play_mp3(const char *path);
 /* Starts the product audio initialization task; it never blocks the caller. */
 maia_status_t maia_tab5_audio_start(maia_i2c_bus_t *bus);
 
+/* True once the startup task exits, whether initialization succeeded or failed. */
+int maia_tab5_audio_startup_complete(void);
+
 #ifdef __cplusplus
 }
 #endif

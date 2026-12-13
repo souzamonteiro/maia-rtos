@@ -46,10 +46,20 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
  * the low pool grows; extra regions are added in maia_boot_main. */
 #ifdef MAIA_PRODUCT_HIGH_SRAM
 /* 3 KiB of the original 74752 went to lwIP static state (netif, DNS table). */
+#ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+/* Reserve the diagnostic's 2 KiB low-SRAM stack from this heap pool. */
+#define MAIA_LOW_HEAP_BYTES 69632
+#else
 #define MAIA_LOW_HEAP_BYTES 71680
+#endif
 #define MAIA_SHELL_STACK_BYTES 32768
 #else
+#ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+/* Reserve the diagnostic stack's 1 KiB increase from this heap pool. */
+#define MAIA_LOW_HEAP_BYTES 40960
+#else
 #define MAIA_LOW_HEAP_BYTES 41984
+#endif
 #define MAIA_SHELL_STACK_BYTES 16384
 #endif
 static uint8_t g_heap_pool[MAIA_LOW_HEAP_BYTES] __attribute__((aligned(16)));
@@ -57,8 +67,8 @@ static uint8_t g_stack_idle[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_telem[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_shell[MAIA_SHELL_STACK_BYTES] MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
 #ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
-static uint8_t g_stack_camera_owner_preflight[1024]
-    MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
+static uint8_t g_stack_camera_owner_preflight[2048]
+    __attribute__((aligned(16)));
 extern void maia_camera_owner_preflight_task(void *arg);
 #endif
 
@@ -1068,8 +1078,9 @@ void maia_boot_main(void) {
         MAIA_PRIO_NORMAL, g_stack_camera_owner_preflight,
         sizeof(g_stack_camera_owner_preflight), &tid_camera_owner_preflight);
     if (camera_preflight_task_status == MAIA_OK) {
-#ifdef MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS
-        maia_console_puts("[F8] Camera CSI access diagnostic queued on boot core\n");
+#if defined(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY)
+        maia_console_puts("[F8] Camera link diagnostic queued on boot core\n");
 #else
         maia_console_puts(
             "[F8] Read-only camera owner preflight task queued on boot core\n");

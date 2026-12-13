@@ -132,6 +132,7 @@ static uint8_t s_audio_record_write_buffer[AUDIO_RECORD_WRITE_BYTES]
     MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
 static atomic_uint s_audio_record_head;
 static atomic_uint s_audio_record_tail;
+static atomic_uint s_audio_startup_done;
 static maia_i2c_bus_t *s_initialized_bus;
 #if defined(MAIA_PRODUCT_FATFS)
 static atomic_uint s_audio_file_active;
@@ -963,6 +964,8 @@ static void audio_init_task(void *arg) {
         if (i2s_error != MAIA_TAB5_I2S_OK) {
             print_error_code("[AUDIO] I2S error=", i2s_error);
         }
+        atomic_store_explicit(&s_audio_startup_done, 1U,
+                              memory_order_release);
         return;
     }
 
@@ -970,7 +973,11 @@ static void audio_init_task(void *arg) {
 #if defined(MAIA_DIAGNOSTIC_AUDIO_CAPTURE)
     /* Boot console rendering can hold the core longer than the RX ring. */
     maia_task_delay_ticks(250U);
-    if (!probe_capture()) return;
+    if (!probe_capture()) {
+        atomic_store_explicit(&s_audio_startup_done, 1U,
+                              memory_order_release);
+        return;
+    }
 #endif
 #ifdef MAIA_DIAGNOSTIC_AUDIO_PROBE
     result = maia_tab5_audio_probe_tone(&i2s_error);
@@ -988,6 +995,7 @@ static void audio_init_task(void *arg) {
     !defined(MAIA_DIAGNOSTIC_AUDIO_PROBE)
     audio_report_boot_chime();
 #endif
+    atomic_store_explicit(&s_audio_startup_done, 1U, memory_order_release);
 }
 
 #if defined(MAIA_PRODUCT_FATFS)
@@ -2238,8 +2246,25 @@ maia_vfs_result_t maia_tab5_audio_test_write_all(maia_vfs_fd_t fd,
 #endif
 
 maia_status_t maia_tab5_audio_start(maia_i2c_bus_t *bus) {
-    if (bus == NULL) return MAIA_ERR_INVALID;
+    atomic_store_explicit(&s_audio_startup_done, 0U, memory_order_relaxed);
+    if (bus == NULL) {
+        atomic_store_explicit(&s_audio_startup_done, 1U,
+                              memory_order_release);
+        return MAIA_ERR_INVALID;
+    }
     maia_task_id_t task_id = -1;
-    return maia_task_create("tab5_audio", audio_init_task, bus, MAIA_PRIO_NORMAL,
-                            s_audio_task_stack, sizeof(s_audio_task_stack), &task_id);
+    maia_status_t result =
+        maia_task_create("tab5_audio", audio_init_task, bus, MAIA_PRIO_NORMAL,
+                         s_audio_task_stack, sizeof(s_audio_task_stack),
+                         &task_id);
+    if (result != MAIA_OK) {
+        atomic_store_explicit(&s_audio_startup_done, 1U,
+                              memory_order_release);
+    }
+    return result;
+}
+
+int maia_tab5_audio_startup_complete(void) {
+    return atomic_load_explicit(&s_audio_startup_done,
+                                memory_order_acquire) != 0U;
 }
