@@ -9355,3 +9355,58 @@ PYTHONDONTWRITEBYTECODE=1 \
 Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [pinned CSI controller creation order, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
 [pinned bridge claim, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45).
+
+## Native D-PHY STOPSTATE from source sequence — 2026-12-14
+
+**HARDWARE-TESTED: D-PHY readiness only; no camera frame was captured.**
+The protected one-boot Tab5 probe followed the pinned ESP-IDF v5.4.2 bridge
+claim sequence. Sensor standby returned successfully; CSI host version was
+`0x3135302A`; the system readbacks were `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040`, and `phy_clock=0x000002B3`. In the reset register,
+host and bridge resets were released while ISP reset remained asserted. The
+bridge internal clock was enabled, but CSI bridge data enable remained off.
+The HS-frequency test-port readback check passed. D-PHY STOPSTATE was
+`0x00010001`, observed after one poll and 7 µs in this single run. This timing
+is an observation, not a worst-case bound. No frame, camera DMA transfer, ISP
+operation, photo, or video was demonstrated.
+
+The final probe line reported `claim=0 effect=0 access=0 finish=0`,
+`sensor=0`, `sensor_bus_error=0`, `host_version=0x3135302A`,
+`stopstate=0x00010001`, `elapsed_us=7`, `polls=1`; LCD counters advanced
+32→69 with zero errors/timeouts. The success marker was present; no fatal
+marker was observed. The C6 SDIO task interleaved several setup-step log
+lines, but the final summary line was intact.
+
+The protected runner reported `restore_verified=true`; original application
+SHA-256:
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Artifacts: [probe boot, report, and restore log](../../../maia-rtos-recovery/tab5-camera-dphy-ready-20261214-09/).
+Probe image SHA-256:
+`bfe74e3e5ba072ff7cb5ebf5eae66949d0e6a4e40afad1422a374c6c67c097ab`.
+
+Host validation: focused MIPI CTests **11/11 PASS**, including staged
+bridge-order, reset-state, and readback-fault coverage. P4 `maia_m0_image`
+structural gate **PASS** using standalone GCC 14.2.0 and esptool 4.12.0.
+The target result demonstrates this tested profile reaches STOPSTATE with the
+pinned sequence; it does not resolve the TRM/driver ordering difference or
+prove CSI frame reception, ISP, DMA, photo, or video. UQ-029 and UQ-016 remain
+open.
+
+Reproduction from the repository root (connected Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up/restores the application region):
+
+```sh
+cmake --build /tmp/maia-camera-dphy-ready --target maia_m0_image -j4
+PYTHONDONTWRITEBYTECODE=1 \
+  /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-camera-dphy-ready/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-dphy-ready-20261214-09 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 30 \
+  --marker MAIA_CAMERA_DPHY_READY_PASS --boots 1
+```
+
+Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned CSI controller creation order, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
+[pinned host/PHY initialization, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L25-L60);
+[pinned bridge claim, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45).

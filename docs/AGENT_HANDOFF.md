@@ -3724,3 +3724,42 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   one protected D-PHY diagnostic while keeping ISP reset asserted, CSI
   reception off, and camera DMA inactive; verify app restore and do not claim
   readiness from compilation or a host-register read.
+
+## Native D-PHY STOPSTATE — 2026-12-14
+
+- **Implemented:** staged the pinned ESP-IDF v5.4.2 bridge clock/reset claim
+  sequence in the diagnostic D-PHY setup path. Host regressions cover stage
+  order, reset state, clock bits, and readback failure.
+- **Not implemented:** CSI frame reception, ISP operation, camera DMA, frame
+  capture, photo, or video. This is D-PHY readiness only.
+- **Files changed:** `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  remains excluded.
+- **Validation:** focused MIPI CTests **11/11 PASS**; P4 `maia_m0_image`
+  structural gate **PASS** with standalone GCC 14.2.0 and esptool 4.12.0;
+  `git diff --check` **PASS** after the final documentation edits.
+- **Hardware evidence:** protected one-boot Tab5 probe returned sensor from
+  standby, read host version `0x3135302A`, then observed STOPSTATE
+  `0x00010001` after one poll and 7 µs in this execution. Readbacks:
+  `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`,
+  `phy_clock=0x000002B3`; ISP stayed reset, no CSI frame reception or DMA
+  started. LCD frame counter advanced 32→69 with zero errors/timeouts. The
+  success marker was present, no fatal marker was observed, and
+  `restore_verified=true`; original app SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Probe image SHA-256:
+  `bfe74e3e5ba072ff7cb5ebf5eae66949d0e6a4e40afad1422a374c6c67c097ab`.
+  Logs/report:
+  `../maia-rtos-recovery/tab5-camera-dphy-ready-20261214-09/`.
+- **Known risks:** this proves only that the tested profile reaches STOPSTATE
+  with the pinned sequence. It does not isolate the necessary bridge
+  operation or resolve the TRM v1.0 / ESP-IDF ordering discrepancy. UQ-029
+  and UQ-016 remain open.
+- **Next small task:** resolve the bridge/reset-order evidence and integrated
+  stop/reset contract (UQ-029/UQ-016) before enabling CSI frame reception,
+  ISP, or DMA.

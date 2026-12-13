@@ -5,29 +5,24 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
-## Localização do bloqueio no setup D-PHY — 2026-12-14
+## D-PHY em STOPSTATE — 2026-12-14
 
-**DIAGNÓSTICO FÍSICO COM FALHA; D-PHY não ficou pronto.** Os testes host
-focados passaram **10/10** e a imagem P4 passou o gate estrutural. No Tab5,
-o sensor terminou o standby e o setup avançou por clocks/reset até tentar ler
-a versão do host CSI em `0x5009F000`; esse passo não retornou durante a captura
-de 30 s. Sem fatal, mas sem marcador de sucesso. O runner protegido confirmou
-a restauração do app original/hash.
+**HARDWARE-TESTED limitado à prontidão do D-PHY.** Um probe protegido seguiu
+a ordem fixada do ESP-IDF v5.4.2 para reivindicar a ponte. No Tab5, o sensor
+retornou do standby, a versão do host foi `0x3135302A` e STOPSTATE foi
+`0x00010001` após uma única leitura (7 µs observados nesta execução). Os
+readbacks foram `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` e
+`phy_clock=0x000002B3`. O reset da ponte foi liberado, mas o ISP permaneceu em
+reset; a recepção CSI e o DMA de câmera não foram iniciados. O app original
+foi restaurado e verificado.
 
-Um segundo probe leu os bits esperados nos registradores de clock/reset do
-sistema (`sys_clock=0x0C0D5A78`, `sys_reset=0x30000040`,
-`phy_clock=0x000002B3`), mas a leitura de versão do host ainda não retornou.
-Há uma divergência de ordem entre TRM v1.0 (§43.7.1.1 mantém a ponte em reset)
-e ESP-IDF v5.4.2 (reivindica/ativa a ponte antes da configuração do host).
-O próximo teste protegido seguirá a sequência fixada da ponte, mantendo ISP
-resetado e CSI RX/DMA inativos. Não houve leitura de STOPSTATE, recepção CSI,
-ISP ativo, DMA de câmera ou captura. **UQ-029 permanece aberta; câmera
-continua não implementada.**
-[Evidência](../hardware/EVIDENCE.md#native-d-phy-setup-host-read-stall--2026-12-14),
+Testes host MIPI **11/11 PASS** e imagem P4 passaram seus gates. A divergência
+entre a ordem do TRM v1.0 e o ESP-IDF v5.4.2 continua em UQ-029; UQ-016 ainda
+rege o fluxo integrado de reset/stop. **Foto, vídeo, recepção de frames e ISP
+continuam não implementados.**
+[Evidência](../hardware/EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14),
 [questão](../hardware/OPEN_QUESTIONS.md) e
 [auditoria](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
-O [probe de readback de clocks/reset](../hardware/EVIDENCE.md#native-d-phy-system-register-readbacks--2026-12-14)
-também travou somente ao acessar a versão do host.
 
 ## Readback do test port D-PHY estacionado — 2026-12-12
 

@@ -1192,24 +1192,28 @@ is electrically or architecturally invalid, and not a D-PHY readiness result.
 
 The immediately preceding native parked-CSI path that read host version
 `0x3135302A` enabled host access, then bridge access, then the D-PHY
-configuration clock; that path also released the bridge reset. A follow-up
-D-PHY-only probe read back the expected host clock, reset, and D-PHY
-configuration clock (`0x0C0D5A78`, `0x30000040`, `0x000002B3`), but the host
-version read still did not return with bridge/ISP reset asserted.
+configuration clock; that path also released the bridge reset. A later
+protected probe followed the pinned ESP-IDF v5.4.2 bridge-claim order and
+reached D-PHY STOPSTATE: host version `0x3135302A`, STOPSTATE `0x00010001`,
+ISP reset asserted, sensor in standby, no frame or camera DMA, and original
+app restore verified. This is hardware evidence for D-PHY readiness in this
+profile only.
 
-The source sequence remains unresolved: TRM v1.0 §43.7.1.1 asserts bridge
-reset before host initialization; pinned ESP-IDF v5.4.2 claims the host, then
-claims the bridge (module clock, reset pulse, internal clock), then enables
-the D-PHY configuration clock before calling `mipi_csi_hal_init`. Next, run
-one protected probe following that pinned bridge-claim order while keeping
-ISP reset asserted, CSI reception off, and DMA inactive. Do not treat this
-test as D-PHY readiness or camera capture. See
-[UQ-029](../hardware/OPEN_QUESTIONS.md).
+The source sequence discrepancy remains unresolved: TRM v1.0 §43.7.1.1
+asserts bridge reset before host initialization; pinned ESP-IDF v5.4.2 claims
+the host, then claims the bridge (module clock, reset pulse, internal clock),
+then enables the D-PHY configuration clock before calling
+`mipi_csi_hal_init`. This successful sequence does not identify which bridge
+operation was essential or prove CSI frame reception, ISP, DMA, photo, or
+video. Keep UQ-029 and UQ-016 open before moving to those stages. The latest
+probe's clock/reset values, image hash, restore result, and reproduction
+command are recorded in
+[the STOPSTATE evidence](../hardware/EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14).
 
-The focused MIPI CTests passed **10/10** and the P4 product image structural
+The focused MIPI CTests passed **11/11** and the P4 product image structural
 gate passed. Hardware evidence, image hash, restore result, and exact
 reproduction command are recorded in
-[EVIDENCE.md](../hardware/EVIDENCE.md#native-d-phy-setup-host-read-stall--2026-12-14).
+[EVIDENCE.md](../hardware/EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14).
 Primary references: [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
 [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [pinned CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);

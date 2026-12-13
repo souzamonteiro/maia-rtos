@@ -31,6 +31,9 @@ typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_PREFLIGHT_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_EFFECT_STARTED,
     MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_RESET_ASSERTED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_RESET_RELEASED,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK,
     MAIA_ESP32P4_CAMERA_CSI_SYSTEM_CLOCK_VERIFIED,
@@ -99,9 +102,10 @@ maia_esp32p4_mipi_owner_camera_reserve_parked(
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_camera_prepare_csi(
     maia_esp32p4_camera_csi_report_t *report);
 /* Diagnostic-only setup from a reserved, effect-started camera lease. The
- * caller must put the sensor in stream-off standby first. Keeps CSI Bridge/ISP
- * reset and DMA inactive and releases only the host D-PHY. On success, report
- * is left at STOPSTATE_WAIT and the camera lease remains effect-started; call
+ * caller must put the sensor in stream-off standby first. Follows the pinned
+ * bridge clock/reset claim sequence, keeps ISP reset and CSI reception/DMA
+ * inactive, and releases only the host D-PHY. On success, report is left at
+ * STOPSTATE_WAIT and the camera lease remains effect-started; call
  * wait_stopstate next, or use camera_dphy_ready when no phase marker is needed.
  * The first call requires a zero-initialized report. */
 maia_esp32p4_mipi_owner_result_t
