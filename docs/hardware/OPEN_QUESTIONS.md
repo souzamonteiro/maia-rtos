@@ -1001,23 +1001,27 @@ pipeline. Keep the entry guards unchanged.
   [pinned frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L27-L31);
   [pinned HAL write](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L31-L60).
 
-- [ ] **UQ-029 (CSI host register access with bridge reset held):** The
-  D-PHY-only diagnostic enabled the CSI host clock, released the host reset
-  and enabled the D-PHY configuration clock, but its first host-version read
-  at `0x5009F000` did not return during the 30-second capture window. The TRM
-  v1.0 sequence asserts bridge reset before beginning CSI host initialization;
-  therefore, bridge reset alone is not a source-supported explanation for the
-  stall. It does not specify reading the host version register. The pinned
-  ESP-IDF bridge-claim helper separately enables the bridge module clock,
-  pulses bridge reset, then enables its internal clock, but does not establish
-  these as prerequisites for host-register access. Verify the system-level
-  host-clock/reset/config-clock readbacks before another host-version read.
-  Keep bridge and ISP reset asserted; do not enable CSI reception, ISP, or DMA.
-  This question is separate from UQ-016's integrated live-stop/reset contract.
-  See the [failure-localization evidence](EVIDENCE.md#native-d-phy-setup-host-read-stall--2026-12-14)
+- [ ] **UQ-029 (CSI host access sequence and bridge state):** A protected
+  follow-up recorded the expected host-clock, host-reset, and D-PHY-config-
+  clock bits (`sys_clock=0x0C0D5A78`, masked `sys_reset=0x30000000`,
+  `phy_clock=0x000002B3`), yet the host-version read at `0x5009F000` still
+  did not return. The TRM v1.0 §43.7.1.1 says to assert bridge/ISP reset
+  before CSI host initialization. The pinned ESP-IDF v5.4.2 creation path,
+  however, claims the host, claims the bridge (module clock, bridge-reset
+  pulse, internal bridge clock), enables the D-PHY config clock, and only
+  then calls `mipi_csi_hal_init` for host-register setup. Reconcile this
+  sequence difference with a protected, bounded test that follows the pinned
+  bridge-claim order while keeping ISP reset asserted, CSI reception off, and
+  camera DMA inactive. Verify the original app restore. Do not treat either
+  sequence as proven to produce D-PHY readiness. This is separate from
+  UQ-016's integrated live-stop/reset contract. See the [system-readback
+  evidence](EVIDENCE.md#native-d-phy-system-register-readbacks--2026-12-14),
+  [pinned CSI creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129),
+  [bridge-claim helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45),
   and [camera boundary audit](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
   [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
   [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
   [pinned ESP-IDF v5.4.2 CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
   [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+  [pinned CSI creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
   [pinned peripheral address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).

@@ -426,6 +426,9 @@ static void test_dphy_ready(int mode) {
             MAIA_ESP32P4_CAMERA_CSI_PREFLIGHT_VERIFIED,
             MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS,
             MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK,
+            MAIA_ESP32P4_CAMERA_CSI_SYSTEM_CLOCK_VERIFIED,
+            MAIA_ESP32P4_CAMERA_CSI_SYSTEM_RESET_VERIFIED,
+            MAIA_ESP32P4_CAMERA_CSI_PHY_CONFIG_CLOCK_VERIFIED,
             MAIA_ESP32P4_CAMERA_CSI_HOST_VERSION_VERIFIED,
             MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_VERIFIED,
             MAIA_ESP32P4_CAMERA_CSI_HOST_ENABLE_VERIFIED,
@@ -454,6 +457,10 @@ static void test_dphy_ready(int mode) {
             assert(report.stage == expected_stages[index]);
         }
         assert(report.stage == MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_WAIT);
+        assert((report.system_clock & (1U << 11U)) != 0U);
+        assert((report.system_reset & (7U << 27U)) ==
+               ((1U << 28U) | (1U << 29U)));
+        assert((report.phy_clock & (1U << 4U)) != 0U);
         assert(report.dphy_poll_count == 0U);
         result =
             maia_esp32p4_mipi_owner_camera_dphy_wait_stopstate(&report);
@@ -520,6 +527,29 @@ static void test_dphy_clock_stall(void) {
     assert(lock_releases == lock_acquires);
 }
 
+static void test_dphy_system_readback_fault(void) {
+    maia_esp32p4_camera_csi_report_t report = {0};
+    set_dphy_ready_fixture();
+    assert(maia_esp32p4_mipi_owner_camera_dphy_setup_advance(&report) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_camera_dphy_setup_advance(&report) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(maia_esp32p4_mipi_owner_camera_dphy_setup_advance(&report) ==
+           MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(report.stage == MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK);
+    change_read = mmio_reads + 1U;
+    change_address = MAIA_ESP32P4_HP_MIPI_SYS_CLK_REG;
+    change_mask = 1U << 11U;
+    assert(maia_esp32p4_mipi_owner_camera_dphy_setup_advance(&report) ==
+           MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+    assert(report.stage == MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK);
+    assert((report.system_clock & (1U << 11U)) == 0U);
+    assert(maia_esp32p4_mipi_owner_quarantine(
+               MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
+           MAIA_ESP32P4_MIPI_OWNER_STATE);
+    assert(lock_releases == lock_acquires);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2) {
         assert(strcmp(argv[1], "csi-access") == 0 ||
@@ -528,6 +558,7 @@ int main(int argc, char **argv) {
                strcmp(argv[1], "csi-dphy-readback-fault") == 0 ||
                strcmp(argv[1], "dphy-ready") == 0 ||
                strcmp(argv[1], "dphy-split") == 0 ||
+               strcmp(argv[1], "dphy-system-readback-fault") == 0 ||
                strcmp(argv[1], "dphy-timeout") == 0 ||
                strcmp(argv[1], "dphy-write-fault") == 0 ||
                strcmp(argv[1], "dphy-clock-stall") == 0);
@@ -545,6 +576,8 @@ int main(int argc, char **argv) {
             test_dphy_ready(1);
         } else if (strcmp(argv[1], "dphy-clock-stall") == 0) {
             test_dphy_clock_stall();
+        } else if (strcmp(argv[1], "dphy-system-readback-fault") == 0) {
+            test_dphy_system_readback_fault();
         } else {
             test_csi_access(strcmp(argv[1], "csi-fault") == 0);
         }

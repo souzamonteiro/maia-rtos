@@ -443,6 +443,33 @@ static maia_esp32p4_mipi_owner_result_t camera_dphy_setup_advance_locked(
         report->stage = MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK;
         return MAIA_ESP32P4_MIPI_OWNER_OK;
     case MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK:
+        report->system_clock = owner_read(OWNER_CAMERA_SYS_CLK);
+        if ((report->system_clock & OWNER_CSI_HOST_CLOCK) == 0U) {
+            goto failed;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_SYSTEM_CLOCK_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_SYSTEM_CLOCK_VERIFIED:
+        report->system_reset = owner_read(OWNER_CAMERA_RESET);
+        if ((report->system_reset &
+             (OWNER_CSI_HOST_RESET | OWNER_CSI_BRIDGE_RESET |
+              OWNER_CSI_ISP_RESET)) !=
+            (OWNER_CSI_BRIDGE_RESET | OWNER_CSI_ISP_RESET)) {
+            goto failed;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_SYSTEM_RESET_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_SYSTEM_RESET_VERIFIED:
+        report->phy_clock = owner_read(OWNER_CAMERA_PHY_CLK);
+        if ((report->phy_clock & OWNER_CSI_CONFIG_CLOCK) == 0U) {
+            goto failed;
+        }
+        report->stage =
+            MAIA_ESP32P4_CAMERA_CSI_PHY_CONFIG_CLOCK_VERIFIED;
+        return MAIA_ESP32P4_MIPI_OWNER_OK;
+    case MAIA_ESP32P4_CAMERA_CSI_PHY_CONFIG_CLOCK_VERIFIED:
         report->host_version = owner_read(OWNER_CSI_HOST);
         if (report->host_version != 0x3135302AU) {
             goto failed;

@@ -2476,6 +2476,8 @@ else()
       COMMAND esp32p4_mipi_owner_runtime_test dphy-ready)
     add_test(NAME esp32p4_mipi_owner_dphy_split_test
       COMMAND esp32p4_mipi_owner_runtime_test dphy-split)
+    add_test(NAME esp32p4_mipi_owner_dphy_system_readback_fault_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-system-readback-fault)
     add_test(NAME esp32p4_mipi_owner_dphy_timeout_test
       COMMAND esp32p4_mipi_owner_runtime_test dphy-timeout)
     add_test(NAME esp32p4_mipi_owner_dphy_write_fault_test

@@ -1192,15 +1192,19 @@ is electrically or architecturally invalid, and not a D-PHY readiness result.
 
 The immediately preceding native parked-CSI path that read host version
 `0x3135302A` enabled host access, then bridge access, then the D-PHY
-configuration clock; that path also released the bridge reset. The D-PHY-only
-probe intentionally kept the bridge reset asserted and did not perform the
-bridge-access step. TRM v1.0 §43.7.1.1–2 puts bridge reset before CSI host
-initialization, so the held reset alone is not a source-supported explanation
-for the host-version read stall. The pinned bridge-claim helper's separate
-clock/reset sequence does not establish that it is required for host access.
-Next, record system-level host-clock, host-reset, and D-PHY-config-clock
-readbacks before another host-version read. Do not enable CSI reception, ISP,
-or camera DMA while resolving [UQ-029](../hardware/OPEN_QUESTIONS.md).
+configuration clock; that path also released the bridge reset. A follow-up
+D-PHY-only probe read back the expected host clock, reset, and D-PHY
+configuration clock (`0x0C0D5A78`, `0x30000040`, `0x000002B3`), but the host
+version read still did not return with bridge/ISP reset asserted.
+
+The source sequence remains unresolved: TRM v1.0 §43.7.1.1 asserts bridge
+reset before host initialization; pinned ESP-IDF v5.4.2 claims the host, then
+claims the bridge (module clock, reset pulse, internal clock), then enables
+the D-PHY configuration clock before calling `mipi_csi_hal_init`. Next, run
+one protected probe following that pinned bridge-claim order while keeping
+ISP reset asserted, CSI reception off, and DMA inactive. Do not treat this
+test as D-PHY readiness or camera capture. See
+[UQ-029](../hardware/OPEN_QUESTIONS.md).
 
 The focused MIPI CTests passed **10/10** and the P4 product image structural
 gate passed. Hardware evidence, image hash, restore result, and exact
@@ -1210,4 +1214,5 @@ Primary references: [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.
 [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [pinned CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
 [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+[pinned CSI controller creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
 [pinned peripheral address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).

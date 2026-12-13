@@ -33,6 +33,9 @@ typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_HOST_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_ACCESS,
     MAIA_ESP32P4_CAMERA_CSI_PHY_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_SYSTEM_CLOCK_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_SYSTEM_RESET_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_PHY_CONFIG_CLOCK_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_HOST_VERSION_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_HOST_ENABLE_VERIFIED,
@@ -60,6 +63,9 @@ typedef enum {
 
 typedef struct {
     maia_esp32p4_camera_csi_stage_t stage;
+    uint32_t system_clock;
+    uint32_t system_reset;
+    uint32_t phy_clock;
     uint32_t host_version;
     uint32_t dphy_test_dout;
     uint32_t active_lanes;

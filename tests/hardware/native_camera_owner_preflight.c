@@ -210,6 +210,12 @@ static void camera_dphy_ready_probe(void) {
                     print_result(access);
                     maia_console_puts(" stage=");
                     print_hex32((uint32_t)dphy.stage);
+                    maia_console_puts(" sys_clock=");
+                    print_hex32(dphy.system_clock);
+                    maia_console_puts(" sys_reset=");
+                    print_hex32(dphy.system_reset);
+                    maia_console_puts(" phy_clock=");
+                    print_hex32(dphy.phy_clock);
                     maia_console_puts("\n");
                 }
                 maia_console_puts("[CAMERA_DPHY_READY] dphy_setup_returned\n");

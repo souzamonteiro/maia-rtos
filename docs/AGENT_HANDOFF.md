@@ -3683,3 +3683,44 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   D-PHY-config-clock system registers before the next host-version read.
   Preserve bridge/ISP reset and CSI reception/ISP/DMA inactivity; run one
   protected probe and verify app restore.
+
+## Native D-PHY system-register readbacks — 2026-12-14
+
+- **Implemented:** added separate staged readbacks for CSI host clock, the
+  camera reset bits, and D-PHY configuration clock; the protected serial log
+  records each snapshot before the host-version access. Added a host regression
+  for a mismatched host-clock readback.
+- **Not implemented:** D-PHY readiness/STOPSTATE, CSI reception, ISP
+  operation, camera DMA, frames, photos, or video.
+- **Files changed:** `CMakeLists.txt`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  remains excluded.
+- **Validation:** focused MIPI CTests **11/11 PASS**, including the new
+  readback-fault test; P4 `maia_m0_image` structural gate **PASS** with
+  standalone GCC 14.2.0 and esptool 4.12.0; `git diff --check` passes.
+- **Hardware evidence:** protected one-boot Tab5 probe logged system values
+  `sys_clock=0x0C0D5A78`, `sys_reset=0x30000040`, and
+  `phy_clock=0x000002B3`. The next host-version access at stage `0x8` did not
+  return within 30 seconds; no fatal marker. Runner verified restoration of
+  the original app (SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+  Probe image SHA-256:
+  `efaf9dae3879c77cc592239038d1b90d393571247e4d7bf452707096941e4689`.
+  Logs/report:
+  `../maia-rtos-recovery/tab5-camera-dphy-ready-20261214-08/`.
+- **Known risks:** TRM v1.0 §43.7.1.1 asserts bridge reset before host
+  initialization, while the pinned ESP-IDF v5.4.2 creation path claims the
+  bridge (clock, reset pulse, internal clock) before enabling the D-PHY
+  configuration clock and calling `mipi_csi_hal_init`. This ordering
+  discrepancy remains unresolved.
+- **Next small task:** mirror the pinned bridge-claim clock/reset sequence in
+  one protected D-PHY diagnostic while keeping ISP reset asserted, CSI
+  reception off, and camera DMA inactive; verify app restore and do not claim
+  readiness from compilation or a host-register read.

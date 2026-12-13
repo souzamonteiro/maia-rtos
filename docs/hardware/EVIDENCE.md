@@ -9264,17 +9264,6 @@ execution path; it does not establish why the access stalls. There was no
 test port or STOPSTATE wait. CSI bridge and ISP resets remained asserted; CSI
 reception and camera DMA remained inactive.
 
-The TRM v1.0 startup sequence enables the CSI host clock, releases host reset,
-enables the D-PHY configuration clock, and asserts CSI bridge/ISP reset before
-the following CSI host initialization steps. This makes bridge reset alone
-an unsupported explanation for the host-version read stall; the TRM does not
-specifically describe reading the host-version register. The pinned
-ESP-IDF bridge-claim helper separately enables the bridge module clock, pulses
-bridge reset, then enables the bridge's internal clock. That sequence is for
-claiming the bridge and does not establish a host-register access dependency.
-UQ-029 therefore remains open for system clock/reset readback before another
-host-version access.
-
 The protected runner reported `marker=false`, `fatal=false`, and
 `restore_verified=true`. The preserved application backup SHA-256 was
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
@@ -9309,3 +9298,60 @@ Primary references: [ESP32-P4 TRM v1.0 §39.7.1, p.2154](https://documentation.e
 [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
 [pinned CSI host address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).
 See [UQ-029](OPEN_QUESTIONS.md) and the [D-PHY setup audit](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
+
+## Native D-PHY system-register readbacks — 2026-12-14
+
+**HARDWARE-TESTED failure localization only; D-PHY readiness was not reached.**
+Added a bounded readback step for the system host clock, combined camera reset,
+and D-PHY configuration clock before retrying the host-version register read.
+The sensor returned from standby. The captured values were
+`sys_clock=0x0C0D5A78`, `sys_reset=0x30000040`, and
+`phy_clock=0x000002B3`; the expected host-clock and D-PHY-clock bits were set,
+host reset was released, and bridge/ISP reset remained asserted. The next
+`setup_step_begin stage=0x00000008` (host-version access) emitted no return
+marker during the capture. A C6 SDIO log interleaved with the printed
+`phy_clock` value, but the fragments reconstruct the full value shown above.
+No STOPSTATE, test-port access, CSI reception, ISP operation, DMA, or capture
+was reached. The runner reported no marker or fatal and verified restoration
+of the original app.
+
+The source sequence discrepancy remains: TRM v1.0 §43.7.1.1 asserts bridge
+reset before host initialization, while pinned ESP-IDF v5.4.2 claims the host,
+claims the bridge (clock enable, reset pulse, internal clock enable), enables
+the D-PHY config clock, then calls `mipi_csi_hal_init` for host setup. The
+next bounded test should follow the pinned bridge-claim ordering while
+retaining ISP reset and keeping CSI reception/DMA inactive; this will compare
+the sequence, not prove D-PHY readiness.
+
+The protected runner reported `restore_verified=true`; the original app
+backup SHA-256 remained
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Artifacts: [probe boot, report, and restore log](../../../maia-rtos-recovery/tab5-camera-dphy-ready-20261214-08/).
+The image SHA-256 was
+`efaf9dae3879c77cc592239038d1b90d393571247e4d7bf452707096941e4689`.
+
+Host validation: focused MIPI CTest **11/11 PASS** with
+`cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test`
+and
+`ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`.
+The P4 `maia_m0_image` structural gate **PASS** using standalone Espressif
+GCC 14.2.0 and esptool 4.12.0. These validations do not prove physical host
+register accessibility or D-PHY readiness.
+
+Reproduction from the repository root (connected Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up/restores the application region):
+
+```sh
+cmake --build /tmp/maia-camera-dphy-ready --target maia_m0_image -j4
+PYTHONDONTWRITEBYTECODE=1 \
+  /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-camera-dphy-ready/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-dphy-ready-20261214-08 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 30 \
+  --marker MAIA_CAMERA_DPHY_READY_PASS --boots 1
+```
+
+Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned CSI controller creation order, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
+[pinned bridge claim, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45).

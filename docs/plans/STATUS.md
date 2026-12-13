@@ -14,16 +14,20 @@ a versão do host CSI em `0x5009F000`; esse passo não retornou durante a captur
 de 30 s. Sem fatal, mas sem marcador de sucesso. O runner protegido confirmou
 a restauração do app original/hash.
 
-O TRM v1.0 determina que o reset da ponte/ISP permaneça assertado antes da
-inicialização do host CSI; portanto, o reset da ponte sozinho não explica o
-bloqueio com base nas fontes. A leitura específica da versão não é citada pelo
-TRM, e a causa física continua desconhecida. O próximo passo é registrar
-readbacks dos clocks e resets de sistema antes de tentar novamente a leitura
-do host. Não houve leitura de STOPSTATE, recepção CSI, ISP ativo, DMA de câmera
-ou captura. **UQ-029 permanece aberta; câmera continua não implementada.**
+Um segundo probe leu os bits esperados nos registradores de clock/reset do
+sistema (`sys_clock=0x0C0D5A78`, `sys_reset=0x30000040`,
+`phy_clock=0x000002B3`), mas a leitura de versão do host ainda não retornou.
+Há uma divergência de ordem entre TRM v1.0 (§43.7.1.1 mantém a ponte em reset)
+e ESP-IDF v5.4.2 (reivindica/ativa a ponte antes da configuração do host).
+O próximo teste protegido seguirá a sequência fixada da ponte, mantendo ISP
+resetado e CSI RX/DMA inativos. Não houve leitura de STOPSTATE, recepção CSI,
+ISP ativo, DMA de câmera ou captura. **UQ-029 permanece aberta; câmera
+continua não implementada.**
 [Evidência](../hardware/EVIDENCE.md#native-d-phy-setup-host-read-stall--2026-12-14),
 [questão](../hardware/OPEN_QUESTIONS.md) e
 [auditoria](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
+O [probe de readback de clocks/reset](../hardware/EVIDENCE.md#native-d-phy-system-register-readbacks--2026-12-14)
+também travou somente ao acessar a versão do host.
 
 ## Readback do test port D-PHY estacionado — 2026-12-12
 
