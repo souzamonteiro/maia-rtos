@@ -1008,13 +1008,16 @@ pipeline. Keep the entry guards unchanged.
   (`CSI_ENABLECLK=1`, `CSI_CFG_CLK_EN=0`). A third probe continued from the
   latter state, cleared `CSI_ENABLECLK`, read back `HOST_CTRL=0x00000000`, and
   again read host version `0x3135302A`. Thus both gates jointly off did not
-  prevent host access in this tested profile and sequence; module clocks and
-  the D-PHY configuration clock remained enabled. These probes do not isolate
-  which module-clock/reset/PHY-clock states are required, nor reconcile the
+  prevent host access in this tested profile and sequence. A fourth probe
+  kept `HOST_CTRL=0`, cleared the D-PHY configuration clock, read
+  `phy_clock=0x000002A3`, and again read host version `0x3135302A`. Module
+  clocks and the bridge reset pulse/release remained present. These probes do
+  not isolate which module-clock/reset states are required, nor reconcile the
   TRM v1.0 §43.7.1.1 reset instruction with the pinned driver order. They did
   not observe STOPSTATE or enable CSI reception, ISP, or camera DMA. Keep the
   UQ open; before any frame path, resolve this sequence discrepancy and
   UQ-016's integrated live-stop/reset contract. See the
+  [bridge and D-PHY config-clock-off evidence](EVIDENCE.md#csi-host-access-with-bridge-and-d-phy-config-clocks-disabled--2026-12-14),
   [both-gates-off host-access evidence](EVIDENCE.md#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14),
   [configuration-clock-off host-access evidence](EVIDENCE.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14),
   [clock-lane-off host-access evidence](EVIDENCE.md#csi-host-access-with-clock-lane-disabled--2026-12-14),
@@ -1022,7 +1025,7 @@ pipeline. Keep the entry guards unchanged.
   [D-PHY STOPSTATE evidence](EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14),
   [pinned CSI creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129),
   [bridge-claim helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45),
-  and [camera boundary audit](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14).
+  and [camera boundary audit](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-bridge-and-d-phy-config-clocks-disabled--2026-12-14).
   [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
   [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
   [pinned ESP-IDF v5.4.2 CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);

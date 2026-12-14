@@ -270,6 +270,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: probe CSI host access after bridge reset pulse with the host config clock gate disabled" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE
     "DIAGNOSTIC ONLY: probe CSI host access with both HOST_CTRL clock gates disabled" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE
+    "DIAGNOSTIC ONLY: probe CSI host access with both HOST_CTRL gates and the D-PHY config clock disabled" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -361,6 +363,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
       MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT))
     message(FATAL_ERROR "Bridge both-clocks-off probe requires standalone camera preflight without other camera diagnostics")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
+      MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS OR
+      MAIA_DIAGNOSTIC_CAMERA_DPHY_READY OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT))
+    message(FATAL_ERROR "Bridge and D-PHY config-clock-off probe requires standalone camera preflight without other camera diagnostics")
   endif()
   if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
@@ -504,6 +518,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE=1)
     endif()
     if(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP)
       target_sources(maia_m0.elf PRIVATE
@@ -2556,6 +2574,10 @@ else()
       COMMAND esp32p4_mipi_owner_runtime_test dphy-bridge-both-clocks-off-probe)
     add_test(NAME esp32p4_mipi_owner_dphy_bridge_both_clocks_off_probe_write_fault_test
       COMMAND esp32p4_mipi_owner_runtime_test dphy-bridge-both-clocks-off-probe-write-fault)
+    add_test(NAME esp32p4_mipi_owner_dphy_bridge_and_phy_config_clocks_off_probe_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-bridge-and-phy-config-clocks-off-probe)
+    add_test(NAME esp32p4_mipi_owner_dphy_bridge_and_phy_config_clocks_off_probe_write_fault_test
+      COMMAND esp32p4_mipi_owner_runtime_test dphy-bridge-and-phy-config-clocks-off-probe-write-fault)
     add_test(NAME esp32p4_mipi_owner_dphy_timeout_test
       COMMAND esp32p4_mipi_owner_runtime_test dphy-timeout)
     add_test(NAME esp32p4_mipi_owner_dphy_write_fault_test

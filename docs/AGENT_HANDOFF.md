@@ -3943,3 +3943,50 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   or the live stop/drain contract.
 - **Next small task:** retain UQ-029/UQ-016 as gates; do not activate CSI RX,
   ISP or DMA until reset/order and stop/drain contracts are validated.
+
+## CSI host access with bridge and D-PHY config clocks disabled — 2026-12-14
+
+- **Task and scope:** finish the opt-in host-only D-PHY configuration-clock
+  probe, capture its Tab5 result, update the evidence/status records, and keep
+  CSI reception, ISP and DMA inactive.
+- **Implemented:** starting from `HOST_CTRL=0`, the staged probe clears the
+  D-PHY configuration-clock enable, verifies `phy_clock=0x000002A3`, then
+  re-reads host version `0x3135302A`. Added success and failed-write host
+  regressions and dispatched this mode without a STOPSTATE wait.
+- **Not implemented:** no CSI RX, live-stop/drain proof, active ISP or camera
+  DMA, frame, photo, or video. UQ-029 and UQ-016 remain open.
+- **Files changed:** `CMakeLists.txt`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  is excluded.
+- **Validation:** focused MIPI CTests **21/21 PASS** using
+  `ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`;
+  P4 `maia_m0_image` structural gate **PASS** with standalone Espressif GCC
+  14.2.0/esptool 4.12.0; `git diff --check` **PASS**. The build emitted
+  warnings in unchanged shell, assembler, generated parser, Helix and HTTPS
+  sources; none were in this probe's changed sources.
+- **Hardware evidence:** protected Tab5 probe returned `HOST_CTRL=0`,
+  `phy_clock=0x000002A3`, and host version `0x3135302A`.
+  `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`; ISP stayed reset, no active
+  lanes or STOPSTATE, sensor PID `0xEB52`, LCD 32→68 with no errors/timeouts.
+  Success marker present, no fatal, and original app restored; its SHA-256 is
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Probe-image SHA-256:
+  `e7e4f49f8c744d0480d1962e5403cc83425b61cb5ea62c274985fab71c7c17a5`.
+  Report/captures:
+  `../../maia-rtos-recovery/tab5-camera-bridge-dphy-config-off-probe-20261213-01/`;
+  exact reproduction command and primary sources are in
+  `docs/hardware/EVIDENCE.md`.
+- **Known risks:** this only proves host-version access in the tested sequence;
+  host/bridge module clocks and reset pulse/release remained present. It neither
+  establishes D-PHY readiness nor resolves the TRM/driver ordering discrepancy.
+- **Next small task:** keep UQ-029/UQ-016 as gates; continue with a separately
+  bounded source-backed probe to isolate a remaining clock/reset dependency.
+  Do not enable CSI RX, ISP or DMA until the reset/order and stop/drain
+  contracts are established.

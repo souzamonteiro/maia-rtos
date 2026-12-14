@@ -1229,6 +1229,31 @@ passed. Primary references: [TRM v1.0 §43.7.1.1–2, p.2607](https://documentat
 [pinned bridge-control register bits, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
 [pinned CSI bridge reset/claim sequence](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
 
+## CSI host access with bridge and D-PHY config clocks disabled — 2026-12-14
+
+A protected Tab5 probe continued from the verified `HOST_CTRL=0` state,
+cleared the D-PHY configuration-clock enable, and verified
+`phy_clock=0x000002A3` while preserving the low two clock fields. It then read
+the CSI host version `0x3135302A` again. `sys_clock=0x0C0D5E78` and
+`sys_reset=0x20000040` were unchanged (host/bridge clocks on and released,
+ISP in reset). The sensor returned to standby (PID `0xEB52`); LCD advanced
+32→68 with no errors/timeouts. STOPSTATE and active lanes were zero.
+
+This demonstrates host-version access in the tested sequence with both
+HOST_CTRL gates and the D-PHY configuration clock disabled. The host/bridge
+module clocks and reset pulse/release remained present, so those dependencies
+are not isolated. The test did not enable CSI RX, bridge data, ISP, or DMA and
+does not establish D-PHY readiness. UQ-029 and UQ-016 remain open; no frame,
+photo, or video was demonstrated.
+
+The protected runner found the marker, observed no fatal, and verified the
+original app restore. Exact hashes, reproduction command, and captures are in
+[EVIDENCE.md](../hardware/EVIDENCE.md#csi-host-access-with-bridge-and-d-phy-config-clocks-disabled--2026-12-14).
+Focused MIPI CTests passed **21/21** and the P4 product-image structural gate
+passed. Primary references: [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned D-PHY config-clock helper, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[pinned CSI bridge reset/claim sequence](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
 ## CSI host access with clock lane disabled — 2026-12-14
 
 A protected one-boot Tab5 probe followed the pinned ESP-IDF v5.4.2 bridge

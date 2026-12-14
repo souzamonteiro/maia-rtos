@@ -5,6 +5,24 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Host CSI acessível sem gates HOST_CTRL e sem clock de configuração D-PHY — 2026-12-14
+
+**HARDWARE-TESTED limitado à leitura da versão do host.** Partindo de
+`HOST_CTRL=0`, o probe desligou o clock de configuração do D-PHY e leu
+`phy_clock=0x000002A3`; uma nova leitura retornou `0x3135302A`.
+`sys_clock=0x0C0D5E78` e `sys_reset=0x20000040` permaneceram inalterados,
+com ISP em reset, STOPSTATE zero e lanes inativas. Sensor em standby; LCD
+avançou 32→68 quadros sem erros/timeouts; app original restaurado/verificado.
+
+Esse resultado cobre somente acesso ao registro de versão no perfil testado;
+clocks de módulo e sequência de reset permaneceram ativos. UQ-029 continua
+aberta, e UQ-016 impede captura. CTests MIPI **21/21 PASS**, imagem P4
+estrutural **PASS** e `git diff --check` **PASS**. **Sem RX CSI, ISP ativo,
+DMA, frames, fotos ou vídeo.**
+[Evidência](../hardware/EVIDENCE.md#csi-host-access-with-bridge-and-d-phy-config-clocks-disabled--2026-12-14),
+[questões](../hardware/OPEN_QUESTIONS.md) e
+[auditoria](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-bridge-and-d-phy-config-clocks-disabled--2026-12-14).
+
 ## Host CSI acessível com ambos os gates HOST_CTRL desligados — 2026-12-14
 
 **HARDWARE-TESTED limitado ao acesso do host.** Continuando a sequência com
@@ -17,7 +35,8 @@ original restaurado e verificado.
 
 Neste perfil, os dois gates desligados não impediram acesso ao host após a
 sequência de reset/clock usada. Clocks de módulo e clock de configuração do
-D-PHY permaneceram ativos; UQ-029 segue aberta, e UQ-016 bloqueia captura.
+D-PHY permaneceram ativos nessa etapa; o probe posterior que os desliga também
+está documentado acima. UQ-029 segue aberta, e UQ-016 bloqueia captura.
 CTests MIPI **19/19 PASS**, imagem P4 estrutural **PASS** e
 `git diff --check` **PASS**. **Sem RX CSI, ISP ativo, DMA, frames, fotos ou
 vídeo.**

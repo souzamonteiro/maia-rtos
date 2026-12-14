@@ -9675,3 +9675,64 @@ PYTHONDONTWRITEBYTECODE=1 \
 Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [registro `CSI_BRG_HOST_CTRL_REG`, bits 0/1, ESP-IDF v5.4.2 no commit fixado `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
 [ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
+## CSI host access with bridge and D-PHY config clocks disabled — 2026-12-14
+
+**HARDWARE-TESTED limitado à leitura da versão do host; sem prontidão para
+captura.** Após o probe anterior confirmar `HOST_CTRL=0x00000000` e versão
+`0x3135302A`, este probe desligou somente o clock de configuração do D-PHY.
+O readback foi `phy_clock=0x000002A3` (bit de configuração desligado; bits
+baixos mantidos) e `HOST_CTRL` continuou em zero. Uma nova leitura retornou
+`0x3135302A`. `sys_clock=0x0C0D5E78` e
+`sys_reset=0x20000040` (host/ponte liberados, ISP em reset) permaneceram
+inalterados. Sensor em standby (PID `0xEB52`); LCD avançou 32→68 quadros sem
+erros/timeouts; STOPSTATE e lanes ativas zero. CSI RX, data path da ponte,
+ISP e DMA de câmera não foram habilitados.
+
+Neste perfil, desligar o clock de configuração do D-PHY após a sequência de
+reset e com ambos os gates HOST_CTRL desligados não impediu a leitura da
+versão do host. Os clocks de módulo host/ponte e o pulso/liberação do reset
+continuaram presentes; isso não estabelece prontidão do D-PHY nem resolve
+UQ-029. UQ-016 segue como gate antes de qualquer caminho de frames. Sem
+captura, foto ou vídeo.
+
+O runner encontrou o marcador, não observou fatal e verificou a restauração
+do app original (`restore_verified=true`; SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`); o
+boot restaurado retornou ao prompt `msh>`. Algumas linhas de etapa foram
+intercaladas com logs do C6/SDIO, mas o resumo final ficou intacto. Imagem do
+probe SHA-256:
+`e7e4f49f8c744d0480d1962e5403cc83425b61cb5ea62c274985fab71c7c17a5`.
+Relatório e capturas:
+[artefatos do probe](../../../maia-rtos-recovery/tab5-camera-bridge-dphy-config-off-probe-20261213-01/).
+
+Validação em macOS arm64: CTests MIPI focados **21/21 PASS**; imagem P4
+`maia_m0_image` estrutural **PASS** com GCC Espressif 14.2.0 e esptool 4.12.0;
+`git diff --check` **PASS**. O build também emitiu warnings em fontes não
+alteradas de shell, assembler, parser gerado, Helix e HTTPS.
+
+Reprodução a partir da raiz do repositório (Tab5 em
+`/dev/cu.usbmodem1301`; o runner faz backup e restaura a região do app):
+
+```sh
+cmake -S . -B /tmp/maia-camera-bridge-dphy-config-off-probe \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_PRODUCT_SHELL_AFFINITY=2 \
+  -DMAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
+cmake --build /tmp/maia-camera-bridge-dphy-config-off-probe \
+  --target maia_m0_image -j8
+PYTHONDONTWRITEBYTECODE=1 \
+  "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-camera-bridge-dphy-config-off-probe/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-bridge-dphy-config-off-probe-20261213-01 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 45 \
+  --marker MAIA_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_ACCESS_PASS --boots 1
+```
+
+Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[clock de configuração CSI no helper ESP-IDF v5.4.2 fixado em `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
