@@ -24,6 +24,29 @@ continuam não implementados.**
 [questão](../hardware/OPEN_QUESTIONS.md) e
 [auditoria](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
 
+## Isolação do clock da ponte CSI — 2026-12-13
+
+**HARDWARE-TESTED, resultado negativo de localização.** Habilitar apenas o
+clock de módulo da ponte, mantendo bridge/ISP em reset e sem clock interno da
+ponte habilitado por este probe, não fez a leitura da versão do host retornar.
+O estado pré-existente do clock interno não foi lido enquanto o reset da ponte
+estava assertado. O último marcador foi
+`stage=0x00000028`; readbacks anteriores: `sys_clock=0x0C0D5E78`,
+`sys_reset=0x30000040`, `phy_clock=0x000002B3`. O runner não encontrou o
+marcador de sucesso (`probe_pass=false`, sem fatal), mas restaurou e verificou
+o app original. Isso mostra que o clock de módulo isolado é insuficiente
+nesta sequência; não distingue a liberação do reset do clock interno, nem
+prova erro no endereço/registro. Nenhuma captura, RX CSI, ISP ou DMA foi
+iniciada; o contador LCD posterior não foi alcançado.
+
+MIPI CTests **13/13 PASS**, imagem P4 estrutural **PASS** e
+`git diff --check` **PASS**. UQ-029 e UQ-016 continuam abertas. Próximo teste
+controlado: estabelecer uma maneira respaldada por fonte para definir e
+verificar o estado do clock interno, depois testar a liberação do reset da
+ponte sem ativar o data path, CSI RX, ISP ou DMA.
+[Evidência](../hardware/EVIDENCE.md#csi-bridge-module-clock-only-host-access-probe--2026-12-13)
+e [auditoria](../audits/native-camera-csi-isp-boundary.md#bridge-module-clock-only-host-access-probe--2026-12-13).
+
 ## Readback do test port D-PHY estacionado — 2026-12-12
 
 **HARDWARE-TESTED limitado ao test port; PHY ainda estacionada.** O porte

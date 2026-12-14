@@ -9410,3 +9410,80 @@ Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documenta
 [pinned CSI controller creation order, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
 [pinned host/PHY initialization, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L25-L60);
 [pinned bridge claim, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45).
+
+## CSI bridge module-clock-only host-access probe — 2026-12-13
+
+**HARDWARE-TESTED failure localization only; no D-PHY readiness or capture.**
+The protected one-boot Tab5 probe returned from sensor standby, enabled the
+CSI host and bridge module clocks plus the D-PHY configuration clock, and
+kept the CSI bridge and ISP resets asserted. It did not enable the bridge's
+internal clock or bridge data path, and did not enable host CSI reception,
+ISP, or camera DMA. Because bridge reset remained asserted, the probe did not
+independently read back the internal-clock enable state.
+Readbacks immediately before host access were
+`sys_clock=0x0C0D5E78`, `sys_reset=0x30000040`, and
+`phy_clock=0x000002B3`. The next operation, host-version access at
+`0x5009F000` (`stage=0x00000028`), did not return during the 30-second
+capture. No host-version value or success marker was produced.
+
+The runner reported `marker=false`, `fatal=false`, `probe_pass=false`, and
+`restore_verified=true`; it returned exit code 1 because the probe marker was
+absent, not because restoration failed. The backed-up application was
+restored and verified with SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The probe image SHA-256 was
+`053a6bbf292ccc66f262ccb93350e52af217c9a6dd65d4678cebfcb7870b9aa6`.
+Logs and report:
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-bridge-clock-probe-20261213-01/).
+
+This result shows that enabling the bridge module clock, while bridge and ISP
+reset remain asserted and without issuing an internal-clock enable write, did
+not make the host-version read return in this profile. The internal-clock
+register state was not independently verified. It does not establish why the
+read stalls or prove that either reset release or the internal bridge clock
+is individually required. The documented STOPSTATE profile changed bridge
+reset state and explicitly enabled the internal clock, so those differences
+remain confounded. No post-probe LCD frame-counter result was reached.
+
+Automated validation on macOS arm64:
+
+```sh
+cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test
+ctest --preset maia-host \
+  -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure
+cmake --build /tmp/maia-camera-bridge-clock-probe \
+  --target maia_m0_image -j8
+git diff --check
+```
+
+Results: focused MIPI CTests **13/13 PASS**; P4 `maia_m0_image` structural
+gate **PASS** using standalone Espressif GCC 14.2.0 and esptool 4.12.0;
+`git diff --check` **PASS**. These validate the staged probe and image
+structure, not physical host-register accessibility.
+
+Reproduction from the repository root (connected Tab5 on
+`/dev/cu.usbmodem1301`; the protected runner backs up and restores the
+application region):
+
+```sh
+cmake -S . -B /tmp/maia-camera-bridge-clock-probe \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_PRODUCT_SHELL_AFFINITY=2 \
+  -DMAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
+cmake --build /tmp/maia-camera-bridge-clock-probe \
+  --target maia_m0_image -j8
+PYTHONDONTWRITEBYTECODE=1 \
+  "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-camera-bridge-clock-probe/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-bridge-clock-probe-20261213-01 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 30 \
+  --marker MAIA_CAMERA_BRIDGE_CLOCK_ACCESS_PASS --boots 1
+```
+
+Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned bridge-claim clock/reset order, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+[pinned CSI clock/reset helpers, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137).

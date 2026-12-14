@@ -3763,3 +3763,47 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** resolve the bridge/reset-order evidence and integrated
   stop/reset contract (UQ-029/UQ-016) before enabling CSI frame reception,
   ISP, or DMA.
+
+## CSI bridge module-clock-only probe — 2026-12-13
+
+- **Implemented:** added a protected staged variant that enables the CSI host
+  and bridge module clocks plus D-PHY configuration clock while keeping
+  bridge and ISP reset asserted and without issuing bridge internal-clock or
+  data-path enable writes. Added host success/fault regressions for the staged
+  contract.
+- **Not implemented:** CSI host access in this state, D-PHY readiness, CSI
+  reception, ISP operation, camera DMA, frame capture, photo, or video.
+- **Files changed:** `CMakeLists.txt`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  remains excluded.
+- **Validation:** focused MIPI CTests **13/13 PASS**; P4 `maia_m0_image`
+  structural gate **PASS** with standalone Espressif GCC 14.2.0 and esptool
+  4.12.0; `git diff --check` **PASS**.
+- **Hardware evidence:** protected one-boot Tab5 run returned sensor standby,
+  then stalled at host-version read `stage=0x00000028`. Before the read,
+  `sys_clock=0x0C0D5E78`, `sys_reset=0x30000040`,
+  `phy_clock=0x000002B3`; bridge/ISP resets stayed asserted. The runner
+  reported `marker=false`, `fatal=false`, `probe_pass=false`,
+  `restore_verified=true`; original app SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Probe image SHA-256
+  `053a6bbf292ccc66f262ccb93350e52af217c9a6dd65d4678cebfcb7870b9aa6`.
+  Logs/report:
+  `../../maia-rtos-recovery/tab5-camera-bridge-clock-probe-20261213-01/`.
+- **Known risks:** the bridge internal-clock state was not independently
+  read while bridge reset remained asserted. This proves only that the module
+  clock enable, without an internal-clock enable write, did not unblock the
+  version read in this reset profile. The final LCD frame-counter check was
+  not reached. UQ-029 and UQ-016 remain open.
+- **Next small task:** establish a source-backed way to set and verify the
+  internal-clock state, then test bridge reset release without enabling the
+  bridge data path, CSI reception, ISP, or DMA. Do not proceed to frame
+  reception until UQ-029 and the integrated UQ-016 stop/drain contract are
+  addressed.

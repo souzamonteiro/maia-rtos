@@ -61,7 +61,14 @@ typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_DPHY_RESET_RELEASED,
     MAIA_ESP32P4_CAMERA_CSI_HOST_RESET_RELEASED,
     MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_WAIT,
-    MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_READY
+    MAIA_ESP32P4_CAMERA_CSI_DPHY_STOPSTATE_READY,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_PREFLIGHT_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_HOST_ACCESS,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_BRIDGE_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_PHY_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_READBACK_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_HOST_VERSION_PENDING,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_HOST_VERSION_VERIFIED
 } maia_esp32p4_camera_csi_stage_t;
 
 typedef struct {
@@ -124,6 +131,14 @@ maia_esp32p4_mipi_owner_camera_dphy_wait_stopstate(
 /* Compose setup and STOPSTATE wait as one call. */
 maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_dphy_ready(
+    maia_esp32p4_camera_csi_report_t *report);
+/* Diagnostic-only staged host-version probe. Requires a reserved camera
+ * lease after begin_effect and sensor standby. Enables host, bridge-module,
+ * and D-PHY configuration clocks while keeping bridge/ISP resets asserted;
+ * it does not enable the bridge data path, host RX, D-PHY lanes, or DMA.
+ * The first call requires a zero-initialized report. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_bridge_clock_probe_advance(
     maia_esp32p4_camera_csi_report_t *report);
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_cancel(
     maia_esp32p4_mipi_owner_id_t owner);

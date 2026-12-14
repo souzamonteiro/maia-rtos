@@ -1220,3 +1220,43 @@ Primary references: [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.
 [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
 [pinned CSI controller creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129);
 [pinned peripheral address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).
+
+## Bridge module-clock-only host-access probe — 2026-12-13
+
+The staged probe now separates a bridge-module-clock-only state from the
+previous broader bridge claim. On the Tab5 it returned from sensor standby,
+enabled host/bridge module clocks and the D-PHY configuration clock, and
+verified `sys_clock=0x0C0D5E78`, `sys_reset=0x30000040`, and
+`phy_clock=0x000002B3`. Bridge and ISP reset stayed asserted; no bridge
+internal-clock or bridge-data-enable write, CSI reception, ISP, or camera DMA
+was issued. The internal-clock state was not independently read while bridge
+reset remained asserted. The host-version access at `0x5009F000` began at
+stage `0x28` and did not return during the 30-second capture. The runner found
+no success marker or fatal marker, returned `probe_pass=false`, and verified
+restoration of the original app.
+
+This narrows the failure: enabling the bridge module clock, while bridge and
+ISP reset remain asserted and without an internal-clock enable write, did not
+make the host-version read return in this tested profile. It does not identify
+whether releasing bridge reset, setting the internal-clock state, or both are
+needed. The successful STOPSTATE profile changed bridge reset state and
+explicitly enabled the internal clock, so those factors remain confounded.
+Do not treat this negative read as proof of an invalid register address or a
+general hardware rule. No frame path or post-probe LCD counter observation
+was reached.
+
+The TRM v1.0 §43.7.1.1 reset instruction and the pinned ESP-IDF v5.4.2
+bridge-claim sequence remain unreconciled. The next controlled variant should
+first establish a source-backed way to set and verify the internal-clock
+state, then test bridge reset release without enabling the bridge data path,
+CSI reception, ISP, or DMA. Do not infer the internal-clock state merely
+because this probe issued no enable write while reset was asserted. UQ-016's
+separate live-stop/drain requirement remains a hard gate before any capture
+path.
+
+Hardware evidence, image/backup hashes, validation commands, and exact
+artifact directory are recorded in
+[EVIDENCE.md](../hardware/EVIDENCE.md#csi-bridge-module-clock-only-host-access-probe--2026-12-13).
+Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+[pinned CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137).

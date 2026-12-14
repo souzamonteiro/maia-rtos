@@ -262,6 +262,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: qualify parked CSI access and D-PHY frequency setup" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY
     "DIAGNOSTIC ONLY: release camera D-PHY and observe STOPSTATE with CSI/ISP/DMA parked" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
+    "DIAGNOSTIC ONLY: probe CSI host version with bridge module clock on and bridge/ISP reset asserted" OFF)
   if(MAIA_DIAGNOSTIC_VFS_SHELL AND
      (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR MAIA_DIAGNOSTIC_FATFS_RW))
     message(FATAL_ERROR "VFS shell POC requires flash-XIP and excludes automatic FATFS_RW")
@@ -315,6 +317,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
       MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT))
     message(FATAL_ERROR "Camera D-PHY readiness requires standalone camera preflight without CSI-access or IRQ diagnostics")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
+      MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS OR
+      MAIA_DIAGNOSTIC_CAMERA_DPHY_READY OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT))
+    message(FATAL_ERROR "Bridge clock probe requires standalone camera preflight without other camera diagnostics")
   endif()
   if(MAIA_DIAGNOSTIC_HTTPS_TIMING AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
     message(FATAL_ERROR "MAIA_DIAGNOSTIC_HTTPS_TIMING requires the flash-XIP product")
@@ -442,6 +452,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_DPHY_READY=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE=1)
     endif()
     if(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP)
       target_sources(maia_m0.elf PRIVATE
@@ -2478,6 +2492,10 @@ else()
       COMMAND esp32p4_mipi_owner_runtime_test dphy-split)
     add_test(NAME esp32p4_mipi_owner_dphy_system_readback_fault_test
       COMMAND esp32p4_mipi_owner_runtime_test dphy-system-readback-fault)
+    add_test(NAME esp32p4_mipi_owner_dphy_bridge_clock_probe_test
+       COMMAND esp32p4_mipi_owner_runtime_test dphy-bridge-clock-probe)
+    add_test(NAME esp32p4_mipi_owner_dphy_bridge_clock_probe_version_fault_test
+       COMMAND esp32p4_mipi_owner_runtime_test dphy-bridge-clock-probe-version-fault)
     add_test(NAME esp32p4_mipi_owner_dphy_timeout_test
       COMMAND esp32p4_mipi_owner_runtime_test dphy-timeout)
     add_test(NAME esp32p4_mipi_owner_dphy_write_fault_test

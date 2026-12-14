@@ -1004,14 +1004,20 @@ pipeline. Keep the entry guards unchanged.
 - [ ] **UQ-029 (CSI host access sequence and bridge state):** A protected
   Tab5 probe following the pinned ESP-IDF v5.4.2 bridge-claim order returned
   host version `0x3135302A` and observed D-PHY STOPSTATE `0x00010001` with
-  ISP reset asserted and no camera DMA/capture. The earlier probe with bridge
-  reset held stalled on its first host-version read. This demonstrates that
-  the pinned sequence reaches STOPSTATE in this profile, but does not isolate
-  which bridge clock/reset operation is required or reconcile the TRM v1.0
-  §43.7.1.1 instruction to assert bridge/ISP reset before host initialization.
-  Keep the tested sequence and its limits documented; do not enable CSI frame
-  reception, ISP, or DMA until the source discrepancy and UQ-016's integrated
-  live-stop/reset contract are addressed. See the [D-PHY STOPSTATE evidence](EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14),
+  ISP reset asserted and no camera DMA/capture. A bridge-module-clock-only
+  variant kept bridge/ISP reset asserted and did not issue an internal-clock
+  enable write; the internal-clock state was not independently read under
+  bridge reset. Its host-version read stalled at stage `0x28`. Thus the module
+  clock alone did not unblock access in that profile, but reset release and
+  the internal-clock state remain unisolated. This does not reconcile the TRM
+  v1.0 §43.7.1.1 reset instruction with the pinned driver order. Before another
+  variant, establish a source-backed way to set/verify the internal-clock
+  state; do not infer it from the absence of a write while reset is asserted.
+  Keep the tested sequences and limits documented; do not enable CSI frame
+  reception, ISP, or DMA until this discrepancy and UQ-016's integrated
+  live-stop/reset contract are addressed. See the
+  [bridge-clock-only probe evidence](EVIDENCE.md#csi-bridge-module-clock-only-host-access-probe--2026-12-13),
+  [D-PHY STOPSTATE evidence](EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14),
   [pinned CSI creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129),
   [bridge-claim helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45),
   and [camera boundary audit](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
