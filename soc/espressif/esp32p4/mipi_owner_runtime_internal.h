@@ -88,7 +88,12 @@ typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CONFIG_CLOCK_OFF_PROBE_PHY_CLOCK,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CONFIG_CLOCK_OFF_PROBE_READBACK_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CONFIG_CLOCK_OFF_PROBE_HOST_VERSION_PENDING,
-    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CONFIG_CLOCK_OFF_PROBE_HOST_VERSION_VERIFIED
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CONFIG_CLOCK_OFF_PROBE_HOST_VERSION_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_CONFIG_CLOCK_OFF_CONFIRMED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_CLOCKS_OFF,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_READBACK_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_HOST_VERSION_PENDING,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_HOST_VERSION_VERIFIED
 } maia_esp32p4_camera_csi_stage_t;
 
 typedef struct {
@@ -174,6 +179,11 @@ maia_esp32p4_mipi_owner_camera_bridge_clock_lane_off_probe_advance(
  * is recovered by the protected diagnostic runner. */
 maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_bridge_config_clock_off_probe_advance(
+    maia_esp32p4_camera_csi_report_t *report);
+/* Continues the config-clock-off probe by also clearing CSI_ENABLECLK and
+ * testing host-version access with both HOST_CTRL gates off. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_bridge_both_clocks_off_probe_advance(
     maia_esp32p4_camera_csi_report_t *report);
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_cancel(
     maia_esp32p4_mipi_owner_id_t owner);

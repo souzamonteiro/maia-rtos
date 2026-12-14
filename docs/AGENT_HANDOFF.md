@@ -3899,3 +3899,47 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `HOST_CTRL` clock gates off together, preserving bridge/ISP reset and
   keeping CSI reception and DMA inactive; then update UQ-029 from the
   measured result.
+
+## CSI host access with both HOST_CTRL clock gates disabled — 2026-12-14
+
+- **Implemented:** added a diagnostic-only staged P4 probe that continues
+  from the verified config-clock-off state, clears `CSI_ENABLECLK`, verifies
+  `HOST_CTRL=0`, and reads the CSI host version again. CSI RX, bridge data,
+  ISP operation and camera DMA remain inactive. Added success and failed-write
+  host regressions; the hardware dispatcher keeps this mode out of STOPSTATE.
+- **Not implemented:** no CSI frame reception, active ISP/DMA, photo or video.
+  UQ-029 and UQ-016 remain open.
+- **Files changed:** `CMakeLists.txt`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  remains excluded.
+- **Validation:** focused MIPI CTests **19/19 PASS** with
+  `cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test`
+  and
+  `ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`.
+  P4 `maia_m0_image` structural gate **PASS** with standalone Espressif GCC
+  14.2.0/esptool 4.12.0; `git diff --check` **PASS**.
+- **Hardware evidence:** protected Tab5 probe continued from
+  `HOST_CTRL=0x1`, cleared `CSI_ENABLECLK`, read back `HOST_CTRL=0`, and
+  returned host version `0x3135302A`. Readbacks:
+  `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`,
+  `phy_clock=0x000002B3`; ISP stayed reset, no STOPSTATE or active lanes,
+  sensor PID `0xEB52`, LCD 32→60 with no errors/timeouts. The success marker
+  appeared, no fatal was observed, and `restore_verified=true`; original app
+  SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Probe image SHA-256
+  `2b2833dd12cf6940f32bf8a3bef1ba294a252dc37480c139879c9c7f90a7c0b4`.
+  Captures/report:
+  `../../maia-rtos-recovery/tab5-camera-host-both-gates-off-probe-20261213-01/`.
+- **Known risks:** this proves host-version access with both HOST_CTRL gates
+  off only after the tested module-clock, D-PHY config-clock and reset
+  sequence. It does not resolve TRM §43.7.1.1 versus the pinned driver order
+  or the live stop/drain contract.
+- **Next small task:** retain UQ-029/UQ-016 as gates; do not activate CSI RX,
+  ISP or DMA until reset/order and stop/drain contracts are validated.

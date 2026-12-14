@@ -1185,11 +1185,12 @@ verified.
 
 The clock-lane-off probe (`HOST_CTRL=0x2`) also returned the host version.
 Together, they show that either HOST_CTRL clock gate can be individually off
-while host-version access returns in this tested profile; they do not establish
-the behavior with both gates off. The host/module clocks, D-PHY configuration
-clock, and reset pulse/release remain present. STOPSTATE was not reached, and
-CSI reception, ISP operation and camera DMA remained inactive. UQ-029 and
-UQ-016 remain open.
+while host-version access returns in this tested profile; that probe did not
+establish behavior with both gates off (see the later
+[both-gates-off probe](#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14)).
+The host/module clocks, D-PHY configuration clock, and reset pulse/release
+remain present. STOPSTATE was not reached, and CSI reception, ISP operation
+and camera DMA remained inactive. UQ-029 and UQ-016 remain open.
 
 One initial run reached host version but reported a failed marker because the
 host-access-only mode incorrectly entered the STOPSTATE wait. After correcting
@@ -1198,6 +1199,32 @@ restore. The preliminary artifact is retained separately; the corrected run's
 hash, restore result and logs are documented in
 [EVIDENCE.md](../hardware/EVIDENCE.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14).
 Focused MIPI CTests passed **17/17** and the P4 product image structural gate
+passed. Primary references: [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned bridge-control register bits, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[pinned CSI bridge reset/claim sequence](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
+## CSI host access with both HOST_CTRL clock gates disabled — 2026-12-14
+
+A protected Tab5 probe continued the verified config-clock-off sequence:
+after `HOST_CTRL=0x00000001` returned host version `0x3135302A`, it cleared
+`CSI_ENABLECLK`, verified `HOST_CTRL=0x00000000`, and read the host version
+again as `0x3135302A`. System readbacks were
+`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` (host/bridge released, ISP
+reset), and `phy_clock=0x000002B3`. The sensor returned to standby (PID
+`0xEB52`); LCD advanced 32→60 with no errors/timeouts. STOPSTATE and active
+lanes remained zero.
+
+The host-version read succeeds with both HOST_CTRL gates off in this tested
+sequence. The host/module clocks, D-PHY configuration clock and bridge reset
+pulse/release remain present; this does not isolate those prerequisites or
+resolve the TRM v1.0 §43.7.1.1 versus pinned-driver order discrepancy. CSI RX,
+bridge data, ISP operation and camera DMA remained inactive. UQ-029 and UQ-016
+remain open; no frame, photo or video was demonstrated.
+
+The protected runner found the marker, observed no fatal, and verified the
+original app restore. The image hash, app hash, exact command and captures are
+in [EVIDENCE.md](../hardware/EVIDENCE.md#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14).
+Focused MIPI CTests passed **19/19** and the P4 product-image structural gate
 passed. Primary references: [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [pinned bridge-control register bits, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
 [pinned CSI bridge reset/claim sequence](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).

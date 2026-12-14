@@ -5,6 +5,26 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Host CSI acessível com ambos os gates HOST_CTRL desligados — 2026-12-14
+
+**HARDWARE-TESTED limitado ao acesso do host.** Continuando a sequência com
+`CSI_CFG_CLK_EN=0`, o probe limpou `CSI_ENABLECLK`, leu de volta
+`HOST_CTRL=0x00000000` e obteve novamente a versão `0x3135302A`.
+Readbacks: `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`,
+`phy_clock=0x000002B3`; ISP em reset, STOPSTATE zero e lanes ativas zero.
+Sensor em standby; LCD avançou de 32 para 60 quadros sem erros/timeouts; app
+original restaurado e verificado.
+
+Neste perfil, os dois gates desligados não impediram acesso ao host após a
+sequência de reset/clock usada. Clocks de módulo e clock de configuração do
+D-PHY permaneceram ativos; UQ-029 segue aberta, e UQ-016 bloqueia captura.
+CTests MIPI **19/19 PASS**, imagem P4 estrutural **PASS** e
+`git diff --check` **PASS**. **Sem RX CSI, ISP ativo, DMA, frames, fotos ou
+vídeo.**
+[Evidência](../hardware/EVIDENCE.md#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14),
+[questões](../hardware/OPEN_QUESTIONS.md) e
+[auditoria](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14).
+
 ## Host CSI acessível com CFG clock gate desligado — 2026-12-14
 
 **HARDWARE-TESTED limitado ao acesso do host.** Com `CSI_ENABLECLK=1` e
@@ -15,8 +35,9 @@ sem RX CSI ou DMA de câmera. LCD avançou de 32 para 61 quadros sem erros ou
 timeouts; app original restaurado e verificado.
 
 Junto do probe anterior (`HOST_CTRL=0x2`), cada gate do HOST_CTRL foi
-individualmente desligado, mantendo o acesso do host neste perfil. O caso com
-ambos desligados não foi testado; UQ-029 continua aberta, e UQ-016 bloqueia a
+individualmente desligado, mantendo o acesso do host neste perfil. Naquela
+etapa, a combinação dos dois gates desligados ainda não havia sido testada;
+veja o resultado posterior acima. UQ-029 continua aberta, e UQ-016 bloqueia a
 captura. CTests MIPI **17/17 PASS**, imagem P4 estrutural **PASS** e
 `git diff --check` **PASS**. **Sem STOPSTATE, frames, fotos ou vídeo.**
 [Evidência](../hardware/EVIDENCE.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14),

@@ -857,6 +857,92 @@ static void test_dphy_bridge_config_clock_off_probe(int write_fault) {
     assert(lock_releases == lock_acquires);
 }
 
+static void test_dphy_bridge_both_clocks_off_probe(int write_fault) {
+    const maia_esp32p4_mipi_owner_id_t camera =
+        MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    maia_esp32p4_camera_csi_report_t report = {0};
+    set_dphy_ready_fixture();
+    registers[TEST_REG_CSI_HOST_CTRL] = (1U << 0U) | (1U << 1U);
+
+    size_t steps = 0U;
+    while (report.stage !=
+           MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CONFIG_CLOCK_OFF_PROBE_HOST_VERSION_VERIFIED) {
+        assert(steps++ < 10U);
+        assert(maia_esp32p4_mipi_owner_camera_bridge_both_clocks_off_probe_advance(
+                   &report) == MAIA_ESP32P4_MIPI_OWNER_OK);
+    }
+    assert(report.host_version == 0x3135302AU);
+    assert((registers[TEST_REG_CSI_HOST_CTRL] & 3U) == 1U);
+
+    assert(maia_esp32p4_mipi_owner_camera_bridge_both_clocks_off_probe_advance(
+               &report) == MAIA_ESP32P4_MIPI_OWNER_OK);
+    assert(report.stage ==
+           MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_CONFIG_CLOCK_OFF_CONFIRMED);
+    if (write_fault) {
+        drop_write = 8U;
+        assert(maia_esp32p4_mipi_owner_camera_bridge_both_clocks_off_probe_advance(
+                   &report) == MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+        assert(report.stage ==
+               MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_CONFIG_CLOCK_OFF_CONFIRMED);
+        assert(report.bridge_host_control == 1U);
+        assert(write_count == 8U);
+        assert(maia_esp32p4_mipi_owner_quarantine(camera) ==
+               MAIA_ESP32P4_MIPI_OWNER_STATE);
+    } else {
+        const maia_esp32p4_camera_csi_stage_t remaining_stages[] = {
+            MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_CLOCKS_OFF,
+            MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_READBACK_VERIFIED,
+            MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_HOST_VERSION_PENDING,
+        };
+        for (size_t index = 0U;
+             index < sizeof remaining_stages / sizeof remaining_stages[0];
+             ++index) {
+            unsigned reads_before = mmio_reads;
+            assert(maia_esp32p4_mipi_owner_camera_bridge_both_clocks_off_probe_advance(
+                       &report) == MAIA_ESP32P4_MIPI_OWNER_OK);
+            assert(report.stage == remaining_stages[index]);
+            if (report.stage ==
+                MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_CLOCKS_OFF) {
+                assert(report.bridge_host_control == 0U);
+                assert((registers[TEST_REG_CSI_HOST_CTRL] & 3U) == 0U);
+                assert(writes[7].index == TEST_REG_CSI_HOST_CTRL);
+                assert(writes[7].value == 0U);
+            } else if (report.stage ==
+                       MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_READBACK_VERIFIED) {
+                assert((report.system_reset & (7U << 27U)) == (1U << 29U));
+                assert((report.system_clock &
+                        ((1U << 11U) | (1U << 10U))) ==
+                       ((1U << 11U) | (1U << 10U)));
+                assert((report.phy_clock & (1U << 4U)) != 0U);
+                assert(report.bridge_host_control == 0U);
+                assert((registers[TEST_REG_CSI_ENABLE] & 1U) == 0U);
+            } else if (report.stage ==
+                       MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_HOST_VERSION_PENDING) {
+                assert(mmio_reads == reads_before);
+                assert(report.host_version == 0x3135302AU);
+            }
+        }
+
+        assert(maia_esp32p4_mipi_owner_camera_bridge_both_clocks_off_probe_advance(
+                   &report) == MAIA_ESP32P4_MIPI_OWNER_OK);
+        assert(report.stage ==
+               MAIA_ESP32P4_CAMERA_CSI_BRIDGE_BOTH_CLOCKS_OFF_PROBE_HOST_VERSION_VERIFIED);
+        assert(report.host_version == 0x3135302AU);
+        assert(write_count == 8U);
+        assert(maia_esp32p4_mipi_owner_quarantine(camera) ==
+               MAIA_ESP32P4_MIPI_OWNER_OK);
+    }
+
+    assert((registers[TEST_REG_CSI_HOST_CTRL] & 3U) ==
+           (write_fault ? 1U : 0U));
+    assert((registers[TEST_REG_CSI_ENABLE] & 1U) == 0U);
+    assert((registers[TEST_REG_CSI_RESETN] & 1U) == 0U);
+    assert((registers[TEST_REG_CSI_SHUTDOWNZ] & 1U) == 0U);
+    assert((registers[TEST_REG_CSI_PHY_RSTZ] & 1U) == 0U);
+    assert((registers[TEST_REG_RESET] & (7U << 27U)) == (1U << 29U));
+    assert(lock_releases == lock_acquires);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2) {
         assert(strcmp(argv[1], "csi-access") == 0 ||
@@ -874,6 +960,9 @@ int main(int argc, char **argv) {
                strcmp(argv[1], "dphy-bridge-config-clock-off-probe") == 0 ||
                strcmp(argv[1],
                       "dphy-bridge-config-clock-off-probe-write-fault") == 0 ||
+               strcmp(argv[1], "dphy-bridge-both-clocks-off-probe") == 0 ||
+               strcmp(argv[1],
+                      "dphy-bridge-both-clocks-off-probe-write-fault") == 0 ||
                strcmp(argv[1], "dphy-timeout") == 0 ||
                strcmp(argv[1], "dphy-write-fault") == 0 ||
                strcmp(argv[1], "dphy-clock-stall") == 0);
@@ -911,6 +1000,13 @@ int main(int argc, char **argv) {
                           "dphy-bridge-config-clock-off-probe-write-fault") ==
                    0) {
             test_dphy_bridge_config_clock_off_probe(1);
+        } else if (strcmp(argv[1], "dphy-bridge-both-clocks-off-probe") ==
+                   0) {
+            test_dphy_bridge_both_clocks_off_probe(0);
+        } else if (strcmp(argv[1],
+                          "dphy-bridge-both-clocks-off-probe-write-fault") ==
+                   0) {
+            test_dphy_bridge_both_clocks_off_probe(1);
         } else {
             test_csi_access(strcmp(argv[1], "csi-fault") == 0);
         }
