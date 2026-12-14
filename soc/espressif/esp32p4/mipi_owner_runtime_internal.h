@@ -68,7 +68,17 @@ typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_PHY_CLOCK,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_READBACK_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_HOST_VERSION_PENDING,
-    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_HOST_VERSION_VERIFIED
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_PROBE_HOST_VERSION_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_PREFLIGHT_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_HOST_ACCESS,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_MODULE_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_RESET_ASSERTED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_RESET_RELEASED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_CLOCK_LANE_OFF,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_PHY_CLOCK,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_READBACK_VERIFIED,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_HOST_VERSION_PENDING,
+    MAIA_ESP32P4_CAMERA_CSI_BRIDGE_CLOCK_LANE_OFF_PROBE_HOST_VERSION_VERIFIED
 } maia_esp32p4_camera_csi_stage_t;
 
 typedef struct {
@@ -76,6 +86,7 @@ typedef struct {
     uint32_t system_clock;
     uint32_t system_reset;
     uint32_t phy_clock;
+    uint32_t bridge_host_control;
     uint32_t host_version;
     uint32_t dphy_test_dout;
     uint32_t active_lanes;
@@ -139,6 +150,13 @@ maia_esp32p4_mipi_owner_camera_dphy_ready(
  * The first call requires a zero-initialized report. */
 maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_bridge_clock_probe_advance(
+    maia_esp32p4_camera_csi_report_t *report);
+/* Diagnostic-only probe of host access after the pinned bridge reset pulse.
+ * Clears and verifies CSI_BRG_CSI_ENABLECLK while requiring the bridge's
+ * CSI_CFG_CLK_EN gate to remain set. CSI bridge data enable, host RX, D-PHY
+ * lanes, ISP operation and DMA remain disabled. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_bridge_clock_lane_off_probe_advance(
     maia_esp32p4_camera_csi_report_t *report);
 maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_cancel(
     maia_esp32p4_mipi_owner_id_t owner);

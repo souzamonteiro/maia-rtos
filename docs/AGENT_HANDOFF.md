@@ -3807,3 +3807,48 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   bridge data path, CSI reception, ISP, or DMA. Do not proceed to frame
   reception until UQ-029 and the integrated UQ-016 stop/drain contract are
   addressed.
+
+## CSI host access with clock lane disabled — 2026-12-14
+
+- **Implemented:** added an opt-in staged P4 probe that follows the pinned
+  bridge reset pulse/release, confirms `CSI_CFG_CLK_EN=1`, clears and reads
+  back `CSI_ENABLECLK=0`, then reads the CSI host version. Added host success
+  and failed-write regressions.
+- **Not implemented:** D-PHY STOPSTATE in this variant, CSI frame reception,
+  ISP operation, camera DMA, frames, photos, or video. UQ-029 and UQ-016 stay
+  open; do not enable the camera data path.
+- **Files changed:** `CMakeLists.txt`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  remains excluded.
+- **Validation:** focused MIPI CTests **15/15 PASS** using
+  `cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test`
+  and
+  `ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`.
+  P4 `maia_m0_image` structural gate **PASS** with standalone Espressif GCC
+  14.2.0/esptool 4.12.0; `git diff --check` **PASS**.
+- **Hardware evidence:** protected one-boot Tab5 run returned sensor standby,
+  host version `0x3135302A`, and `HOST_CTRL=0x00000002`
+  (`CSI_ENABLECLK=0`, configuration clock enabled). Readbacks:
+  `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`,
+  `phy_clock=0x000002B3`; ISP stayed reset, no STOPSTATE or CSI/DMA capture.
+  LCD advanced 32→61 with zero errors/timeouts. Marker present, no fatal,
+  `restore_verified=true`; original app SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Probe image SHA-256
+  `c5307ea9591a48ed7b96c133a0fdda4f8a7f493ae8e265b9a0dd039bc326d535`.
+  Logs/report:
+  `../../maia-rtos-recovery/tab5-camera-bridge-clock-lane-off-probe-20261214-01/`.
+- **Known risks:** this proves host-register access only in the tested profile;
+  it does not isolate the individual need for bridge reset pulse/release or
+  configuration clock and does not resolve TRM v1.0 §43.7.1.1 versus the
+  pinned ESP-IDF order. No camera-frame claim is supported.
+- **Next small task:** keep UQ-029/UQ-016 explicit; design the next bounded
+  D-PHY experiment without enabling CSI reception, ISP, or DMA until the
+  reset/order and stop/drain contracts permit it.

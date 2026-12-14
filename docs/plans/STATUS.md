@@ -5,6 +5,25 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Acesso ao host CSI com clock lane desligado — 2026-12-14
+
+**HARDWARE-TESTED limitado ao acesso do host.** Após o pulso/liberação do
+reset da ponte, o probe manteve `CSI_CFG_CLK_EN=1`, limpou
+`CSI_ENABLECLK` e verificou `HOST_CTRL=0x00000002`; a versão do host retornou
+`0x3135302A`. Readbacks: `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040`, `phy_clock=0x000002B3`. Sensor em standby, ISP em
+reset; `stopstate=0`, CSI RX e DMA de câmera inativos. O LCD avançou 32→61
+quadros sem erros/timeouts; o app original foi restaurado e verificado.
+
+CTests MIPI **15/15 PASS**, imagem P4 estrutural **PASS** e
+`git diff --check` **PASS**. Isso isola que o clock da lane não é necessário
+para o acesso ao host nesta sequência; UQ-029 continua aberta para a divergência
+de reset TRM/driver, e UQ-016 ainda impede avançar para captura/stream.
+**Nenhum frame, foto ou vídeo foi produzido.**
+[Evidência](../hardware/EVIDENCE.md#csi-host-access-with-clock-lane-disabled--2026-12-14),
+[questões](../hardware/OPEN_QUESTIONS.md) e
+[auditoria](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-clock-lane-disabled--2026-12-14).
+
 ## D-PHY em STOPSTATE — 2026-12-14
 
 **HARDWARE-TESTED limitado à prontidão do D-PHY.** Um probe protegido seguiu

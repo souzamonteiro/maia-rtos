@@ -1172,6 +1172,34 @@ References: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documenta
 [rate propagation](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L238-L245);
 [reference capture evidence](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
+## CSI host access with clock lane disabled — 2026-12-14
+
+A protected one-boot Tab5 probe followed the pinned ESP-IDF v5.4.2 bridge
+reset pulse/release sequence, kept the bridge configuration clock enabled,
+cleared the bridge clock-lane enable, and read back `HOST_CTRL=0x00000002`.
+The CSI host version read then returned `0x3135302A`. System readbacks were
+`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` (host/bridge reset released,
+ISP reset asserted), and `phy_clock=0x000002B3`. The sensor returned from
+standby; LCD counters advanced 32→61 with zero errors/timeouts. The success
+marker was present, no fatal marker was observed, and the original app restore
+was verified.
+
+This shows that `CSI_ENABLECLK` may be off while the host-version access
+returns in this tested profile; `CSI_CFG_CLK_EN` remained on. It does not
+isolate whether the reset pulse/release or configuration clock is individually
+necessary. The probe did not observe D-PHY STOPSTATE (`0` in the report), start
+CSI reception, operate the ISP, or transfer camera DMA. The TRM v1.0
+§43.7.1.1 and pinned ESP-IDF order discrepancy remains under UQ-029; UQ-016
+still gates capture.
+
+Focused MIPI CTests passed **15/15** and the P4 product image structural gate
+passed. The image hash, app restore result, exact reproduction command and
+logs are recorded in
+[EVIDENCE.md](../hardware/EVIDENCE.md#csi-host-access-with-clock-lane-disabled--2026-12-14).
+Primary references: [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned CSI clock/reset helpers, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[pinned bridge-claim sequence, same revision](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
 ## Native D-PHY setup localization — 2026-12-14
 
 The diagnostic setup API now advances through independently observable

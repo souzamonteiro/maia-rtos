@@ -1001,26 +1001,25 @@ pipeline. Keep the entry guards unchanged.
   [pinned frequency table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/mipi_csi_periph.c#L27-L31);
   [pinned HAL write](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L31-L60).
 
-- [ ] **UQ-029 (CSI host access sequence and bridge state):** A protected
-  Tab5 probe following the pinned ESP-IDF v5.4.2 bridge-claim order returned
-  host version `0x3135302A` and observed D-PHY STOPSTATE `0x00010001` with
-  ISP reset asserted and no camera DMA/capture. A bridge-module-clock-only
-  variant kept bridge/ISP reset asserted and did not issue an internal-clock
-  enable write; the internal-clock state was not independently read under
-  bridge reset. Its host-version read stalled at stage `0x28`. Thus the module
-  clock alone did not unblock access in that profile, but reset release and
-  the internal-clock state remain unisolated. This does not reconcile the TRM
-  v1.0 §43.7.1.1 reset instruction with the pinned driver order. Before another
-  variant, establish a source-backed way to set/verify the internal-clock
-  state; do not infer it from the absence of a write while reset is asserted.
-  Keep the tested sequences and limits documented; do not enable CSI frame
-  reception, ISP, or DMA until this discrepancy and UQ-016's integrated
-  live-stop/reset contract are addressed. See the
+- [ ] **UQ-029 (CSI host access sequence and bridge state):** Protected Tab5
+  probes now establish two bounded results: the pinned ESP-IDF v5.4.2
+  bridge-claim sequence returns host version `0x3135302A` and reaches D-PHY
+  STOPSTATE `0x00010001`; a separate variant pulses/releases bridge reset,
+  keeps `CSI_CFG_CLK_EN=1`, clears `CSI_ENABLECLK`, reads back
+  `HOST_CTRL=0x00000002`, and still returns host version `0x3135302A`.
+  Therefore the clock-lane enable is not required for host access in that
+  tested sequence. The second probe did not observe STOPSTATE or enable CSI
+  reception, ISP, or camera DMA. It does not isolate whether the bridge reset
+  pulse/release or configuration clock is individually required, nor reconcile
+  the TRM v1.0 §43.7.1.1 reset instruction with the pinned driver order. Keep
+  the UQ open; before any frame path, resolve this sequence discrepancy and
+  UQ-016's integrated live-stop/reset contract. See the
+  [clock-lane-off host-access evidence](EVIDENCE.md#csi-host-access-with-clock-lane-disabled--2026-12-14),
   [bridge-clock-only probe evidence](EVIDENCE.md#csi-bridge-module-clock-only-host-access-probe--2026-12-13),
   [D-PHY STOPSTATE evidence](EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14),
   [pinned CSI creation order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L105-L129),
   [bridge-claim helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L31-L45),
-  and [camera boundary audit](../audits/native-camera-csi-isp-boundary.md#native-d-phy-setup-localization--2026-12-14).
+  and [camera boundary audit](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-clock-lane-disabled--2026-12-14).
   [TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
   [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
   [pinned ESP-IDF v5.4.2 CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
