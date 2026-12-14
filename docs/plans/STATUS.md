@@ -5,6 +5,24 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Host CSI acessível com CFG clock gate desligado — 2026-12-14
+
+**HARDWARE-TESTED limitado ao acesso do host.** Com `CSI_ENABLECLK=1` e
+`CSI_CFG_CLK_EN=0`, o probe leu de volta `HOST_CTRL=0x1` e obteve a versão
+`0x3135302A`. Readbacks: `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040`, `phy_clock=0x000002B3`; ISP em reset, STOPSTATE zero,
+sem RX CSI ou DMA de câmera. LCD avançou de 32 para 61 quadros sem erros ou
+timeouts; app original restaurado e verificado.
+
+Junto do probe anterior (`HOST_CTRL=0x2`), cada gate do HOST_CTRL foi
+individualmente desligado, mantendo o acesso do host neste perfil. O caso com
+ambos desligados não foi testado; UQ-029 continua aberta, e UQ-016 bloqueia a
+captura. CTests MIPI **17/17 PASS**, imagem P4 estrutural **PASS** e
+`git diff --check` **PASS**. **Sem STOPSTATE, frames, fotos ou vídeo.**
+[Evidência](../hardware/EVIDENCE.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14),
+[questões](../hardware/OPEN_QUESTIONS.md) e
+[auditoria](../audits/native-camera-csi-isp-boundary.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14).
+
 ## Acesso ao host CSI com clock lane desligado — 2026-12-14
 
 **HARDWARE-TESTED limitado ao acesso do host.** Após o pulso/liberação do

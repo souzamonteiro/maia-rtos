@@ -1172,6 +1172,36 @@ References: [ESP32-P4 TRM v1.0 §43.5.2, Table 43.5-2, p.2595](https://documenta
 [rate propagation](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L238-L245);
 [reference capture evidence](../hardware/EVIDENCE.md#tab5-reference-capture-without-gpio36-output-2026-12-10).
 
+## CSI host access with configuration-clock gate disabled — 2026-12-14
+
+A protected Tab5 probe followed the pinned ESP-IDF v5.4.2 bridge reset
+pulse/release sequence, kept `CSI_ENABLECLK=1`, cleared
+`CSI_CFG_CLK_EN`, read back `HOST_CTRL=0x00000001`, and then read CSI host
+version `0x3135302A`. The final readbacks were
+`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`, and
+`phy_clock=0x000002B3`; the ISP remained reset. LCD counters advanced 32→61
+with zero errors/timeouts. The success marker appeared and app restoration was
+verified.
+
+The clock-lane-off probe (`HOST_CTRL=0x2`) also returned the host version.
+Together, they show that either HOST_CTRL clock gate can be individually off
+while host-version access returns in this tested profile; they do not establish
+the behavior with both gates off. The host/module clocks, D-PHY configuration
+clock, and reset pulse/release remain present. STOPSTATE was not reached, and
+CSI reception, ISP operation and camera DMA remained inactive. UQ-029 and
+UQ-016 remain open.
+
+One initial run reached host version but reported a failed marker because the
+host-access-only mode incorrectly entered the STOPSTATE wait. After correcting
+the harness dispatch, a protected repeat produced the pass marker and verified
+restore. The preliminary artifact is retained separately; the corrected run's
+hash, restore result and logs are documented in
+[EVIDENCE.md](../hardware/EVIDENCE.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14).
+Focused MIPI CTests passed **17/17** and the P4 product image structural gate
+passed. Primary references: [TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[pinned bridge-control register bits, ESP-IDF v5.4.2](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[pinned CSI bridge reset/claim sequence](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
 ## CSI host access with clock lane disabled — 2026-12-14
 
 A protected one-boot Tab5 probe followed the pinned ESP-IDF v5.4.2 bridge

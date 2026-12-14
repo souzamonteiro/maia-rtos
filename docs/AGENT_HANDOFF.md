@@ -3852,3 +3852,50 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** keep UQ-029/UQ-016 explicit; design the next bounded
   D-PHY experiment without enabling CSI reception, ISP, or DMA until the
   reset/order and stop/drain contracts permit it.
+
+## CSI host access with configuration-clock gate disabled — 2026-12-14
+
+- **Implemented:** added an opt-in staged P4 probe that follows the pinned
+  bridge reset pulse/release, keeps `CSI_ENABLECLK=1`, clears and verifies
+  `CSI_CFG_CLK_EN=0`, then reads the CSI host version. Added host success and
+  failed-write regressions. Fixed the diagnostic harness to keep this
+  host-access-only mode out of the D-PHY STOPSTATE wait.
+- **Not implemented:** D-PHY STOPSTATE in this variant, CSI frame reception,
+  ISP operation, camera DMA, frames, photos, or video. UQ-029/UQ-016 remain
+  open.
+- **Files changed:** `CMakeLists.txt`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/hardware/native_camera_owner_preflight.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
+  remains excluded.
+- **Validation:** focused MIPI CTests **17/17 PASS** with
+  `cmake --build --preset maia-host --target esp32p4_mipi_owner_runtime_test`
+  and
+  `ctest --preset maia-host -R 'esp32p4_mipi_owner_(runtime|csi|dphy)' --output-on-failure`.
+  P4 `maia_m0_image` structural gate **PASS** with standalone Espressif GCC
+  14.2.0/esptool 4.12.0; `git diff --check` **PASS**.
+- **Hardware evidence:** corrected protected one-boot Tab5 run read
+  `HOST_CTRL=0x00000001` and host version `0x3135302A`; system readbacks:
+  `sys_clock=0x0C0D5E78`, `sys_reset=0x20000040`,
+  `phy_clock=0x000002B3`. ISP remained reset, STOPSTATE zero, no CSI/DMA
+  capture. LCD advanced 32→61 with zero errors/timeouts. Marker present, no
+  fatal, `restore_verified=true`; original app SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+  Probe image SHA-256
+  `2f144cacac4b86711884f1dc97928f59dd4cdc5d2bf33d3a6dc257156be2e32b`.
+  The preliminary run had a harness false-negative after the host read and
+  also restored the app; both artifact directories are documented in
+  `docs/hardware/EVIDENCE.md`.
+- **Known risks:** this only tests host access with one HOST_CTRL gate off at
+  a time. Both gates off together is untested; module clocks, D-PHY config
+  clock and reset pulse/release remain present. The TRM/driver discrepancy and
+  live stop/drain contract remain unresolved.
+- **Next small task:** use a protected, host-only variant to test both
+  `HOST_CTRL` clock gates off together, preserving bridge/ISP reset and
+  keeping CSI reception and DMA inactive; then update UQ-029 from the
+  measured result.

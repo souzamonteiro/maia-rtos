@@ -9546,3 +9546,72 @@ PYTHONDONTWRITEBYTECODE=1 \
 Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [helpers de clock/reset CSI no ESP-IDF v5.4.2 fixado em `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
 [ordem de claim da ponte na mesma revisão](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
+## CSI host access with configuration-clock gate disabled — 2026-12-14
+
+**HARDWARE-TESTED limitado ao acesso do host; sem prontidão D-PHY ou captura.**
+O probe protegido seguiu o pulso/liberação do reset da ponte e manteve o clock
+da lane ligado. Limpou `CSI_CFG_CLK_EN` e verificou `HOST_CTRL=0x00000001`
+(`CSI_ENABLECLK=1`, `CSI_CFG_CLK_EN=0`) antes da leitura da versão do host.
+O host retornou `0x3135302A`; readbacks finais:
+`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` (host/ponte liberados, ISP em
+reset) e `phy_clock=0x000002B3`. O sensor retornou do standby (PID `0xEB52`).
+LCD avançou 32→61 quadros, sem erros/timeouts; `stopstate=0`, lanes ativas
+zero, CSI RX desligada e DMA de câmera inativo.
+
+Combinado ao probe anterior (`HOST_CTRL=0x2`, clock da lane desligado e
+clock de configuração ligado), este resultado mostra que cada gate pode ser
+individualmente desligado sem impedir a leitura do host neste perfil. Não
+foram testados os dois gates desligados simultaneamente. Os clocks de módulo
+host/ponte, o clock de configuração do D-PHY e o pulso/liberação do reset
+continuaram presentes; não se isola a necessidade desses estados nem se
+resolve a divergência TRM/driver. Nenhum STOPSTATE, frame, operação ISP,
+transferência de câmera, foto ou vídeo foi demonstrado.
+
+A primeira execução de validação do harness leu a versão do host, mas marcou
+falha porque a rotina tentou chamar a espera de STOPSTATE, que não pertence a
+este modo de acesso. O harness foi corrigido e o probe repetido; somente a
+execução corrigida abaixo é o resultado de sucesso. A execução preliminar
+também restaurou e verificou o app original. Seus logs/report estão em
+[artefatos preliminares](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-01/).
+
+Na execução corrigida, o runner encontrou o marcador, não observou fatal e
+verificou a restauração (`restore_verified=true`; app original SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+Imagem SHA-256:
+`2f144cacac4b86711884f1dc97928f59dd4cdc5d2bf33d3a6dc257156be2e32b`.
+Logs/report:
+[artefatos do probe corrigido](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-02/).
+O C6/SDIO intercalou algumas linhas de etapa; a linha final de resumo está
+intacta.
+
+Validação automatizada em macOS arm64: CTests MIPI focados **17/17 PASS**;
+imagem P4 `maia_m0_image` estrutural **PASS** com GCC Espressif 14.2.0 e
+esptool 4.12.0; `git diff --check` **PASS**.
+
+Reprodução a partir da raiz do repositório (Tab5 em
+`/dev/cu.usbmodem1301`; o runner faz backup e restaura a região do app):
+
+```sh
+cmake -S . -B /tmp/maia-camera-bridge-config-clock-off-probe \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_USE_FLASH_PRODUCT_LINKER=ON -DMAIA_PRODUCT_HIGH_SRAM=ON \
+  -DMAIA_PRODUCT_SMP=ON -DMAIA_PRODUCT_SHELL_AFFINITY=2 \
+  -DMAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE="$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py"
+cmake --build /tmp/maia-camera-bridge-config-clock-off-probe \
+  --target maia_m0_image -j8
+PYTHONDONTWRITEBYTECODE=1 \
+  "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-camera-bridge-config-clock-off-probe/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-02 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 30 \
+  --marker MAIA_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_ACCESS_PASS --boots 1
+```
+
+Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[registro `CSI_BRG_HOST_CTRL_REG`, bits 0/1, ESP-IDF v5.4.2 no commit fixado `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[helper de clock da lane na mesma revisão](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L24-L36);
+[ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).

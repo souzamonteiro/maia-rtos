@@ -1002,18 +1002,19 @@ pipeline. Keep the entry guards unchanged.
   [pinned HAL write](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L31-L60).
 
 - [ ] **UQ-029 (CSI host access sequence and bridge state):** Protected Tab5
-  probes now establish two bounded results: the pinned ESP-IDF v5.4.2
-  bridge-claim sequence returns host version `0x3135302A` and reaches D-PHY
-  STOPSTATE `0x00010001`; a separate variant pulses/releases bridge reset,
-  keeps `CSI_CFG_CLK_EN=1`, clears `CSI_ENABLECLK`, reads back
-  `HOST_CTRL=0x00000002`, and still returns host version `0x3135302A`.
-  Therefore the clock-lane enable is not required for host access in that
-  tested sequence. The second probe did not observe STOPSTATE or enable CSI
-  reception, ISP, or camera DMA. It does not isolate whether the bridge reset
-  pulse/release or configuration clock is individually required, nor reconcile
-  the TRM v1.0 §43.7.1.1 reset instruction with the pinned driver order. Keep
-  the UQ open; before any frame path, resolve this sequence discrepancy and
-  UQ-016's integrated live-stop/reset contract. See the
+  probes using the pinned ESP-IDF v5.4.2 bridge reset pulse/release returned
+  host version `0x3135302A` in both single-gate-off states:
+  `HOST_CTRL=0x00000002` (`CSI_ENABLECLK=0`, `CSI_CFG_CLK_EN=1`) and
+  `HOST_CTRL=0x00000001` (`CSI_ENABLECLK=1`, `CSI_CFG_CLK_EN=0`). Thus neither
+  gate individually prevented host access in the tested profile. The state
+  with both gates off has not been tested; module clocks and the D-PHY
+  configuration clock remained enabled. These probes do not isolate which
+  module-clock/reset/PHY-clock states are required, nor reconcile the TRM v1.0
+  §43.7.1.1 reset instruction with the pinned driver order. They did not
+  observe STOPSTATE or enable CSI reception, ISP, or camera DMA. Keep the UQ
+  open; before any frame path, resolve this sequence discrepancy and UQ-016's
+  integrated live-stop/reset contract. See the
+  [configuration-clock-off host-access evidence](EVIDENCE.md#csi-host-access-with-configuration-clock-gate-disabled--2026-12-14),
   [clock-lane-off host-access evidence](EVIDENCE.md#csi-host-access-with-clock-lane-disabled--2026-12-14),
   [bridge-clock-only probe evidence](EVIDENCE.md#csi-bridge-module-clock-only-host-access-probe--2026-12-13),
   [D-PHY STOPSTATE evidence](EVIDENCE.md#native-d-phy-stopstate-from-source-sequence--2026-12-14),
