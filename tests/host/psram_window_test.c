@@ -96,11 +96,13 @@ int main(void){
     assert(!maia_psram_window_dma_live());
     root[2]^=1U<<23U;
     uint32_t back=MAIA_PSRAM_WINDOW_VADDR+128U+1843200U;
+    unsigned calls=rom_calls;assert(!maia_psram_window_edit_prepare_dma_write(back,1843200U)&&rom_calls==calls);
     assert(maia_psram_window_edit_begin(back,1843200U)==back&&maia_psram_window_dma_live());
+    calls=rom_calls;assert(maia_psram_window_edit_prepare_dma_write(back,1843200U)&&rom_calls==calls+1U);
     root[2]^=1U<<29U;
     assert(maia_esp32p4_psram_window_sync(3,&r)==MAIA_PSRAM_BUSY);
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_BUSY);
-    unsigned calls=rom_calls;assert(maia_psram_window_edit_publish(back,1843200U)&&rom_calls==calls+1U);
+    calls=rom_calls;assert(maia_psram_window_edit_publish(back,1843200U)&&rom_calls==calls+1U);
     assert(maia_psram_window_dma_live());
     dma_active=0;assert(maia_psram_window_dma_release());
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_OK);
@@ -108,7 +110,7 @@ int main(void){
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
     assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);dma_active=1;
     assert(maia_psram_window_edit_begin(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
-    rom_fail=6;assert(!maia_psram_window_edit_publish(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
+    rom_fail=6;assert(!maia_psram_window_edit_prepare_dma_write(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
     assert(!maia_psram_window_dma_release());sticky();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_FAILED);
     for(unsigned i=0;i<4U;++i){setup();rom_fail=i;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_IO);n=reads;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_FAILED&&reads==n);}
@@ -152,10 +154,11 @@ int main(void){
     uint32_t retry_back=MAIA_PSRAM_WINDOW_VADDR+128U+1843200U;
     dma_active=1;
     assert(maia_psram_window_edit_begin(retry_back,1843200U)==retry_back&&maia_psram_window_dma_live());
+    assert(maia_psram_window_edit_prepare_dma_write(retry_back,1843200U));
     assert(!maia_psram_window_edit_begin(retry_back,1843200U)&&!maia_psram_window_dma_release()&&!maia_psram_window_dma_acquire());
     assert(maia_esp32p4_psram_window_sync(3,&r)==MAIA_PSRAM_BUSY);
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_BUSY);
-    assert(maia_psram_window_edit_publish(retry_back,1843200U)&&maia_psram_window_dma_live()&&rom_calls==before_sync+1);
+    assert(maia_psram_window_edit_publish(retry_back,1843200U)&&maia_psram_window_dma_live()&&rom_calls==before_sync+2);
     assert(!maia_psram_window_edit_publish(retry_back,1843200U));
     dma_active=0;
     assert(maia_psram_window_dma_release()&&!maia_psram_window_dma_live());
@@ -166,7 +169,7 @@ int main(void){
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK&&maia_psram_window_dma_acquire());
     dma_active=1;assert(maia_psram_window_edit_begin(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));rom_fail=6;
-    assert(!maia_psram_window_edit_publish(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
+    assert(!maia_psram_window_edit_prepare_dma_write(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
     assert(!maia_psram_window_dma_release());sticky();
     return 0;
 }

@@ -148,6 +148,35 @@ static maia_i2c_result_t read_sensor_reg(maia_tab5_camera_delay_fn delay_ms,
     return result;
 }
 
+static maia_i2c_result_t write_sensor_reg(maia_tab5_camera_delay_fn delay_ms,
+                                         uint16_t reg, uint8_t value) {
+    maia_i2c_result_t result = MAIA_I2C_BUSY;
+    for (unsigned attempt = 0U;
+         attempt < BUSY_ATTEMPTS && result == MAIA_I2C_BUSY; ++attempt) {
+        if (attempt != 0U) delay_ms(1U);
+        result = maia_i2c_bus_write16(system_bus, SC2356_ADDRESS, reg, value);
+    }
+    return result;
+}
+
+/* Stream register semantics from Espressif esp_cam_sensor sc202cs.c,
+ * revision 035775e81d911ebb6aee57e55fcb969c97331e54, Apache-2.0.
+ * The native path retains only bounded I2C access and readback verification. */
+maia_i2c_result_t maia_tab5_camera_stream_set(
+    maia_tab5_camera_delay_fn delay_ms, int enabled) {
+    if (!system_bus || !delay_ms || (enabled != 0 && enabled != 1)) {
+        return MAIA_I2C_INVALID;
+    }
+    uint8_t expected = enabled ? 0x01U : 0x00U;
+    maia_i2c_result_t result =
+        write_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER, expected);
+    if (result != MAIA_I2C_OK) return result;
+    uint8_t observed = 0U;
+    result = read_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER, &observed);
+    if (result != MAIA_I2C_OK) return result;
+    return observed == expected ? MAIA_I2C_OK : MAIA_I2C_VERIFY;
+}
+
 static maia_tab5_camera_standby_result_t verify_sensor_reg(
     maia_tab5_camera_delay_fn delay_ms,
     maia_tab5_camera_standby_report_t *report,

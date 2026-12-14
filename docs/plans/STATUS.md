@@ -5,6 +5,21 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Base de source para a captura one-shot — HOST-TESTED, incompleta
+
+Portados dois pré-requisitos pequenos, ainda não integrados ao caminho de
+captura: controle stream-on/off do SC202CS/SC2356 (`0x0100`, com readback) e
+writeback/invalidate do intervalo PSRAM antes de DMA escrever no lease de
+edição. O controle do sensor segue `sc202cs.c` da revisão
+[`035775e81d911ebb6aee57e55fcb969c97331e54`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c),
+Apache-2.0; somente semântica de registrador foi adaptada, sem runtime externo.
+Build `tab5_camera_test` e CTests `tab5_camera_test` e `psram_window_test`
+passaram no host.
+
+**Não é captura implementada:** sem integração CSI/ISP/GDMA, sem build P4 e
+sem teste físico; nenhum frame/foto/vídeo foi produzido. UQ-007, UQ-016 e
+UQ-029 permanecem abertas.
+
 ## Host CSI acessível sem gates HOST_CTRL e sem clock de configuração D-PHY — 2026-12-14
 
 **HARDWARE-TESTED limitado à leitura da versão do host.** Partindo de

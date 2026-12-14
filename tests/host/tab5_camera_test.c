@@ -161,6 +161,13 @@ int main(void) {
            sensor_regs[0x320aU] == 0x02U &&
            sensor_regs[0x320bU] == 0xd0U);
     assert(writes == 0U && mode_writes == 130U);
+    assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_OK);
+    assert(sensor_regs[0x0100U] == 0x01U && mode_writes == 131U);
+    assert(maia_tab5_camera_stream_set(delay_ms, 0) == MAIA_I2C_OK);
+    assert(sensor_regs[0x0100U] == 0x00U && mode_writes == 132U);
+    assert(maia_tab5_camera_stream_set(delay_ms, 2) == MAIA_I2C_INVALID);
+    sensor_read_mismatch_reg = 0x0100;
+    assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_VERIFY);
 
     reset();
     set_expander_ready();
@@ -188,6 +195,12 @@ int main(void) {
            standby_report.bus_error == MAIA_I2C_NACK &&
            standby_report.writes_completed == 3U && mode_writes == 4U &&
            writes == 0U);
+
+    reset();
+    set_expander_ready();
+    fail_mode_write_at = 1;
+    assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_NACK);
+    assert(sensor_reads == 0U && mode_writes == 1U);
 
     reset();
     set_expander_ready();

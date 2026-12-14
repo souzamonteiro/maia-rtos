@@ -94,6 +94,12 @@ maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
     maia_tab5_camera_delay_fn delay_ms,
     maia_tab5_camera_standby_report_t *report);
 
+/* Diagnostic-only SC202CS/SC2356 stream control, ported from the pinned
+ * Espressif sensor driver. Writes 0x0100 (1=start, 0=stop) and verifies the
+ * register. Core0 task context only; a failed write may have reached sensor. */
+maia_i2c_result_t maia_tab5_camera_stream_set(
+    maia_tab5_camera_delay_fn delay_ms, int enabled);
+
 #ifdef __cplusplus
 }
 #endif

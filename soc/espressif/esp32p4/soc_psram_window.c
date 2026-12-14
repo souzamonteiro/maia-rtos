@@ -233,6 +233,20 @@ uint32_t maia_psram_window_edit_begin(uint32_t source,uint32_t bytes){
     if(!guards()||!table_matches(1))return 0;
     window_state=DMA_EDIT_OWNED;return source;
 }
+int maia_psram_window_edit_prepare_dma_write(uint32_t source,uint32_t bytes){
+    uint32_t first=MAIA_PSRAM_WINDOW_VADDR+128U,end=MAIA_PSRAM_WINDOW_VADDR+MAIA_PSRAM_WINDOW_BYTES;
+    if(!psram_core0_context()||window_state!=DMA_EDIT_OWNED||!bytes||
+       (source&127U)||(bytes&127U)||source<first||source>end||bytes>end-source)return 0;
+    if(!guards()||!table_matches(1)||cache_range(source,bytes)||!guards()||!table_matches(1)){
+        window_state=FAULTED;return 0;
+    }
+#ifdef MAIA_PSRAM_TEST
+    __asm__ volatile("" ::: "memory");
+#else
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+#endif
+    return 1;
+}
 int maia_psram_window_edit_publish(uint32_t source,uint32_t bytes){
     if(!psram_core0_context()||window_state!=DMA_EDIT_OWNED||!bytes||(source&127U)||(bytes&127U)||
        source<MAIA_PSRAM_WINDOW_VADDR+128U||source>MAIA_PSRAM_WINDOW_VADDR+MAIA_PSRAM_WINDOW_BYTES||

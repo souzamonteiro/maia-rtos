@@ -23,6 +23,23 @@ RAW8-input/RGB565-output transfer sizing. Neither candidate has been qualified
 by native camera capture; see
 [source reconciliation](#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
 
+## Host-tested source groundwork — not frame capture
+
+The native Tab5 driver now has diagnostic stream control for sensor register
+`0x0100`: `1` enables and `0` disables streaming, followed by register
+readback. This behavior is adapted from the Espressif SC202CS sensor driver
+[`sc202cs.c`, revision `035775e81d911ebb6aee57e55fcb969c97331e54`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c),
+licensed Apache-2.0. The native implementation uses only MaiaRTOS I2C and
+bounded retries; no Espressif runtime is included.
+
+The PSRAM edit lease also exposes a pre-DMA-write cache synchronization step
+and retains the existing post-write publication sync. Host regressions pass
+for stream on/off, invalid input, bus failure/readback mismatch, and cache
+sync success/failure. These are prerequisites only: neither helper is yet
+integrated with CSI/ISP/GDMA, and neither host tests nor this code establish a
+valid frame. There is no P4 build or physical capture in this unit; UQ-007,
+UQ-016, and UQ-029 remain open.
+
 ## Sources and what they establish
 
 - The [ESP32-P4 chip revision 1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
