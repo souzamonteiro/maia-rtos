@@ -253,7 +253,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   option(MAIA_DIAGNOSTIC_AUDIO_CAPTURE
     "DIAGNOSTIC ONLY: capture Tab5 microphone slot statistics after native audio init" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
-    "DIAGNOSTIC ONLY: run a read-only camera owner preflight beside the native LCD" OFF)
+    "DIAGNOSTIC ONLY: run the selected camera owner diagnostic beside the native LCD" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP
     "DIAGNOSTIC ONLY: qualify parked DW-GDMA channel-1 IRQ attach/detach" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT
@@ -262,6 +262,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: qualify parked CSI access and D-PHY frequency setup" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY
     "DIAGNOSTIC ONLY: release camera D-PHY and observe STOPSTATE with CSI/ISP/DMA parked" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
+    "DIAGNOSTIC ONLY: attempt one candidate SC2356 RAW8 capture and publish grayscale to the LCD" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
     "DIAGNOSTIC ONLY: probe CSI host version with bridge module clock on and bridge/ISP reset asserted" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE
@@ -325,6 +327,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
       MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT))
     message(FATAL_ERROR "Camera D-PHY readiness requires standalone camera preflight without CSI-access or IRQ diagnostics")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME AND
+     (NOT MAIA_USE_FLASH_PRODUCT_LINKER OR
+      NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
+      MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS OR
+      MAIA_DIAGNOSTIC_CAMERA_DPHY_READY OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_OWNERSHIP OR
+      MAIA_DIAGNOSTIC_CAMERA_IRQ_EVENT OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE OR
+      MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE))
+    message(FATAL_ERROR "RAW8 frame capture requires exclusive flash-XIP camera preflight")
   endif()
   if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
@@ -502,6 +518,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_DPHY_READY=1)
+    endif()
+    if(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME)
+      target_sources(maia_m0.elf PRIVATE
+        tests/hardware/native_camera_raw8_capture.c
+        drivers/camera/raw8_frame_plan.c)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=1)
+      target_include_directories(maia_m0.elf PRIVATE
+        drivers/camera)
     endif()
     if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE)
       target_compile_definitions(maia_m0.elf PRIVATE
@@ -2514,6 +2539,14 @@ else()
     target_compile_options(camera_capture_session_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_capture_session_test COMMAND camera_capture_session_test)
+    add_executable(camera_raw8_frame_plan_test
+      tests/host/camera_raw8_frame_plan_test.c
+      drivers/camera/raw8_frame_plan.c)
+    target_include_directories(camera_raw8_frame_plan_test PRIVATE
+      drivers/camera)
+    target_compile_options(camera_raw8_frame_plan_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME camera_raw8_frame_plan_test COMMAND camera_raw8_frame_plan_test)
     add_executable(camera_resource_lease_test
       tests/host/camera_resource_lease_test.c
       drivers/camera/resource_lease.c)

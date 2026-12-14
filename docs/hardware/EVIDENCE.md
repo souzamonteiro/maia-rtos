@@ -9736,3 +9736,49 @@ PYTHONDONTWRITEBYTECODE=1 \
 Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [clock de configuração CSI no helper ESP-IDF v5.4.2 fixado em `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
 [ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+
+## Protected RAW8 capture probe stopped at GDMA configuration — 2026-12-14
+
+**NO FRAME CAPTURED.** Three protected one-boot attempts reached the camera
+preflight and D-PHY STOPSTATE, but returned failure before enabling the camera
+DMA channel. Each runner reported `probe_pass=false`, `fatal=false`, and
+`restore_verified=true`; the preserved application hash was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+The third capture log isolated the failure to DW-GDMA CH2 `CTL1` at channel
+offset `+0x1C`: requested `0x00108840`, read back `0x000F87C0`. The final
+report showed `capture_stage=0x6`, `dma_status=0`, `bytes=0`, and no success
+marker. Thus no channel enable, bridge enable, sensor stream-on, DMA transfer,
+frame validation, or LCD publication occurred. The sensor standby readback
+was PID `0xEB52`; the D-PHY reported one lane and STOPSTATE `0x00010001`.
+These observations locate a rejected configuration value; they do not
+qualify the camera transfer path.
+
+The opt-in probe now requests `CTL1=0x000F87C0`, matching the value read back
+in the failed attempt and the encoding used by the earlier
+[hardware-tested native framebuffer transfer](#full-native-psram-framebuffer-transfer--2026-11-16).
+The prior encoding came from the DSI descriptor; the camera path remains
+unqualified. Pre-enable failures now attempt to restore the saved idle channel
+and bridge configuration and publish the unchanged LCD edit lease; failed
+restoration is reported as a distinct stage. This cleanup is compile-tested,
+not hardware-tested. No hardware run was made with the changed value: UQ-016
+and UQ-029 still prohibit enabling CSI RX, ISP, or DMA until the integrated
+reset ordering and live stop/drain contracts are established.
+
+Primary register references: [ESP32-P4 chip revision 1.3 TRM pre-release v0.4 §5.12, p.357](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=357);
+[pinned ESP-IDF v5.4.2 `dw_gdma_reg.h`, revision `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h).
+
+Artifacts: [attempt 1](../../../maia-rtos-recovery/tab5-camera-raw8-frame-probe-20261214-01/),
+[attempt 2](../../../maia-rtos-recovery/tab5-camera-raw8-frame-probe-20261214-02/),
+[attempt 3](../../../maia-rtos-recovery/tab5-camera-raw8-frame-probe-20261214-03/).
+The third image SHA-256 was
+`14a806249ea07c125327f468403f1f69909a26be8ad1a110932bd52fb49652f8`.
+
+The corrected candidate was host-tested and built as a P4 flash-XIP image on
+macOS arm64 with Espressif GCC 14.2.0 and esptool 4.12.0. Focused CTests
+`camera_raw8_frame_plan_test` and `psram_window_test` passed **2/2**. The P4
+image structural gate passed with six segments, entry `0x40000020`, and a
+valid checksum/validation hash; image SHA-256:
+`53962b60af7c8dc02b5698848d419b2a8324e4e426b8568a4e6eaae36a60ba92`.
+The ELF had no undefined symbols and no matching FreeRTOS/ESP-IDF runtime
+symbols. The corrected image was **not run on hardware**.

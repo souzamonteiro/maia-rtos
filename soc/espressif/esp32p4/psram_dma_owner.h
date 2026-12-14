@@ -18,6 +18,9 @@ uint32_t maia_psram_window_edit_begin(uint32_t source,uint32_t bytes);
 /* Before a device writes into an edit lease, write back/invalidate its exact
  * range so dirty CPU cache lines cannot overwrite DMA output. Core0 only. */
 int maia_psram_window_edit_prepare_dma_write(uint32_t source,uint32_t bytes);
+/* After a drained device write, invalidate its range for CPU reads while
+ * retaining the edit lease; publish later performs the CPU-to-display handoff. */
+int maia_psram_window_edit_sync_dma_write(uint32_t source,uint32_t bytes);
 int maia_psram_window_edit_publish(uint32_t source,uint32_t bytes);
 /* Direct scanout drawing: write back [address,address+bytes) of the DMA-owned
  * window (64-byte aligned outward). Any hart; the caller serializes ROM cache

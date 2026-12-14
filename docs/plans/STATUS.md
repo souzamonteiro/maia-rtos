@@ -5,6 +5,23 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Probe RAW8 interrompido no readback do GDMA — 2026-12-14
+
+Três boots protegidos chegaram ao STOPSTATE do D-PHY, mas falharam na
+configuração de `CTL1` do DW-GDMA CH2 antes de habilitar o canal. Na terceira
+tentativa, o valor pedido `0x00108840` foi lido como `0x000F87C0`; nenhum DMA,
+frame ou publicação no LCD ocorreu. O app original foi restaurado nas três
+tentativas.
+
+O probe agora usa `0x000F87C0`, observado no hardware e já usado no caminho
+nativo de framebuffer validado. Essa correção ainda não foi executada no
+device. UQ-016/UQ-029 continuam bloqueando a ativação de CSI RX/ISP/DMA até
+que reset integrado e stop/drain estejam fundamentados. CTests focados
+**2/2 PASS**; imagem P4 flash-XIP estrutural **PASS**; ELF sem símbolos
+indefinidos ou símbolos de runtime FreeRTOS/ESP-IDF. **Nenhum frame capturado.**
+[Evidência](../hardware/EVIDENCE.md#protected-raw8-capture-probe-stopped-at-gdma-configuration--2026-12-14) e
+[auditoria](../audits/native-camera-csi-isp-boundary.md#raw8-one-shot-probe-configuration-readback--2026-12-14).
+
 ## Base de source para a captura one-shot — HOST-TESTED, incompleta
 
 Portados dois pré-requisitos pequenos, ainda não integrados ao caminho de

@@ -3990,3 +3990,42 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   bounded source-backed probe to isolate a remaining clock/reset dependency.
   Do not enable CSI RX, ISP or DMA until the reset/order and stop/drain
   contracts are established.
+
+## RAW8 GDMA configuration mismatch — 2026-12-14
+
+- **Task:** continue the opt-in Tab5 SC2356 one-shot RAW8 capture diagnostic,
+  resolving the latest configuration readback failure without claiming a frame.
+- **Implemented:** changed the candidate DW-GDMA CH2 `CTL1` from `0x00108840`
+  to `0x000F87C0`, matching the third protected attempt's silicon readback and
+  the value used by the prior native framebuffer path. Pre-enable failure
+  paths attempt to restore the idle channel, bridge configuration, and LCD
+  edit lease; a failed restore is reported distinctly. Added the result and
+  gate status to hardware evidence, the CSI/ISP audit, STATUS, and checklist.
+- **Not implemented:** no successful DMA setup with the corrected value, no
+  CSI reception/ISP transfer, frame, photo, or video. Do not retry the current
+  capture image: it proceeds directly from config readback to channel/bridge
+  enable, while UQ-016/UQ-029 still prohibit activating that path.
+- **Files changed in this unit:** `tests/hardware/native_camera_raw8_capture.c`,
+  `docs/hardware/EVIDENCE.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The earlier
+  uncommitted RAW8 helper/cache-preparation changes remain in the worktree.
+- **Validation:** `camera_raw8_frame_plan_test` and `psram_window_test`
+  **2/2 PASS**. P4 `maia_m0_image` flash-XIP structural validation **PASS**
+  (six segments, entry `0x40000020`, checksum and validation hash valid);
+  ELF has no undefined or matching FreeRTOS/ESP-IDF runtime symbols.
+  Image SHA-256:
+  `53962b60af7c8dc02b5698848d419b2a8324e4e426b8568a4e6eaae36a60ba92`.
+  `git diff --check` passed.
+- **Hardware evidence:** the three prior protected attempts all failed without
+  fatal and restored the original app. Attempt 3 observed
+  `CTL1 expected=0x00108840`, `observed=0x000F87C0`, `capture_stage=0x6`,
+  `dma_status=0`, `bytes=0`; no channel enable or frame. The corrected image
+  has not been run. Artifacts and hashes are in
+  [hardware evidence](hardware/EVIDENCE.md#protected-raw8-capture-probe-stopped-at-gdma-configuration--2026-12-14).
+- **Known risks:** RAW8 transfer geometry and camera DMA/cache ownership remain
+  candidates; pre-enable rollback is compile-tested but not device-tested.
+  UQ-016 reset/stop/drain and UQ-029 ordering remain unresolved.
+- **Next small task:** reconcile the source-backed integrated CSI/ISP reset and
+  stop/drain sequence; only after those gates are satisfied, split a safe
+  configuration-readback check from any diagnostic that starts CSI/DMA.

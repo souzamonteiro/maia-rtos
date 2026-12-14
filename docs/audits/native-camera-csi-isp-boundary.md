@@ -1387,3 +1387,23 @@ artifact directory are recorded in
 Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
 [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
 [pinned CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137).
+
+## RAW8 one-shot probe configuration readback — 2026-12-14
+
+Three protected attempts reached the source-configured D-PHY STOPSTATE but
+failed while programming DW-GDMA CH2, before channel enable. The third read
+identified `CTL1` (`channel +0x1C`) as the mismatch: `0x00108840` requested,
+`0x000F87C0` observed. The probe reported no DMA status, bytes, CRC, or frame;
+the runner verified restoration after each attempt. The diagnostic now uses
+the observed `0x000F87C0` encoding, which also appears in the prior
+hardware-tested native framebuffer path. This is a candidate correction, not
+camera-path qualification.
+
+No retry was made with the new value. The probe proceeds from configuration
+readback directly to channel/bridge enable, so another run would activate the
+unqualified CSI/DMA path. UQ-016's integrated reset/live-stop contract and
+UQ-029's reset-order discrepancy remain gates; keep CSI RX, ISP, and DMA
+inactive until resolved. Host tests and the P4 image build pass, but hardware
+capture remains **NOT RUN after the correction** and no frame has been
+captured. Exact logs, hashes, source references, and build results are in
+[hardware evidence](../hardware/EVIDENCE.md#protected-raw8-capture-probe-stopped-at-gdma-configuration--2026-12-14).

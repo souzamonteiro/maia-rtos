@@ -47,16 +47,16 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
 #ifdef MAIA_PRODUCT_HIGH_SRAM
 /* 3 KiB of the original 74752 went to lwIP static state (netif, DNS table). */
 #ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
-/* Reserve the diagnostic's 2 KiB low-SRAM stack from this heap pool. */
-#define MAIA_LOW_HEAP_BYTES 69632
+/* Reserve the diagnostic stack and camera path's additional low-SRAM state. */
+#define MAIA_LOW_HEAP_BYTES 69376
 #else
 #define MAIA_LOW_HEAP_BYTES 71680
 #endif
 #define MAIA_SHELL_STACK_BYTES 32768
 #else
 #ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
-/* Reserve the diagnostic stack's 1 KiB increase from this heap pool. */
-#define MAIA_LOW_HEAP_BYTES 40960
+/* Reserve the diagnostic stack and camera path's additional low-SRAM state. */
+#define MAIA_LOW_HEAP_BYTES 40704
 #else
 #define MAIA_LOW_HEAP_BYTES 41984
 #endif
