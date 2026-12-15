@@ -19,6 +19,30 @@ ativados.** [Auditoria](../audits/native-camera-csi-isp-boundary.md#trm-v10-rese
 [evidência](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14) e
 [questões](../hardware/OPEN_QUESTIONS.md).
 
+## Desenho do probe reset-only da CSI Bridge — DESIGN / NOT RUN, 2026-12-14
+
+Foi definido um diagnóstico separado e limitado a readback do campo
+`RST_EN_CSI_BRG`: preflight estacionado do owner/GDMA, checagem somente-leitura
+do stream-off do SC2356, pulso `1`→`0` de §39.7.1 e restauração verificada para
+`1`. Todos os clocks CSI permanecem estacionados; host/ISP ficam em reset;
+sem acesso ao data path, sem escrita no sensor, CAM_RST, GPIO36/MCLK, DSI ou
+GDMA. LCD é observado com teto fixo de 120 ticks, tratado como orçamento de
+teste limitado e não como deadline medido. Um aborto pré-write cancela o claim
+lógico; após qualquer pulso, o owner da câmera fica em quarentena até reboot.
+O teste pode validar apenas aceitação das escritas/readbacks e ausência de
+regressão observável no LCD; não distingue reset efetivo nem resolve a sequência
+para captura.
+
+O probe **não foi implementado nem executado**. O auxiliar atual de standby
+grava a tabela RAW8 e não pode ser usado como preflight não invasivo. UQ-029
+permanece aberta; CSI RX, ISP e DMA continuam bloqueados por UQ-016/UQ-029.
+O helper de owner atual não exige que a máscara de clock do ISP esteja zerada;
+o diagnóstico planejado deverá acrescentar essa guarda de leitura antes de
+qualquer escrita.
+[Desenho](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14),
+[evidência](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14) e
+[questão](../hardware/OPEN_QUESTIONS.md).
+
 ## Probe RAW8 interrompido no readback do GDMA — 2026-12-14
 
 Três boots protegidos chegaram ao STOPSTATE do D-PHY, mas falharam na

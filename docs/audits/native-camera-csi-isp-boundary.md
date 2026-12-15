@@ -1460,3 +1460,80 @@ resource ownership and live validation. UQ-029 remains open for the combined
 bridge-reset placement/release. Do not activate CSI RX, ISP or camera DMA.
 The detailed source record is in
 [hardware evidence](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14).
+
+## Reset-only experiment design DESIGN NOT RUN 2026-12-14
+
+The proposed diagnostic is deliberately limited to checking whether the
+documented bridge-reset field can be written and read back while the camera
+path remains parked. It cannot determine which reset sequence is correct for
+frame reception: there is no documented inactive-state status/readback here
+that distinguishes a successful internal bridge reset from a register write.
+A passing run must not close UQ-029 or authorize CSI RX, ISP, or camera DMA.
+
+### Entry gates
+
+- Run as a new, mutually exclusive diagnostic, not through the existing
+  D-PHY/bridge-clock probe path. That path releases CSI resets/enables clocks;
+  its current sensor standby helper also writes the RAW8 mode table.
+- Require the LCD service to be running and its frame counter to advance before
+  the diagnostic claims camera ownership. Abort if display state is not
+  healthy.
+- Require `maia_esp32p4_mipi_owner_camera_reserve_parked()` to succeed and
+  retain its readback report. It checks the parked camera clock/reset fields,
+  GDMA channel-1 enable/abort/status/FIFO/interrupt state, and stable readback.
+  The current helper samples the ISP clock register for stability but does not
+  require `MAIA_MIPI_CAMERA_ISP_FIELDS` to be clear; add that explicit
+  read-only guard to this diagnostic. Any failed or unverified prerequisite
+  aborts before the first reset write.
+- Do not attach or enable a camera IRQ route. The current preflight verifies
+  GDMA channel-1 pending/status fields; if another required camera-pending
+  status cannot be established by a source-grounded read-only check while
+  parked, abort rather than enabling clocks or releasing reset to inspect it.
+- Add a read-only SC2356 stream-state check for register `0x0100`; proceed only
+  when it reads `0x00`. If the read is unavailable or inconclusive, abort.
+  Do not call `maia_tab5_camera_standby_test()` or `maia_tab5_camera_stream_set()`:
+  the former writes the full sensor mode table and the latter writes `0x0100`.
+  Do not write CAM_RST, configure GPIO36/MCLK, or issue any sensor write.
+- Keep CSI host, bridge, ISP and D-PHY module clocks in their parked state;
+  keep host/ISP reset asserted; do not touch bridge data-enable, HOST_CTRL,
+  D-PHY test-port, GDMA, DSI, or LCD registers.
+
+### Bounded action and cleanup
+
+After all entry gates pass, use masked read-modify-write-readback on only the
+`RST_EN_CSI_BRG` field, preserving every other `HP_SYS_CLKRST` bit. Verify the
+parked asserted value (`1`), perform the TRM §39.7.1 pulse by writing `0` and
+verifying readback, then restore and verify the original asserted value (`1`).
+This yields the documented `1`→`0` transition without an unnecessary write of
+the already-asserted value. Do not enable a clock to make another register
+accessible. The final state must have bridge/ISP reset asserted and camera
+clocks still parked.
+
+Observe only the reset-field readbacks and LCD health. Borrow the existing
+protected runner's fixed 120-tick LCD observation ceiling; require the counter
+to advance within that bound without an error/timeout. This is a bounded test
+budget, not a measured LCD deadline. Do not add a retry loop or extend the
+ceiling. Log the preflight report, each masked value/readback, LCD counters,
+abort/failure stage, and recovery result. On any mismatch, attempt only the
+documented masked restore to asserted reset and verify it; if that cannot be
+confirmed, quarantine camera ownership and require a clean product reboot
+before further diagnostics. After any reset pulse, retain/quarantine camera
+ownership for the rest of that boot, even if restoration succeeds. Abort before
+the first reset write must cancel the logical owner claim. Never continue into
+the host-access, STOPSTATE, or capture probes in the same run.
+
+### Interpretation and limits
+
+The result can establish only that the reset control field accepted the tested
+masked writes and that no LCD regression was observed in this parked-clock
+profile. It cannot establish reset propagation, internal bridge readiness,
+the correct combined reset placement/release for active reception, or
+sensor-to-frame operation. The §43.7.1.1 instruction to set the field to `1`
+is already represented by the parked state; testing a released/active profile
+to compare interpretations is explicitly out of scope.
+
+The experiment is **DESIGN only / NOT RUN**. UQ-029 remains open pending a
+primary-source correction or a separately justified active-path test after the
+native UQ-016 stop/drain implementation and its target validation. CSI RX, ISP,
+camera DMA, sensor streaming, GPIO36/MCLK, and CAM_RST were not activated or
+written by this design task. See the [reset-only design evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).

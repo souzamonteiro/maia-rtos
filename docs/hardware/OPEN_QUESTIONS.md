@@ -1045,3 +1045,25 @@ pipeline. Keep the entry guards unchanged.
   [pinned ESP-IDF v5.4.2 CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
   [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
   [pinned peripheral address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).
+  Next diagnostic is limited to masked `RST_EN_CSI_BRG` field writes/readbacks
+  with all camera clocks parked, host/ISP reset asserted, GDMA idle and LCD
+  advancing. The current parked-owner helper reads the ISP clock register but
+  does not require its camera clock mask to be clear, so the diagnostic must
+  add that explicit read-only preflight guard. It must be a separate diagnostic;
+  do not reuse the D-PHY setup path or `maia_tab5_camera_standby_test()`, which
+  writes the sensor RAW8 mode table. A read-only SC2356 `0x0100 == 0` check is
+  a prerequisite; if it is unavailable, or any parked-state preflight fails,
+  abort before writing. Do not attach or enable a camera IRQ route; if another
+  required pending-status check cannot be done read-only while parked, abort.
+  Verify the original asserted value (`1`), write only `0` for the §39.7.1
+  pulse, then restore `1`, with masked readback after each write. Cancel the
+  logical owner claim on any pre-write abort; quarantine camera ownership for
+  the rest of the boot after any pulse. No CSI/ISP/PHY clocks,
+  host access, bridge data enable, DSI, GDMA, CAM_RST, GPIO36/MCLK, sensor
+  writes, RX, or capture are in scope. Use the protected runner's fixed
+  120-tick LCD observation ceiling (a test budget, not a measured deadline);
+  require product reboot if asserted-reset restoration cannot be verified.
+  This is **DESIGN / NOT RUN** and tests field access/side effects
+  only; it cannot prove reset propagation or resolve UQ-029 for active capture.
+  See the [experiment design](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14) and
+  [design evidence](EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).

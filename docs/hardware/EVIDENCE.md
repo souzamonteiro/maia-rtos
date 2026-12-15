@@ -9838,3 +9838,49 @@ and [revision history, Table 5](https://docs.espressif.com/projects/esp-chip-err
 [pinned `mipi_csi_share_hw_ctrl.c`, bridge claim/reset](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
 [pinned `mipi_csi_ll.h`, bridge reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L52);
 and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L112-L135).
+
+## Parked CSI Bridge reset field probe design 2026-12-14
+
+**DESIGN ONLY / NOT RUN.** The proposed reset-only diagnostic does not enable
+CSI/ISP/D-PHY clocks or access the host, bridge data-enable, GDMA, DSI, or LCD
+registers. In addition to the parked MIPI-owner/GDMA preflight, a read-only
+check of the ISP clock mask must confirm it is clear, and a read-only SC2356
+register `0x0100` check must confirm stream-off; otherwise the run aborts before
+a reset write. The current owner preflight samples but does not enforce the ISP
+clock mask. Do not attach or enable a camera IRQ route; if another required
+pending-status check cannot be made read-only while parked, abort. The existing
+camera standby qualification is not usable for the sensor gate because it
+applies the RAW8 mode table. The sensor stream-control API writes `0x0100`;
+neither helper is called by this design.
+
+The only planned MMIO writes are masked updates to `RST_EN_CSI_BRG`: verify
+the parked asserted value (`1`), write `0` for the §39.7.1 `1`→`0` pulse, then
+restore asserted (`1`), checking readback after each write. Camera clocks stay
+parked, host/ISP reset stays asserted, and no CAM_RST or GPIO36/MCLK operation
+occurs. LCD progress is observed under the protected runner's fixed 120-tick
+ceiling; this is a bounded test budget, not a measured LCD deadline. Any
+unverified precondition aborts before the first write and cancels the logical
+owner claim. After a pulse, camera ownership remains quarantined for that boot;
+failed asserted-reset restoration additionally requires a clean product reboot.
+
+This can demonstrate only field write/readback and absence of an observed LCD
+regression in the parked profile. It cannot prove reset propagation or resolve
+the TRM's active-path sequencing ambiguity. UQ-029 stays open; no hardware
+register was written and no CSI RX, ISP, DMA, or sensor stream was activated
+for this design.
+
+Primary references: ESP32-P4 TRM v1.0 §39.7.1, p.2154,
+§39.7.5, p.2156, and §43.7.1.1–2, p.2607
+([official TRM PDF](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf));
+ESP32-P4 Series SoC Errata v1.6, revision history Table 5 and errata summary
+([summary](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html),
+[revision history](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html));
+pinned ESP-IDF v5.4.2 `mipi_csi_share_hw_ctrl.c` bridge claim/reset sequence
+([source](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43));
+Espressif `esp_cam_sensor` 0.7.1, Apache-2.0, revision
+`035775e81d911ebb6aee57e55fcb969c97331e54`
+([SC202CS stream-control source](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c));
+and repository implementation contracts in
+[`mipi_owner_runtime.c`](../../soc/espressif/esp32p4/mipi_owner_runtime.c),
+[`camera.c`](../../boards/m5stack/tab5/camera.c), and
+[`tab5_camera.h`](../../include/maia/boards/tab5_camera.h).

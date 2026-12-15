@@ -4064,3 +4064,47 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   that keeps CSI RX/ISP/DMA and the sensor stream off, or obtain a primary-source
   correction. Do not run any frame-path probe before reset placement is
   resolved and the native stop/drain contract is implemented.
+
+## Parked CSI-Bridge reset-field probe design — 2026-12-14
+
+- **Task:** define a bounded reset-only experiment without activating CSI RX,
+  ISP, camera DMA, or sensor streaming.
+- **Implemented:** documentation-only design for a separate diagnostic. It
+  requires healthy LCD progress, successful parked MIPI-owner/GDMA preflight,
+  an added explicit zero-mask check for the ISP clock (the current owner
+  helper samples but does not enforce it), and a future read-only SC2356
+  stream-state check (`0x0100 == 0`). It excludes
+  the current standby helper because that helper writes the RAW8 mode table.
+  The only planned MMIO writes are masked updates to `RST_EN_CSI_BRG`: verify
+  asserted (`1`), write `0` for the `1`→`0` pulse, then restore/verify `1`.
+  All CSI clocks remain parked; host/ISP stay reset; no
+  host/data-enable/D-PHY/GDMA/DSI accesses, sensor writes, CAM_RST, or
+  GPIO36/MCLK. The protected runner's 120-tick LCD ceiling is reused as a
+  bounded test budget, not a measured deadline. Pre-write abort cancels the
+  logical owner claim; any reset pulse quarantines camera ownership for that
+  boot. Do not attach/enable a camera IRQ route; abort if any other required
+  pending status cannot be verified read-only in the parked state. Failed
+  reset restoration also requires a clean product reboot.
+- **Not implemented:** no firmware diagnostic or read-only sensor-state API;
+  no reset write or hardware run. This experiment can show only register
+  field readback and no observed LCD regression. It cannot establish reset
+  propagation or resolve the active-capture sequence; UQ-029 remains open.
+- **Files changed:** `docs/hardware/EVIDENCE.md`,
+  `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  handoff.
+- **Validation:** `git diff --check` **PASS**; all new relative documentation
+  links and anchors **PASS**. No build/test suite was run because this unit
+  changes documentation only.
+- **Hardware evidence:** none from this task. CSI RX, ISP, camera DMA, sensor
+  streaming, GPIO36/MCLK and CAM_RST were not activated or written.
+- **Known risks:** the TRM's reset steps remain ambiguous; a reset-field
+  readback is not proof of internal reset propagation. UQ-016 stop/drain
+  implementation and target validation are also still required before an
+  active-path test.
+- **Next small task:** implement the read-only stream-state preflight and a
+  standalone parked reset-field diagnostic with fail-closed guards. Build and
+  host-test it first; do not run it on hardware until its no-effect gates and
+  recovery behavior are reviewed. Even a passing parked run must leave UQ-029
+  open and must not enable CSI RX, ISP, or DMA.
