@@ -1068,15 +1068,32 @@ pipeline. Keep the entry guards unchanged.
   flash-XIP P4 image builds. A Tab5 rev. v1.3 run on 2026-12-14 aborted before
   the reset write with `PARKED_FIELDS=0x4` and `write_attempted=0`; the LCD
   counter advanced 0x85→0x8D without reported errors, and the original app was
-  hash-restored. The runner did not log the individual masked `SYS`, `PHY`,
-  `ISP`, `RESET`, or `NORST` values, so the failing field is unknown.
-  - [ ] Add/execute a source-grounded read-only snapshot that records each
-    masked parked-field value; do not weaken the gate. Retry the reset-only
-    pulse only after all parked fields pass. The captured boot is
-    [`probe-boot-1.log`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/probe-boot-1.log);
-    the [owner check](../../soc/espressif/esp32p4/mipi_owner_runtime.c)
-    defines the rejected field groups.
+  hash-restored. That first run did not log individual masked values. A
+  read-only follow-up on 2026-12-15 identified `ISP=0x02800000` as the sole
+  failing field; `SYS=0`, `PHY=0`, `RESET=0x38000000`, and `NORST=0`. The
+  snapshot task is complete, but the ISP selector mapping and initial clock
+  owner are unresolved in UQ-030. Do not retry the reset until UQ-030 and the
+  parked-state requirement is justified and all preflight fields pass. UQ-016
+  still gates active capture. Captures:
+  [`2026-12-14 probe`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/probe-boot-1.log),
+  [`2026-12-15 follow-up`](../../../maia-rtos-recovery/native-camera-reset-field-20261215-1125/probe-boot-1.log).
   This attempt does not show that the Tab5 accepted the pulse, prove reset
   propagation, or resolve UQ-029 for active capture; UQ-016/UQ-029 remain open.
   See the [implementation audit](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14) and
   [host/build evidence](EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).
+
+- [ ] **UQ-030 (ISP clock-source encoding and native initial ownership):**
+  The read-only Tab5 snapshot `ISP=0x02800000` decodes to
+  `ISP_CLK_SRC_SEL=1` and `ISP_CLK_EN=1`. ESP32-P4 TRM v1.0 Register 12.43,
+  pp.1151–1152, maps selector 1 to `PLL_F240M_CLK` and 2 to `PLL_F160M_CLK`;
+  pinned ESP-IDF v5.4.2 (`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`)
+  maps `ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. Do not infer
+  the physical source or alter the clock guard until this discrepancy is
+  reconciled. The traced MaiaRTOS display/MIPI startup reads and preserves
+  `HP_SYS_CLKRST+0xA8` but does not write it; the first diagnostic snapshot is
+  after display init, so the prior owner is unknown. Verify the applicable
+  TRM/errata/source mapping and obtain a read-only pre-display snapshot
+  compared with the post-display value. Do not enable/disable ISP clock or
+  retry the CSI Bridge reset while unresolved. [Evidence and source trace](EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
+  [camera boundary audit](../audits/native-camera-csi-isp-boundary.md);
+  [native MIPI gate audit](../audits/native-mipi-gate.md).

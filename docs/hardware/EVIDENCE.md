@@ -9977,3 +9977,59 @@ ESP32-P4 TRM v1.0 §39.7.1, p.2154, and §43.7.1.1–2, p.2607
 See the [masked field definitions](../../soc/espressif/esp32p4/mipi_clock_fields_internal.h),
 [owner preflight](../../soc/espressif/esp32p4/mipi_owner_runtime.c), and
 [native MIPI gate audit](../audits/native-mipi-gate.md).
+
+## ISP clock-mask decode and native startup trace 2026-12-15
+
+**SOURCE-AUDITED; no new MMIO or hardware run.** The 2026-12-15 parked
+snapshot's `ISP=0x02800000` decodes under `MAIA_MIPI_CAMERA_ISP_FIELDS`
+(`0x03800000`) as `ISP_CLK_SRC_SEL=1` in bits [24:23] and
+`ISP_CLK_EN=1` in bit 25. Bit 24 is clear. The preflight rejects the complete
+mask when any of these bits is nonzero; the raw snapshot does not by itself
+identify which source selector value corresponds to a physical frequency.
+
+There is a source discrepancy that must remain open. ESP32-P4 TRM v1.0
+Register 12.43 says `ISP_CLK_SRC_SEL=1` selects `PLL_F240M_CLK` and `2`
+selects `PLL_F160M_CLK` (Register 12.43, bit layout p.1151 and field
+descriptions p.1152). Pinned ESP-IDF v5.4.2 at revision
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, in contrast, maps
+`ISP_CLK_SRC_PLL160` to register value `1` and `ISP_CLK_SRC_PLL240` to `2`
+in `isp_ll_select_clk_source()`; its pinned register header agrees on field
+positions [24:23] and [25], not on the TRM's selector-to-frequency meaning.
+Therefore do not describe the observed selector as either 160 MHz or 240 MHz,
+and do not change clock configuration based on this evidence.
+
+The native startup trace is:
+
+1. `boot_main.c` calls `maia_display_init()` before starting scheduler tasks.
+2. The ST7121 path in `soc_display.c` calls
+   `maia_esp32p4_display_st7121_prepare()`, which enters
+   `display_native_prepare_mipi()`. `soc_display_native.c` reads the ISP clock
+   word at `HP_SYS_CLKRST+0xA8`; when ISP clock is enabled and ISP reset is
+   released, it checks capture-input controls. It does not write the clock
+   word.
+3. `soc_mipi_park.c` snapshots and rechecks the ISP clock word, then writes
+   only reset, PHY-clock, and MIPI-system-clock words. It preserves the ISP
+   word. `mipi_owner_runtime.c` also reads the ISP fields for preflight and
+   revalidation; it does not write them.
+
+No writer to `HP_SYS_CLKRST+0xA8` was found in the inspected native startup,
+display, MIPI park/gate, or camera-owner path. The current diagnostic captures
+the field only after display initialization; it has no pre-display snapshot.
+Prior native MIPI gate captures also report the full ISP word `0x02E82000`,
+whose masked camera fields are `0x02800000`; this repeat observation does not
+identify who first enabled or selected the clock. Whether the value comes
+from an earlier boot stage, retained reset state, or another untraced owner
+remains unverified. Keep the camera preflight fail-closed and do not retry the
+bridge reset until this source discrepancy and initial-state ownership are
+resolved.
+
+Sources: [ESP32-P4 TRM v1.0, Register 12.43, pp.1151–1152](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1151);
+pinned ESP-IDF v5.4.2 [`hp_sys_clkrst_struct.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_struct.h),
+[`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h),
+and [`isp_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/isp_ll.h#L204-L229);
+MaiaRTOS startup and read/preserve path in
+[`boot_main.c`](../../boards/m5stack/tab5/boot_main.c),
+[`soc_display.c`](../../soc/espressif/esp32p4/soc_display.c),
+[`soc_display_native.c`](../../soc/espressif/esp32p4/soc_display_native.c),
+[`soc_mipi_park.c`](../../soc/espressif/esp32p4/soc_mipi_park.c), and
+[`mipi_owner_runtime.c`](../../soc/espressif/esp32p4/mipi_owner_runtime.c).

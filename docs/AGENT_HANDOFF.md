@@ -4215,3 +4215,32 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   definition and trace which native startup path owns/enables them. Keep the
   guard unchanged; do not repeat the reset pulse until the expected parked
   state is justified and all gates pass.
+
+## ISP clock-selector source conflict and native boot trace — 2026-12-15
+
+- **Task:** decode the preflight ISP mask against the TRM and pinned SDK, then
+  trace the native boot path for a writer/owner without changing MMIO state.
+- **Result:** `0x02800000` means selector `[24:23]=1`, enable bit25=1. TRM
+  v1.0 Register 12.43 pp.1151–1152 says selector 1 is PLL_F240M and 2 is
+  PLL_F160M. Pinned ESP-IDF v5.4.2 commit
+  `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` maps PLL160 to 1 and PLL240 to 2
+  in `isp_ll_select_clk_source()`. Physical source frequency is unresolved.
+- **Native path:** `boot_main` calls `maia_display_init` before task creation;
+  ST7121 display preparation reads the ISP word, then native park/gate and
+  camera preflight preserve/read it. No ISP clock-register writer was found
+  in the inspected path. The current capture starts after display init, so
+  the initial owner/value is still unknown.
+- **Files changed:** `docs/AGENT_HANDOFF.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/audits/native-mipi-gate.md`, `docs/hardware/EVIDENCE.md`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/plans/STATUS.md`, and
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`.
+- **Validation:** source trace and pinned field definitions reviewed; no code
+  changed and no hardware access/reset was performed.
+  `git diff --check` **PASS**.
+- **Known risks:** TRM and pinned HAL disagree on the PLL selector mapping.
+  Do not assert the physical frequency or relax the fail-closed ISP check.
+  UQ-016/UQ-029/UQ-030 remain open.
+- **Next small task:** resolve UQ-030 with source/version reconciliation and a
+  read-only ISP snapshot before and after display initialization. Do not
+  change ISP clocks or retry the CSI Bridge reset until then.

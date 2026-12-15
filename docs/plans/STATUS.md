@@ -17,11 +17,27 @@ semântica/origem desses bits com o preflight.
 
 O LCD avançou `0x85`→`0x8D` sem erros/timeouts/stopped. O runner retornou
 `probe_pass=false` e restaurou/verificou o app original pelo hash. Sem RX CSI,
-operação ISP, DMA de câmera ou captura. Próximo passo: confirmar na definição
-primária dos campos e na sequência de startup nativa por que a máscara ISP está
-ativa; só então decidir a guarda adequada. [Evidência](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-read-only-diagnosis-2026-12-15),
+operação ISP, DMA de câmera ou captura. Próximo passo: reconciliar a codificação
+do selector e coletar a propriedade inicial do clock, sem alterar a guarda.
+[Evidência](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-read-only-diagnosis-2026-12-15),
 [auditoria do gate](../audits/native-mipi-gate.md) e
-[UQ-029](../hardware/OPEN_QUESTIONS.md).
+[UQ-029/UQ-030](../hardware/OPEN_QUESTIONS.md).
+
+## Decodificação da máscara ISP e rastreamento do boot — 2026-12-15
+
+`ISP=0x02800000` significa `ISP_CLK_SRC_SEL=1` e `ISP_CLK_EN=1`. Há conflito
+de codificação: o TRM v1.0 Register 12.43 atribui `1` a PLL_F240M e `2` a
+PLL_F160M; o `isp_ll_select_clk_source()` do ESP-IDF v5.4.2 fixado atribui
+`1` a PLL160 e `2` a PLL240. Portanto a frequência física não está estabelecida.
+
+O caminho nativo `boot_main -> maia_display_init -> ST7121 prepare` lê o
+registro ISP; o gate/park e o preflight revalidam/preservam o valor, sem
+escrevê-lo. A captura existente ocorre depois do init do display, então não
+revela quem configurou os bits antes desse ponto. UQ-030 registra a verificação
+pendente de fontes e um snapshot read-only anterior/posterior ao init. A guarda
+permanece intacta; nenhum reset ou clock ISP foi acionado neste trabalho.
+[Evidência e fontes](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
+[UQ-030](../hardware/OPEN_QUESTIONS.md).
 
 ## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
 

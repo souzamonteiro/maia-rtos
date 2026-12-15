@@ -1577,3 +1577,24 @@ correction or separately justified active-path test after native UQ-016
 stop/drain implementation and target validation. CSI RX, ISP operation, camera
 DMA, sensor streaming, GPIO36/MCLK, and CAM_RST were not activated or written. See
 the [reset-only implementation evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).
+
+## ISP clock mask and native boot ownership follow-up — 2026-12-15
+
+The `ISP=0x02800000` snapshot decodes to source selector `1` in bits [24:23]
+and clock enable `1` in bit 25. The sources disagree on selector meaning:
+ESP32-P4 TRM v1.0 Register 12.43 pp.1151–1152 maps `1` to PLL_F240M and `2`
+to PLL_F160M, while pinned ESP-IDF v5.4.2 `isp_ll_select_clk_source()` maps
+PLL160 to `1` and PLL240 to `2`. Do not claim a physical frequency or change
+the preflight based on either interpretation until the discrepancy is
+reconciled.
+
+The native boot path calls `maia_display_init()` before scheduler task
+creation. The ST7121 display prepare path reads `HP_SYS_CLKRST+0xA8` and
+conditionally checks ISP input controls; the MIPI park/gate and camera-owner
+preflight paths preserve/read the ISP clock word, with writes limited to the
+separate reset, PHY, and MIPI system-clock registers. No ISP clock-word writer
+was found in the inspected native startup path. The diagnostic reads the
+value only after display initialization, so the previous owner remains
+unknown. A read-only before/after-display snapshot and source reconciliation
+are tracked in [UQ-030](../hardware/OPEN_QUESTIONS.md). See the
+[field/source trace](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15).
