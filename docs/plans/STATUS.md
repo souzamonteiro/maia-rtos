@@ -45,6 +45,17 @@ identificar o owner pré-app e obter reconciliação autoritativa da codificaç�
 [Evidência e captura](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
 [UQ-030](../hardware/OPEN_QUESTIONS.md).
 
+A leitura somente por flash identificou a imagem do segundo estágio no offset
+configurado `0x2000`. O SHA-256 coincide exatamente com os dois binários
+preservados; a disassembly estática não encontrou endereço literal
+`0x500e60a8` nem operando que se pudesse resolver diretamente para
+`HP_SYS_CLKRST+0xA8`;
+o código upstream revisado não contém operação explícita de seleção do ISP.
+A revisão exata do build continua desconhecida (`ESP-IDF v5.4.2-dirty`, sem
+ELF/map do bootloader). Isso restringe, mas não identifica o owner inicial;
+nenhuma escrita de flash nem operação ISP ocorreu.
+[Evidência do bootloader](../hardware/EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15).
+
 ## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
 
 A auditoria do TRM v1.0 define o reconhecimento de parada: solicitar disable

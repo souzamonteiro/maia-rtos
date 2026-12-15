@@ -1600,3 +1600,30 @@ native LCD service startup completed. No camera frame capture or ISP/DMA path
 was started (the normal ST7121/DSI display setup still ran). Keep UQ-030 open
 and the camera preflight unchanged. See the [field/source trace and capture](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15)
 and [UQ-030](../hardware/OPEN_QUESTIONS.md).
+
+## Read-only installed second-stage bootloader audit — 2026-12-15
+
+The configured bootloader offset is `0x2000`. A read-only Tab5 flash read at
+that offset returned a valid 23,136-byte image, SHA-256
+`5d0feef7760570bdecbcb23220742b08a297e039062479d3b633ed53635233b5`,
+byte-identical to both preserved bootloader binaries. The image reports a
+valid checksum/hash and build-time string `Nov 10 2026 17:18:35`. There is no
+preserved `bootloader.elf` or `bootloader.map`; the boot log reports
+`ESP-IDF v5.4.2-dirty`, so exact source provenance is not established.
+
+Static disassembly of all three image segments found no literal
+`0x500e60a8` or direct memory operand clearly resolving to `+0xa8` from the
+`0x500e6000` base; it found references to neighboring
+`0x500e60a0`/`0x500e60a4`. A generic `168(a0)` operand in segment 1 cannot be
+resolved to this MMIO address from disassembly alone. In the pinned upstream
+v5.4.2 startup path, `call_start_cpu0()` calls `bootloader_init()`, which calls
+the general `bootloader_clock_configure()`; the clock-init source says other
+clocks remain unmodified and the reviewed path contains no explicit ISP
+selector operation. This bounded review does not rule out an
+indirect/data-driven access, a ROM call, or inherited hardware state, and it
+cannot prove the dirty image matches the upstream source.
+
+No flash-write command, ISP clock change, CSI reset, camera stream, or DMA
+operation was performed. UQ-030 remains open; keep the camera preflight
+fail-closed. See the [readback, source references, and limitations](../hardware/EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15)
+and [UQ-030](../hardware/OPEN_QUESTIONS.md).

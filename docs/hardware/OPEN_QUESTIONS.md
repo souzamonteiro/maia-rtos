@@ -1099,9 +1099,23 @@ pipeline. Keep the entry guards unchanged.
   `0x02800000` at each point. The value predates `maia_boot_main` and does not
   change through the observed native board/display startup. The inspected
   `start.S`/`maia_soc_early_init()` path does not write this register, but the
-  earlier boot-stage or inherited-state owner remains unidentified. Keep the
-  mapping and ownership unresolved; do not enable/disable the ISP clock,
-  relax the fail-closed guard, or retry the CSI Bridge reset. [Evidence, sources,
-  and capture](EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
+  earlier boot-stage or inherited-state owner remains unidentified.
+
+  A read-only flash read at the configured second-stage offset `0x2000`
+  returned the installed 23,136-byte bootloader image, byte-identical to both
+  preserved build artifacts (SHA-256
+  `5d0feef7760570bdecbcb23220742b08a297e039062479d3b633ed53635233b5`).
+  Static disassembly found no literal `0x500e60a8` or direct operand clearly
+  addressing `+0xa8` from the `0x500e6000` base, but did find neighboring
+  `+0xa0`/`+0xa4` references. A generic `168(a0)` operand in segment 1 cannot
+  be resolved to this MMIO address from the disassembly alone. Upstream pinned
+  bootloader startup code has no explicit ISP selector operation in the
+  reviewed path; the installed image reports `ESP-IDF v5.4.2-dirty` and its
+  exact source revision is not preserved. This does not exclude indirect
+  access, ROM behavior, or state inherited from an earlier stage. Keep the
+  mapping and ownership unresolved; do not
+  enable/disable the ISP clock, relax the fail-closed guard, or retry the CSI
+  Bridge reset. [Bootloader audit and artifacts](EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15);
+  [trace, sources, and capture](EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
   [camera boundary audit](../audits/native-camera-csi-isp-boundary.md);
   [native MIPI gate audit](../audits/native-mipi-gate.md).

@@ -10070,3 +10070,61 @@ MaiaRTOS startup/read path in
 [`soc_display_native.c`](../../soc/espressif/esp32p4/soc_display_native.c),
 [`soc_mipi_park.c`](../../soc/espressif/esp32p4/soc_mipi_park.c), and
 [`mipi_owner_runtime.c`](../../soc/espressif/esp32p4/mipi_owner_runtime.c).
+
+## Read-only installed second-stage bootloader audit for UQ-030 — 2026-12-15
+
+`platforms/tab5/sdkconfig` sets `CONFIG_BOOTLOADER_OFFSET_IN_FLASH=0x2000`.
+A read-only esptool.py v4.12.0 read of `0x5a60` bytes from that offset on the
+Tab5 ESP32-P4 rev. v1.3 returned a valid 23,136-byte image. `image_info`
+reported entry `0x4ff2abda`, three segments, and valid checksum/hash. Its
+SHA-256,
+`5d0feef7760570bdecbcb23220742b08a297e039062479d3b633ed53635233b5`, is
+byte-identical to both preserved `bootloader.bin` copies. The image strings
+include build time `Nov 10 2026 17:18:35`; the prior boot capture identified
+the running bootloader as `ESP-IDF v5.4.2-dirty`. This identifies the installed
+binary with the preserved build artifact, but not the exact dirty source
+revision. No bootloader ELF or bootloader map was preserved alongside it.
+
+All three captured image segments were disassembled with the Espressif
+`riscv32-esp-elf-objdump` from `esp-14.2.0_20241119` (`-D -b binary -m
+riscv:rv32 -M rvc,arch=rv32imac`). The disassembly text had no literal
+`0x500e60a8` or direct memory operand clearly targeting `+0xa8` from the
+`0x500e6000` base; it did contain references to the neighboring
+`0x500e60a0` and `0x500e60a4` addresses. A generic `168(a0)` operand appeared
+in segment 1, but its base cannot be resolved to this MMIO address from the
+disassembly alone. This is a bounded static result, not proof against
+indirect/data-driven access or a call into ROM. In the pinned upstream
+ESP-IDF v5.4.2 startup sources, `call_start_cpu0()` calls `bootloader_init()`,
+which calls `bootloader_clock_configure()`; the clock-init source says to keep
+other clocks unmodified. No explicit ISP source selection appears in the
+reviewed upstream startup code. The live image is marked `dirty`, so this
+source review does not prove that every local change matches the upstream
+commit.
+
+An initial read at `0x0000` returned erased (`0xff`) bytes and an invalid image
+header; it was not treated as a bootloader capture. The successful read at
+`0x2000` issued no flash-write command and ended with esptool's RTS hard reset.
+No ISP/CSI/DMA operation was performed. The bootloader identity and static
+scan narrow the search but do not identify whether ROM, earlier inherited
+state, or an indirect path established the ISP clock. UQ-030 stays open; do
+not change the camera preflight or reset behavior.
+
+Readback artifact:
+[`bootloader-readback-at-0x2000.bin`](../../../maia-rtos-recovery/isp-bootloader-audit-20261215/bootloader-readback-at-0x2000.bin);
+the erased offset-zero capture is
+[`flash-readback-at-0x0000.bin`](../../../maia-rtos-recovery/isp-bootloader-audit-20261215/flash-readback-at-0x0000.bin).
+
+Reproduction (macOS, ESP-IDF Python 3.14 environment, esptool.py v4.12.0):
+
+```sh
+/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python -m esptool \
+  --chip esp32p4 --port /dev/cu.usbmodem1301 --after hard_reset \
+  read_flash 0x2000 0x5a60 \
+  /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/isp-bootloader-audit-20261215/bootloader-readback-at-0x2000.bin
+```
+
+Sources: [ESP-IDF v5.4.2 second-stage boot flow](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-guides/startup.html#second-stage-bootloader);
+pinned upstream [`bootloader_start.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader/subproject/main/bootloader_start.c),
+[`bootloader_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/esp32p4/bootloader_esp32p4.c),
+and [`bootloader_clock_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_clock_init.c);
+project bootloader offset in [`sdkconfig`](../../platforms/tab5/sdkconfig).

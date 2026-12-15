@@ -4283,3 +4283,41 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   not retried.
 - **Next small task:** obtain authoritative selector clarification or trace
   the firmware/boot stage before this app entry without changing ISP clocks.
+
+## Read-only installed bootloader ownership audit — 2026-12-15
+
+- **Task:** inspect the pre-app second-stage bootloader without changing ISP,
+  CSI, or DMA state.
+- **Result:** `sdkconfig` sets bootloader offset `0x2000`. A read-only
+  `esptool.py v4.12.0 read_flash` captured 23,136 bytes from the Tab5; SHA-256
+  `5d0feef7760570bdecbcb23220742b08a297e039062479d3b633ed53635233b5` matches
+  both preserved bootloader binaries byte-for-byte. `image_info` validated its
+  checksum/hash. The embedded build-time string is `Nov 10 2026 17:18:35`;
+  the prior boot log reports `ESP-IDF v5.4.2-dirty`.
+- **Static/source review:** all three segments were disassembled with the
+  Espressif `riscv32-esp-elf-objdump` from `esp-14.2.0_20241119`. The
+  disassembly scan found no target `0x500e60a8` literal or direct operand
+  clearly resolving to `+0xa8` from the `0x500e6000` base; neighboring
+  `+0xa0`/`+0xa4` references are present. A generic `168(a0)` operand in
+  segment 1 cannot be resolved to this MMIO address from disassembly alone.
+  Pinned upstream v5.4.2 startup code has no explicit ISP selector operation
+  in the reviewed path, but no matching bootloader ELF/map or exact dirty
+  source revision is preserved. This does not exclude indirect access, ROM
+  behavior, or inherited hardware state.
+- **Hardware:** only flash reads were issued; esptool performed an RTS hard
+  reset afterward. No flash write, ISP change, CSI reset, camera capture, or
+  camera DMA occurred. A first read at `0x0000` returned erased bytes; the
+  configured offset is `0x2000`, and the blank capture is labeled accordingly.
+- **Files changed:** `docs/hardware/EVIDENCE.md`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, and this handoff.
+- **Validation:** image/hash comparison and static disassembly completed;
+  documentation references checked; `git diff --check` **PASS**. No firmware
+  build or runtime test was needed for this documentation-only unit.
+- **Known risks:** this narrows but does not identify the ISP clock's initial
+  owner. Selector mapping, pre-app source, and UQ-030 remain unresolved; keep
+  the camera guard unchanged and do not retry the CSI Bridge reset.
+- **Next small task:** obtain the exact source/build manifest or bootloader ELF
+  for the preserved dirty image, or authoritative Espressif clarification.
+  Until then, do not infer ROM ownership or physical ISP frequency.
