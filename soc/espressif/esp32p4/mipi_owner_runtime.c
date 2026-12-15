@@ -95,12 +95,16 @@ static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
     uint32_t reset = owner_read(OWNER_CAMERA_RESET);
     uint32_t norst = owner_read(OWNER_CAMERA_NORST);
 
-    if ((sys & MAIA_MIPI_CAMERA_SYS_FIELDS) != 0U ||
-        (phy & MAIA_MIPI_CAMERA_PHY_FIELDS) != 0U ||
-        (isp & MAIA_MIPI_CAMERA_ISP_FIELDS) != 0U ||
-        (reset & MAIA_MIPI_CAMERA_RESET_FIELDS) !=
-            MAIA_MIPI_CAMERA_RESET_FIELDS ||
-        (norst & MAIA_MIPI_CAMERA_NORST_FIELDS) != 0U) {
+    report->sys_fields = sys & MAIA_MIPI_CAMERA_SYS_FIELDS;
+    report->phy_fields = phy & MAIA_MIPI_CAMERA_PHY_FIELDS;
+    report->isp_fields = isp & MAIA_MIPI_CAMERA_ISP_FIELDS;
+    report->reset_fields = reset & MAIA_MIPI_CAMERA_RESET_FIELDS;
+    report->norst_fields = norst & MAIA_MIPI_CAMERA_NORST_FIELDS;
+
+    if (report->sys_fields != 0U || report->phy_fields != 0U ||
+        report->isp_fields != 0U ||
+        report->reset_fields != MAIA_MIPI_CAMERA_RESET_FIELDS ||
+        report->norst_fields != 0U) {
         report->failure_flags |=
             MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_PARKED_FIELDS;
         return MAIA_ESP32P4_MIPI_OWNER_VERIFY;
@@ -1432,6 +1436,11 @@ maia_esp32p4_mipi_owner_camera_reserve_parked(
     }
     report->failure_flags = 0U;
     report->dma_ch1_signal = 0U;
+    report->sys_fields = 0U;
+    report->phy_fields = 0U;
+    report->isp_fields = 0U;
+    report->reset_fields = 0U;
+    report->norst_fields = 0U;
     if (!camera_task_context()) {
         report->failure_flags |=
             MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CONTEXT;
@@ -1471,6 +1480,11 @@ maia_esp32p4_mipi_owner_camera_reset_field_probe(
     report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_NONE;
     report->preflight.failure_flags = 0U;
     report->preflight.dma_ch1_signal = 0U;
+    report->preflight.sys_fields = 0U;
+    report->preflight.phy_fields = 0U;
+    report->preflight.isp_fields = 0U;
+    report->preflight.reset_fields = 0U;
+    report->preflight.norst_fields = 0U;
     report->reset_before = 0U;
     report->reset_release_readback = 0U;
     report->reset_restore_readback = 0U;

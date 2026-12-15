@@ -24,6 +24,11 @@ enum {
 typedef struct {
     uint32_t failure_flags;
     uint32_t dma_ch1_signal;
+    uint32_t sys_fields;
+    uint32_t phy_fields;
+    uint32_t isp_fields;
+    uint32_t reset_fields;
+    uint32_t norst_fields;
 } maia_esp32p4_camera_preflight_report_t;
 
 typedef enum {
@@ -145,9 +150,10 @@ maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_reserve(
 /* Camera-only task-context preflight; requires scheduler started, core0 and
  * local interrupts enabled. Returns VERIFY for changed/unparked RCC state,
  * BUSY for unavailable DMA/channel state, and reserves only after readback.
- * report is required and records failed checks and the observed CH1 signal
- * register without additional MMIO. ISP camera clock fields must also be
- * clear as part of the parked state. */
+ * report is required and records failed checks, masked camera clock/reset
+ * fields, and the observed CH1 signal register from the same read-only
+ * snapshot. ISP camera clock fields must also be clear as part of the parked
+ * state. */
 maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_reserve_parked(
     maia_esp32p4_camera_preflight_report_t *report);

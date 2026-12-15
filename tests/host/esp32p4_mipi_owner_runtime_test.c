@@ -1096,6 +1096,11 @@ static void test_reset_field_probe_preflight_fault(void) {
     assert(report.stage == MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_PREFLIGHT);
     assert(report.preflight.failure_flags ==
            MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_PARKED_FIELDS);
+    assert(report.preflight.sys_fields == 0U);
+    assert(report.preflight.phy_fields == 0U);
+    assert(report.preflight.isp_fields == (1U << 25U));
+    assert(report.preflight.reset_fields == MAIA_MIPI_CAMERA_RESET_FIELDS);
+    assert(report.preflight.norst_fields == 0U);
     assert(report.lease_result == MAIA_ESP32P4_MIPI_OWNER_OK);
     assert(report.write_attempted == 0U && write_count == 0U);
     assert(maia_esp32p4_mipi_owner_cancel(
@@ -1263,6 +1268,21 @@ int main(int argc, char **argv) {
                MAIA_ESP32P4_MIPI_OWNER_VERIFY);
         assert(report.failure_flags ==
                MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_PARKED_FIELDS);
+        assert(report.sys_fields ==
+               (get_register(MAIA_ESP32P4_HP_MIPI_SYS_CLK_REG) &
+                MAIA_MIPI_CAMERA_SYS_FIELDS));
+        assert(report.phy_fields ==
+               (get_register(MAIA_ESP32P4_HP_MIPI_PHY_CLK_REG) &
+                MAIA_MIPI_CAMERA_PHY_FIELDS));
+        assert(report.isp_fields ==
+               (get_register(MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0xA8U) &
+                MAIA_MIPI_CAMERA_ISP_FIELDS));
+        assert(report.reset_fields ==
+               (get_register(MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0xC0U) &
+                MAIA_MIPI_CAMERA_RESET_FIELDS));
+        assert(report.norst_fields ==
+               (get_register(MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0xCCU) &
+                MAIA_MIPI_CAMERA_NORST_FIELDS));
         assert(maia_esp32p4_mipi_owner_cancel(
                    MAIA_ESP32P4_MIPI_OWNER_CAMERA) ==
                MAIA_ESP32P4_MIPI_OWNER_BUSY);

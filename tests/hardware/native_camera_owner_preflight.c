@@ -144,6 +144,26 @@ static void camera_probe_log_lcd_fault(void) {
 #ifdef MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE
 static void camera_probe_delay_ms(uint32_t milliseconds);
 
+static void camera_reset_field_print_parked(
+    const char *source,
+    const maia_esp32p4_camera_preflight_report_t *preflight) {
+    maia_console_puts("[CAMERA_RESET_FIELD_PARKED] source=");
+    maia_console_puts(source);
+    maia_console_puts(" flags=");
+    print_hex32(preflight->failure_flags);
+    maia_console_puts(" sys=");
+    print_hex32(preflight->sys_fields);
+    maia_console_puts(" phy=");
+    print_hex32(preflight->phy_fields);
+    maia_console_puts(" isp=");
+    print_hex32(preflight->isp_fields);
+    maia_console_puts(" reset=");
+    print_hex32(preflight->reset_fields);
+    maia_console_puts(" norst=");
+    print_hex32(preflight->norst_fields);
+    maia_console_puts("\n");
+}
+
 static void camera_reset_field_probe(void) {
     const maia_esp32p4_mipi_owner_id_t camera =
         MAIA_ESP32P4_MIPI_OWNER_CAMERA;
@@ -222,6 +242,10 @@ static void camera_reset_field_probe(void) {
     maia_console_puts(" lcd_stopped=");
     print_hex32(after.stopped);
     maia_console_puts("\n");
+    camera_reset_field_print_parked("reserve", &preflight);
+    if (reset.stage != MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_NONE) {
+        camera_reset_field_print_parked("revalidate", &reset.preflight);
+    }
     if (!lcd_before || !lcd_after) {
         camera_probe_log_lcd_fault();
     }
