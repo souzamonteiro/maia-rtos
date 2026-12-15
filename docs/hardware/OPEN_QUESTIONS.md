@@ -167,6 +167,20 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   ISP module clock-off. Shared ISP ownership/reset and live DSI/CSI/PHY drain
   remain open.
 
+  **TRM stop/drain details reconciled (2026-12-14; DESIGN):** for a
+  non-suspended channel, §7.5.7.2 says disable completes already-issued source
+  AXI transfers, drains channel FIFO data to the destination, then raises
+  `CH_DISABLED_INTSTAT` (subject to the TRM's partial-item caveat when
+  `SRC_TR_WIDTH < DST_TR_WIDTH`); a suspended channel first requires
+  `CH_SUSPENDED_INTSTAT`, then still requires `CH_DISABLED_INTSTAT`
+  (§7.5.7.1). The P4 GDMA register definitions have no `FIFO_EMPTY` field,
+  and the pinned LL says suspend does not guarantee current-transaction
+  completion. Native design should request disable and wait boundedly for
+  `CH_DISABLED_INTSTAT` plus disabled channel state; on timeout retain the
+  channel/buffer in quarantine. No implementation or hardware timing has been
+  validated. See the [source reconciliation](../audits/native-camera-csi-isp-boundary.md#trm-v10-reset-and-vdma-stopdrain-source-reconciliation--2026-12-14)
+  and [evidence](EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14).
+
   **Reset polarity resolved; combined placement open:** v1.0 p1162 says
   `RST_EN_CSI_BRG=1` is reset and `0` release; §39.7.1 p2154 specifies a
   `1`→`0` pulse, and integrated §39.7.5 p2156 refers to it. §43.7.1.1 p2607

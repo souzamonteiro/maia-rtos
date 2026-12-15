@@ -9761,9 +9761,10 @@ The prior encoding came from the DSI descriptor; the camera path remains
 unqualified. Pre-enable failures now attempt to restore the saved idle channel
 and bridge configuration and publish the unchanged LCD edit lease; failed
 restoration is reported as a distinct stage. This cleanup is compile-tested,
-not hardware-tested. No hardware run was made with the changed value: UQ-016
-and UQ-029 still prohibit enabling CSI RX, ISP, or DMA until the integrated
-reset ordering and live stop/drain contracts are established.
+not hardware-tested. No hardware run was made with the changed value: UQ-016 and UQ-029 still
+prohibit enabling CSI RX, ISP, or DMA. The VDMA stop acknowledgement is now
+source-grounded at DESIGN level, but its native implementation/target behavior
+and the integrated reset ordering remain unresolved.
 
 Primary register references: [ESP32-P4 chip revision 1.3 TRM pre-release v0.4 §5.12, p.357](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=357);
 [pinned ESP-IDF v5.4.2 `dw_gdma_reg.h`, revision `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h).
@@ -9782,3 +9783,58 @@ valid checksum/validation hash; image SHA-256:
 `53962b60af7c8dc02b5698848d419b2a8324e4e426b8568a4e6eaae36a60ba92`.
 The ELF had no undefined symbols and no matching FreeRTOS/ESP-IDF runtime
 symbols. The corrected image was **not run on hardware**.
+
+## TRM v1.0 CSI reset and VDMA stop/drain reconciliation — 2026-12-14
+
+**DOCUMENT/SOURCE AUDIT ONLY; no hardware test or register write.** The
+official ESP32-P4 TRM v1.0 distinguishes two points:
+
+- The reset setup in §39.7.1 (p.2154) says to pulse
+  `RST_EN_CSI_BRG` `1` then `0`; integrated capture §39.7.5 (p.2156) refers
+  to that setup. The MIPI start procedure §43.7.1.1 (p.2607) later says to
+  set the same field to `1` to reset CSI Bridge/ISP, but does not state its
+  release in that procedure. Errata v1.6, current revision dated 2026-12-11,
+  has no CSI/ISP reset correction in its summary. The combined reset placement
+  therefore remains unresolved; no order is inferred.
+- The stop procedure §43.7.2 (p.2607) requires related VDMA channels disabled
+  and observed disabled before ISP reset and CSI-host reset. §7.5.7
+  (pp.789–790) defines the acknowledgement: a non-suspended channel completes
+  already-issued source AXI transfers, drains its channel FIFO to the
+  destination, and raises `CH_DISABLED_INTSTAT`. The TRM notes that when
+  `SRC_TR_WIDTH < DST_TR_WIDTH`, an incomplete final destination-width item can
+  be discarded. A suspended channel must
+  first report `CH_SUSPENDED_INTSTAT` before disable, and still requires the
+  disabled acknowledgement. Transfer-done alone is not the stop acknowledgement.
+
+For MaiaRTOS this yields a **DESIGN** contract, not an implemented or
+hardware-qualified sequence: issue the channel disable request, poll with a
+bounded deadline for `CH_DISABLED_INTSTAT` and disabled channel state, and
+retain/quarantine buffer and channel ownership on timeout or partial cleanup.
+Only after that acknowledgement may the documented ISP/CSI-host reset steps
+be considered; the CSI-Bridge reset placement remains gated by UQ-029. The
+pinned ESP-IDF v5.4.2 controller stop disables the bridge and requests GDMA
+disable but returns without waiting for `CH_DISABLED`; it is not the MaiaRTOS
+stop contract. The P4 GDMA register definitions expose suspend and disabled
+status but no `FIFO_EMPTY` field. The pinned LL also states that suspending a
+channel does not guarantee completion of its current transaction, so
+`CH_SUSP`/`FIFO_EMPTY` is not a supported substitute for the TRM disable
+acknowledgement.
+
+UQ-016 remains open for implementation, measured bounded wait behavior,
+runtime ownership and live hardware validation. UQ-029 remains open for the
+combined reset sequence. CSI RX, ISP and camera DMA remain inactive; no frame,
+photo or video was produced.
+
+Primary sources and revisions:
+[ESP32-P4 TRM v1.0 §39.7.1, p.2154](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154);
+[§39.7.5, p.2156](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2156);
+[§43.7.1–§43.7.2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[§7.5.7, pp.789–790](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=789);
+[ESP32-P4 Series SoC Errata v1.6 summary](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html)
+and [revision history, Table 5](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/revision-history/index.html);
+[pinned ESP-IDF v5.4.2 `esp_cam_ctlr_csi.c`, stop](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L469-L495);
+[pinned `dw_gdma_ll.h`, suspend semantics](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h#L303-L322);
+[pinned P4 `dw_gdma_struct.h`, channel status register definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_struct.h);
+[pinned `mipi_csi_share_hw_ctrl.c`, bridge claim/reset](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
+[pinned `mipi_csi_ll.h`, bridge reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L52);
+and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L112-L135).

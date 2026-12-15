@@ -4029,3 +4029,38 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** reconcile the source-backed integrated CSI/ISP reset and
   stop/drain sequence; only after those gates are satisfied, split a safe
   configuration-readback check from any diagnostic that starts CSI/DMA.
+
+## TRM CSI reset and VDMA stop/drain reconciliation — 2026-12-14
+
+- **Task:** compare the current official TRM and errata with the pinned
+  ESP-IDF v5.4.2 CSI/GDMA start-stop helpers; do not activate the device path.
+- **Implemented:** documented the TRM's bounded stop acknowledgement contract:
+  disable the VDMA channel, wait for `CH_DISABLED_INTSTAT`, then consider the
+  ISP/CSI-host reset steps. Clarified that `DMA_TFR_DONE` is not stop
+  acknowledgement, the P4 GDMA has no `FIFO_EMPTY` field, and `CH_SUSP` alone
+  does not prove a current transaction has completed. Recorded the pinned
+  vendor controller's non-waiting stop as a source difference, not a native
+  teardown contract. Kept the combined CSI-Bridge reset placement unresolved:
+  §39.7.1/§39.7.5 specify a `1`→`0` pulse, while §43.7.1.1 later says set `1`
+  without a release step; Errata v1.6 does not correct this.
+- **Not implemented:** native bounded hardware wait, CSI/ISP reset sequence,
+  camera no-DMA probe, CSI reception, frame capture or video. UQ-016/UQ-029
+  remain open; the no-effect gate remains in force.
+- **Files changed:** `docs/hardware/EVIDENCE.md`,
+  `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  handoff.
+- **Validation:** source excerpts checked against Espressif ESP32-P4 TRM v1.0
+  §§7.5.7, 39.7.1, 39.7.5, 43.7.1–2 and ESP-IDF commit
+  `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`; Espressif Errata v1.6 summary
+  checked. Local links/anchors **7/7 PASS**; `git diff --check` **PASS**.
+- **Hardware evidence:** none from this task; no register writes, CSI RX,
+  sensor stream or DMA. Existing evidence remains limited to parked access and
+  D-PHY STOPSTATE, not active capture or teardown.
+- **Known risks:** reset-step composition is still ambiguous; `CH_DISABLED`
+  implementation/timing and live resource ownership have no target validation.
+- **Next small task:** design a source-grounded, bounded reset-only experiment
+  that keeps CSI RX/ISP/DMA and the sensor stream off, or obtain a primary-source
+  correction. Do not run any frame-path probe before reset placement is
+  resolved and the native stop/drain contract is implemented.

@@ -1401,9 +1401,62 @@ camera-path qualification.
 
 No retry was made with the new value. The probe proceeds from configuration
 readback directly to channel/bridge enable, so another run would activate the
-unqualified CSI/DMA path. UQ-016's integrated reset/live-stop contract and
-UQ-029's reset-order discrepancy remain gates; keep CSI RX, ISP, and DMA
+unqualified CSI/DMA path. UQ-016's native bounded stop/drain implementation
+and UQ-029's reset-order discrepancy remain gates; keep CSI RX, ISP, and DMA
 inactive until resolved. Host tests and the P4 image build pass, but hardware
 capture remains **NOT RUN after the correction** and no frame has been
 captured. Exact logs, hashes, source references, and build results are in
 [hardware evidence](../hardware/EVIDENCE.md#protected-raw8-capture-probe-stopped-at-gdma-configuration--2026-12-14).
+
+## TRM v1.0 reset and VDMA stop/drain source reconciliation — 2026-12-14
+
+**DESIGN / primary-source audit only.** No camera, CSI RX, ISP or DMA was
+activated.
+
+### Stop/drain contract
+
+The official TRM v1.0 §43.7.2 (p.2607) says to disable the related VDMA
+channels and wait until VDMA is disabled, then reset ISP and CSI host.
+Section 7.5.7 (pp.789–790) defines the hardware acknowledgement. For a
+non-suspended channel disabled during a transfer, VDMA finishes source AXI
+transfers already initiated, drains its channel FIFO to the destination and
+sets `CH_DISABLED_INTSTAT`. The TRM notes that when
+`SRC_TR_WIDTH < DST_TR_WIDTH`, an incomplete final destination-width item can
+be discarded. If the channel was suspended, software must first observe
+`CH_SUSPENDED_INTSTAT`, then disable it and still wait for
+`CH_DISABLED_INTSTAT`. `DMA_TFR_DONE`/`BLOCK_TFR_DONE` is not a substitute for
+that stop acknowledgement.
+
+The P4 register definitions do not provide a `FIFO_EMPTY` status field. The
+pinned ESP-IDF v5.4.2 LL says suspension does not guarantee that the current
+transaction completes. Therefore the proposed `CH_SUSP` + `FIFO_EMPTY` recipe
+is not a source-supported P4 stop sequence. The native design contract is a
+channel-disable request followed by a bounded wait for `CH_DISABLED_INTSTAT`
+and disabled channel state. If the acknowledgement times out or any cleanup
+step fails, the buffer and channel owner remain quarantined; no reset or buffer
+reuse is permitted. This contract is DESIGN only and has not been implemented
+or measured on hardware.
+
+The pinned CSI controller start enables GDMA before enabling the CSI Bridge.
+Its stop disables the Bridge, requests GDMA disable and returns without waiting
+for `CH_DISABLED`; channel deletion also has no disabled-state check. This
+documents a source difference, not a claim that the vendor driver fails in its
+supported profile. MaiaRTOS must not copy that stop as its teardown contract.
+
+### Reset sequence remains unresolved
+
+TRM §39.7.1 (p.2154) directs a `1`→`0` pulse on `RST_EN_CSI_BRG`, and
+integrated capture §39.7.5 (p.2156) refers to that procedure. In contrast,
+MIPI §43.7.1.1 (p.2607) later directs setting the same field to `1` to reset
+CSI Bridge/ISP without stating where it is released. The pinned ESP-IDF helper
+uses the `1`→`0` pulse during bridge claim, while the host claim separately
+pulses its own reset. The current Errata v1.6 summary has no CSI/ISP reset
+correction. Neither the software sequence nor the errata resolves how the TRM
+steps compose for a live capture path.
+
+**Disposition:** UQ-016 now has a source-grounded DESIGN stop acknowledgement,
+but remains open for native implementation, bounded target timing, shared
+resource ownership and live validation. UQ-029 remains open for the combined
+bridge-reset placement/release. Do not activate CSI RX, ISP or camera DMA.
+The detailed source record is in
+[hardware evidence](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14).

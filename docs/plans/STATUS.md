@@ -5,6 +5,20 @@ Date: 2026-12-14
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
+
+A auditoria do TRM v1.0 define o reconhecimento de parada: solicitar disable
+do canal VDMA e aguardar `CH_DISABLED_INTSTAT` antes dos resets ISP/CSI-host.
+`DMA_TFR_DONE` não é confirmação de parada. O P4 não define `FIFO_EMPTY` no
+GDMA; `CH_SUSP` também não confirma drenagem. O caminho MaiaRTOS ainda não
+implementa nem mediu esse contrato.
+
+A ordem combinada do reset da CSI Bridge continua ambígua entre §39.7.1/§39.7.5
+e §43.7.1.1. **UQ-016/UQ-029 seguem abertas; CSI RX, ISP e DMA não foram
+ativados.** [Auditoria](../audits/native-camera-csi-isp-boundary.md#trm-v10-reset-and-vdma-stopdrain-source-reconciliation--2026-12-14),
+[evidência](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14) e
+[questões](../hardware/OPEN_QUESTIONS.md).
+
 ## Probe RAW8 interrompido no readback do GDMA — 2026-12-14
 
 Três boots protegidos chegaram ao STOPSTATE do D-PHY, mas falharam na
@@ -16,7 +30,8 @@ tentativas.
 O probe agora usa `0x000F87C0`, observado no hardware e já usado no caminho
 nativo de framebuffer validado. Essa correção ainda não foi executada no
 device. UQ-016/UQ-029 continuam bloqueando a ativação de CSI RX/ISP/DMA até
-que reset integrado e stop/drain estejam fundamentados. CTests focados
+que a ordem combinada de reset seja resolvida e o stop/drain DESIGN seja
+implementado e validado no alvo. CTests focados
 **2/2 PASS**; imagem P4 flash-XIP estrutural **PASS**; ELF sem símbolos
 indefinidos ou símbolos de runtime FreeRTOS/ESP-IDF. **Nenhum frame capturado.**
 [Evidência](../hardware/EVIDENCE.md#protected-raw8-capture-probe-stopped-at-gdma-configuration--2026-12-14) e
