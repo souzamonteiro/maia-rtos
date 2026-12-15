@@ -148,6 +148,17 @@ static maia_i2c_result_t read_sensor_reg(maia_tab5_camera_delay_fn delay_ms,
     return result;
 }
 
+static maia_i2c_result_t probe_sensor(maia_tab5_camera_delay_fn delay_ms,
+                                      uint16_t *chip_id) {
+    maia_i2c_result_t result = MAIA_I2C_BUSY;
+    for (unsigned attempt = 0U;
+         attempt < BUSY_ATTEMPTS && result == MAIA_I2C_BUSY; ++attempt) {
+        if (attempt != 0U) delay_ms(1U);
+        result = maia_sc2356_probe(system_bus, chip_id);
+    }
+    return result;
+}
+
 static maia_i2c_result_t write_sensor_reg(maia_tab5_camera_delay_fn delay_ms,
                                          uint16_t reg, uint8_t value) {
     maia_i2c_result_t result = MAIA_I2C_BUSY;
@@ -175,6 +186,23 @@ maia_i2c_result_t maia_tab5_camera_stream_set(
     result = read_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER, &observed);
     if (result != MAIA_I2C_OK) return result;
     return observed == expected ? MAIA_I2C_OK : MAIA_I2C_VERIFY;
+}
+
+maia_i2c_result_t maia_tab5_camera_stream_get(
+    maia_tab5_camera_delay_fn delay_ms, int *enabled) {
+    if (!system_bus || !delay_ms || !enabled) return MAIA_I2C_INVALID;
+
+    uint16_t chip_id = 0U;
+    maia_i2c_result_t result = probe_sensor(delay_ms, &chip_id);
+    if (result != MAIA_I2C_OK) return result;
+
+    uint8_t observed = 0U;
+    result = read_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER, &observed);
+    if (result != MAIA_I2C_OK) return result;
+    if (observed > 1U) return MAIA_I2C_VERIFY;
+
+    *enabled = (int)observed;
+    return MAIA_I2C_OK;
 }
 
 static maia_tab5_camera_standby_result_t verify_sensor_reg(
@@ -215,12 +243,7 @@ maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
     if (result != MAIA_TAB5_CAMERA_STANDBY_OK) return result;
 
     report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_ID;
-    maia_i2c_result_t bus_result = MAIA_I2C_BUSY;
-    for (unsigned attempt = 0U;
-         attempt < BUSY_ATTEMPTS && bus_result == MAIA_I2C_BUSY; ++attempt) {
-        if (attempt != 0U) delay_ms(1U);
-        bus_result = maia_sc2356_probe(system_bus, &report->chip_id);
-    }
+    maia_i2c_result_t bus_result = probe_sensor(delay_ms, &report->chip_id);
     report->bus_error = bus_result;
     if (bus_result == MAIA_I2C_VERIFY) {
         return MAIA_TAB5_CAMERA_STANDBY_ID_MISMATCH;

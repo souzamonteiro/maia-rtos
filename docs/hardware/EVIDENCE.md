@@ -9841,33 +9841,38 @@ and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a
 
 ## Parked CSI Bridge reset field probe design 2026-12-14
 
-**DESIGN ONLY / NOT RUN.** The proposed reset-only diagnostic does not enable
-CSI/ISP/D-PHY clocks or access the host, bridge data-enable, GDMA, DSI, or LCD
-registers. In addition to the parked MIPI-owner/GDMA preflight, a read-only
-check of the ISP clock mask must confirm it is clear, and a read-only SC2356
-register `0x0100` check must confirm stream-off; otherwise the run aborts before
-a reset write. The current owner preflight samples but does not enforce the ISP
-clock mask. Do not attach or enable a camera IRQ route; if another required
-pending-status check cannot be made read-only while parked, abort. The existing
-camera standby qualification is not usable for the sensor gate because it
-applies the RAW8 mode table. The sensor stream-control API writes `0x0100`;
-neither helper is called by this design.
+**HOST-TESTED / HARDWARE NOT RUN.** The opt-in reset-only diagnostic is
+implemented. It does not enable CSI/ISP/D-PHY clocks or access the host, bridge
+data-enable, GDMA, DSI, or LCD registers. The parked MIPI-owner/GDMA preflight
+now rejects a nonzero ISP camera-clock mask. `maia_tab5_camera_stream_get()`
+verifies SC2356 PID `0xEB52` and reads register `0x0100` without sensor or
+expander writes; the runner proceeds only for stream-off. It does not call the
+standby/table writer or stream-control writer. No camera IRQ route is attached.
 
-The only planned MMIO writes are masked updates to `RST_EN_CSI_BRG`: verify
-the parked asserted value (`1`), write `0` for the §39.7.1 `1`→`0` pulse, then
-restore asserted (`1`), checking readback after each write. Camera clocks stay
-parked, host/ISP reset stays asserted, and no CAM_RST or GPIO36/MCLK operation
-occurs. LCD progress is observed under the protected runner's fixed 120-tick
-ceiling; this is a bounded test budget, not a measured LCD deadline. Any
-unverified precondition aborts before the first write and cancels the logical
-owner claim. After a pulse, camera ownership remains quarantined for that boot;
-failed asserted-reset restoration additionally requires a clean product reboot.
+The sole MMIO writes in the reset operation are masked updates to
+`RST_EN_CSI_BRG`: parked asserted value (`1`), the §39.7.1 `1`→`0` pulse, then
+restoration/readback of asserted (`1`). All other bits are preserved. It
+revalidates parked camera/ISP/GDMA state under the coordinator lock before
+effect, cancels the logical claim on a pre-write refusal, and quarantines camera
+ownership after any write attempt. Camera clocks stay parked, host/ISP reset
+stays asserted; no CAM_RST or GPIO36/MCLK operation occurs. The runner settles
+for 2000 ticks, then observes LCD progress for a fixed 120-tick post-action
+budget. This is not a measured deadline.
 
-This can demonstrate only field write/readback and absence of an observed LCD
-regression in the parked profile. It cannot prove reset propagation or resolve
-the TRM's active-path sequencing ambiguity. UQ-029 stays open; no hardware
-register was written and no CSI RX, ISP, DMA, or sensor stream was activated
-for this design.
+Validation on the host: `cmake --build --preset maia-host --target tab5_camera_test esp32p4_mipi_owner_runtime_test` **PASS**;
+`ctest --preset maia-host -R '^(tab5_camera_test|esp32p4_mipi_owner_)'`
+**27/27 PASS**. Cases cover read-only stream-off/on/invalid/error paths,
+ISP-mask refusal, pre-write cancellation, preserved masked fields, reset
+release/restore, and injected write failures. The opt-in P4 image configured
+with the standalone `riscv32-esp-elf` toolchain and built via
+`cmake --build build-p4-reset-probe --target maia_m0.elf` **PASS**.
+
+**Hardware validation: NOT RUN.** No reset register was written on the Tab5;
+LCD response, hardware write/readback behavior, and recovery are unverified.
+Even a successful physical probe would establish only field readback and no
+observed LCD regression. It cannot prove reset propagation or resolve the
+TRM's active-path sequencing ambiguity. UQ-029 stays open; UQ-016 still gates
+CSI RX, ISP, and camera DMA.
 
 Primary references: ESP32-P4 TRM v1.0 §39.7.1, p.2154,
 §39.7.5, p.2156, and §43.7.1.1–2, p.2607

@@ -27,6 +27,26 @@ typedef struct {
 } maia_esp32p4_camera_preflight_report_t;
 
 typedef enum {
+    MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_NONE = 0,
+    MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_PREFLIGHT,
+    MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_RESET_RELEASED,
+    MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_RESET_RESTORED,
+    MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_QUARANTINED,
+    MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_COMPLETE
+} maia_esp32p4_camera_reset_probe_stage_t;
+
+typedef struct {
+    maia_esp32p4_camera_reset_probe_stage_t stage;
+    maia_esp32p4_camera_preflight_report_t preflight;
+    uint32_t reset_before;
+    uint32_t reset_release_readback;
+    uint32_t reset_restore_readback;
+    maia_esp32p4_mipi_owner_result_t lease_result;
+    uint8_t write_attempted;
+    uint8_t restore_verified;
+} maia_esp32p4_camera_reset_probe_report_t;
+
+typedef enum {
     MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED = 0,
     MAIA_ESP32P4_CAMERA_CSI_PREFLIGHT_VERIFIED,
     MAIA_ESP32P4_CAMERA_CSI_EFFECT_STARTED,
@@ -126,10 +146,20 @@ maia_esp32p4_mipi_owner_result_t maia_esp32p4_mipi_owner_reserve(
  * local interrupts enabled. Returns VERIFY for changed/unparked RCC state,
  * BUSY for unavailable DMA/channel state, and reserves only after readback.
  * report is required and records failed checks and the observed CH1 signal
- * register without additional MMIO. */
+ * register without additional MMIO. ISP camera clock fields must also be
+ * clear as part of the parked state. */
 maia_esp32p4_mipi_owner_result_t
 maia_esp32p4_mipi_owner_camera_reserve_parked(
     maia_esp32p4_camera_preflight_report_t *report);
+/* Complete one parked bridge-reset field pulse for an already reserved
+ * camera lease. Revalidates all parked clocks/resets and GDMA state under the
+ * coordinator lock, begins the effect only after that read-only preflight,
+ * writes only RST_EN_CSI_BRG, restores its asserted state, and quarantines the
+ * lease after any write attempt. A valid-context pre-write refusal cancels the
+ * reservation; invalid-context calls do not mutate lease state. */
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_reset_field_probe(
+    maia_esp32p4_camera_reset_probe_report_t *report);
 /* Core0 task only, with a parked camera reservation and settled LCD. Inherits
  * the live 20 MHz reference; writes and verifies the SC2356 profile's D-PHY
  * HS-frequency test code while shutdown/reset remain asserted, and leaves the

@@ -4108,3 +4108,44 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   host-test it first; do not run it on hardware until its no-effect gates and
   recovery behavior are reviewed. Even a passing parked run must leave UQ-029
   open and must not enable CSI RX, ISP, or DMA.
+
+## Read-only SC2356 status and parked bridge-reset probe — 2026-12-14
+
+- **Task:** implement the read-only sensor stream check, require the ISP camera
+  clock mask to be parked, and add an isolated masked reset-field diagnostic.
+- **Implemented:** `maia_tab5_camera_stream_get()` verifies PID `0xEB52`, reads
+  `0x0100`, performs no sensor/expander writes, and leaves output unchanged on
+  failure. Parked owner preflight now rejects nonzero ISP camera-clock fields.
+  The opt-in reset operation revalidates parked MIPI/GDMA/ISP state under lock,
+  writes only the `RST_EN_CSI_BRG` field `1`→`0`, attempts restoration to `1`,
+  cancels the claim on pre-write refusal, and quarantines after any write
+  attempt. A separate runner checks healthy LCD progress, sensor stream-off,
+  and 120 ticks of post-action LCD progress.
+- **Not implemented:** no reset pulse, LCD observation, or camera test was run
+  on the Tab5. No CSI RX, ISP, DMA, or frame capture was enabled. UQ-016 and
+  UQ-029 remain open.
+- **Files changed:** `boards/m5stack/tab5/camera.c`,
+  `include/maia/boards/tab5_camera.h`,
+  `soc/espressif/esp32p4/mipi_owner_runtime.c`,
+  `soc/espressif/esp32p4/mipi_owner_runtime_internal.h`,
+  `tests/host/tab5_camera_test.c`,
+  `tests/host/esp32p4_mipi_owner_runtime_test.c`,
+  `tests/hardware/native_camera_owner_preflight.c`, `CMakeLists.txt`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff.
+- **Validation:** `cmake --build --preset maia-host --target
+  tab5_camera_test esp32p4_mipi_owner_runtime_test` **PASS**;
+  `ctest --preset maia-host -R '^(tab5_camera_test|esp32p4_mipi_owner_)'`
+  **27/27 PASS**; opt-in flash-XIP image
+  `cmake --build build-p4-reset-probe --target maia_m0.elf` **PASS**.
+- **Hardware evidence:** none from this unit; the physical runner remains
+  **NOT RUN**. The build and host tests do not establish reset propagation or
+  LCD behavior on hardware.
+- **Known risks:** TRM v1.0 §43.7.1.1 and the pinned ESP-IDF v5.4.2 reset order
+  remain unresolved; readback cannot prove internal reset behavior. The native
+  UQ-016 stop/drain implementation and target validation are still required
+  before active reception.
+- **Next small task:** review the opt-in reset runner and, as a separate unit,
+  execute only that parked diagnostic on the Tab5 and record actual UART/LCD
+  evidence. Keep CSI RX, ISP, camera DMA, and frame capture disabled.

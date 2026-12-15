@@ -97,6 +97,7 @@ static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
 
     if ((sys & MAIA_MIPI_CAMERA_SYS_FIELDS) != 0U ||
         (phy & MAIA_MIPI_CAMERA_PHY_FIELDS) != 0U ||
+        (isp & MAIA_MIPI_CAMERA_ISP_FIELDS) != 0U ||
         (reset & MAIA_MIPI_CAMERA_RESET_FIELDS) !=
             MAIA_MIPI_CAMERA_RESET_FIELDS ||
         (norst & MAIA_MIPI_CAMERA_NORST_FIELDS) != 0U) {
@@ -180,14 +181,24 @@ static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
     return MAIA_ESP32P4_MIPI_OWNER_OK;
 }
 
-static int camera_update_field(uintptr_t address, uint32_t mask,
-                               uint32_t bits) {
+static int camera_update_field_observed(uintptr_t address, uint32_t mask,
+                                        uint32_t bits,
+                                        uint32_t *observed_out) {
     uint32_t before = owner_read(address);
     uint32_t expected = (before & ~mask) | bits;
     if (before != expected) {
         owner_write(address, expected);
     }
-    return owner_read(address) == expected;
+    uint32_t observed = owner_read(address);
+    if (observed_out != 0) {
+        *observed_out = observed;
+    }
+    return observed == expected;
+}
+
+static int camera_update_field(uintptr_t address, uint32_t mask,
+                               uint32_t bits) {
+    return camera_update_field_observed(address, mask, bits, 0);
 }
 
 static int camera_write_dphy_test_register(uintptr_t address, uint32_t value,
@@ -1446,6 +1457,117 @@ maia_esp32p4_mipi_owner_camera_reserve_parked(
     } else if (result == MAIA_ESP32P4_MIPI_OWNER_BUSY) {
         report->failure_flags |=
             MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_OWNER;
+    }
+    maia_arch_irq_restore(irq);
+    return result;
+}
+
+maia_esp32p4_mipi_owner_result_t
+maia_esp32p4_mipi_owner_camera_reset_field_probe(
+    maia_esp32p4_camera_reset_probe_report_t *report) {
+    if (report == 0) {
+        return MAIA_ESP32P4_MIPI_OWNER_INVALID;
+    }
+    report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_NONE;
+    report->preflight.failure_flags = 0U;
+    report->preflight.dma_ch1_signal = 0U;
+    report->reset_before = 0U;
+    report->reset_release_readback = 0U;
+    report->reset_restore_readback = 0U;
+    report->lease_result = MAIA_ESP32P4_MIPI_OWNER_STATE;
+    report->write_attempted = 0U;
+    report->restore_verified = 0U;
+    if (!camera_task_context()) {
+        report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_PREFLIGHT;
+        report->preflight.failure_flags |=
+            MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CONTEXT;
+        return MAIA_ESP32P4_MIPI_OWNER_CONTEXT;
+    }
+
+    uintptr_t irq = maia_arch_irq_save();
+    if (s_mipi_owner.phase[MAIA_ESP32P4_MIPI_OWNER_CAMERA] !=
+        MAIA_ESP32P4_MIPI_OWNER_PHASE_RESERVED) {
+        maia_arch_irq_restore(irq);
+        return MAIA_ESP32P4_MIPI_OWNER_STATE;
+    }
+
+    maia_esp32p4_mipi_owner_result_t result =
+        camera_parked_readback(&report->preflight);
+    report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_PREFLIGHT;
+    if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        report->lease_result = maia_esp32p4_mipi_owner_state_cancel(
+            &s_mipi_owner, MAIA_ESP32P4_MIPI_OWNER_CAMERA);
+        if (report->lease_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+            report->preflight.failure_flags |=
+                MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CANCEL;
+            result = report->lease_result;
+        }
+        maia_arch_irq_restore(irq);
+        return result;
+    }
+
+    report->reset_before = owner_read(OWNER_CAMERA_RESET);
+    if ((report->reset_before & MAIA_MIPI_CAMERA_RESET_FIELDS) !=
+        MAIA_MIPI_CAMERA_RESET_FIELDS) {
+        report->preflight.failure_flags |=
+            MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_PARKED_FIELDS;
+        result = MAIA_ESP32P4_MIPI_OWNER_VERIFY;
+        report->lease_result = maia_esp32p4_mipi_owner_state_cancel(
+            &s_mipi_owner, MAIA_ESP32P4_MIPI_OWNER_CAMERA);
+        if (report->lease_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+            report->preflight.failure_flags |=
+                MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CANCEL;
+            result = report->lease_result;
+        }
+        maia_arch_irq_restore(irq);
+        return result;
+    }
+
+    result = maia_esp32p4_mipi_owner_state_begin_first_effect(
+        &s_mipi_owner, MAIA_ESP32P4_MIPI_OWNER_CAMERA);
+    if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        report->lease_result = maia_esp32p4_mipi_owner_state_cancel(
+            &s_mipi_owner, MAIA_ESP32P4_MIPI_OWNER_CAMERA);
+        if (report->lease_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+            report->preflight.failure_flags |=
+                MAIA_ESP32P4_CAMERA_PREFLIGHT_FAILURE_CANCEL;
+            result = report->lease_result;
+        }
+        maia_arch_irq_restore(irq);
+        return result;
+    }
+
+    uint32_t release_expected =
+        report->reset_before & ~OWNER_CSI_BRIDGE_RESET;
+    report->write_attempted = 1U;
+    owner_write(OWNER_CAMERA_RESET, release_expected);
+    report->reset_release_readback = owner_read(OWNER_CAMERA_RESET);
+    int released = report->reset_release_readback == release_expected;
+    if (released) {
+        report->stage =
+            MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_RESET_RELEASED;
+    }
+    int restored = camera_update_field_observed(
+        OWNER_CAMERA_RESET, OWNER_CSI_BRIDGE_RESET,
+        OWNER_CSI_BRIDGE_RESET, &report->reset_restore_readback);
+    report->restore_verified = (uint8_t)restored;
+    if (restored) {
+        report->stage =
+            MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_RESET_RESTORED;
+    }
+
+    report->lease_result = maia_esp32p4_mipi_owner_state_quarantine(
+        &s_mipi_owner, MAIA_ESP32P4_MIPI_OWNER_CAMERA);
+    if (report->lease_result != MAIA_ESP32P4_MIPI_OWNER_OK) {
+        report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_QUARANTINED;
+        result = report->lease_result;
+    } else {
+        report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_QUARANTINED;
+        result = released && restored ? MAIA_ESP32P4_MIPI_OWNER_OK
+                                      : MAIA_ESP32P4_MIPI_OWNER_VERIFY;
+    }
+    if (result == MAIA_ESP32P4_MIPI_OWNER_OK) {
+        report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_COMPLETE;
     }
     maia_arch_irq_restore(irq);
     return result;

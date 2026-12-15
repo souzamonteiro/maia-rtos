@@ -19,27 +19,26 @@ ativados.** [Auditoria](../audits/native-camera-csi-isp-boundary.md#trm-v10-rese
 [evidência](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14) e
 [questões](../hardware/OPEN_QUESTIONS.md).
 
-## Desenho do probe reset-only da CSI Bridge — DESIGN / NOT RUN, 2026-12-14
+## Probe reset-only da CSI Bridge — HOST-TESTED / HARDWARE NOT RUN, 2026-12-14
 
-Foi definido um diagnóstico separado e limitado a readback do campo
-`RST_EN_CSI_BRG`: preflight estacionado do owner/GDMA, checagem somente-leitura
-do stream-off do SC2356, pulso `1`→`0` de §39.7.1 e restauração verificada para
-`1`. Todos os clocks CSI permanecem estacionados; host/ISP ficam em reset;
-sem acesso ao data path, sem escrita no sensor, CAM_RST, GPIO36/MCLK, DSI ou
-GDMA. LCD é observado com teto fixo de 120 ticks, tratado como orçamento de
-teste limitado e não como deadline medido. Um aborto pré-write cancela o claim
-lógico; após qualquer pulso, o owner da câmera fica em quarentena até reboot.
-O teste pode validar apenas aceitação das escritas/readbacks e ausência de
-regressão observável no LCD; não distingue reset efetivo nem resolve a sequência
-para captura.
+Implementados o getter read-only do SC2356 (confere PID e lê `0x0100` sem
+escritas), a exigência de clock ISP estacionado no preflight e o diagnóstico
+opt-in `MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE`. O owner revalida os campos
+parked/ISP/GDMA sob lock, emite somente o pulso mascarado `RST_EN_CSI_BRG`
+`1`→`0`, tenta restaurar `1` mesmo após falha do readback de release e mantém
+quarentena após qualquer tentativa de escrita. Aborto antes do primeiro write
+cancela o claim. A tarefa verifica LCD, exige stream-off e limita a observação
+posterior a 120 ticks. Não acessa host CSI, clocks CSI, ISP ativo, data path,
+GDMA, DSI, CAM_RST ou GPIO36/MCLK.
 
-O probe **não foi implementado nem executado**. O auxiliar atual de standby
-grava a tabela RAW8 e não pode ser usado como preflight não invasivo. UQ-029
-permanece aberta; CSI RX, ISP e DMA continuam bloqueados por UQ-016/UQ-029.
-O helper de owner atual não exige que a máscara de clock do ISP esteja zerada;
-o diagnóstico planejado deverá acrescentar essa guarda de leitura antes de
-qualquer escrita.
-[Desenho](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14),
+Host: `tab5_camera_test` e os CTests `esp32p4_mipi_owner_*`, **27/27 PASS**,
+incluindo ISP não estacionado, cancelamento antes de efeito e falha nas escritas
+de release/restauração. Imagem P4 flash-XIP com o diagnóstico selecionado:
+**build PASS**. O runner **não foi executado no hardware**; a aceitação de
+escrita/readback e a ausência de regressão visual continuam sem evidência física.
+Isso não demonstra propagação interna do reset nem resolve a sequência de
+captura. UQ-016/UQ-029 seguem abertas; CSI RX, ISP e DMA continuam bloqueados.
+[Auditoria](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14),
 [evidência](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14) e
 [questão](../hardware/OPEN_QUESTIONS.md).
 

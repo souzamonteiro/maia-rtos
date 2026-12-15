@@ -11,6 +11,7 @@ static unsigned writes;
 static unsigned delays[64];
 static unsigned delay_count;
 static unsigned busy_reads;
+static unsigned busy_sensor_reads;
 static int ignore_write_reg = -1;
 static int fail_mode_write_at = -1;
 static int sensor_read_mismatch_reg = -1;
@@ -45,6 +46,10 @@ maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *b, uint8_t addres
     assert((regs[MAIA_PI4IO_DIRECTION] & 0x40U) && (regs[MAIA_PI4IO_OUTPUT] & 0x40U) &&
            !(regs[MAIA_PI4IO_HIGH_Z] & 0x40U));
     ++sensor_reads;
+    if (busy_sensor_reads) {
+        --busy_sensor_reads;
+        return MAIA_I2C_BUSY;
+    }
     if (nack_sensor) return MAIA_I2C_NACK;
     if (reg == 0x3107U) *value = (uint8_t)(sensor_id >> 8U);
     else if (reg == 0x3108U) *value = (uint8_t)sensor_id;
@@ -70,7 +75,8 @@ static void delay_ms(uint32_t ms) {
 static void reset(void) {
     memset(regs, 0, sizeof(regs));
     memset(sensor_regs, 0, sizeof(sensor_regs));
-    writes = delay_count = busy_reads = sensor_reads = mode_writes = 0U;
+    writes = delay_count = busy_reads = busy_sensor_reads = sensor_reads =
+        mode_writes = 0U;
     ignore_write_reg = -1;
     fail_mode_write_at = -1;
     sensor_read_mismatch_reg = -1;
@@ -91,6 +97,10 @@ int main(void) {
     assert(maia_tab5_camera_probe(delay_ms, NULL) == MAIA_TAB5_CAMERA_INVALID);
     assert(maia_tab5_camera_probe(delay_ms, &report) == MAIA_TAB5_CAMERA_INVALID);
     assert(report.stage == MAIA_TAB5_CAMERA_STAGE_NONE);
+    int streaming = -1;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) ==
+           MAIA_I2C_INVALID);
+    assert(streaming == -1);
     maia_tab5_camera_bind(&bus);
     assert(maia_tab5_camera_probe(NULL, &report) == MAIA_TAB5_CAMERA_INVALID);
 
@@ -168,6 +178,44 @@ int main(void) {
     assert(maia_tab5_camera_stream_set(delay_ms, 2) == MAIA_I2C_INVALID);
     sensor_read_mismatch_reg = 0x0100;
     assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_VERIFY);
+
+    reset();
+    set_expander_ready();
+    streaming = -1;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) == MAIA_I2C_OK);
+    assert(streaming == 0 && sensor_reads == 3U && mode_writes == 0U &&
+           writes == 0U);
+    sensor_regs[0x0100U] = 1U;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) == MAIA_I2C_OK);
+    assert(streaming == 1 && mode_writes == 0U && writes == 0U);
+    sensor_regs[0x0100U] = 2U;
+    streaming = -1;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) == MAIA_I2C_VERIFY);
+    assert(streaming == -1 && mode_writes == 0U && writes == 0U);
+
+    reset();
+    set_expander_ready();
+    streaming = -1;
+    sensor_id = 0x1234U;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) ==
+           MAIA_I2C_VERIFY);
+    assert(streaming == -1 && sensor_reads == 2U && mode_writes == 0U &&
+           writes == 0U);
+
+    reset();
+    set_expander_ready();
+    streaming = -1;
+    busy_sensor_reads = 2U;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) == MAIA_I2C_OK);
+    assert(streaming == 0 && busy_sensor_reads == 0U && delay_count == 2U &&
+           mode_writes == 0U && writes == 0U);
+
+    reset();
+    set_expander_ready();
+    streaming = -1;
+    nack_sensor = 1;
+    assert(maia_tab5_camera_stream_get(delay_ms, &streaming) == MAIA_I2C_NACK);
+    assert(streaming == -1 && mode_writes == 0U && writes == 0U);
 
     reset();
     set_expander_ready();

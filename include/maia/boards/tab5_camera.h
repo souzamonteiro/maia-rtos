@@ -100,6 +100,14 @@ maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
 maia_i2c_result_t maia_tab5_camera_stream_set(
     maia_tab5_camera_delay_fn delay_ms, int enabled);
 
+/* Read-only SC2356 stream-state query. Verifies the sensor ID and reads
+ * register 0x0100 without writing sensor/expander registers. On success,
+ * *enabled is set to 0 or 1; on failure it is unchanged. Core0 task context
+ * only; requires the sensor powered, out of reset, and supplied with its
+ * required input clock. */
+maia_i2c_result_t maia_tab5_camera_stream_get(
+    maia_tab5_camera_delay_fn delay_ms, int *enabled);
+
 #ifdef __cplusplus
 }
 #endif

@@ -17,7 +17,8 @@
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE) || \
-    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE)
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE)
 #include <maia/services/lcd_output.h>
 #include "lcd_async.h"
 #endif
@@ -49,7 +50,7 @@ int maia_camera_raw8_capture_probe(
     uint32_t *config_expected_out, uint32_t *config_observed_out);
 #endif
 
-static void print_result(maia_esp32p4_mipi_owner_result_t result) {
+static void print_integer(int result) {
     if (result < 0) {
         maia_console_putc('-');
         maia_console_putc((char)('0' + (uint32_t)(-result)));
@@ -57,6 +58,16 @@ static void print_result(maia_esp32p4_mipi_owner_result_t result) {
         maia_console_putc((char)('0' + (uint32_t)result));
     }
 }
+
+static void print_result(maia_esp32p4_mipi_owner_result_t result) {
+    print_integer((int)result);
+}
+
+#ifdef MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE
+static void print_i2c_result(maia_i2c_result_t result) {
+    print_integer((int)result);
+}
+#endif
 
 static void print_hex32(uint32_t value) {
     static const char digits[] = "0123456789ABCDEF";
@@ -73,16 +84,12 @@ static void print_hex32(uint32_t value) {
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE) || \
-    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE)
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE)
 static int camera_probe_lcd_running(const maia_lcd_output_stats_t *stats) {
     return stats->frames != 0U && stats->errors == 0U &&
            stats->timeouts == 0U && stats->stop_requested == 0U &&
            stats->stopped == 0U;
-}
-
-static void camera_probe_log(const char *tag, const char *message) {
-    maia_console_puts(tag);
-    maia_console_puts(message);
 }
 
 #if defined(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS) || \
@@ -93,6 +100,21 @@ static void camera_probe_log(const char *tag, const char *message) {
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE)
+static void camera_probe_log(const char *tag, const char *message) {
+    maia_console_puts(tag);
+    maia_console_puts(message);
+}
+#endif
+
+#if defined(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE)
 static void camera_probe_log_lcd_fault(void) {
     maia_lcd_async_report_t lcd = {0};
     uintptr_t irq = maia_arch_irq_save();
@@ -116,6 +138,102 @@ static void camera_probe_log_lcd_fault(void) {
     maia_console_puts(" cleanup=");
     print_hex32((uint32_t)lcd.last.recovery_result);
     maia_console_puts("\n");
+}
+#endif
+
+#ifdef MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE
+static void camera_probe_delay_ms(uint32_t milliseconds);
+
+static void camera_reset_field_probe(void) {
+    const maia_esp32p4_mipi_owner_id_t camera =
+        MAIA_ESP32P4_MIPI_OWNER_CAMERA;
+    maia_esp32p4_camera_preflight_report_t preflight = {0};
+    maia_esp32p4_camera_reset_probe_report_t reset = {0};
+    maia_lcd_output_stats_t before = {0};
+    maia_lcd_output_stats_t after = {0};
+    maia_esp32p4_mipi_owner_result_t claim =
+        MAIA_ESP32P4_MIPI_OWNER_STATE;
+    maia_esp32p4_mipi_owner_result_t reset_result =
+        MAIA_ESP32P4_MIPI_OWNER_STATE;
+    maia_esp32p4_mipi_owner_result_t lease_result =
+        MAIA_ESP32P4_MIPI_OWNER_STATE;
+    maia_i2c_result_t stream_result = MAIA_I2C_INVALID;
+    int streaming = -1;
+
+    maia_task_delay_ticks(2000U);
+    int lcd_before = maia_lcd_output_stats(&before) == MAIA_OK &&
+                     camera_probe_lcd_running(&before);
+    if (lcd_before) {
+        claim = maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight);
+    }
+    if (claim == MAIA_ESP32P4_MIPI_OWNER_OK) {
+        stream_result =
+            maia_tab5_camera_stream_get(camera_probe_delay_ms, &streaming);
+        if (stream_result == MAIA_I2C_OK && streaming == 0) {
+            reset_result =
+                maia_esp32p4_mipi_owner_camera_reset_field_probe(&reset);
+            lease_result = reset.lease_result;
+        } else {
+            lease_result = maia_esp32p4_mipi_owner_cancel(camera);
+        }
+    }
+
+    maia_task_delay_ticks(120U);
+    int lcd_after = maia_lcd_output_stats(&after) == MAIA_OK &&
+                    camera_probe_lcd_running(&after) &&
+                    after.frames > before.frames;
+    uint32_t preflight_failures =
+        preflight.failure_flags | reset.preflight.failure_flags;
+    maia_console_puts("[CAMERA_RESET_FIELD] claim=");
+    print_result(claim);
+    maia_console_puts(" stream_result=");
+    print_i2c_result(stream_result);
+    maia_console_puts(" stream=");
+    print_integer(streaming);
+    maia_console_puts(" reset_result=");
+    print_result(reset_result);
+    maia_console_puts(" lease=");
+    print_result(lease_result);
+    maia_console_puts(" preflight=");
+    print_hex32(preflight_failures);
+    maia_console_puts(" stage=");
+    print_hex32((uint32_t)reset.stage);
+    maia_console_puts(" reset_before=");
+    print_hex32(reset.reset_before);
+    maia_console_puts(" release_readback=");
+    print_hex32(reset.reset_release_readback);
+    maia_console_puts(" restore_readback=");
+    print_hex32(reset.reset_restore_readback);
+    maia_console_puts(" write_attempted=");
+    print_hex32(reset.write_attempted);
+    maia_console_puts(" restore_verified=");
+    print_hex32(reset.restore_verified);
+    if (reset.write_attempted != 0U && reset.restore_verified == 0U) {
+        maia_console_puts(" MAIA_CAMERA_RESET_FIELD_REBOOT_REQUIRED");
+    }
+    maia_console_puts(" lcd_frames_before=");
+    print_hex32(before.frames);
+    maia_console_puts(" lcd_frames_after=");
+    print_hex32(after.frames);
+    maia_console_puts(" lcd_errors=");
+    print_hex32(after.errors);
+    maia_console_puts(" lcd_timeouts=");
+    print_hex32(after.timeouts);
+    maia_console_puts(" lcd_stopped=");
+    print_hex32(after.stopped);
+    maia_console_puts("\n");
+    if (!lcd_before || !lcd_after) {
+        camera_probe_log_lcd_fault();
+    }
+    maia_console_puts(
+        lcd_before && lcd_after && claim == MAIA_ESP32P4_MIPI_OWNER_OK &&
+                stream_result == MAIA_I2C_OK && streaming == 0 &&
+                reset_result == MAIA_ESP32P4_MIPI_OWNER_OK &&
+                lease_result == MAIA_ESP32P4_MIPI_OWNER_OK &&
+                reset.stage == MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_COMPLETE &&
+                reset.write_attempted != 0U && reset.restore_verified != 0U
+            ? "MAIA_CAMERA_RESET_FIELD_PASS\n"
+            : "MAIA_CAMERA_RESET_FIELD_FAIL\n");
 }
 #endif
 
@@ -189,11 +307,20 @@ static void camera_csi_access_probe(void) {
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE) || \
-    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE)
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE)
 static void camera_probe_delay_ms(uint32_t milliseconds) {
     maia_task_delay_ticks(milliseconds);
 }
+#endif
 
+#if defined(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE)
 static void camera_mipi_probe(int probe_mode) {
     const int capture_frame = probe_mode == 6;
     const int bridge_clock_only = probe_mode == 1;
@@ -507,7 +634,9 @@ static void camera_mipi_probe(int probe_mode) {
 
 void maia_camera_owner_preflight_task(void *arg) {
     (void)arg;
-#ifdef MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS
+#ifdef MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE
+    camera_reset_field_probe();
+#elif defined(MAIA_DIAGNOSTIC_CAMERA_CSI_ACCESS)
     camera_csi_access_probe();
 #elif defined(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE)
     camera_mipi_probe(1);
