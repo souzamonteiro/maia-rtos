@@ -10128,3 +10128,64 @@ pinned upstream [`bootloader_start.c`](https://github.com/espressif/esp-idf/blob
 [`bootloader_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/esp32p4/bootloader_esp32p4.c),
 and [`bootloader_clock_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_clock_init.c);
 project bootloader offset in [`sdkconfig`](../../platforms/tab5/sdkconfig).
+
+## Installed second-stage bootloader ELF/map follow-up for UQ-030 — 2026-12-15
+
+**READ-ONLY STATIC/SOURCE AUDIT; no new target execution.** The recovery
+[`project_description.json`](../../../maia-rtos-recovery/bf044d3-20261110/audit/project_description.json)
+records `IDF_PATH=/Users/roberto/esp-idf`, `git_revision=v5.4.2-dirty`, and
+the current build's
+[`bootloader.elf`](../../platforms/tab5/build/bootloader/bootloader.elf).
+The sibling [`bootloader.map`](../../platforms/tab5/build/bootloader/bootloader.map)
+and [`bootloader.bin`](../../platforms/tab5/build/bootloader/bootloader.bin)
+are also present. SHA-256:
+
+| Artifact | SHA-256 |
+|---|---|
+| `bootloader.elf` | `092021278f1cea037307a77121f81078809699636ca06ed92a38206517277b79` |
+| `bootloader.map` | `26e145b3f9a9bc294fcd4d1657a2ab8b089989249f2e594449408f7ae18b499e` |
+| `bootloader.bin` | `5d0feef7760570bdecbcb23220742b08a297e039062479d3b633ed53635233b5` |
+
+The binary hash matches the installed readback and both preserved copies
+documented above. The SDK checkout is at commit
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`; its worktree has changes in
+`esp_memory_utils.c` and `ffconf.h` plus an untracked `FreeRTOS/` directory,
+but no diff in the reviewed bootloader, bootloader-support, ESP32-P4 SoC, or
+ESP32-P4 HAL directories. Thus the exact linked ELF/map can be inspected, but
+the complete dirty source state is not a clean, reproducible source revision.
+
+The map associates the linked startup path with `bootloader_start.c`,
+`bootloader_esp32p4.c`, and `bootloader_clock_init.c`. Symbolized ELF
+disassembly resolves the nearby system-clock accesses:
+
+- `bootloader_init_mspi_clock()` uses `HP_SYS_CLKRST+0x14` and
+  `HP_SYS_CLKRST+0x30` for MSPI/flash clocks, not `+0xA8`.
+- `bootloader_random_enable()` writes `HP_SYS_CLKRST+0xA0` and reads
+  `+0xA4`; the matching source identifies these as ADC clock/divider fields.
+- `bootloader_clock_configure()` calls `rtc_clk_init()`; its source says to
+  keep other clocks unmodified. The reviewed bootloader source search and
+  executable-section disassembly contain no direct ISP `CTRL25`/`+0xA8`
+  operation. The generic `168(a0)` seen when raw image segments were
+  disassembled is not present in the ELF's executable-section disassembly and
+  cannot be used to attribute an ISP access.
+
+This rules out a direct ISP clock write in the inspected linked bootloader
+path, but not indirect/data-driven access or behavior in ROM. The ESP32-P4
+TRM v1.0 Register 12.43 reset row (p.1151) shows bits [25:23] as zero; the
+pinned SDK header also lists default zero for the ISP selector and enable
+fields. The observed `0x02800000` is therefore not the documented v1.0 reset
+field value. This does not establish the reset value for every silicon
+revision or identify which earlier stage changed it. Do not infer ROM
+ownership, relax the fail-closed guard, or change clocks/resets.
+
+No flash write, clock/reset change, camera stream, or DMA operation was
+performed in this follow-up. UQ-030 remains open.
+
+Sources: [ESP32-P4 TRM v1.0, Register 12.43, pp.1151–1152](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1151);
+pinned ESP-IDF v5.4.2 [`bootloader_start.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader/subproject/main/bootloader_start.c),
+[`bootloader_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/esp32p4/bootloader_esp32p4.c),
+[`bootloader_clock_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_clock_init.c),
+[`bootloader_flash_config_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/bootloader_flash/src/bootloader_flash_config_esp32p4.c),
+[`bootloader_random_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_random_esp32p4.c),
+[`rtc_clk_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/port/esp32p4/rtc_clk_init.c),
+and [`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h).

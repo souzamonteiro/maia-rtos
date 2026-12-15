@@ -1627,3 +1627,30 @@ No flash-write command, ISP clock change, CSI reset, camera stream, or DMA
 operation was performed. UQ-030 remains open; keep the camera preflight
 fail-closed. See the [readback, source references, and limitations](../hardware/EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15)
 and [UQ-030](../hardware/OPEN_QUESTIONS.md).
+
+## Installed bootloader ELF/map static follow-up — 2026-12-15
+
+The build manifest points to an unstripped `bootloader.elf`; its linker map
+and `bootloader.bin` are present in the same Tab5 build directory. The binary
+hash matches the installed readback. The source checkout identifies ESP-IDF
+commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, but its worktree is dirty
+outside the reviewed bootloader/SoC/HAL directories; this is not a clean
+source reproduction.
+
+Symbolized disassembly resolves the nearby register accesses: the MSPI
+initializer uses `HP_SYS_CLKRST+0x14` and `+0x30`; the bootloader SAR/ADC
+entropy initializer accesses `+0xA0` and `+0xA4`. The clock initializer calls
+`rtc_clk_init()` and its source says other clocks remain unmodified. No direct
+ISP `CTRL25`/`+0xA8` operation appears in the reviewed bootloader source or
+ELF executable sections. A generic `168(a0)` from raw segment disassembly is
+not present in the ELF executable-section disassembly and does not establish
+an access to this register.
+
+The general ESP32-P4 TRM v1.0 Register 12.43 lists reset-zero values for ISP
+bits [25:23], unlike the observed mask `0x02800000`. That does not establish
+the reset default for the Tab5's v1.3 silicon or identify a writer. ROM or
+indirect/data-driven access remains possible, not proven. The selector mapping
+and initial owner remain unresolved; do not change the clock guard, alter
+resets, or retry camera capture.
+
+Details and hashes: [ELF/map follow-up](../hardware/EVIDENCE.md#installed-second-stage-bootloader-elfmap-follow-up-for-uq-030--2026-12-15).

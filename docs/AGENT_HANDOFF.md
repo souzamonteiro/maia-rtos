@@ -4321,3 +4321,35 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** obtain the exact source/build manifest or bootloader ELF
   for the preserved dirty image, or authoritative Espressif clarification.
   Until then, do not infer ROM ownership or physical ISP frequency.
+
+## Installed ISP bootloader ELF/map follow-up — 2026-12-15
+
+- **Task:** use the build ELF/map and exact linked source context to refine the
+  read-only second-stage audit for UQ-030.
+- **Implemented:** confirmed the recovery build manifest points to the
+  `bootloader.elf`; verified the ELF/map hashes and that sibling
+  `bootloader.bin` matches the installed readback. Symbolized disassembly
+  resolves `+0x14/+0x30` as MSPI/flash clock accesses and `+0xA0/+0xA4` as
+  ADC clock/divider accesses. No direct ISP `CTRL25`/`+0xA8` operation appears
+  in the reviewed source or executable sections. The TRM v1.0 reset row lists
+  ISP bits [25:23] as zero, unlike the observed snapshot.
+- **Not implemented:** no claim that ROM wrote the value; no selector mapping
+  resolution, clock/reset change, camera retry, or DMA/capture.
+- **Files changed:** `docs/hardware/EVIDENCE.md`,
+  `docs/hardware/OPEN_QUESTIONS.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`, and this handoff.
+- **Test results:** documentation-only; `git diff --check` **PASS**; new
+  internal links match the evidence heading and referenced files. No firmware
+  build or automated test is applicable.
+- **Hardware evidence:** no new device interaction. Prior readback remains
+  byte-identical to the build binary; no flash write, ISP change, CSI reset,
+  camera stream, or DMA was performed.
+- **Known risks:** ESP-IDF checkout remains dirty, so the exact complete source
+  state is not reproducible from a clean revision. Static review cannot rule
+  out indirect/data-driven writes or ROM behavior; TRM v1.0 reset defaults do
+  not establish v1.3 reset behavior. UQ-030, selector encoding and ownership
+  remain open.
+- **Next small task:** obtain authoritative selector/reset clarification or
+  source-level/observable evidence from before the second-stage bootloader;
+  keep camera guards and clock/reset state unchanged.

@@ -46,15 +46,24 @@ identificar o owner pré-app e obter reconciliação autoritativa da codificaç�
 [UQ-030](../hardware/OPEN_QUESTIONS.md).
 
 A leitura somente por flash identificou a imagem do segundo estágio no offset
-configurado `0x2000`. O SHA-256 coincide exatamente com os dois binários
-preservados; a disassembly estática não encontrou endereço literal
-`0x500e60a8` nem operando que se pudesse resolver diretamente para
-`HP_SYS_CLKRST+0xA8`;
-o código upstream revisado não contém operação explícita de seleção do ISP.
-A revisão exata do build continua desconhecida (`ESP-IDF v5.4.2-dirty`, sem
-ELF/map do bootloader). Isso restringe, mas não identifica o owner inicial;
-nenhuma escrita de flash nem operação ISP ocorreu.
-[Evidência do bootloader](../hardware/EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15).
+configurado `0x2000`; o SHA-256 coincide com os dois binários preservados. O
+manifesto do build aponta para o ELF e o mapa irmão também está disponível no
+diretório de build. A disassembly simbolizada atribui os acessos próximos
+`+0xA0/+0xA4` ao clock/divisor do ADC e `+0x14/+0x30` ao MSPI; não há operação
+direta de ISP `CTRL25`/`+0xA8` no código-fonte revisado nem nas seções
+executáveis do ELF. O TRM v1.0 registra zero como reset dos bits ISP [25:23],
+ao contrário do snapshot observado; isso não comprova o comportamento de POR
+da revisão v1.3 nem identifica qual estágio alterou os bits.
+
+O checkout do ESP-IDF está no commit
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, mas continua `dirty`; as
+alterações verificadas estão fora dos diretórios de bootloader/SoC/HAL
+revisados. A inspeção restringe o segundo estágio como writer direto, mas não
+identifica o owner pré-app e não exclui acesso indireto ou comportamento da
+ROM. UQ-030 continua aberta. Nenhuma escrita de flash, operação ISP ou
+alteração de reset ocorreu.
+[Evidência do readback](../hardware/EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15);
+[ELF/mapa e limites](../hardware/EVIDENCE.md#installed-second-stage-bootloader-elfmap-follow-up-for-uq-030--2026-12-15).
 
 ## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
 
