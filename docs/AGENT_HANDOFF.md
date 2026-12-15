@@ -4180,3 +4180,38 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** add a source-grounded, read-only snapshot of the exact
   masked parked-field values; keep the preflight fail-closed and rerun the
   reset pulse only after every gate passes. Do not enable CSI RX, ISP, or DMA.
+
+## Parked CSI-Bridge ISP-mask diagnosis — 2026-12-15
+
+- **Task:** run the updated reset-only image once to expose the masked
+  `SYS/PHY/ISP/RESET/NORST` values already read by preflight. Do not continue
+  to the sensor getter or reset pulse unless every parked-field gate passes.
+- **Result:** the Tab5 ESP32-P4 rev. v1.3 reported
+  `SYS=0`, `PHY=0`, `ISP=0x02800000`, `RESET=0x38000000`, and `NORST=0`.
+  Since `MAIA_MIPI_CAMERA_ISP_FIELDS=0x03800000` is required to be zero, the
+  ISP mask alone explains `preflight=0x4`. The run aborted with
+  `claim=-5`, `write_attempted=0`; no sensor getter or bridge reset write was
+  reached. LCD advanced `0x85`→`0x8D` with zero errors, timeouts, or stopped.
+- **Recovery:** runner returned `probe_pass=false`, backed up the factory app
+  (2,093,696 bytes; SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`),
+  and verified restoration (`restore_verified=true`). The original app's boot
+  output was captured.
+- **Files changed:** `docs/AGENT_HANDOFF.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/plans/STATUS.md`, and `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`.
+- **Artifacts:** [local run directory](../../maia-rtos-recovery/native-camera-reset-field-20261215-1125/),
+  including the probe UART, restore UART, report, and factory backup.
+- **Validation:** existing P4 image build/hash recorded above; the protected
+  hardware runner completed its automatic restore and verified it. The
+  diagnostic itself is a negative result, not a reset-pulse test.
+- **Known risks:** the earlier native MIPI gate audit observed the ISP
+  function clock on while its module remained in reset. The meaning and owner
+  of the observed mask must be reconciled before changing the fail-closed
+  requirement. UQ-016/UQ-029 remain open; CSI RX, active ISP, camera DMA, and
+  frame capture remain prohibited.
+- **Next small task:** verify the masked ISP bits against the primary register
+  definition and trace which native startup path owns/enables them. Keep the
+  guard unchanged; do not repeat the reset pulse until the expected parked
+  state is justified and all gates pass.

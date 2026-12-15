@@ -1546,23 +1546,34 @@ release/restore write failures.
 On the Tab5 (ESP32-P4 rev. v1.3), the reset-only image reported
 `claim=-5`, `preflight=0x00000004` (`PARKED_FIELDS`), `stage=0`, and
 `write_attempted=0`. The source check rejects mismatches in the masked camera
-`SYS`, `PHY`, `ISP`, `RESET`, or `NORST` fields; the UART record contains no
-individual values, so it does not identify which one failed. The read-only
-SC2356 getter and reset operation were not reached. LCD service counters
-advanced from `0x85` to `0x8D`, with zero reported errors, timeouts, or stopped
-state. The runner returned `probe_pass=false`, then hash-verified restoration
-of the original app and captured its boot. Build and run commands plus raw
-logs/report/backup are recorded under
-[`native-camera-reset-field-20261214-2232`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/).
-Do not weaken the preflight; first add/read a source-grounded snapshot of the
-individual parked fields, then repeat the pulse only if every gate passes.
+`SYS`, `PHY`, `ISP`, `RESET`, or `NORST` fields. The 2026-12-14 UART did not
+include individual values. A follow-up run on 2026-12-15 added the already-read
+masked values to UART without adding MMIO access. It identified
+`ISP=0x02800000` under mask `0x03800000`; `SYS=0`, `PHY=0`,
+`RESET=0x38000000`, and `NORST=0`. This isolates the preflight rejection to
+the ISP mask. The source check remains fail-closed; do not weaken it or perform
+the reset pulse until the meaning and owner of these ISP clock bits are
+reconciled. The earlier [native MIPI gate audit](native-mipi-gate.md) records
+the ISP function clock on while its module remained in reset, which must be
+considered before changing the required parked state.
+
+The follow-up still reported `claim=-5`, `preflight=0x00000004`,
+`write_attempted=0`, and `probe_pass=false`. It did not reach the SC2356 getter
+or reset operation. LCD advanced `0x85`→`0x8D` with zero reported errors,
+timeouts, or stopped state. Automatic restoration of the 2,093,696-byte
+factory app was verified by SHA-256. Captures, report, and local backup are in
+[`native-camera-reset-field-20261215-1125`](../../../maia-rtos-recovery/native-camera-reset-field-20261215-1125/);
+the exact diagnostic line is in
+[`probe-boot-1.log`](../../../maia-rtos-recovery/native-camera-reset-field-20261215-1125/probe-boot-1.log).
+Do not retry the reset pulse until the ISP mask and its startup owner are
+source-grounded.
 
 Reproduction commands, macOS environment, esptool.py v4.12.0 and pyserial 3.5
 are recorded in the [hardware evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).
 
-This attempt is not evidence that the Tab5 accepted the reset pulse or that
+These attempts are not evidence that the Tab5 accepted the reset pulse or that
 reset propagated internally. UQ-029 remains open pending a primary-source
 correction or separately justified active-path test after native UQ-016
-stop/drain implementation and target validation. CSI RX, ISP, camera DMA,
-sensor streaming, GPIO36/MCLK, and CAM_RST were not activated or written. See
+stop/drain implementation and target validation. CSI RX, ISP operation, camera
+DMA, sensor streaming, GPIO36/MCLK, and CAM_RST were not activated or written. See
 the [reset-only implementation evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).

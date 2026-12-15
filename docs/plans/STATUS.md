@@ -1,9 +1,27 @@
 # Project status
 
-Date: 2026-12-14
+Date: 2026-12-15
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Diagnóstico read-only do preflight reset-only — ISP não estacionado, 2026-12-15
+
+O novo snapshot confirmou `SYS=0`, `PHY=0`, `RESET=0x38000000` e
+`NORST=0`, mas `ISP=0x02800000` dentro da máscara `0x03800000`. Esse é o
+único campo que explica `PARKED_FIELDS=0x4`; `write_attempted=0`, portanto o
+getter do sensor e o pulso de reset não foram alcançados. Não afrouxar a
+guarda: a auditoria anterior do gate MIPI registra clock funcional do ISP
+ligado enquanto o módulo permanece em reset, exigindo reconciliação da
+semântica/origem desses bits com o preflight.
+
+O LCD avançou `0x85`→`0x8D` sem erros/timeouts/stopped. O runner retornou
+`probe_pass=false` e restaurou/verificou o app original pelo hash. Sem RX CSI,
+operação ISP, DMA de câmera ou captura. Próximo passo: confirmar na definição
+primária dos campos e na sequência de startup nativa por que a máscara ISP está
+ativa; só então decidir a guarda adequada. [Evidência](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-read-only-diagnosis-2026-12-15),
+[auditoria do gate](../audits/native-mipi-gate.md) e
+[UQ-029](../hardware/OPEN_QUESTIONS.md).
 
 ## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
 

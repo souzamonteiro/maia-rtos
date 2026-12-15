@@ -1045,6 +1045,15 @@ pipeline. Keep the entry guards unchanged.
   [pinned ESP-IDF v5.4.2 CSI clock/reset helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
   [pinned bridge-claim clock/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43);
   [pinned peripheral address map](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/ld/esp32p4.peripherals.ld#L96-L99).
+  A read-only parked-field follow-up on 2026-12-15 isolated the preflight
+  rejection to `ISP=0x02800000` under mask `0x03800000`; `SYS`, `PHY`, and
+  `NORST` were zero and all required reset bits were asserted. The diagnostic
+  aborted with `write_attempted=0` and the factory app was hash-restored. The
+  earlier native MIPI gate audit recorded the ISP function clock on while its
+  module remained in reset. Reconcile the bit definitions and startup clock
+  ownership before changing the parked-state requirement; do not retry the
+  bridge reset yet. [Captured values and limits](EVIDENCE.md#parked-csi-bridge-reset-field-read-only-diagnosis-2026-12-15);
+  [native MIPI gate audit](../audits/native-mipi-gate.md).
   The opt-in reset-only diagnostic is now implemented and host-tested. It uses
   the parked owner/GDMA preflight, which now requires the ISP camera-clock mask
   to be clear, then performs a read-only SC2356 PID/`0x0100` check. A separate

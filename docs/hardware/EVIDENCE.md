@@ -9926,3 +9926,54 @@ and repository implementation contracts in
 [`mipi_owner_runtime.c`](../../soc/espressif/esp32p4/mipi_owner_runtime.c),
 [`camera.c`](../../boards/m5stack/tab5/camera.c), and
 [`tab5_camera.h`](../../include/maia/boards/tab5_camera.h).
+
+## Parked CSI Bridge reset-field read-only diagnosis 2026-12-15
+
+**HARDWARE-TESTED, DIAGNOSTIC ONLY; reset pulse not reached.** Re-ran the
+instrumented reset-only image on the Tab5 ESP32-P4 rev. v1.3. The snapshot
+reports the masked fields from the existing parked-state reads; it adds no
+MMIO access and does not change the fail-closed preflight.
+
+The UART reported:
+
+```text
+[CAMERA_RESET_FIELD] claim=-5 ... preflight=0x00000004 stage=0x00000000 ... write_attempted=0x00000000 ... lcd_frames_before=0x00000085 lcd_frames_after=0x0000008D lcd_errors=0x00000000 lcd_timeouts=0x00000000 lcd_stopped=0x00000000
+[CAMERA_RESET_FIELD_PARKED] source=reserve flags=0x00000004 sys=0x00000000 phy=0x00000000 isp=0x02800000 reset=0x38000000 norst=0x00000000
+MAIA_CAMERA_RESET_FIELD_FAIL
+```
+
+Only the masked ISP value is nonzero. The preflight requires
+`MAIA_MIPI_CAMERA_ISP_FIELDS` (`0x03800000`) to be clear; it reported
+`0x02800000`. The other values match the expected parked values: `SYS=0`,
+`PHY=0`, `RESET=0x38000000`, and `NORST=0`. This identifies the cause of
+`PARKED_FIELDS`; it does not establish whether the ISP bits are an expected
+shared-clock state, an unintended enable, or evidence that the guard's required
+parked state is too strict. Do not change the guard or retry the reset pulse
+until the bit definitions and runtime clock owner are verified. The earlier
+[native MIPI gate audit](../audits/native-mipi-gate.md) observed the ISP
+function clock staying on while its module remained in reset, so the apparent
+conflict needs source-grounded reconciliation.
+
+No SC2356 getter or bridge-reset operation was reached; `write_attempted=0`.
+The LCD counter advanced `0x85`→`0x8D` with zero reported errors, timeouts, or
+stopped state. The runner returned `probe_pass=false`, captured the factory
+application (2,093,696 bytes; SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`), and
+verified restoration (`restore_verified=true`). The diagnostic image was
+1,265,936 bytes, SHA-256
+`8e7252face1e07d45c862e2b964cd39b3645d60082b3ae91d1ce45fdc4c100bf`.
+
+The run artifacts, including `probe-boot-1.log`, `run.log`, `report.json`,
+`restore-boot.log`, and the protected factory backup, are in
+[`native-camera-reset-field-20261215-1125`](../../../maia-rtos-recovery/native-camera-reset-field-20261215-1125/).
+UQ-016 and UQ-029 remain open. No CSI RX, ISP operation, camera DMA, sensor
+streaming, or frame capture was enabled or demonstrated.
+
+The parked masks are from the repository's pinned ESP-IDF v5.4.2 register
+field definitions at revision `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`;
+the reset-only interpretation remains limited by the unresolved sequence in
+ESP32-P4 TRM v1.0 §39.7.1, p.2154, and §43.7.1.1–2, p.2607
+([official TRM](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2154)).
+See the [masked field definitions](../../soc/espressif/esp32p4/mipi_clock_fields_internal.h),
+[owner preflight](../../soc/espressif/esp32p4/mipi_owner_runtime.c), and
+[native MIPI gate audit](../audits/native-mipi-gate.md).
