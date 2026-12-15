@@ -174,11 +174,15 @@ The native camera parked-field snapshot reads
 preserves this word and leaves the ISP functional clock on; it does not
 establish who initially configured it.
 
-The official ESP32-P4 TRM v1.0 Register 12.43 pp.1151–1152 maps selector 1 to
+The official ESP32-P4 TRM v1.0 Register 12.43 pp.1151–1152 and chip-revision
+v1.3 TRM Pre-release v0.4 Register 10.43 pp.689–690 map selector 1 to
 PLL_F240M and 2 to PLL_F160M. Pinned ESP-IDF v5.4.2 `isp_ll.h` maps
-`ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. The source conflict
-means the exact selected frequency remains unresolved; the register value
-alone is insufficient to choose an interpretation. Keep the current preflight
-unchanged and do not disable the ISP clock. Resolve this together with the
-pre-display owner capture in [UQ-030](../hardware/OPEN_QUESTIONS.md) and the
-[source trace](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15).
+`ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. The official errata
+v1.6 summary has no selector-mapping correction. The source conflict therefore
+remains unresolved; the register value alone is insufficient to choose an
+interpretation. The read-only startup trace found `0x02F82000` at boot entry,
+before display, and after display, with masked ISP fields `0x02800000` each
+time. This proves no change across the observed native app/display path, not
+which pre-app owner set the value. Keep the current preflight unchanged and
+do not disable the ISP clock. See [UQ-030](../hardware/OPEN_QUESTIONS.md) and
+the [source trace and capture](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15).

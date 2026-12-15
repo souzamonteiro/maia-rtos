@@ -1084,16 +1084,24 @@ pipeline. Keep the entry guards unchanged.
 
 - [ ] **UQ-030 (ISP clock-source encoding and native initial ownership):**
   The read-only Tab5 snapshot `ISP=0x02800000` decodes to
-  `ISP_CLK_SRC_SEL=1` and `ISP_CLK_EN=1`. ESP32-P4 TRM v1.0 Register 12.43,
-  pp.1151–1152, maps selector 1 to `PLL_F240M_CLK` and 2 to `PLL_F160M_CLK`;
-  pinned ESP-IDF v5.4.2 (`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`)
-  maps `ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. Do not infer
-  the physical source or alter the clock guard until this discrepancy is
-  reconciled. The traced MaiaRTOS display/MIPI startup reads and preserves
-  `HP_SYS_CLKRST+0xA8` but does not write it; the first diagnostic snapshot is
-  after display init, so the prior owner is unknown. Verify the applicable
-  TRM/errata/source mapping and obtain a read-only pre-display snapshot
-  compared with the post-display value. Do not enable/disable ISP clock or
-  retry the CSI Bridge reset while unresolved. [Evidence and source trace](EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
+  `ISP_CLK_SRC_SEL=1` and `ISP_CLK_EN=1`. ESP32-P4 Chip Revision v1.3 TRM,
+  Pre-release v0.4, Register 10.43 pp.689–690, confirms the v1.0 mapping:
+  selector 1 -> `PLL_F240M_CLK`, 2 -> `PLL_F160M_CLK`. Pinned ESP-IDF v5.4.2
+  (`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`) maps
+  `ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. The official
+  ESP32-P4 errata v1.6 summary has no selector-mapping correction, so the
+  disagreement is confirmed but its authoritative interpretation is not.
+  Do not infer the physical source or alter the clock guard.
+
+  A read-only native product trace on 2026-12-15 measured the full word
+  `0x02F82000` at `maia_boot_main` entry, immediately before
+  `maia_display_init()`, and immediately after it; masked camera fields were
+  `0x02800000` at each point. The value predates `maia_boot_main` and does not
+  change through the observed native board/display startup. The inspected
+  `start.S`/`maia_soc_early_init()` path does not write this register, but the
+  earlier boot-stage or inherited-state owner remains unidentified. Keep the
+  mapping and ownership unresolved; do not enable/disable the ISP clock,
+  relax the fail-closed guard, or retry the CSI Bridge reset. [Evidence, sources,
+  and capture](EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
   [camera boundary audit](../audits/native-camera-csi-isp-boundary.md);
   [native MIPI gate audit](../audits/native-mipi-gate.md).

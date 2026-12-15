@@ -9980,56 +9980,93 @@ See the [masked field definitions](../../soc/espressif/esp32p4/mipi_clock_fields
 
 ## ISP clock-mask decode and native startup trace 2026-12-15
 
-**SOURCE-AUDITED; no new MMIO or hardware run.** The 2026-12-15 parked
+**SOURCE-AUDITED; HARDWARE-TESTED, READ-ONLY ISP SNAPSHOTS.** The parked
 snapshot's `ISP=0x02800000` decodes under `MAIA_MIPI_CAMERA_ISP_FIELDS`
 (`0x03800000`) as `ISP_CLK_SRC_SEL=1` in bits [24:23] and
 `ISP_CLK_EN=1` in bit 25. Bit 24 is clear. The preflight rejects the complete
-mask when any of these bits is nonzero; the raw snapshot does not by itself
+mask when any of these bits is nonzero; the register value alone does not
 identify which source selector value corresponds to a physical frequency.
 
-There is a source discrepancy that must remain open. ESP32-P4 TRM v1.0
-Register 12.43 says `ISP_CLK_SRC_SEL=1` selects `PLL_F240M_CLK` and `2`
-selects `PLL_F160M_CLK` (Register 12.43, bit layout p.1151 and field
-descriptions p.1152). Pinned ESP-IDF v5.4.2 at revision
-`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, in contrast, maps
-`ISP_CLK_SRC_PLL160` to register value `1` and `ISP_CLK_SRC_PLL240` to `2`
-in `isp_ll_select_clk_source()`; its pinned register header agrees on field
-positions [24:23] and [25], not on the TRM's selector-to-frequency meaning.
-Therefore do not describe the observed selector as either 160 MHz or 240 MHz,
-and do not change clock configuration based on this evidence.
+The official ESP32-P4 Chip Revision v1.3 TRM, Pre-release v0.4, Register 10.43
+(Chapter 10, pp.689–690), maps selector 1 to `PLL_F240M_CLK` and selector 2
+to `PLL_F160M_CLK`, matching ESP32-P4 TRM v1.0 Register 12.43. Pinned ESP-IDF
+v5.4.2 at revision `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` maps
+`ISP_CLK_SRC_PLL160` to register value 1 and `ISP_CLK_SRC_PLL240` to 2 in
+`isp_ll_select_clk_source()`. The pinned register header agrees on field
+positions [24:23] and [25], not on the selector-to-frequency meaning. The
+official ESP32-P4 errata v1.6 summary (2026-12-11) has no ISP clock-selector
+correction. The conflict is therefore confirmed for the chip-revision TRM
+and pinned SDK, but which mapping is authoritative remains unresolved. Do not
+describe selector 1 as either 160 MHz or 240 MHz, and do not alter the clock.
 
-The native startup trace is:
+The trace is opt-in as `MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE` and only reads
+`HP_SYS_CLKRST+0xA8`; it inserts no camera clock/reset/DMA operation. The
+captured full register word was `0x02F82000` at all three observation points:
 
-1. `boot_main.c` calls `maia_display_init()` before starting scheduler tasks.
-2. The ST7121 path in `soc_display.c` calls
-   `maia_esp32p4_display_st7121_prepare()`, which enters
-   `display_native_prepare_mipi()`. `soc_display_native.c` reads the ISP clock
-   word at `HP_SYS_CLKRST+0xA8`; when ISP clock is enabled and ISP reset is
-   released, it checks capture-input controls. It does not write the clock
-   word.
-3. `soc_mipi_park.c` snapshots and rechecks the ISP clock word, then writes
-   only reset, PHY-clock, and MIPI-system-clock words. It preserves the ISP
-   word. `mipi_owner_runtime.c` also reads the ISP fields for preflight and
-   revalidation; it does not write them.
+```text
+[ISP_CLK_TRACE] phase=boot_main_entry raw=0x02F82000
+[ISP_CLK_TRACE] phase=before_display raw=0x02F82000
+[ISP_CLK_TRACE] phase=after_display raw=0x02F82000
+MAIA_ISP_CLOCK_TRACE_PASS
+```
 
-No writer to `HP_SYS_CLKRST+0xA8` was found in the inspected native startup,
-display, MIPI park/gate, or camera-owner path. The current diagnostic captures
-the field only after display initialization; it has no pre-display snapshot.
-Prior native MIPI gate captures also report the full ISP word `0x02E82000`,
-whose masked camera fields are `0x02800000`; this repeat observation does not
-identify who first enabled or selected the clock. Whether the value comes
-from an earlier boot stage, retained reset state, or another untraced owner
-remains unverified. Keep the camera preflight fail-closed and do not retry the
-bridge reset until this source discrepancy and initial-state ownership are
-resolved.
+The masked camera fields remain `0x02800000`. `start.S` invokes
+`maia_soc_early_init()` before `maia_boot_main()`; the inspected early init
+only changes watchdog/USB-reset state and initializes UART, not this ISP
+register. The word was therefore already present at `maia_boot_main` entry
+and did not change through board I/O or `maia_display_init()`. This narrows
+the initial owner to before the native app entry or inherited hardware state;
+it does not identify a ROM/bootloader writer. The product ST7121 path is
+`soc_display_product.c` -> `maia_esp32p4_display_st7121_prepare()` in
+`soc_display_native.c`. That path and the MIPI park/gate/camera-owner paths
+read or preserve the ISP word, with no ISP clock-word writer found in the
+inspected MaiaRTOS startup path.
 
-Sources: [ESP32-P4 TRM v1.0, Register 12.43, pp.1151–1152](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1151);
+On the Tab5 ESP32-P4 rev. v1.3, the protected flash runner observed the marker
+with no native fatal/stack-fault marker and confirmed restoration of the
+original app (`restore_verified=true`). The diagnostic build SHA-256 was
+`3a279e3141a25b9e5f25b896f62d3febb07d0fb33250ccc14813843bfc0ed6a5`; the
+backed-up app SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The native LCD service reported ready. Normal ST7121/DSI display initialization
+ran, including its existing panel reset and shared MIPI setup; the trace itself
+performed no MMIO writes. No SC2356 stream, camera CSI frame reception, ISP
+processing, camera DMA, or frame capture was started. This does not resolve
+the inherited initial owner or selector semantics, so keep the camera preflight
+fail-closed and do not retry the CSI Bridge reset.
+
+Reproduction (macOS, ESP-IDF Python 3.14 environment, esptool.py v4.12.0):
+
+```sh
+cmake -S . -B /tmp/maia-isp-clock-trace-20261215-p4 \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_DIAGNOSTIC_ISP_CLOCK_TRACE=ON \
+  -DMAIA_ESPTOOL_EXECUTABLE=/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
+cmake --build /tmp/maia-isp-clock-trace-20261215-p4 --target maia_m0_image -j4
+/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-isp-clock-trace-20261215-p4/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/isp-clock-trace-20261215 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 45 \
+  --marker MAIA_ISP_CLOCK_TRACE_PASS
+```
+
+Captured UART and runner report:
+[`probe-boot-1.log`](../../../maia-rtos-recovery/isp-clock-trace-20261215/probe-boot-1.log),
+[`report.json`](../../../maia-rtos-recovery/isp-clock-trace-20261215/report.json),
+and [restored-app boot](../../../maia-rtos-recovery/isp-clock-trace-20261215/restore-boot.log).
+
+Sources: [ESP32-P4 Chip Revision v1.3 TRM, Pre-release v0.4, Register 10.43, pp.689–690](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=689);
+[ESP32-P4 TRM v1.0, Register 12.43, pp.1151–1152](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=1151);
+[ESP32-P4 errata v1.6 summary and revision history](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/02-errata-summary/index.html);
 pinned ESP-IDF v5.4.2 [`hp_sys_clkrst_struct.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_struct.h),
 [`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h),
 and [`isp_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/isp_ll.h#L204-L229);
-MaiaRTOS startup and read/preserve path in
+MaiaRTOS startup/read path in
+[`start.S`](../../arch/riscv/start.S),
+[`soc_early_init.c`](../../soc/espressif/esp32p4/soc_early_init.c),
 [`boot_main.c`](../../boards/m5stack/tab5/boot_main.c),
-[`soc_display.c`](../../soc/espressif/esp32p4/soc_display.c),
+[`soc_display_product.c`](../../soc/espressif/esp32p4/soc_display_product.c),
 [`soc_display_native.c`](../../soc/espressif/esp32p4/soc_display_native.c),
 [`soc_mipi_park.c`](../../soc/espressif/esp32p4/soc_mipi_park.c), and
 [`mipi_owner_runtime.c`](../../soc/espressif/esp32p4/mipi_owner_runtime.c).

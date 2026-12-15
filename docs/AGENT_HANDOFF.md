@@ -4241,6 +4241,45 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Known risks:** TRM and pinned HAL disagree on the PLL selector mapping.
   Do not assert the physical frequency or relax the fail-closed ISP check.
   UQ-016/UQ-029/UQ-030 remain open.
-- **Next small task:** resolve UQ-030 with source/version reconciliation and a
-  read-only ISP snapshot before and after display initialization. Do not
-  change ISP clocks or retry the CSI Bridge reset until then.
+- **Next small task:** identify the pre-app owner or obtain an authoritative
+  Espressif correction for the selector mapping. Keep ISP clocks, camera
+  preflight, and CSI Bridge reset behavior unchanged until then.
+
+## Read-only ISP clock trace across native product startup — 2026-12-15
+
+- **Task:** resolve the applicable TRM/SDK source conflict as far as the
+  published sources allow and sample `HP_SYS_CLKRST+0xA8` at boot entry and
+  immediately before/after native display initialization.
+- **Result:** the official ESP32-P4 chip-revision v1.3 TRM Pre-release v0.4,
+  Register 10.43 pp.689–690, confirms the v1.0 mapping (selector 1 =
+  PLL_F240M, 2 = PLL_F160M). Pinned ESP-IDF v5.4.2 maps the named PLL sources
+  oppositely. The official errata v1.6 summary has no selector correction.
+  The semantic disagreement is confirmed, not resolved.
+- **Hardware:** Tab5 ESP32-P4 rev. v1.3 sampled `0x02F82000` at
+  `maia_boot_main` entry, before `maia_display_init()`, and after display
+  initialization. Masked ISP fields were `0x02800000` in all three readings.
+  The value was present by native app entry and unchanged through the display
+  path. `start.S`/`maia_soc_early_init()` do not write this register; the
+  earlier owner remains unknown. Native LCD reported ready. No camera frame
+  capture, ISP processing, or camera DMA was started.
+- **Restoration:** runner `probe_pass=true`, `restore_verified=true`,
+  no fatal/stack-fault marker. Original app SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`;
+  diagnostic image SHA-256
+  `3a279e3141a25b9e5f25b896f62d3febb07d0fb33250ccc14813843bfc0ed6a5`.
+  Captures: [ISP trace run](../../maia-rtos-recovery/isp-clock-trace-20261215/).
+- **Files changed:** `CMakeLists.txt`, `boards/m5stack/tab5/boot_main.c`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/audits/native-mipi-gate.md`, and this handoff.
+- **Validation:** RV32 flash-XIP image build **PASS**; non-product CMake profile
+  correctly rejected; protected Tab5 runner **PASS**; native LCD-ready log
+  observed; restoration hash verified. `git diff --check` **PASS**.
+- **Known risks:** the TRM and SDK still conflict about physical source
+  encoding; the value's owner predates `maia_boot_main` and is unidentified.
+  The trace is diagnostic-only and writes no ISP register. UQ-016/UQ-029/UQ-030
+  remain open; the camera guard was not changed and the CSI Bridge reset was
+  not retried.
+- **Next small task:** obtain authoritative selector clarification or trace
+  the firmware/boot stage before this app entry without changing ISP clocks.

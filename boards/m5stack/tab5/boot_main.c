@@ -30,6 +30,9 @@
 #endif
 #include <maia/soc/esp32p4_sram.h>
 #include <maia/soc/esp32p4_display.h>
+#ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
+#include <maia/soc/esp32p4_regs.h>
+#endif
 #include <maia/version.h>
 #include <maia_shell/shell_engine.h>
 #include <stdint.h>
@@ -606,6 +609,23 @@ static void print_hex32(uint32_t val) {
     maia_console_puts(buf);
 }
 
+#ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
+static uint32_t isp_clock_trace_read(void) {
+    uint32_t value = MAIA_MMIO32(
+        MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0xA8UL);
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    return value;
+}
+
+static void isp_clock_trace_report(const char *phase, uint32_t value) {
+    maia_console_puts("[ISP_CLK_TRACE] phase=");
+    maia_console_puts(phase);
+    maia_console_puts(" raw=");
+    print_hex32(value);
+    maia_console_puts("\n");
+}
+#endif
+
 static void print_u32(uint32_t val) {
     char digits[12];
     int n = 0;
@@ -925,6 +945,9 @@ static void seed_system_entropy(void) {
 #endif
 
 void maia_boot_main(void) {
+#ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
+    uint32_t isp_clock_boot_entry = isp_clock_trace_read();
+#endif
     uint32_t mhartid = 0U;
     uint32_t misa    = 0U;
     uint32_t sp_val  = 0U;
@@ -943,6 +966,9 @@ void maia_boot_main(void) {
     maia_console_puts("  sp: ");
     print_hex32(sp_val);
     maia_console_puts("\n========================================================\n");
+#ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
+    isp_clock_trace_report("boot_main_entry", isp_clock_boot_entry);
+#endif
 
 #ifdef MAIA_PRODUCT_CORE1
     start_core1();
@@ -1049,7 +1075,17 @@ void maia_boot_main(void) {
     maia_tab5_board_io_init();
 
     /* Initialize MIPI-DSI 720x1280 screen */
-    maia_display_init(maia_tab5_get_detected_panel());
+    uint32_t detected_panel = maia_tab5_get_detected_panel();
+#ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
+    uint32_t isp_clock_before_display = isp_clock_trace_read();
+#endif
+    maia_display_init(detected_panel);
+#ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
+    uint32_t isp_clock_after_display = isp_clock_trace_read();
+    isp_clock_trace_report("before_display", isp_clock_before_display);
+    isp_clock_trace_report("after_display", isp_clock_after_display);
+    maia_console_puts("MAIA_ISP_CLOCK_TRACE_PASS\n");
+#endif
 
 #ifdef MAIA_PRODUCT_ENTROPY
     /* PSRAM MPLL setup is done and no SAR/REGI2C user or task runs yet. */

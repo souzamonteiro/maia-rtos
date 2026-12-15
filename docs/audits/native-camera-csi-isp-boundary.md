@@ -1581,20 +1581,22 @@ the [reset-only implementation evidence](../hardware/EVIDENCE.md#parked-csi-brid
 ## ISP clock mask and native boot ownership follow-up — 2026-12-15
 
 The `ISP=0x02800000` snapshot decodes to source selector `1` in bits [24:23]
-and clock enable `1` in bit 25. The sources disagree on selector meaning:
-ESP32-P4 TRM v1.0 Register 12.43 pp.1151–1152 maps `1` to PLL_F240M and `2`
-to PLL_F160M, while pinned ESP-IDF v5.4.2 `isp_ll_select_clk_source()` maps
-PLL160 to `1` and PLL240 to `2`. Do not claim a physical frequency or change
-the preflight based on either interpretation until the discrepancy is
-reconciled.
+and clock enable `1` in bit 25. Both ESP32-P4 TRM v1.0 Register 12.43
+pp.1151–1152 and the chip-revision v1.3 TRM Pre-release v0.4 Register 10.43
+pp.689–690 map `1` to PLL_F240M and `2` to PLL_F160M. Pinned ESP-IDF v5.4.2
+`isp_ll_select_clk_source()` maps PLL160 to `1` and PLL240 to `2`; the official
+errata v1.6 summary has no selector-mapping correction. The discrepancy is
+confirmed, but do not claim a physical frequency or change the preflight until
+Espressif clarifies the authoritative mapping.
 
-The native boot path calls `maia_display_init()` before scheduler task
-creation. The ST7121 display prepare path reads `HP_SYS_CLKRST+0xA8` and
-conditionally checks ISP input controls; the MIPI park/gate and camera-owner
-preflight paths preserve/read the ISP clock word, with writes limited to the
-separate reset, PHY, and MIPI system-clock registers. No ISP clock-word writer
-was found in the inspected native startup path. The diagnostic reads the
-value only after display initialization, so the previous owner remains
-unknown. A read-only before/after-display snapshot and source reconciliation
-are tracked in [UQ-030](../hardware/OPEN_QUESTIONS.md). See the
-[field/source trace](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15).
+The opt-in read-only trace captured the full ISP clock word as
+`0x02F82000` at `maia_boot_main` entry, before `maia_display_init()`, and after
+display initialization; the masked ISP fields stayed `0x02800000`. The value
+was already present at app entry, and the native display path did not change
+it. The inspected `start.S`/`maia_soc_early_init()` path does not write this
+register, so the owner before the app starts remains unknown. The flash runner
+reported `probe_pass=true`, no fatal marker, and `restore_verified=true`;
+native LCD service startup completed. No camera frame capture or ISP/DMA path
+was started (the normal ST7121/DSI display setup still ran). Keep UQ-030 open
+and the camera preflight unchanged. See the [field/source trace and capture](../hardware/EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15)
+and [UQ-030](../hardware/OPEN_QUESTIONS.md).
