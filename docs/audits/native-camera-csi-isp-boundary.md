@@ -1536,13 +1536,33 @@ sensor-to-frame operation. The §43.7.1.1 instruction to set the field to `1`
 is already represented by the parked state; testing a released/active profile
 to compare interpretations is explicitly out of scope.
 
-The implementation is **HOST-TESTED / HARDWARE NOT RUN**. `tab5_camera_test`
-and all `esp32p4_mipi_owner_*` tests pass (27/27); the selected flash-XIP P4
-diagnostic image compiles. The host tests cover stream-state reads without
-writes, ISP-mask refusal, pre-write cancellation, the masked reset pulse and
-restore, and injected release/restore write failures. No reset write was
-performed on the Tab5. UQ-029 remains open pending a primary-source correction
-or a separately justified active-path test after native UQ-016 stop/drain
-implementation and target validation. CSI RX, ISP, camera DMA, sensor
-streaming, GPIO36/MCLK, and CAM_RST were not activated or written. See the
-[reset-only implementation evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).
+The implementation is **HOST-TESTED / HARDWARE ATTEMPTED, ABORTED AT PREFLIGHT**.
+`tab5_camera_test` and all `esp32p4_mipi_owner_*` tests pass (27/27); the
+selected flash-XIP P4 image compiles and passes `f0_flash_image_test`. The
+host tests cover stream-state reads without writes, ISP-mask refusal,
+pre-write cancellation, the masked reset pulse and restore, and injected
+release/restore write failures.
+
+On the Tab5 (ESP32-P4 rev. v1.3), the reset-only image reported
+`claim=-5`, `preflight=0x00000004` (`PARKED_FIELDS`), `stage=0`, and
+`write_attempted=0`. The source check rejects mismatches in the masked camera
+`SYS`, `PHY`, `ISP`, `RESET`, or `NORST` fields; the UART record contains no
+individual values, so it does not identify which one failed. The read-only
+SC2356 getter and reset operation were not reached. LCD service counters
+advanced from `0x85` to `0x8D`, with zero reported errors, timeouts, or stopped
+state. The runner returned `probe_pass=false`, then hash-verified restoration
+of the original app and captured its boot. Build and run commands plus raw
+logs/report/backup are recorded under
+[`native-camera-reset-field-20261214-2232`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/).
+Do not weaken the preflight; first add/read a source-grounded snapshot of the
+individual parked fields, then repeat the pulse only if every gate passes.
+
+Reproduction commands, macOS environment, esptool.py v4.12.0 and pyserial 3.5
+are recorded in the [hardware evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).
+
+This attempt is not evidence that the Tab5 accepted the reset pulse or that
+reset propagated internally. UQ-029 remains open pending a primary-source
+correction or separately justified active-path test after native UQ-016
+stop/drain implementation and target validation. CSI RX, ISP, camera DMA,
+sensor streaming, GPIO36/MCLK, and CAM_RST were not activated or written. See
+the [reset-only implementation evidence](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).

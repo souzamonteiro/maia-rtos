@@ -19,7 +19,7 @@ ativados.** [Auditoria](../audits/native-camera-csi-isp-boundary.md#trm-v10-rese
 [evidência](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14) e
 [questões](../hardware/OPEN_QUESTIONS.md).
 
-## Probe reset-only da CSI Bridge — HOST-TESTED / HARDWARE NOT RUN, 2026-12-14
+## Probe reset-only da CSI Bridge — HOST-TESTED / HARDWARE ABORTED AT PREFLIGHT, 2026-12-14
 
 Implementados o getter read-only do SC2356 (confere PID e lê `0x0100` sem
 escritas), a exigência de clock ISP estacionado no preflight e o diagnóstico
@@ -34,10 +34,25 @@ GDMA, DSI, CAM_RST ou GPIO36/MCLK.
 Host: `tab5_camera_test` e os CTests `esp32p4_mipi_owner_*`, **27/27 PASS**,
 incluindo ISP não estacionado, cancelamento antes de efeito e falha nas escritas
 de release/restauração. Imagem P4 flash-XIP com o diagnóstico selecionado:
-**build PASS**. O runner **não foi executado no hardware**; a aceitação de
-escrita/readback e a ausência de regressão visual continuam sem evidência física.
-Isso não demonstra propagação interna do reset nem resolve a sequência de
-captura. UQ-016/UQ-029 seguem abertas; CSI RX, ISP e DMA continuam bloqueados.
+**build PASS** (`maia_m0.bin`, 1.265.344 bytes; SHA-256
+`5ad071cebd78ff8a83bcafe86e7a2df763212b9b3e8a882fc875357bdc497826`).
+
+No Tab5 (ESP32-P4 rev. v1.3), o runner **abortou antes da primeira escrita
+MMIO**: `claim=-5`, `preflight=0x00000004` (`PARKED_FIELDS`), `stage=0` e
+`write_attempted=0`. O getter do sensor não foi alcançado e nenhum pulso/readback
+de `RST_EN_CSI_BRG` ocorreu. O contador de quadros do serviço LCD avançou de
+`0x85` para `0x8D`; erros, timeouts e stopped permaneceram zero. O resultado
+correto do runner é `probe_pass=false`; o app que estava no dispositivo foi
+restaurado com hash confirmado (`restore_verified=true`) e o boot original foi
+capturado. A saída não contém os valores individuais de `SYS/PHY/ISP/RESET/NORST`,
+portanto ainda não identifica qual guarda falhou. Capturas e backup:
+[`native-camera-reset-field-20261214-2232`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/).
+
+Isso não demonstra aceitação do pulso, propagação interna do reset, imagem
+visualmente íntegra nem resolve a sequência de captura. UQ-016/UQ-029 seguem
+abertas; CSI RX, ISP e DMA continuam bloqueados. Próximo passo: coletar os valores
+individuais da guarda apenas por leitura, sem enfraquecê-la; só repetir o pulso
+se todos os campos estacionados passarem.
 [Auditoria](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14),
 [evidência](../hardware/EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14) e
 [questão](../hardware/OPEN_QUESTIONS.md).

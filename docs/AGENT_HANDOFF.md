@@ -4139,13 +4139,44 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `ctest --preset maia-host -R '^(tab5_camera_test|esp32p4_mipi_owner_)'`
   **27/27 PASS**; opt-in flash-XIP image
   `cmake --build build-p4-reset-probe --target maia_m0.elf` **PASS**.
-- **Hardware evidence:** none from this unit; the physical runner remains
-  **NOT RUN**. The build and host tests do not establish reset propagation or
-  LCD behavior on hardware.
+- **Hardware evidence:** the runner was executed on `/dev/cu.usbmodem1301`
+  with ESP32-P4 rev. v1.3; see the follow-up entry below. It aborted at the
+  parked-field gate before any camera reset MMIO write.
 - **Known risks:** TRM v1.0 §43.7.1.1 and the pinned ESP-IDF v5.4.2 reset order
   remain unresolved; readback cannot prove internal reset behavior. The native
   UQ-016 stop/drain implementation and target validation are still required
   before active reception.
-- **Next small task:** review the opt-in reset runner and, as a separate unit,
-  execute only that parked diagnostic on the Tab5 and record actual UART/LCD
-  evidence. Keep CSI RX, ISP, camera DMA, and frame capture disabled.
+- **Next small task:** identify the exact mismatching parked field using
+  read-only `SYS/PHY/ISP/RESET/NORST` values. Do not weaken the guard or repeat
+  the pulse until every field passes. Keep CSI RX, ISP, camera DMA, and frame
+  capture disabled.
+
+## Parked CSI-Bridge reset-field probe — Tab5 preflight abort — 2026-12-14
+
+- **Task:** run only the exclusive reset-field diagnostic and preserve UART,
+  LCD counters, and the original application.
+- **Result:** the P4 rev. v1.3 booted the diagnostic. It reported
+  `claim=-5`, `preflight=0x00000004` (`PARKED_FIELDS`), `stage=0`, and
+  `write_attempted=0`. The sensor getter and reset pulse were not reached.
+  LCD counters advanced `0x85`→`0x8D`; errors, timeouts, and stopped remained
+  zero. Runner result was correctly `probe_pass=false`.
+- **Recovery:** the runner captured and validated the original factory app
+  (2,093,696 bytes), restored it with hash verification, and captured its
+  original ESP-IDF boot output. `restore_verified=true`.
+- **Files changed:** `docs/AGENT_HANDOFF.md`,
+  `docs/audits/native-camera-csi-isp-boundary.md`,
+  `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
+  `docs/plans/STATUS.md`, and `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`.
+- **Artifacts:** [local run directory](../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/),
+  including `probe-boot-1.log`, `restore-boot.log`, `report.json`, and the
+  factory backup. The captured probe does not include the individual values
+  behind `PARKED_FIELDS`; that is the immediate diagnostic gap.
+- **Validation:** `cmake --build build-p4-reset-probe --target maia_m0_image`
+  **PASS**; standalone esptool v4.12.0 image packaging and
+  `f0_flash_image_test` **PASS**. The runner used the same pinned environment
+  and `--capture-seconds 45`.
+- **Known risks:** this did not exercise the reset field and cannot establish
+  reset propagation or visual LCD quality. UQ-016/UQ-029 remain open.
+- **Next small task:** add a source-grounded, read-only snapshot of the exact
+  masked parked-field values; keep the preflight fail-closed and rerun the
+  reset pulse only after every gate passes. Do not enable CSI RX, ISP, or DMA.

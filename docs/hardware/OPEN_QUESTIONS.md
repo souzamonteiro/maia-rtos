@@ -1056,8 +1056,18 @@ pipeline. Keep the entry guards unchanged.
   fixed 2000-tick startup settle. No CSI/ISP/PHY clocks, host access, bridge
   data enable, DSI, GDMA writes, CAM_RST, GPIO36/MCLK, sensor writes, RX, or
   capture are in scope. Focused host CTests pass 27/27 and the selected
-  flash-XIP P4 image builds. **HARDWARE NOT RUN:** this is not evidence that
-  the Tab5 accepted the pulse or maintained LCD output. It cannot prove reset
-  propagation or resolve UQ-029 for active capture; UQ-016/UQ-029 remain open.
+  flash-XIP P4 image builds. A Tab5 rev. v1.3 run on 2026-12-14 aborted before
+  the reset write with `PARKED_FIELDS=0x4` and `write_attempted=0`; the LCD
+  counter advanced 0x85→0x8D without reported errors, and the original app was
+  hash-restored. The runner did not log the individual masked `SYS`, `PHY`,
+  `ISP`, `RESET`, or `NORST` values, so the failing field is unknown.
+  - [ ] Add/execute a source-grounded read-only snapshot that records each
+    masked parked-field value; do not weaken the gate. Retry the reset-only
+    pulse only after all parked fields pass. The captured boot is
+    [`probe-boot-1.log`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/probe-boot-1.log);
+    the [owner check](../../soc/espressif/esp32p4/mipi_owner_runtime.c)
+    defines the rejected field groups.
+  This attempt does not show that the Tab5 accepted the pulse, prove reset
+  propagation, or resolve UQ-029 for active capture; UQ-016/UQ-029 remain open.
   See the [implementation audit](../audits/native-camera-csi-isp-boundary.md#reset-only-experiment-design-design-not-run-2026-12-14) and
   [host/build evidence](EVIDENCE.md#parked-csi-bridge-reset-field-probe-design-2026-12-14).

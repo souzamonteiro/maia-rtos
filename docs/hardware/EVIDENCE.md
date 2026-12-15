@@ -9841,13 +9841,14 @@ and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a
 
 ## Parked CSI Bridge reset field probe design 2026-12-14
 
-**HOST-TESTED / HARDWARE NOT RUN.** The opt-in reset-only diagnostic is
-implemented. It does not enable CSI/ISP/D-PHY clocks or access the host, bridge
-data-enable, GDMA, DSI, or LCD registers. The parked MIPI-owner/GDMA preflight
-now rejects a nonzero ISP camera-clock mask. `maia_tab5_camera_stream_get()`
-verifies SC2356 PID `0xEB52` and reads register `0x0100` without sensor or
-expander writes; the runner proceeds only for stream-off. It does not call the
-standby/table writer or stream-control writer. No camera IRQ route is attached.
+**HOST-TESTED; HARDWARE ATTEMPTED (ABORTED BEFORE RESET WRITE).** The opt-in
+reset-only diagnostic is implemented. It does not enable CSI/ISP/D-PHY clocks
+or access the host, bridge data-enable, GDMA, DSI, or LCD registers. The parked
+MIPI-owner/GDMA preflight now rejects a nonzero ISP camera-clock mask.
+`maia_tab5_camera_stream_get()` verifies SC2356 PID `0xEB52` and reads register
+`0x0100` without sensor or expander writes; the runner proceeds only for
+stream-off. It does not call the standby/table writer or stream-control writer.
+No camera IRQ route is attached.
 
 The sole MMIO writes in the reset operation are masked updates to
 `RST_EN_CSI_BRG`: parked asserted value (`1`), the §39.7.1 `1`→`0` pulse, then
@@ -9867,12 +9868,48 @@ release/restore, and injected write failures. The opt-in P4 image configured
 with the standalone `riscv32-esp-elf` toolchain and built via
 `cmake --build build-p4-reset-probe --target maia_m0.elf` **PASS**.
 
-**Hardware validation: NOT RUN.** No reset register was written on the Tab5;
-LCD response, hardware write/readback behavior, and recovery are unverified.
-Even a successful physical probe would establish only field readback and no
-observed LCD regression. It cannot prove reset propagation or resolve the
-TRM's active-path sequencing ambiguity. UQ-029 stays open; UQ-016 still gates
-CSI RX, ISP, and camera DMA.
+**Tab5 attempt 2026-12-14 — ABORTED BEFORE RESET WRITE.** On the connected
+ESP32-P4 rev. v1.3, the exclusive reset-only image booted and initialized the
+native LCD, but the owner claim failed with `claim=-5`, `preflight=0x00000004`
+(`PARKED_FIELDS`), `stage=0`, and `write_attempted=0`. The SC2356 stream getter
+was not reached. Consequently no `RST_EN_CSI_BRG` reset-field write or
+readback occurred. The reported LCD frame counter advanced `0x85`→`0x8D`;
+errors, timeouts and stopped were all zero. This is electronic counter evidence,
+not a visual inspection.
+
+The runner report is correctly `probe_pass=false`; its automatic factory-app
+restore was hash-verified (`restore_verified=true`, backup app length 2,093,696
+bytes) and the original app's boot output was captured. The diagnostic output
+does not identify which masked `SYS`, `PHY`, `ISP`, `RESET`, or `NORST` field
+caused `PARKED_FIELDS`; those raw values must be collected read-only before any
+retry. Do not weaken the preflight or perform the reset pulse unless every
+parked-field gate passes. UART captures, report, and local flash backup are in
+[`native-camera-reset-field-20261214-2232`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/);
+the exact diagnostic line is in
+[`probe-boot-1.log`](../../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/probe-boot-1.log).
+
+Reproduction from the repository root (macOS, esptool.py v4.12.0, pyserial
+3.5). Only `MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT` and
+`MAIA_DIAGNOSTIC_CAMERA_RESET_FIELD_PROBE` were ON among camera diagnostic
+options:
+
+```sh
+cmake -S . -B build-p4-reset-probe \
+  -DMAIA_ESPTOOL_EXECUTABLE=/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/esptool.py
+cmake --build build-p4-reset-probe --target maia_m0_image
+/Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_f0_flash_probe.py \
+  --image build-p4-reset-probe/maia_m0.bin \
+  --out /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/native-camera-reset-field-20261214-2232 \
+  --port /dev/cu.usbmodem1301 --capture-seconds 45 \
+  --marker MAIA_CAMERA_RESET_FIELD_PASS
+```
+
+The image build passed, including `f0_flash_image_test`; the hardware
+runner returned `probe_pass=false` and `restore_verified=true`.
+
+The attempt does not establish hardware reset-field write/readback, reset
+propagation, visual LCD integrity, or the active-path sequence. UQ-029 stays
+open; UQ-016 still gates CSI RX, ISP, and camera DMA.
 
 Primary references: ESP32-P4 TRM v1.0 §39.7.1, p.2154,
 §39.7.5, p.2156, and §43.7.1.1–2, p.2607
