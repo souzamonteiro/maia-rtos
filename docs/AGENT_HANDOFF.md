@@ -4353,3 +4353,19 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** obtain authoritative selector/reset clarification or
   source-level/observable evidence from before the second-stage bootloader;
   keep camera guards and clock/reset state unchanged.
+
+## ISP startup USB-JTAG attempt — 2026-12-15
+
+- **Implemented:** preserved and verified the full 24,576-byte bootloader
+  region and attempted a no-flash USB-JTAG pre/post-init capture.
+- **Not implemented / risks:** the entry breakpoint timed out across USB
+  reset. No `CTRL25` sample was collected, no POR behavior was tested, and
+  UQ-030 remains open. No ISP clock/guard, CSI reset, or DMA changes.
+- **Validation:** OpenOCD attach passed; boundary capture failed to halt;
+  after detaching, the serial log showed the installed legacy app loading
+  and applying its desktop wallpaper. No flash write was issued.
+- **Files changed:** this handoff, hardware evidence and open questions,
+  status and P4 checklist. [Procedure and logs](hardware/EVIDENCE.md#usb-jtag-boot-boundary-attempt-for-uq-030--2026-12-15).
+- **Next small task:** build the isolated bootloader hook without modifying
+  the active build. Before any temporary flash, verify image fit, disassembly
+  and full-region rollback. Hook build and sampling are **NOT RUN**.

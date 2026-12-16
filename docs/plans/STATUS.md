@@ -65,6 +65,14 @@ alteração de reset ocorreu.
 [Evidência do readback](../hardware/EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15);
 [ELF/mapa e limites](../hardware/EVIDENCE.md#installed-second-stage-bootloader-elfmap-follow-up-for-uq-030--2026-12-15).
 
+**USB-JTAG — tentativa em hardware, sem amostras.** O backup integral da
+região do bootloader (24.576 bytes) contém a imagem preservada e uma cauda
+`0xff`. O OpenOCD conectou, mas o breakpoint de entrada não foi atingido após
+o reset USB. Não houve leitura de `CTRL25` nessa tentativa; a captura serial
+posterior confirmou que o aplicativo legado instalado voltou a carregar. Sem
+gravação na flash; sonda de bootloader isolada **NOT RUN**.
+[Evidência](../hardware/EVIDENCE.md#usb-jtag-boot-boundary-attempt-for-uq-030--2026-12-15).
+
 ## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
 
 A auditoria do TRM v1.0 define o reconhecimento de parada: solicitar disable

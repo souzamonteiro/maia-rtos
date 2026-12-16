@@ -1122,7 +1122,11 @@ pipeline. Keep the entry guards unchanged.
   ESP32-P4 TRM v1.0 Register 12.43 reset row records zero in ISP bits [25:23],
   unlike the observed `0x02800000`. This does not establish the v1.3 POR
   behavior or identify a writer. ROM, indirect access, or earlier inherited
-  state remain hypotheses, not conclusions. Keep the selector mapping and
+  state remain hypotheses, not conclusions. A USB-JTAG attempt after USB
+  reset timed out at the entry breakpoint without sampling `CTRL25`; the
+  installed app subsequently booted without a flash write.
+  [JTAG attempt](EVIDENCE.md#usb-jtag-boot-boundary-attempt-for-uq-030--2026-12-15).
+  Keep the selector mapping and
   owner unresolved; do not enable/disable the ISP clock, relax the fail-closed
   guard, or retry the CSI Bridge reset.
   [Installed-image audit](EVIDENCE.md#read-only-installed-second-stage-bootloader-audit-for-uq-030-2026-12-15);

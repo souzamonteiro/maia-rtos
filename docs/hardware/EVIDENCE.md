@@ -10189,3 +10189,48 @@ pinned ESP-IDF v5.4.2 [`bootloader_start.c`](https://github.com/espressif/esp-id
 [`bootloader_random_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_random_esp32p4.c),
 [`rtc_clk_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/port/esp32p4/rtc_clk_init.c),
 and [`hp_sys_clkrst_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h).
+
+## USB-JTAG boot boundary attempt for UQ-030 — 2026-12-15
+
+**HARDWARE ATTEMPTED; no CLK sampling.** On macOS, esptool v4.12.0
+`read_flash 0x2000 0x6000` on `/dev/cu.usbmodem1301` saved the full
+24,576-byte bootloader region. Its first 23,136 bytes match the preserved
+image byte for byte; the tail is all `0xff`. Full-region SHA-256:
+`b75fbd3e81c77ad03ed373b53819cd0c15046ff862b9303dfa89b31d0d1e4b33`.
+
+The verified ELF places the entry at `0x4ff2abda`, the call to
+`bootloader_init()` at `0x4ff2abec`, and the success path after init at
+`0x4ff2abf4`. Espressif OpenOCD `v0.12.0-esp32-20250422`,
+`board/esp32p4-builtin.cfg`, attached via USB-JTAG. With flash support
+disabled (`ESP_FLASH_SIZE=0`) and the `halted`/`reset-assert-post` callbacks
+overridden with empty handlers, the debugger halted core 0, armed hardware
+breakpoints at entry and post-init, resumed, and issued esptool's USB
+`HardReset` through the serial port. After reporting reset cause 23, OpenOCD
+timed out waiting 1,500 ms for the first halt. It never reached the
+`mdw 0x500e60a8` commands: no pre/post-init value or attribution is available.
+This only rules out this particular attach/reset sequence as a working
+capture method; the observed reset is not a power-on reset.
+
+A separate USB reset after detaching JTAG captured
+`CHIP_USB_UART_RESET`, entry `0x4ff2abda`, the installed second-stage banner,
+the factory app load at `0x10000`, and the legacy desktop's wallpaper
+application. The capture also contains USB MSC media-not-present reports;
+this is boot continuity evidence, not peripheral acceptance. No flash
+write, ISP clock change, CSI reset, or camera DMA was requested.
+
+Local evidence: [full-region backup](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/bootloader-region-before.bin),
+[JTAG attachment](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/jtag-attach.log),
+[failed boundary capture](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/jtag-boot-boundary.log),
+and [serial boot capture](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/jtag-recovery-boot.log).
+Primary sources: [ESP-IDF v5.4.2, ESP32-P4 JTAG Debugging, Configure and Connect JTAG Interface](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-guides/jtag-debugging/configure-builtin-jtag.html),
+[esptool v4.12.0 `HardReset`](https://github.com/espressif/esptool/blob/v4.12.0/esptool/reset.py),
+and the TRM and pinned startup source above.
+
+Isolated hook build and hardware sampling: **NOT RUN**. Next procedure:
+build a separate second-stage image with `bootloader_before_init()` and
+`bootloader_after_init()` sampling `CTRL25`, retain the pre-init word until
+the post-init logging path is available, check the linked disassembly and
+image fit within `0x6000`, and verify a fresh region backup. Write only the
+second-stage region, capture both words on the same USB reset, then restore
+and compare all `0x6000` bytes and verify boot via serial. Do not infer the
+initial clock writer or physical source until supported by measurements.
