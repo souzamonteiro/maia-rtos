@@ -21,8 +21,15 @@ Nos dois boots mais recentes, `STATUS0=230399` continuou 8 bytes abaixo da
 capacidade RGB565. A sonda calculou CRC sobre a extensão curta, emitiu
 `MAIA_CAMERA_RAW8_FRAME_FAIL`, manteve `capture_count=0` e não publicou quadro.
 O runner restaurou o aplicativo original e verificou o hash. UQ-031 segue
-aberta: ainda falta reconciliar a geometria de transferência, a semântica da
-ponte na revisão v1.3 e uma captura RGB565 completa.
+aberta: ainda falta reconciliar a geometria de transferência, validar a
+extensão/layout RGB565 e obter uma captura completa com drenagem repetível.
+
+A revisão das fontes oficiais v1.3 confirmou que `STATUS0` informa os itens
+reais transferidos por bloco, mas encontrou uma divergência: o TRM diz que
+`DMA_CFG_UPD_BY_BLK=0` atualiza a cada bloco e `1` no fim do quadro; o
+comentário do registrador no ESP-IDF v5.4.2 fixado diz o contrário. O
+readback físico foi zero, sem resolver qual descrição corresponde ao
+silício. Não alterar essa configuração nem a contagem por inferência.
 [Evidência](../hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16),
 [auditoria](../audits/native-camera-csi-isp-boundary.md) e
 [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).

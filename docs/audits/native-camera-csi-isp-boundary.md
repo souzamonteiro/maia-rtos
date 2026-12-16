@@ -1746,6 +1746,42 @@ depth 961 in the bridge restore check and returned at `DMA_DRAINED`. Since that
 image and the staged-readback image differ in diagnostic logging placement,
 the outcomes are not a controlled comparison. The observations neither
 establish a cause for the depth discrepancy nor prove safe drain for a
-complete frame. Keep the count and preview gates closed; next verify the
-revision-v1.3 bridge semantics and the source-derived transfer size against
-actual output extent.
+complete frame. Keep the count and preview gates closed.
+
+### ESP32-P4 v1.3 CSI-Bridge semantics vs. pinned SDK comments — 2026-12-16
+
+The revision-v1.3 TRM §39.5.7 p.2151 defines `DMABLK_SIZE` as the number of
+VDMA bursts in a block and recommends `0x1FFF` when one frame is transferred
+in a single block. Section 39.9.2, Register 39.147 p.2244, defines the
+`DMA_CFG_UPD_BY_BLK` polarity as:
+
+- `0`: update `DMA_BURST_LEN` and `DMABLK_SIZE` on completion of each VDMA
+  block;
+- `1`: update at the end of each frame.
+
+The pinned ESP-IDF v5.4.2 register-header comment states the opposite polarity:
+`1` for block-finish update and `0` for frame update. Its comment also names
+`reg_dma_burst_len` twice. The Tab5 readback observed bit 12 as zero, but that
+does not determine which description is correct for the silicon. Do not
+silently choose one interpretation or change the bit based on this source
+conflict.
+
+The same v1.3 TRM §7.9, Register 7.27 p.827, defines GDMA `STATUS0` as the
+number of source-width items transferred in the previous block (or the
+actual amount transferred without error if an error occurred). Since the
+Tab5 reported a 64-bit source width and `STATUS0=230399`, this is the
+documented transfer count, not evidence that the full 230,400-item RGB565
+capacity was written. The TRM definition still does not explain the one-item
+shortfall, establish RGB565 packing/stride, or explain the differing bridge
+depth observations.
+
+Sources: [ESP32-P4 chip revision v1.3 TRM §39.5.7 p.2151](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2151),
+[§39.9.2 Registers 39.147–39.149 pp.2244–2245](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2244),
+[§7.9 Register 7.27 p.827](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=827),
+and the [pinned ESP-IDF v5.4.2 register header](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L45-L56).
+
+**Result:** source review narrows UQ-031 but does not close it. Resolve the
+TRM/header polarity conflict with an authoritative clarification or a
+controlled, fail-closed hardware test, then validate the exact output extent,
+layout/stride, and repeatable safe bridge drain before accepting or rotating a
+frame.

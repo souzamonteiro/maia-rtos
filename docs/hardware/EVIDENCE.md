@@ -10469,10 +10469,24 @@ write `DMABLK_SIZE`. Its LL describes the burst length in 64-bit words. The
 pinned register header places `DMABLK_SIZE` at CSI Bridge base `+0x30`, gives
 it a declared default of `8191`, and describes it as the number of DMA bursts
 per block. It places `DMA_CFG_UPD_BY_BLK` at bit 12. These SDK descriptions
-identify the source configuration, not the live reset provenance or the
-revision-v1.3 silicon semantics. The unqualified ESP32-P4 TRM v1.0
-§39.5.7 p.2151 recommends `0x1FFF` as the maximum when one block is used; it
-is not used here to settle revision-v1.3 behavior.
+identify the source configuration, not the live reset provenance.
+
+**Revision-specific source review (2026-12-16):** the ESP32-P4 chip revision
+v1.3 TRM §39.5.7 p.2151 defines `DMABLK_SIZE` as the number of VDMA bursts
+per block and recommends `0x1FFF` for a single-block frame. Its §39.9.2,
+Register 39.147 p.2244, says `DMA_CFG_UPD_BY_BLK=0` updates on each VDMA block
+completion and `1` updates at frame end. This is the opposite of the comment
+in the pinned ESP-IDF v5.4.2 register header, which says `1` means block finish
+and `0` means frame update (and repeats `reg_dma_burst_len` for both fields).
+The observed bit-12 value of zero does not resolve which description matches
+the silicon.
+
+The same TRM §7.9, Register 7.27 p.827, defines GDMA `STATUS0` as the total
+number of items of width `SRC_TR_WIDTH` transferred in the previous block; on
+an error it reports the actual amount transferred without error. With the
+observed 64-bit source width, this supports treating `STATUS0=230399` as the
+reported transfer count, not as the requested frame capacity. It does not
+explain why the RGB565 path is one item short or establish output packing.
 
 The read-only Tab5 probe observed `DMABLK_SIZE=0x1FFF` before configuration,
 after configuration, and after the completed DMA. `DMA_REQ_CFG` changed from
@@ -10502,7 +10516,9 @@ Sources: [pinned `esp_cam_ctlr_csi.c` at ESP-IDF commit
 [pinned bridge LL](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L47-L55),
 [pinned bridge register definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L45-L56),
 [DMABLK_SIZE register definition](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L356-L366),
-[general ESP32-P4 TRM v1.0 §39.5.7 p.2151](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2151).
+[ESP32-P4 chip revision v1.3 TRM §39.5.7 p.2151](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2151),
+[TRM §39.9.2, Register 39.147 p.2244 and Register 39.149 p.2245](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2244),
+and [TRM §7.9, Register 7.27 p.827](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=827).
 The hardware logs and runner reports are preserved in
 [`tab5-camera-isp-rgb565-bridge-depth-stages`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-bridge-depth-stages/)
 and

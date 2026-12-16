@@ -123,19 +123,23 @@ boots with staged, read-only depth samples stayed at zero through the guarded
 teardown and passed the bridge-register restore check. The same builds still
 read 230,399 items, rejected the short frame, and published nothing. An earlier
 diagnostic variant observed depth 961; its logging timing differed, so the
-depth discrepancy is not explained. See the updated UQ-031 evidence before
-changing transfer geometry or bridge behavior.
+depth discrepancy is not explained. TRM v1.3 defines `STATUS0` as the actual
+source-width items transferred, but its `DMA_CFG_UPD_BY_BLK` polarity
+contradicts the comment in the pinned ESP-IDF v5.4.2 register header. The
+physical readback was zero and does not resolve that conflict. See the updated
+UQ-031 evidence before changing transfer geometry or bridge behavior.
 
 Other verified quirks:
 - The SC2356 NACKs the `0x0100` stream write but latches it.
 - A completed DMA block does not raise `CH_DISABLED`.
 
-Next: verify the revision-v1.3 CSI-Bridge block/update semantics against the
-pinned source-derived transfer size and the observed output extent. Keep the
-fail-closed count check; do not implement preview or rotation until a complete
-frame and repeatable safe drain are established. A separate instrumented boot
-hit `MAIA_I2C_BUSY` before sensor writes; its factory-app restore also
-verified. This is not a reason to bypass the bus error.
+Next: resolve the TRM-v1.3/SDK-comment polarity conflict with an authoritative
+source or a controlled, fail-closed test, then verify the source-derived
+transfer size against the actual output extent/layout and safe bridge drain.
+Keep the fail-closed count check; do not implement preview or rotation until
+a complete frame and repeatable safe drain are established. A separate
+instrumented boot hit `MAIA_I2C_BUSY` before sensor writes; its factory-app
+restore also verified. This is not a reason to bypass the bus error.
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and

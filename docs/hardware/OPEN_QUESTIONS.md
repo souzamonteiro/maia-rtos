@@ -1188,11 +1188,21 @@ pipeline. Keep the entry guards unchanged.
   [hardware readbacks](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)
   and the [boundary audit](../audits/native-camera-csi-isp-boundary.md).
 
-  **Remaining verification task:** reconcile the pinned ESP-IDF v5.4.2
-  transfer-size formula and bridge configuration with the ESP32-P4 chip
-  revision v1.3 TRM, including the bridge block/update semantics, then
-  establish the complete output extent and safe drain on the Tab5. Use
-  full-frame guards/cache validation and verified owner restoration. The
-  unqualified TRM v1.0 §39.5.7 p.2151 is not a substitute for revision-v1.3
-  semantics. Until acceptance passes, do not adjust the count heuristically,
-  discard bridge depth, publish a frame, or implement rotation/preview.
+  **Revision-specific source review (2026-12-16):** TRM v1.3 §39.5.7
+  p.2151 defines `DMABLK_SIZE` in VDMA bursts and recommends `0x1FFF` for a
+  single-block frame. TRM §39.9.2, Register 39.147 p.2244, says bit 12 value
+  zero updates at each VDMA block completion and value one at frame end; this
+  conflicts with the opposite polarity in the pinned ESP-IDF v5.4.2 register
+  header. TRM §7.9, Register 7.27 p.827, defines `STATUS0` as the actual
+  source-width item count from the previous block, so the readback is not
+  merely the requested frame capacity. This source review narrows the
+  interpretation but does not settle the silicon/header conflict or explain
+  the one-item shortfall.
+
+  **Remaining verification task:** obtain authoritative resolution of the
+  TRM/header polarity conflict or run a controlled, fail-closed hardware test;
+  reconcile the pinned transfer-size formula with the actual RGB565 output
+  extent and layout/stride; and establish a repeatable safe bridge drain on
+  Tab5 with full-frame guards/cache validation and verified owner restoration.
+  Until acceptance passes, do not adjust the count heuristically, discard
+  bridge depth, publish a frame, or implement rotation/preview.
