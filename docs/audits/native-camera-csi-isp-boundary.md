@@ -1717,3 +1717,35 @@ depth, or publish a frame until the relationship among the RAW8-based
 reference configuration, ISP output packing, DMA status, and CSI bridge drain
 is verified from primary sources and a repeatable hardware result. Track this
 verification in [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).
+
+### Pinned CSI-Bridge block settings and staged depth readback — 2026-12-16
+
+The pinned ESP-IDF v5.4.2 controller sets the CSI-Bridge burst length to 512
+64-bit words and computes its GDMA size from input BPP; the CSI controller
+path does not program `DMABLK_SIZE`. The pinned register header locates that
+field at bridge base `+0x30`, declares a reset default of `8191`, and describes
+it as the number of DMA bursts in a block. It locates `DMA_CFG_UPD_BY_BLK` at
+bit 12. Those source comments do not establish the live reset provenance or
+revision-v1.3 behavior. The general, unqualified ESP32-P4 TRM v1.0 §39.5.7
+p.2151 recommends the maximum value `0x1FFF` when one block is used; do not
+treat that manual as the revision-v1.3 authority.
+
+Two boots of the staged-readback image observed `DMABLK_SIZE=0x1FFF` before,
+during, and after capture; `DMA_REQ_CFG` was `0x80` before configuration and
+`0x200` during/after capture, with bit 12 remaining zero. `BUF_FLOW_CTL` was
+`0x3C0` (almost-full threshold 960, depth zero) at the five sampled points:
+DMA completion, sensor stream-off, ISP stop, bridge disable, and GDMA drain.
+The existing bridge-register restoration guard passed in these two boots.
+Nevertheless both runs retained `STATUS0=230399`, computed a CRC over the
+1,843,192-byte status-derived extent, rejected the capture, kept
+`capture_count=0`, and published no frame. The preserved logs are linked in
+[hardware evidence](../hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).
+
+An earlier diagnostic image with serial prints before stream-off observed
+depth 961 in the bridge restore check and returned at `DMA_DRAINED`. Since that
+image and the staged-readback image differ in diagnostic logging placement,
+the outcomes are not a controlled comparison. The observations neither
+establish a cause for the depth discrepancy nor prove safe drain for a
+complete frame. Keep the count and preview gates closed; next verify the
+revision-v1.3 bridge semantics and the source-derived transfer size against
+actual output extent.

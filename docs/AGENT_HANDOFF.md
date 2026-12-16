@@ -117,14 +117,25 @@ and [boundary audit](audits/native-camera-csi-isp-boundary.md#measured-rgb565-dm
 Do not change the transfer count heuristically or proceed to consecutive
 frames/preview until UQ-031 passes.
 
+The pinned CSI driver sets burst length 512 but does not program `DMABLK_SIZE`;
+the Tab5 read it as `0x1FFF`, while `DMA_CFG_UPD_BY_BLK` remained zero. Two later
+boots with staged, read-only depth samples stayed at zero through the guarded
+teardown and passed the bridge-register restore check. The same builds still
+read 230,399 items, rejected the short frame, and published nothing. An earlier
+diagnostic variant observed depth 961; its logging timing differed, so the
+depth discrepancy is not explained. See the updated UQ-031 evidence before
+changing transfer geometry or bridge behavior.
+
 Other verified quirks:
 - The SC2356 NACKs the `0x0100` stream write but latches it.
 - A completed DMA block does not raise `CH_DISABLED`.
 
-Next: reconcile the count and bridge-depth semantics from the pinned source and
-revision-specific TRM, then repeat the guarded hardware acceptance. A separate
-instrumented boot hit `MAIA_I2C_BUSY` before sensor writes; its factory-app
-restore also verified. This is not a reason to bypass the bus error.
+Next: verify the revision-v1.3 CSI-Bridge block/update semantics against the
+pinned source-derived transfer size and the observed output extent. Keep the
+fail-closed count check; do not implement preview or rotation until a complete
+frame and repeatable safe drain are established. A separate instrumented boot
+hit `MAIA_I2C_BUSY` before sensor writes; its factory-app restore also
+verified. This is not a reason to bypass the bus error.
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and

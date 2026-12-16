@@ -10462,6 +10462,54 @@ because the first sensor mode write returned `MAIA_I2C_BUSY` with zero writes
 completed. Its runner also reported `fatal=false` and `restore_verified=true`.
 It does not change the DMA findings.
 
+**Pinned bridge setup and staged readback (2026-12-16):** The pinned
+ESP-IDF v5.4.2 CSI controller calls `mipi_csi_brg_ll_set_burst_len(..., 512)`
+and derives `csi_transfer_size` from input BPP; the controller path does not
+write `DMABLK_SIZE`. Its LL describes the burst length in 64-bit words. The
+pinned register header places `DMABLK_SIZE` at CSI Bridge base `+0x30`, gives
+it a declared default of `8191`, and describes it as the number of DMA bursts
+per block. It places `DMA_CFG_UPD_BY_BLK` at bit 12. These SDK descriptions
+identify the source configuration, not the live reset provenance or the
+revision-v1.3 silicon semantics. The unqualified ESP32-P4 TRM v1.0
+§39.5.7 p.2151 recommends `0x1FFF` as the maximum when one block is used; it
+is not used here to settle revision-v1.3 behavior.
+
+The read-only Tab5 probe observed `DMABLK_SIZE=0x1FFF` before configuration,
+after configuration, and after the completed DMA. `DMA_REQ_CFG` changed from
+`0x00000080` to `0x00000200` when the existing path set burst length 512;
+bit 12 remained zero. Two boots of image SHA-256
+`299333d39f49d2e42e960970d6cb4c0073ca3b8171a9537257ddeaaf091bb6aa`
+captured `BUF_FLOW_CTL=0x000003C0` at each staged sample after DMA completion,
+sensor stream-off, ISP stop, bridge disable, and channel drain. The bridge
+restore guard passed in both boots and execution reached
+`FRAME_VALIDATED` (`capture_stage=0x0E`), but `STATUS0` remained 230,399
+against 230,400 expected, so each emitted `MAIA_CAMERA_RAW8_FRAME_FAIL`,
+reported `capture_count=0`, and published no frame. The CRC was computed over
+the short extent and is not full-frame evidence. In both boots the runner
+reported `fatal=false`, `probe_pass=false`, and `restore_verified=true`; the
+original app hash was restored.
+
+An earlier instrumentation variant, image SHA-256
+`162b4670f6e508a14b60ec7ca9ccf9d0b4d66f80b2f7de7509a4ed09c4beb167`,
+observed `CSI_BUF_DEPTH=961` during the bridge restore check and returned at
+`DMA_DRAINED` without cache sync or CRC. Its diagnostic printed additional
+lines before stream-off, unlike the later staged-readback image. This is not a
+controlled comparison and does not establish why the observations differ; keep
+the depth behavior and safe drain unresolved.
+
+Sources: [pinned `esp_cam_ctlr_csi.c` at ESP-IDF commit
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L179-L206),
+[pinned bridge LL](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L47-L55),
+[pinned bridge register definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L45-L56),
+[DMABLK_SIZE register definition](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L356-L366),
+[general ESP32-P4 TRM v1.0 §39.5.7 p.2151](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2151).
+The hardware logs and runner reports are preserved in
+[`tab5-camera-isp-rgb565-bridge-depth-stages`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-bridge-depth-stages/)
+and
+[`tab5-camera-isp-rgb565-bridge-depth-stages-repeat`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-bridge-depth-stages-repeat/);
+the earlier depth-961 run is in
+[`tab5-camera-isp-rgb565-dmablock-readback-followup-35s`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-dmablock-readback-followup-35s/).
+
 The image content has not been accepted or inspected visually. No complete
 frame, consecutive-frame operation, oriented preview, or camera claim teardown
 has been demonstrated.
@@ -10473,7 +10521,10 @@ passed 46/46.
 
 **Limits:**
 - No complete RGB565 frame has been validated.
-- The bridge retains reported depth after the block; safe drain/teardown is open.
+- Bridge-depth observations differ across diagnostic variants: one restore
+  check saw 961; two later staged probes stayed at zero and passed the bridge
+  register guard. The discrepancy and safe drain under a complete frame remain
+  open.
 - No rotation or PPA.
 - No consecutive validated frames or framerate measurement.
 - The ISP is used only with its default pipeline (no AE/AWB/color tuning).

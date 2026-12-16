@@ -1171,12 +1171,28 @@ pipeline. Keep the entry guards unchanged.
   reference's RAW8-derived `BLOCK_TS`, status semantics, output packing, bridge
   buffering, or another documented hardware rule.
 
-  **Verification task:** reconcile the pinned ESP-IDF v5.4.2 camera/GDMA
-  setup with the ESP32-P4 chip revision v1.3 TRM §5.8 p.353, Register 5.11
-  pp.354–355, and Registers 5.27/5.28 p.375; identify a source-grounded way to
-  determine the complete output extent and safe bridge drain. Then repeat on
-  the Tab5 with register readbacks, full-frame guards/cache validation, and
-  verified owner restoration. Until that acceptance passes, do not adjust the
-  count heuristically, discard the bridge depth, publish a frame, or implement
-  rotation/preview. See the [CSI/ISP boundary audit](../audits/native-camera-csi-isp-boundary.md#measured-rgb565-dma-extent-and-bridge-depth--2026-12-16)
-  and [hardware capture](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).
+  **Pinned-source and read-only follow-up (2026-12-16):** the ESP-IDF v5.4.2
+  controller sets the bridge burst length to 512 and computes its transfer
+  size from input BPP, but does not write `DMABLK_SIZE`. The pinned register
+  header describes `DMABLK_SIZE` at `+0x30`, declared default `8191`, and
+  `DMA_CFG_UPD_BY_BLK` at bit 12. The Tab5 read back `DMABLK_SIZE=0x1FFF`
+  throughout; `DMA_REQ_CFG` changed `0x80`→`0x200` while bit 12 stayed zero.
+  Two later boots sampled bridge flow/depth as `0x000003C0` (depth zero) at
+  each teardown checkpoint and passed the existing bridge-register restore
+  guard. An earlier diagnostic variant observed depth 961 and failed that
+  guard. Because the variants differ in diagnostic logging timing, neither
+  result explains the discrepancy or proves a generally safe drain. All runs
+  still read `STATUS0=230399`, one item short of the RGB565 extent; both later
+  runs reached `FRAME_VALIDATED` only for the short extent, emitted the failure
+  marker, kept `capture_count=0`, and published no frame. See the
+  [hardware readbacks](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)
+  and the [boundary audit](../audits/native-camera-csi-isp-boundary.md).
+
+  **Remaining verification task:** reconcile the pinned ESP-IDF v5.4.2
+  transfer-size formula and bridge configuration with the ESP32-P4 chip
+  revision v1.3 TRM, including the bridge block/update semantics, then
+  establish the complete output extent and safe drain on the Tab5. Use
+  full-frame guards/cache validation and verified owner restoration. The
+  unqualified TRM v1.0 §39.5.7 p.2151 is not a substitute for revision-v1.3
+  semantics. Until acceptance passes, do not adjust the count heuristically,
+  discard bridge depth, publish a frame, or implement rotation/preview.

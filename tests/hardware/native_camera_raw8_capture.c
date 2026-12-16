@@ -50,11 +50,13 @@
 #define CSI_BRIDGE_BASE 0x5009F800U
 #define CSI_BRIDGE_ENABLE (CSI_BRIDGE_BASE + 0x04U)
 #define CSI_BRIDGE_DMA_REQ_CFG (CSI_BRIDGE_BASE + 0x08U)
+#define CSI_BRIDGE_DMA_CFG_UPD_BY_BLK (1U << 12U)
 #define CSI_BRIDGE_BUF_FLOW_CTL (CSI_BRIDGE_BASE + 0x0CU)
 #define CSI_BRIDGE_FLOW_AFULL_MASK 0x00003FFFU
 #define CSI_BRIDGE_FLOW_DEPTH_MASK 0x3FFF0000U
 #define CSI_BRIDGE_DATA_TYPE_CFG (CSI_BRIDGE_BASE + 0x10U)
 #define CSI_BRIDGE_FRAME_CFG (CSI_BRIDGE_BASE + 0x14U)
+#define CSI_BRIDGE_DMABLK_SIZE (CSI_BRIDGE_BASE + 0x30U)
 #define CSI_BRIDGE_MEM_BASE 0x50104000U
 #define CSI_HOST_BASE 0x5009F000U
 #define CSI_HOST_PHY_STOPSTATE 0x5009F04CU
@@ -245,6 +247,11 @@ static int camera_configure_bridge(const maia_camera_raw8_frame_plan_t *plan,
     *old_type = camera_read(CSI_BRIDGE_DATA_TYPE_CFG);
     *old_flow = camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     *old_dma_req = camera_read(CSI_BRIDGE_DMA_REQ_CFG);
+    camera_log_hex("brg_dma_req_cfg_before", *old_dma_req);
+    camera_log_hex("brg_dma_cfg_upd_by_blk_before",
+                   (*old_dma_req & CSI_BRIDGE_DMA_CFG_UPD_BY_BLK) >> 12U);
+    camera_log_hex("brg_dmablk_size_before",
+                   camera_read(CSI_BRIDGE_DMABLK_SIZE));
     uint32_t buffer_depth =
         (*old_flow & CSI_BRIDGE_FLOW_DEPTH_MASK) >> 16U;
     camera_log_hex("brg_buffer_depth_before", buffer_depth);
@@ -260,6 +267,13 @@ static int camera_configure_bridge(const maia_camera_raw8_frame_plan_t *plan,
     camera_write(CSI_BRIDGE_DATA_TYPE_CFG, type);
     camera_write(CSI_BRIDGE_BUF_FLOW_CTL, flow);
     camera_write(CSI_BRIDGE_DMA_REQ_CFG, dma_req);
+    uint32_t configured_dma_req = camera_read(CSI_BRIDGE_DMA_REQ_CFG);
+    camera_log_hex("brg_dma_req_cfg_configured", configured_dma_req);
+    camera_log_hex("brg_dma_cfg_upd_by_blk_configured",
+                   (configured_dma_req & CSI_BRIDGE_DMA_CFG_UPD_BY_BLK) >>
+                       12U);
+    camera_log_hex("brg_dmablk_size_configured",
+                   camera_read(CSI_BRIDGE_DMABLK_SIZE));
     return camera_read(CSI_BRIDGE_FRAME_CFG) == frame &&
            camera_read(CSI_BRIDGE_DATA_TYPE_CFG) == type &&
            (camera_read(CSI_BRIDGE_BUF_FLOW_CTL) &
@@ -606,6 +620,11 @@ int maia_camera_raw8_capture_probe(
     camera_log_hex("brg_int_raw", camera_read(CSI_BRIDGE_INT_RAW));
     camera_log_hex("brg_host_ctrl", camera_read(CSI_BRIDGE_BASE + 0x40U));
     camera_log_hex("brg_clk_en", camera_read(CSI_BRIDGE_BASE + 0x00U));
+    uint32_t bridge_dma_req_after = camera_read(CSI_BRIDGE_DMA_REQ_CFG);
+    uint32_t bridge_dmablk_size_after =
+        camera_read(CSI_BRIDGE_DMABLK_SIZE);
+    uint32_t bridge_flow_after_dma_done =
+        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     {
         int stream_value = -1;
         (void)maia_tab5_camera_stream_get(camera_delay_ms, &stream_value);
@@ -620,8 +639,12 @@ int maia_camera_raw8_capture_probe(
     *bytes_out = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM;
     maia_i2c_result_t stream_off =
         maia_tab5_camera_stream_set(camera_delay_ms, 0);
+    uint32_t bridge_flow_after_stream_off =
+        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     uint32_t isp_int_raw = 0U;
     int isp_parked = camera_isp_stop(&isp_saved, &isp_int_raw);
+    uint32_t bridge_flow_after_isp_stop =
+        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     camera_log_hex("dma_intstatus0", status);
     camera_log_hex("dma_completed_items", dma_completed_items);
     camera_log_hex("dma_transfer_bytes", *bytes_out);
@@ -632,6 +655,8 @@ int maia_camera_raw8_capture_probe(
     camera_log_hex("dma_fifo_remaining", dma_fifo_remaining);
     camera_log_hex("isp_int_raw", isp_int_raw);
     camera_write(CSI_BRIDGE_ENABLE, 0U);
+    uint32_t bridge_flow_after_bridge_disable =
+        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_DISABLE);
     int drained = 0;
     for (unsigned tick = 0U; tick < CAMERA_DMA_DRAIN_TICKS; ++tick) {
@@ -647,6 +672,23 @@ int maia_camera_raw8_capture_probe(
         maia_task_delay_ticks(1U);
     }
     *dma_intstatus_out = status;
+    uint32_t bridge_flow_after_dma_drain =
+        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
+    camera_log_hex("brg_dma_req_cfg_after", bridge_dma_req_after);
+    camera_log_hex("brg_dma_cfg_upd_by_blk_after",
+                   (bridge_dma_req_after &
+                    CSI_BRIDGE_DMA_CFG_UPD_BY_BLK) >> 12U);
+    camera_log_hex("brg_dmablk_size_after", bridge_dmablk_size_after);
+    camera_log_hex("brg_buf_flow_ctl_after_dma_done",
+                   bridge_flow_after_dma_done);
+    camera_log_hex("brg_buf_flow_ctl_after_stream_off",
+                   bridge_flow_after_stream_off);
+    camera_log_hex("brg_buf_flow_ctl_after_isp_stop",
+                   bridge_flow_after_isp_stop);
+    camera_log_hex("brg_buf_flow_ctl_after_bridge_disable",
+                   bridge_flow_after_bridge_disable);
+    camera_log_hex("brg_buf_flow_ctl_after_dma_drain",
+                   bridge_flow_after_dma_drain);
     if (!isp_parked) {
         *stage_out = CAMERA_CAPTURE_STAGE_ISP_RESTORE_FAILED;
         return 0;

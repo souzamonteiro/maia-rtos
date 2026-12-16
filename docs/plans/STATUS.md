@@ -5,6 +5,28 @@ Date: 2026-12-16
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## UQ-031: readbacks CSI Bridge e extensão do quadro — 2026-12-16
+
+O ESP-IDF v5.4.2 fixado configura burst de 512 palavras de 64 bits, não
+escreve `DMABLK_SIZE` no controlador CSI, e calcula o tamanho GDMA pelo BPP de
+entrada. A leitura física encontrou `DMABLK_SIZE=0x1FFF` e
+`DMA_CFG_UPD_BY_BLK=0` antes/durante/depois; isso não fecha a semântica v1.3.
+Dois boots com leituras em etapas encontraram profundidade zero após DMA,
+stream-off, parada ISP, desabilitação da ponte e drain, e passaram a guarda de
+restauração dos registradores. Um build de diagnóstico anterior encontrou
+profundidade 961 e falhou nessa guarda; a diferença de temporização da
+instrumentação não foi isolada.
+
+Nos dois boots mais recentes, `STATUS0=230399` continuou 8 bytes abaixo da
+capacidade RGB565. A sonda calculou CRC sobre a extensão curta, emitiu
+`MAIA_CAMERA_RAW8_FRAME_FAIL`, manteve `capture_count=0` e não publicou quadro.
+O runner restaurou o aplicativo original e verificou o hash. UQ-031 segue
+aberta: ainda falta reconciliar a geometria de transferência, a semântica da
+ponte na revisão v1.3 e uma captura RGB565 completa.
+[Evidência](../hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16),
+[auditoria](../audits/native-camera-csi-isp-boundary.md) e
+[UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).
+
 ## Captura nativa RAW8: DMA iniciado e parado, sem quadro — 2026-12-16
 
 No Tab5 rev. v1.3, o diagnóstico opt-in passou pelo preflight, STOPSTATE e
