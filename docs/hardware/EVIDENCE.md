@@ -10226,11 +10226,85 @@ Primary sources: [ESP-IDF v5.4.2, ESP32-P4 JTAG Debugging, Configure and Connect
 [esptool v4.12.0 `HardReset`](https://github.com/espressif/esptool/blob/v4.12.0/esptool/reset.py),
 and the TRM and pinned startup source above.
 
-Isolated hook build and hardware sampling: **NOT RUN**. Next procedure:
-build a separate second-stage image with `bootloader_before_init()` and
-`bootloader_after_init()` sampling `CTRL25`, retain the pre-init word until
-the post-init logging path is available, check the linked disassembly and
-image fit within `0x6000`, and verify a fresh region backup. Write only the
-second-stage region, capture both words on the same USB reset, then restore
-and compare all `0x6000` bytes and verify boot via serial. Do not infer the
-initial clock writer or physical source until supported by measurements.
+No hook build or flash was part of this JTAG attempt. A later isolated
+bootloader-hook capture is recorded below.
+
+## Isolated direct-log bootloader hook capture for UQ-030 — 2026-12-16
+
+**HARDWARE-TESTED diagnostic hook; not camera acceptance.** The peripheral
+accesses were read-only; a temporary second-stage image was flashed and then
+restored. An initial probe prototype stored the pre-init sample in a global
+BSS variable. Its log reported `before=0`, but this value is invalid: pinned ESP-IDF v5.4.2
+`bootloader_init()` calls `bootloader_clear_bss_section()` before returning,
+so the stored sample was erased. That first capture is retained as a failed
+iteration and is not evidence about `CTRL25`
+([discarded log](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/hook-boot.log)).
+The corrected hooks log each read directly at its own call site, following
+Espressif's bootloader-hook example; no pre-init value is carried across
+initialization.
+
+The corrected hook was built only in
+`maia-rtos-recovery/isp-bootloader-entry-probe-20261215/build-isolated`,
+using ESP-IDF `v5.4.2-dirty` at
+`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, the existing Tab5
+configuration copied to `sdkconfig.probe`, and the `Unix Makefiles`
+generator. The command was
+`idf.py -B <recovery>/build-isolated -D SDKCONFIG=<recovery>/sdkconfig.probe -D IDF_TARGET=esp32p4 bootloader`.
+The isolated build passed; its `bootloader.bin` is `0x5b30` (23,344) bytes,
+leaving `0x4d0` bytes before the `0x8000` partition-table boundary. esptool
+v4.12.0 reports a valid ESP32-P4 image checksum and validation hash. The
+linked hook disassembly contains `lw` reads from `0x500e60a8` in both hooks
+and no store to that address. The regular `platforms/tab5/build` bootloader
+ELF, map, and binary hashes remained unchanged.
+
+Final isolated artifact hashes:
+
+| Artifact | SHA-256 |
+|---|---|
+| `bootloader.bin` | `e4ff4b849086e8a78ba31d97f51bd2012ad7bf5bb0b52a5b1c9dd0b334a6a5cd` |
+| `bootloader.elf` | `b41ee4489f39789d1cf3b123e7036edbc61e31e0c5246e02a6e0ca02375e93d6` |
+| `bootloader.map` | `59a64424c9fb9d9c2a8dee9ec03237fbe6eaec5f7db0560406b29b3108c369bc` |
+| `isp_clock_probe-direct-log.c` | `54a182b6373dca08679801550b9aa9a9d61350a33d51bb9163c5783350f96cad` |
+
+A fresh full-region read at offset `0x2000` matched the verified 24,576-byte
+rollback image before the test. The candidate was written only at `0x2000`
+with esptool `--verify`. On the resulting `CHIP_USB_UART_RESET` boot, the
+serial capture recorded:
+
+```
+I (8)  ISP_PROBE: CTRL25 stage=before value=0x02f82000
+I (15) ISP_PROBE: CTRL25 stage=after  value=0x02f82000
+I (308) boot: Loaded app from partition at offset 0x10000
+I (6560) KBD_TAB5: Real wallpaper ... applied (1843200 bytes)!
+```
+
+Thus, on this USB-reset path, the sampled register word was already
+`0x02f82000` at second-stage entry and had the same value immediately after
+`bootloader_init()`. This does not identify who established the earlier
+state, prove a power-on-reset value, exclude transient writes between the two
+samples, or resolve the selector's physical source. The run did not stream
+camera data, reset CSI, or enable camera DMA.
+
+The original complete `0x6000`-byte region was then written back at `0x2000`
+with esptool `--verify`, read back, and compared byte-for-byte. The restored
+region hash is
+`b75fbd3e81c77ad03ed373b53819cd0c15046ff862b9303dfa89b31d0d1e4b33`,
+identical to the pre-test backup. A subsequent serial boot loaded the
+factory app and reported the wallpaper applied. No other flash offset was
+written.
+
+Evidence and reproducible inputs are preserved in
+[the recovery directory](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/):
+[corrected hook source](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/source/isp_clock_probe-direct-log.c),
+[build log](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/build-direct-log-hook.log),
+[probe boot log](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/hook-boot-direct.log),
+[fresh preflash backup](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/bootloader-region-preflash-direct.bin),
+[restored region](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/bootloader-region-restored-direct.bin),
+and [restored boot log](../../../maia-rtos-recovery/isp-bootloader-entry-probe-20261215/restore-boot-direct.log).
+
+Primary sources: [ESP32-P4 TRM, chip revision v1.3, pre-release v0.4,
+Register 10.43, pp. 689–690](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=689);
+pinned ESP-IDF [`bootloader_esp32p4.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/esp32p4/bootloader_esp32p4.c),
+[`bootloader_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_init.c),
+and [bootloader hook example](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/examples/custom_bootloader/bootloader_hooks/bootloader_components/my_boot_hooks/hooks.c).
+UQ-030 remains open; keep camera guards unchanged.

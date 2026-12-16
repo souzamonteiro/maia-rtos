@@ -4354,18 +4354,26 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   source-level/observable evidence from before the second-stage bootloader;
   keep camera guards and clock/reset state unchanged.
 
-## ISP startup USB-JTAG attempt — 2026-12-15
+## Isolated ISP startup hook capture — 2026-12-16
 
-- **Implemented:** preserved and verified the full 24,576-byte bootloader
-  region and attempted a no-flash USB-JTAG pre/post-init capture.
-- **Not implemented / risks:** the entry breakpoint timed out across USB
-  reset. No `CTRL25` sample was collected, no POR behavior was tested, and
-  UQ-030 remains open. No ISP clock/guard, CSI reset, or DMA changes.
-- **Validation:** OpenOCD attach passed; boundary capture failed to halt;
-  after detaching, the serial log showed the installed legacy app loading
-  and applying its desktop wallpaper. No flash write was issued.
-- **Files changed:** this handoff, hardware evidence and open questions,
-  status and P4 checklist. [Procedure and logs](hardware/EVIDENCE.md#usb-jtag-boot-boundary-attempt-for-uq-030--2026-12-15).
-- **Next small task:** build the isolated bootloader hook without modifying
-  the active build. Before any temporary flash, verify image fit, disassembly
-  and full-region rollback. Hook build and sampling are **NOT RUN**.
+- **Implemented:** built a temporary direct-log hook in a separate
+  `idf.py -B` directory and sampled `CTRL25` immediately before and after
+  `bootloader_init()` on a USB reset. Both samples were `0x02f82000`.
+- **Important correction:** an initial prototype kept the pre-init sample in
+  BSS; `bootloader_init()` clears BSS, making its `before=0` log invalid.
+  That sample is discarded. The final hook logs directly from each callback.
+- **Not implemented / risks:** no POR sample, attribution to the earlier
+  writer, physical clock-source confirmation, camera capture, CSI reset, or
+  DMA. UQ-030 remains open; keep camera guards unchanged.
+- **Validation:** isolated ESP-IDF v5.4.2-dirty build passed; image size
+  `0x5b30`, checksum valid, and hook disassembly shows reads only from
+  `0x500e60a8`. The original full `0x6000`-byte region was restored and
+  verified byte-identical; serial boot loaded the factory app and reported
+  wallpaper applied.
+- **Files changed:** hardware evidence, open questions, camera audit, status,
+  checklist, and this handoff. Temporary source and build/log artifacts are
+  preserved outside the repository in the recovery directory.
+  [Capture, sources and rollback](hardware/EVIDENCE.md#isolated-direct-log-bootloader-hook-capture-for-uq-030--2026-12-16).
+- **Next small task:** establish POR/reset-state ownership or obtain
+  authoritative Espressif clarification; do not touch camera clocks, guards,
+  resets, or DMA.

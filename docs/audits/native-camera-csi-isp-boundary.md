@@ -1654,3 +1654,26 @@ and initial owner remain unresolved; do not change the clock guard, alter
 resets, or retry camera capture.
 
 Details and hashes: [ELF/map follow-up](../hardware/EVIDENCE.md#installed-second-stage-bootloader-elfmap-follow-up-for-uq-030--2026-12-15).
+
+## Isolated direct-log bootloader hook capture — 2026-12-16
+
+A temporary ESP-IDF v5.4.2 bootloader hook was built in a separate recovery
+directory, not the active Tab5 build. The first prototype retained the
+pre-init sample in BSS; `bootloader_init()` clears BSS, so its reported zero
+was invalid and is discarded. The corrected hooks log directly at each
+sample point using the documented hook pattern.
+
+On `CHIP_USB_UART_RESET`, serial output recorded `CTRL25=0x02f82000` before
+and immediately after `bootloader_init()`. This confirms the same value at
+both sampled boundaries for this reset path. It does not show the power-on
+default, exclude intermediate changes, or identify who established the
+value before the pre-init hook. The selector's physical source and UQ-030
+remain unresolved.
+
+The `0x5b30`-byte candidate fit the `0x6000`-byte bootloader region; its
+image checksum and register-read-only disassembly were verified. The test
+image was written only at `0x2000`, then the original full region was restored
+and verified byte-for-byte (`b75fbd3e81c77ad03ed373b53819cd0c15046ff862b9303dfa89b31d0d1e4b33`).
+The restored serial boot loaded the factory app and reported the wallpaper
+applied. No CSI reset, camera stream, or DMA operation was performed. See
+the [full capture and rollback evidence](../hardware/EVIDENCE.md#isolated-direct-log-bootloader-hook-capture-for-uq-030--2026-12-16).

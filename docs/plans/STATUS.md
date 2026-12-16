@@ -70,8 +70,19 @@ região do bootloader (24.576 bytes) contém a imagem preservada e uma cauda
 `0xff`. O OpenOCD conectou, mas o breakpoint de entrada não foi atingido após
 o reset USB. Não houve leitura de `CTRL25` nessa tentativa; a captura serial
 posterior confirmou que o aplicativo legado instalado voltou a carregar. Sem
-gravação na flash; sonda de bootloader isolada **NOT RUN**.
+gravação na flash durante essa tentativa.
 [Evidência](../hardware/EVIDENCE.md#usb-jtag-boot-boundary-attempt-for-uq-030--2026-12-15).
+
+**Sonda isolada pré/pós-init — HARDWARE-TESTED, diagnóstico somente.** O
+build ESP-IDF separado gerou bootloader válido de `0x5b30` bytes, com
+`0x4d0` bytes livres até `0x8000`; análise da ELF mostra leituras em
+`0x500e60a8`, sem escrita pelos hooks. No reset USB capturado,
+`CTRL25=0x02f82000` antes e após `bootloader_init()`, e o app original
+carregou. A primeira amostra `before=0` foi descartada: o protótipo guardava
+o valor em BSS, limpa por `bootloader_init()`. Flash original restaurada e
+verificada em todos os 24.576 bytes; wallpaper reportado no boot serial.
+Não é evidência de POR nem identifica o owner pré-estágio. Sem captura de
+câmera, reset CSI ou DMA. [Evidência e artefatos](../hardware/EVIDENCE.md#isolated-direct-log-bootloader-hook-capture-for-uq-030--2026-12-16).
 
 ## Reconciliação do stop/drain CSI/VDMA — DESIGN, 2026-12-14
 

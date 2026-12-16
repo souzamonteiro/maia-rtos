@@ -1126,6 +1126,13 @@ pipeline. Keep the entry guards unchanged.
   reset timed out at the entry breakpoint without sampling `CTRL25`; the
   installed app subsequently booted without a flash write.
   [JTAG attempt](EVIDENCE.md#usb-jtag-boot-boundary-attempt-for-uq-030--2026-12-15).
+  A corrected isolated hook later sampled `0x02f82000` both before and after
+  `bootloader_init()` on `CHIP_USB_UART_RESET`. The first prototype's
+  `before=0` is invalid because the value was kept in BSS, which
+  `bootloader_init()` clears. The original full `0x6000`-byte bootloader
+  region was restored and verified byte-for-byte; this is not a POR test and
+  does not identify the pre-second-stage owner.
+  [Direct-log capture and rollback](EVIDENCE.md#isolated-direct-log-bootloader-hook-capture-for-uq-030--2026-12-16).
   Keep the selector mapping and
   owner unresolved; do not enable/disable the ISP clock, relax the fail-closed
   guard, or retry the CSI Bridge reset.
