@@ -1091,7 +1091,11 @@ pipeline. Keep the entry guards unchanged.
   `ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. The official
   ESP32-P4 errata v1.6 summary has no selector-mapping correction, so the
   disagreement is confirmed but its authoritative interpretation is not.
-  Do not infer the physical source or alter the clock guard.
+  Do not infer the physical source. The opt-in RAW8 diagnostic can proceed
+  with the observed inherited fields unchanged and ISP held in reset; the
+  reset-only guard is unchanged. This question does not block use of the
+  reference camera sequence.
+  [Protected run](EVIDENCE.md#raw8-csi-dma-start-and-stop-without-frame--2026-12-16).
 
   A read-only native product trace on 2026-12-15 measured the full word
   `0x02F82000` at `maia_boot_main` entry, immediately before

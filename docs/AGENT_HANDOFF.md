@@ -4377,3 +4377,21 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** establish POR/reset-state ownership or obtain
   authoritative Espressif clarification; do not touch camera clocks, guards,
   resets, or DMA.
+
+## Protected RAW8 capture retry — 2026-12-16
+
+- **Implemented:** opt-in RAW8 reservation and D-PHY setup accept the
+  documented inherited ISP clock fields without writing them or releasing
+  ISP reset. Reset-only preflight is unchanged. The diagnostic requires an
+  active LCD before attempting capture and reports an unconfirmed channel
+  stop separately without releasing its framebuffer.
+- **Hardware:** sensor standby, STOPSTATE and DMA configuration passed.
+  `CH_DISABLED` was observed without `DMA_TFR_DONE`; no frame was
+  validated. LCD resumed and the factory app was restored and verified.
+- **Tests:** 28/28 focused host CTests and flash-XIP image validation passed.
+  See [command, sources and logs](hardware/EVIDENCE.md#raw8-csi-dma-start-and-stop-without-frame--2026-12-16).
+- **Risk / next task:** this does not prove the reason for the RAW8
+  timeout or validate the active ISP pipeline. Port the working reference
+  order (DMA and bridge, configure/enable ISP, stream-on), then require a
+  complete RGB565 frame with bounded shutdown. Do not wait for UQ-030 or
+  assume vendor `bypass_isp` leaves ISP in reset.

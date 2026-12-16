@@ -86,8 +86,17 @@ static int camera_task_context(void) {
     return (previous & 8U) != 0U;
 }
 
+static uint32_t camera_capture_inherited_isp(void) {
+#ifdef MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
+    /* USB-reset snapshot, not a clock-source selection. ISP must stay in reset. */
+    return 0x02800000U;
+#else
+    return 0U;
+#endif
+}
+
 static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
-    maia_esp32p4_camera_preflight_report_t *report) {
+    maia_esp32p4_camera_preflight_report_t *report, uint32_t allowed_isp) {
     uint32_t cpu = owner_read(OWNER_CPU_CLK);
     uint32_t sys = owner_read(OWNER_CAMERA_SYS_CLK);
     uint32_t phy = owner_read(OWNER_CAMERA_PHY_CLK);
@@ -102,7 +111,7 @@ static maia_esp32p4_mipi_owner_result_t camera_parked_readback(
     report->norst_fields = norst & MAIA_MIPI_CAMERA_NORST_FIELDS;
 
     if (report->sys_fields != 0U || report->phy_fields != 0U ||
-        report->isp_fields != 0U ||
+        (report->isp_fields != 0U && report->isp_fields != allowed_isp) ||
         report->reset_fields != MAIA_MIPI_CAMERA_RESET_FIELDS ||
         report->norst_fields != 0U) {
         report->failure_flags |=
@@ -360,7 +369,7 @@ static maia_esp32p4_mipi_owner_result_t camera_prepare_csi_locked(
         return MAIA_ESP32P4_MIPI_OWNER_STATE;
     }
     maia_esp32p4_camera_preflight_report_t preflight = {0};
-    maia_esp32p4_mipi_owner_result_t result = camera_parked_readback(&preflight);
+    maia_esp32p4_mipi_owner_result_t result = camera_parked_readback(&preflight, 0U);
     if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
         return result;
     }
@@ -435,7 +444,7 @@ static maia_esp32p4_mipi_owner_result_t camera_dphy_setup_advance_locked(
     switch (report->stage) {
     case MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED: {
         maia_esp32p4_camera_preflight_report_t preflight = {0};
-        result = camera_parked_readback(&preflight);
+        result = camera_parked_readback(&preflight, camera_capture_inherited_isp());
         if (result != MAIA_ESP32P4_MIPI_OWNER_OK ||
             (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
             ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U) {
@@ -622,7 +631,7 @@ camera_bridge_clock_probe_advance_locked(
     switch (report->stage) {
     case MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED: {
         maia_esp32p4_camera_preflight_report_t preflight = {0};
-        result = camera_parked_readback(&preflight);
+        result = camera_parked_readback(&preflight, 0U);
         if (result != MAIA_ESP32P4_MIPI_OWNER_OK ||
             (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
             ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U) {
@@ -752,7 +761,7 @@ camera_bridge_clock_lane_off_probe_advance_locked(
     switch (report->stage) {
     case MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED: {
         maia_esp32p4_camera_preflight_report_t preflight = {0};
-        result = camera_parked_readback(&preflight);
+        result = camera_parked_readback(&preflight, 0U);
         if (result != MAIA_ESP32P4_MIPI_OWNER_OK ||
             (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
             ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U) {
@@ -919,7 +928,7 @@ camera_bridge_config_clock_off_probe_advance_locked(
     switch (report->stage) {
     case MAIA_ESP32P4_CAMERA_CSI_NOT_STARTED: {
         maia_esp32p4_camera_preflight_report_t preflight = {0};
-        result = camera_parked_readback(&preflight);
+        result = camera_parked_readback(&preflight, 0U);
         if (result != MAIA_ESP32P4_MIPI_OWNER_OK ||
             (owner_read(OWNER_REF20_GATE) & (1U << 8U)) == 0U ||
             ((owner_read(OWNER_REF20_DIV) >> 16U) & 0xFFU) != 23U) {
@@ -1452,7 +1461,7 @@ maia_esp32p4_mipi_owner_camera_reserve_parked(
         maia_esp32p4_mipi_owner_state_claim(
             &s_mipi_owner, MAIA_ESP32P4_MIPI_OWNER_CAMERA);
     if (result == MAIA_ESP32P4_MIPI_OWNER_OK) {
-        result = camera_parked_readback(report);
+        result = camera_parked_readback(report, camera_capture_inherited_isp());
         if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
             maia_esp32p4_mipi_owner_result_t cancel_result =
                 maia_esp32p4_mipi_owner_state_cancel(
@@ -1506,7 +1515,7 @@ maia_esp32p4_mipi_owner_camera_reset_field_probe(
     }
 
     maia_esp32p4_mipi_owner_result_t result =
-        camera_parked_readback(&report->preflight);
+        camera_parked_readback(&report->preflight, 0U);
     report->stage = MAIA_ESP32P4_CAMERA_RESET_PROBE_STAGE_PREFLIGHT;
     if (result != MAIA_ESP32P4_MIPI_OWNER_OK) {
         report->lease_result = maia_esp32p4_mipi_owner_state_cancel(

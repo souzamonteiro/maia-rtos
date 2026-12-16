@@ -1,9 +1,22 @@
 # Project status
 
-Date: 2026-12-15
+Date: 2026-12-16
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Captura nativa RAW8: DMA iniciado e parado, sem quadro — 2026-12-16
+
+No Tab5 rev. v1.3, o diagnóstico opt-in passou pelo preflight, STOPSTATE e
+programação do DW-GDMA. Após iniciar o stream e pedir a parada, observou
+`CH_DISABLED`, mas não `DMA_TFR_DONE`: zero bytes de quadro validados. O
+LCD retomou o refresh sem erros/timeouts; o app original foi restaurado.
+A captura RAW8 deixa o ISP em reset e não escreve sua seleção de clock.
+
+UQ-030 continua aberta, mas não bloqueia a captura. A referência funcional
+cria/configura o ISP de CSI mesmo no ramo `bypass_isp`; o próximo passo é
+portar a sequência efetivamente usada para RGB565, não repetir o probe
+reset-only. [Evidência](../hardware/EVIDENCE.md#raw8-csi-dma-start-and-stop-without-frame--2026-12-16).
 
 ## Diagnóstico read-only do preflight reset-only — ISP não estacionado, 2026-12-15
 

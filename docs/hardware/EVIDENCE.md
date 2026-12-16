@@ -9737,6 +9737,55 @@ Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentat
 [clock de configuração CSI no helper ESP-IDF v5.4.2 fixado em `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
 [ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
 
+## RAW8 CSI DMA start and stop without frame — 2026-12-16
+
+The opt-in native RAW8 diagnostic accepts the unchanged inherited ISP field
+snapshot `0x02800000` (or zero) for its reservation and D-PHY setup only.
+It still requires asserted ISP reset and stable readback; it does not select
+or write the ISP clock. The reset-only path still requires zero. The bridge
+setup uses the pre-existing CSI setup order rather than retrying reset-only.
+
+On the Tab5 rev. v1.3, the protected run passed preflight, SC2356 standby
+(PID `0xEB52`), one-lane STOPSTATE (`0x00010001`), and DW-GDMA CH2
+configuration. After the stream/stop attempt, `dma_status=0x40000000`
+confirmed `CH_DISABLED` but not `DMA_TFR_DONE`. The diagnostic reached
+stage `0x0E` after register restoration and cache sync; it validated **zero
+frame bytes**. The reported CRC/range are not camera frame evidence.
+LCD refresh advanced `0x20` to `0xA0` with no reported errors/timeouts.
+The runner reported `probe_pass=false`, `fatal=false`, `restore_verified=true`.
+The original app's verified SHA-256 was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`; the
+restored desktop boot reported wallpaper applied. No visual acceptance.
+
+The preserved reference at `bf044d3` calls the CSI start, then
+[`esp_video_isp_start_by_csi`, then sensor stream-on](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L323-L335).
+Its [`bypass_isp` branch still creates/configures the processor](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_isp_device.c#L1568-L1606).
+This does not isolate the cause of the RAW8 timeout. It identifies a
+specific difference to remove by porting the proven RGB565 path rather than
+assuming that a reset-held ISP reproduces vendor bypass. UQ-030 remains
+open but is not a prerequisite for following the reference sequence.
+
+Primary register/stop references: ESP32-P4 TRM
+[v1.0 §7.5.7, pp.789–790](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=789),
+[§43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607),
+and [ESP-IDF v5.4.2 CH2 definitions at `f5c3654`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h).
+
+On macOS arm64, focused owner, RAW8 frame plan and PSRAM host CTests passed
+28/28. `maia_m0_image` passed the six-segment flash-XIP validation with
+Espressif GCC 14.2.0/esptool 4.12.0. Image SHA-256:
+`75672af1c9cda3a8228407d344392fe03d8c7d8e4178533c08613a86e1d29dc7`.
+Reproduction (with the flash-XIP RAW8 diagnostic image and existing rollback runner):
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 \
+  --image /tmp/maia-p4-camera-raw8-ctl1-20261214/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-camera-raw8-frame-probe-20261216-01 \
+  --capture-seconds 35 --marker MAIA_CAMERA_RAW8_FRAME_PASS --boots 1
+```
+
+[Runner report and serial logs](../../../maia-rtos-recovery/tab5-camera-raw8-frame-probe-20261216-01/).
+
 ## Protected RAW8 capture probe stopped at GDMA configuration — 2026-12-14
 
 **NO FRAME CAPTURED.** Three protected one-boot attempts reached the camera

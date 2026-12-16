@@ -32,7 +32,7 @@
 #define CAMERA_DMA_DISABLED (1U << 30U)
 #define CAMERA_DMA_ERRORS 0x00003FE0U
 #define CAMERA_DMA_OBSERVED (CAMERA_DMA_DONE | CAMERA_DMA_DISABLED | CAMERA_DMA_ERRORS)
-#define CAMERA_DMA_CLEARABLE 0x4000001BU
+#define CAMERA_DMA_CLEARABLE (0x4000001BU | CAMERA_DMA_ERRORS)
 #define CAMERA_DMA_WAIT_TICKS 100U
 #define CAMERA_DMA_CHEN_ENABLE (0x101U << CAMERA_DMA_CHANNEL)
 #define CAMERA_DMA_CHEN_DISABLE (0x100U << CAMERA_DMA_CHANNEL)
@@ -64,6 +64,7 @@ typedef enum {
     CAMERA_CAPTURE_STAGE_STOPSTATE_VERIFIED,
     CAMERA_CAPTURE_STAGE_BRIDGE_CONFIG_FAILED,
     CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED,
+    CAMERA_CAPTURE_STAGE_DMA_STOP_UNVERIFIED,
 } camera_capture_stage_t;
 
 static const uint32_t channel_config_offsets[] = {
@@ -406,8 +407,7 @@ int maia_camera_raw8_capture_probe(
         if ((status & CAMERA_DMA_DISABLED) != 0U &&
             (camera_read(CAMERA_DMA_CHEN0) &
              CAMERA_DMA_CHANNEL_STATE_MASK) == 0U &&
-            (camera_read(CAMERA_DMA_CHEN1) & CAMERA_DMA_CHANNEL_BIT) == 0U &&
-            (camera_read(CAMERA_DMA_FIFO) & 0x7FFFU) == 0U) {
+            (camera_read(CAMERA_DMA_CHEN1) & CAMERA_DMA_CHANNEL_BIT) == 0U) {
             drained = 1;
             break;
         }
@@ -419,8 +419,11 @@ int maia_camera_raw8_capture_probe(
                     (status & CAMERA_DMA_DONE) != 0U &&
                     (status & CAMERA_DMA_ERRORS) == 0U &&
                     (status & CAMERA_DMA_DISABLED) != 0U;
-    if (!drained ||
-        !camera_restore_channel(saved_config, saved_status_enable,
+    if (!drained) {
+        *stage_out = CAMERA_CAPTURE_STAGE_DMA_STOP_UNVERIFIED;
+        return 0;
+    }
+    if (!camera_restore_channel(saved_config, saved_status_enable,
                                 saved_signal, global_cfg, chen0)) {
         return 0;
     }

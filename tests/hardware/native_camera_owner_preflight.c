@@ -419,7 +419,7 @@ static void camera_mipi_probe(int probe_mode) {
     int lcd_before = audio_ready &&
                      maia_lcd_output_stats(&before) == MAIA_OK &&
                      camera_probe_lcd_running(&before);
-    if (audio_ready) {
+    if (audio_ready && (!capture_frame || lcd_before)) {
         claim = maia_esp32p4_mipi_owner_camera_reserve_parked(&preflight);
     }
     if (claim == MAIA_ESP32P4_MIPI_OWNER_OK) {
@@ -594,6 +594,8 @@ static void camera_mipi_probe(int probe_mode) {
     maia_console_puts(" lcd_timeouts=");
     print_hex32(after.timeouts);
     if (capture_frame) {
+        maia_console_puts(" isp_inherited=");
+        print_hex32(preflight.isp_fields);
         maia_console_puts(" dma_status=");
         print_hex32(capture_dma_status);
         maia_console_puts(" bytes=");
