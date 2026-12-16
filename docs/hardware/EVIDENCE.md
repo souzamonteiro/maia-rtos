@@ -10360,8 +10360,12 @@ UQ-030 remains open; keep camera guards unchanged.
 
 ## Native ISP RGB565 single-frame capture — 2026-12-16
 
-**Status:** HARDWARE-TESTED for one-shot single-frame capture. Consecutive
-frames, an oriented preview, and the camera claim teardown are not covered.
+**Status:** HARDWARE-TESTED only for activating the reference-ordered sensor,
+CSI, ISP, and DMA path through one completed DMA block. A complete RGB565 frame
+is **not validated**. The two earlier `MAIA_CAMERA_RAW8_FRAME_PASS` markers
+below are superseded: those builds reported the framebuffer capacity as
+`bytes_out` and did not verify the DMA completion count. Do not treat those
+markers or CRCs as full-frame evidence.
 
 **Sources:** ESP-IDF v5.4.2 (`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, Apache-2.0):
 - `components/esp_driver_isp` (start sequence);
@@ -10369,7 +10373,8 @@ frames, an oriented preview, and the camera claim teardown are not covered.
 - `components/esp_driver_cam` CSI bridge (`hadr=1280`, `vadr=720`, burst 512).
 
 The reference Tab5 `esp_video`/`sc202cs` path at preserved baseline `bf044d3`
-selects RAW8 in and RGB565 out (not bypass), giving 1,843,200 bytes.
+selects RAW8 in and RGB565 out (not bypass), with a 1,843,200-byte output
+buffer capacity.
 
 **Implementation:** `tests/hardware/native_camera_raw8_capture.c`
 - Vendor start order: DMA config and enable → bridge enable → ISP
@@ -10399,34 +10404,77 @@ selects RAW8 in and RGB565 out (not bypass), giving 1,843,200 bytes.
 - Drained is now `(DISABLED | DONE)` together with the channel bits read back
   clear. A mid-transfer abort still requires `CH_DISABLED`.
 
-**Hardware runs** (Tab5 at `/dev/cu.usbmodem1301`; image SHA-256
-`fe9fcc09…48d0`; runner `tests/hardware/run_f0_flash_probe.py`; the factory app
-was restored and its hash verified after each run). Logs are in
-`../maia-rtos-recovery/<run>/probe-boot-1.log`:
+**Historical markers, reclassified (Tab5 at `/dev/cu.usbmodem1301`):** the
+reported byte count came from the framebuffer capacity, not an observed DMA
+count. These runs show live-looking buffer data, but do not prove a full frame:
 
-| Run | Result | bytes | CRC32 | byte range | capture stage |
+| Run | Historical marker | Reported capacity | CRC32 | byte range |
 |---|---|---|---|---|---|
-| `tab5-camera-isp-rgb565-diag7-20261216` | `MAIA_CAMERA_RAW8_FRAME_PASS` | `0x1C2000` | `0x63ACC664` | `0x02..0xEB` | `0x10` (STOPSTATE_VERIFIED) |
-| `tab5-camera-isp-rgb565-pass2-20261216` | `MAIA_CAMERA_RAW8_FRAME_PASS` | `0x1C2000` | `0xB8CD5B6D` | `0x00..0xED` | `0x10` |
+| `tab5-camera-isp-rgb565-diag7-20261216` | `MAIA_CAMERA_RAW8_FRAME_PASS` (superseded) | `0x1C2000` | `0x63ACC664` | `0x02..0xEB` |
+| `tab5-camera-isp-rgb565-pass2-20261216` | `MAIA_CAMERA_RAW8_FRAME_PASS` (superseded) | `0x1C2000` | `0xB8CD5B6D` | `0x00..0xED` |
 
-Other values from the diag7 log:
-- Sensor: `stream_on=0`, `sensor_stream=1`.
-- CSI: `csi_phy_rx_or=0x00010000`, and all CSI host interrupt registers 0.
-- ISP: `isp_int_raw=0x1c884000`.
-- DMA: `dma_status1=0`.
-- LCD: frames 0x20→0xD5, with no errors or timeouts.
-- The final D-PHY stopstate was `0x00010001`.
+The subsequent count-only run,
+`tab5-camera-isp-rgb565-dma-measured-20261216`, returned the same
+`STATUS0=0x383FF`, `STATUS1=0`, and 1,843,192-byte count-derived extent.
+That build computed CRC `0x62A8B76B` over this short extent but rejected the
+capture (`probe_pass=false`, `capture_count=0`). It is not a full-frame result.
+The [capture log](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-dma-measured-20261216/probe-boot-1.log)
+and [runner report](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-dma-measured-20261216/report.json)
+are preserved separately.
 
-The CRCs differ between boots, which is consistent with live sensor data. The
-image content was not inspected visually: it is published unrotated (1280-wide
-rows in the 720x1280 LCD buffer), so it looks sheared.
+**Measured DMA readback run:** `tab5-camera-isp-rgb565-dma-readback-retry-20261216`
+(one boot; image SHA-256
+`879ef9504ea66cf7e74ec8e41d7f45d9ad526b8709f207f6b101fcc267e8c10c`).
+The runner reported `probe_pass=false`, `fatal=false`, and
+`restore_verified=true`; the original 2,093,696-byte app hash was restored.
+The capture log is
+[`probe-boot-1.log`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-dma-readback-retry-20261216/probe-boot-1.log),
+and the runner report is
+[`report.json`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-dma-readback-retry-20261216/report.json).
 
-**Host validation:** `ctest -R 'tab5_camera_test|camera_raw8_frame_plan|mipi_owner|psram'`
+The device read back `BLOCK_TS=0x0001C1FF` (115,199),
+`CTL0=0x00221B14`, and `CTL1=0x000F87C0`. `CTL0.SRC_TR_WIDTH=3` means
+64 bits per item (ESP32-P4 chip revision v1.3 TRM Register 5.11, pp.354–355).
+The capture reported `STATUS0=0x000383FF` (230,399 completed items) and
+`STATUS1=0`, while the full RGB565 capacity requires 230,400 64-bit items.
+The status-derived length is 1,843,192 bytes, 8 bytes short of 1,843,200.
+The [ESP32-P4 chip revision v1.3 TRM](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+defines the width in Register 5.11, pp.354–355, the completed item and FIFO
+status fields in Registers 5.27 and 5.28, p.375, and the `BLOCK_TS`
+count-minus-one rule in §5.8, p.353. The observed status therefore remains
+inconsistent with the exact full-frame extent; neither changing `BLOCK_TS`
+nor treating the counter as inclusive is justified yet.
+
+The same run started with bridge depth zero but ended with read-only
+`CSI_BUF_DEPTH=961` (`BUF_FLOW_CTL=0x03C107F8`; saved writable threshold
+`0x000007F8`). The fail-closed restore check refused to report the bridge
+restored. The diagnostic returned at `DMA_DRAINED` (`capture_stage=0x0B`),
+with `capture_count=0`, no CRC, and no frame publication. The runner reset the
+device and verified restoration of the factory app (SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`); this
+does not establish a safe runtime bridge teardown. The `CSI_BUF_DEPTH` field
+is read-only bits [29:16] in the pinned
+[ESP-IDF v5.4.2 CSI bridge register header](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L65-L82).
+
+A preceding instrumented boot,
+`tab5-camera-isp-rgb565-dma-readback-20261216`, stopped before CSI/ISP/DMA
+because the first sensor mode write returned `MAIA_I2C_BUSY` with zero writes
+completed. Its runner also reported `fatal=false` and `restore_verified=true`.
+It does not change the DMA findings.
+
+The image content has not been accepted or inspected visually. No complete
+frame, consecutive-frame operation, oriented preview, or camera claim teardown
+has been demonstrated.
+
+**Validation:** P4 build `cmake --build build-p4-reset-probe --target
+maia_m0_image -j8` passed. Focused host CTest
+`ctest --test-dir build -R 'tab5_camera_test|camera_raw8_frame_plan|mipi_owner|psram' --output-on-failure`
 passed 46/46.
 
 **Limits:**
-- One frame per boot.
+- No complete RGB565 frame has been validated.
+- The bridge retains reported depth after the block; safe drain/teardown is open.
 - No rotation or PPA.
-- No consecutive frames or framerate measurement.
+- No consecutive validated frames or framerate measurement.
 - The ISP is used only with its default pipeline (no AE/AWB/color tuning).
 - A CSI `phy_rx` sample showing the HS clock bit (bit17) was seen only in diag6.

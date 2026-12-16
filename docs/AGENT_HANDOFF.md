@@ -103,14 +103,28 @@ with a bootable native desktop.
 
 ## Next small implementation and constraints
 
-**Camera (2026-12-16):** the native ISP RAW8→RGB565 one-shot capture is
-HARDWARE-TESTED (two passing boots, live CRCs). See
-`docs/hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16`.
-Quirks:
+**Camera (2026-12-16):** the native ISP/CSI/DMA path has reached block
+completion on the Tab5, but a complete RGB565 frame is **not validated**.
+The two earlier `MAIA_CAMERA_RAW8_FRAME_PASS` markers were based on the
+framebuffer capacity and are superseded. The instrumented readback was
+`BLOCK_TS=0x1C1FF`, `CTL0=0x221B14` (64-bit source width),
+`STATUS0=0x383FF` (230,399 vs. 230,400 expected), `STATUS1=0`, and residual CSI
+bridge depth 961. The fail-closed path rejected publication; the runner
+restored and verified the original app. Track extent and safe bridge draining
+in [UQ-031](hardware/OPEN_QUESTIONS.md#uq-031); see the
+[hardware evidence](hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)
+and [boundary audit](audits/native-camera-csi-isp-boundary.md#measured-rgb565-dma-extent-and-bridge-depth--2026-12-16).
+Do not change the transfer count heuristically or proceed to consecutive
+frames/preview until UQ-031 passes.
+
+Other verified quirks:
 - The SC2356 NACKs the `0x0100` stream write but latches it.
 - A completed DMA block does not raise `CH_DISABLED`.
 
-Next: consecutive frames and an oriented LCD preview.
+Next: reconcile the count and bridge-depth semantics from the pinned source and
+revision-specific TRM, then repeat the guarded hardware acceptance. A separate
+instrumented boot hit `MAIA_I2C_BUSY` before sensor writes; its factory-app
+restore also verified. This is not a reason to bypass the bus error.
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and

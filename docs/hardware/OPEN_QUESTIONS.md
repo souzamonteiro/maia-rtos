@@ -6,7 +6,7 @@
 - [x] **UQ-004 (Console & Debug Routing on Tab5 — RESOLVED & HARDWARE-TESTED):** Confirmed M5Stack Tab5 USB Type-C port connects directly to the ESP32-P4 internal `USB-Serial/JTAG` controller (`0x500D2000`, `EP1_REG=0x500D2000`, `EP1_CONF_REG=0x500D2004`). Dual-sink/source driver in `soc/espressif/esp32p4/soc_console.c` verified with bidirectional interactive `MaiaShell` I/O on `/dev/cu.usbmodem1301`.
 - [ ] **UQ-005 (Executable Memory Matrix):** Exact instruction-fetch (`X`) permissions and cache mapping windows for mapped SPI Flash (XIP) and 32 MB Octal PSRAM, plus required `fence.i` and L1/L2 cache writeback/invalidation instructions before executing dynamically loaded `.mobj` code (`L2MEM_LOW` execution at `0x4FF00000` is now `HARDWARE-TESTED`).
 - [ ] **UQ-006 (Secondary Core Bring-Up & IPI — startup partially hardware-tested):** The pinned vendor clock/reset/unstall/ROM boot-mailbox protocol started an isolated SRAM worker on HP core 1 twice on the Tab5 rev-v1.3 (26/11). Both boots verified `hart=1`, a dedicated stack, 1,024 release/acquire mailbox exchanges and a stop acknowledgement. Original app restored/hash-verified. This does not qualify IPI/CLIC, per-core traps/TLS, cache/PSRAM access, scheduler SMP or concurrent drivers; those remain open. See the core-1 startup section of `EVIDENCE.md` and `../../../maia-rtos-recovery/native-tab5-core1-startup-20261126-02/`.
-- [ ] **UQ-007 (Cache, PSRAM & DMA Coherency):** Preserved sdkconfig sets L2 lines to128B (L1 64B); native cache/MMU setup, PSRAM initialization and runtime ownership remain open; see [display baseline audit](../audits/display-baseline-audit.md). A boot-exclusive 200 MHz M2M probe now verified one 1280x720-sized PSRAM destination write, cache handoff, guards, CPU readback and diagnostic-pattern restoration ([audit](../audits/native-psram-dma-write.md)). This does not establish CSI/ISP camera writes, camera buffer layout/stride, runtime concurrency, cold startup or a general cache API. Resolve those camera-specific contracts before capture; see the [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md). The earlier [PSRAM source DMA qualification](../audits/native-psram-dma.md) remains limited to PSRAM-to-SRAM reads.
+- [ ] **UQ-007 (Cache, PSRAM & DMA Coherency):** Preserved sdkconfig sets L2 lines to128B (L1 64B); native cache/MMU setup, PSRAM initialization and runtime ownership remain open; see [display baseline audit](../audits/display-baseline-audit.md). A boot-exclusive 200 MHz M2M probe now verified one 1280x720-sized PSRAM destination write, cache handoff, guards, CPU readback and diagnostic-pattern restoration ([audit](../audits/native-psram-dma-write.md)). This does not establish accepted CSI/ISP camera output extent, buffer layout/stride, runtime concurrency, cold startup or a general cache API. The camera path has since reached DMA block completion, but its transfer count and bridge depth remain unresolved; validate before accepting a complete frame under [UQ-031](#uq-031) and the [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md). The earlier [PSRAM source DMA qualification](../audits/native-psram-dma.md) remains limited to PSRAM-to-SRAM reads.
 
   **Camera source gap (2026-12-12):** the ESP32-P4 chip revision 1.3 TRM
   pre-release v0.4 defines CSI-Bridge HADR width in 64-bit data units
@@ -17,9 +17,9 @@
   bytes per frame. The pinned ESP-IDF path instead passes HADR as pixels and
   computes 115,200 items from RAW8 input BPP (921,600 bytes), while capacity
   and callback length use RGB565 output BPP (1,843,200 bytes). This is a
-  source discrepancy, not a confirmed defect or hardware result. Before
-  enabling CSI/ISP, audit the complete source-grounded start/stop sequence;
-  then verify actual HADR, transfer extent, stride and cache handoff on target.
+  source discrepancy, not a confirmed defect or approved hardware setting.
+  Before accepting a full frame, reconcile actual HADR, transfer extent, stride
+  and cache handoff on target.
   See the [source audit](../audits/native-camera-csi-isp-boundary.md#trm-derived-csi-bridge-and-frame-size-candidate)
   and [evidence](EVIDENCE.md#pinned-csiisp-source-geometry-review--2026-12-12).
 
@@ -27,9 +27,14 @@
   §39.7.2 p2155 confirms HADR is measured in 64-bit units; register 7.10
   p805 confirms `BLOCK_TS` is source-width transfer count minus one. The prior
   1280x720 RGB565 geometry candidate is unchanged, still DESIGN-only, and has
-  no measured CSI write/stride/cache validation. See the
+  no accepted extent/stride/cache validation. See the
   [v1.0 reconciliation](../audits/native-camera-csi-isp-boundary.md#current-official-trm-v10-follow-up-2026-12-12)
   and [evidence](EVIDENCE.md#current-esp32-p4-trm-v10-camera-procedure-reconciliation--2026-12-12).
+
+  **2026-12-16 active-path follow-up:** CSI/ISP/DMA ran on the Tab5, but
+  `STATUS0` was one 64-bit item short of the RGB565 capacity and the bridge
+  retained depth 961. This does not validate extent, stride, cache publication,
+  or safe teardown; UQ-031 remains open.
 - [ ] **UQ-008 (Tab5 Peripheral Power & Reset Sequencing):** Exact `PI4IOE5V6408` I2C0 (GPIO31/GPIO32) expander I2C addresses and bit masks for LCD backlight, MIPI-DSI bridge (`ILI9881C` / `ST7123`), touch (`GT911` / `ST7123`), audio (`ES8388` / `ES7210`), and SD card slot power rails.
 - [ ] **SDMMC native bring-up and media safety:** Verify Tab5 slot power routing,
   physical LDO4 voltage and cold power-on sequence, runtime ownership, and
@@ -1091,18 +1096,19 @@ pipeline. Keep the entry guards unchanged.
   `ISP_CLK_SRC_PLL160` to 1 and `ISP_CLK_SRC_PLL240` to 2. The official
   ESP32-P4 errata v1.6 summary has no selector-mapping correction, so the
   disagreement is confirmed but its authoritative interpretation is not.
-  Do not infer the physical source. The opt-in RAW8 diagnostic can proceed
-  with the observed inherited fields unchanged and ISP held in reset; the
-  reset-only guard is unchanged. This question does not block use of the
-  reference camera sequence.
+  Do not infer the physical source. The earlier RAW8 probe kept ISP reset and
+  did not start DMA; the later active-path attempt used the pinned reference
+  clock encoding but did not validate a complete frame. Frame extent and
+  bridge drain are tracked separately in UQ-031.
   [Protected run](EVIDENCE.md#raw8-csi-dma-start-and-stop-without-frame--2026-12-16).
 
   **2026-12-16 update:** the native ISP port programs `CTRL25` with the
-  ESP-IDF v5.4.2 encoding (`src_sel=1`, `en`); the result equals the inherited
-  value and a full RGB565 frame was captured on the Tab5
-  ([evidence](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)).
-  This validates the vendor encoding in practice for capture, but not the
-  physical PLL identity; the question stays open as documentation only.
+  ESP-IDF v5.4.2 encoding (`src_sel=1`, `en`), equal to the inherited value.
+  The active path reached DMA block completion, but later count and bridge
+  depth readbacks did **not** validate a full RGB565 frame or safe bridge
+  teardown; see [UQ-031](#uq-031) and the
+  [measurement evidence](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).
+  This does not establish the physical PLL identity; UQ-030 remains open.
 
   A read-only native product trace on 2026-12-15 measured the full word
   `0x02F82000` at `maia_boot_main` entry, immediately before
@@ -1152,3 +1158,25 @@ pipeline. Keep the entry guards unchanged.
   [trace, sources, and capture](EVIDENCE.md#isp-clock-mask-decode-and-native-startup-trace-2026-12-15);
   [camera boundary audit](../audits/native-camera-csi-isp-boundary.md);
   [native MIPI gate audit](../audits/native-mipi-gate.md).
+
+- [ ] **UQ-031 (CSI/ISP DMA frame extent and bridge drain):** A Tab5 readback
+  after an active RAW8→ISP→RGB565 transfer recorded `BLOCK_TS=0x1C1FF`,
+  `CTL0=0x221B14` (`SRC_TR_WIDTH=64 bits`), `CTL1=0xF87C0`,
+  `STATUS0=0x383FF` (230,399 items), and `STATUS1=0`. The requested RGB565
+  extent is 230,400 64-bit items (1,843,200 bytes); the status-derived value
+  is 1,843,192 bytes. The CSI bridge depth was zero before capture and 961
+  afterward, so the fail-closed bridge restore did not pass. The runner
+  rejected the frame and verified restoration of the original app. These
+  observations do not establish whether the remaining uncertainty is in the
+  reference's RAW8-derived `BLOCK_TS`, status semantics, output packing, bridge
+  buffering, or another documented hardware rule.
+
+  **Verification task:** reconcile the pinned ESP-IDF v5.4.2 camera/GDMA
+  setup with the ESP32-P4 chip revision v1.3 TRM §5.8 p.353, Register 5.11
+  pp.354–355, and Registers 5.27/5.28 p.375; identify a source-grounded way to
+  determine the complete output extent and safe bridge drain. Then repeat on
+  the Tab5 with register readbacks, full-frame guards/cache validation, and
+  verified owner restoration. Until that acceptance passes, do not adjust the
+  count heuristically, discard the bridge depth, publish a frame, or implement
+  rotation/preview. See the [CSI/ISP boundary audit](../audits/native-camera-csi-isp-boundary.md#measured-rgb565-dma-extent-and-bridge-depth--2026-12-16)
+  and [hardware capture](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).

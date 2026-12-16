@@ -1677,3 +1677,43 @@ and verified byte-for-byte (`b75fbd3e81c77ad03ed373b53819cd0c15046ff862b9303dfa8
 The restored serial boot loaded the factory app and reported the wallpaper
 applied. No CSI reset, camera stream, or DMA operation was performed. See
 the [full capture and rollback evidence](../hardware/EVIDENCE.md#isolated-direct-log-bootloader-hook-capture-for-uq-030--2026-12-16).
+
+## Measured RGB565 DMA extent and bridge depth — 2026-12-16
+
+The first instrumented active-path run now records the DMA configuration
+readback as well as the completion counters. On the Tab5, it read back:
+
+- `BLOCK_TS=0x0001C1FF` (115,199), the pinned RAW8-based value;
+- `CTL0=0x00221B14`, with `SRC_TR_WIDTH=3` (64 bits);
+- `CTL1=0x000F87C0`;
+- `STATUS0=0x000383FF` (230,399 completed source-width items);
+- `STATUS1=0` (no remaining channel FIFO data).
+
+The RGB565 capacity requires 230,400 64-bit items, so the status-derived
+extent is 1,843,192 bytes rather than 1,843,200. The programmed `BLOCK_TS`
+represents 115,200 items, whereas the status count is `2 * BLOCK_TS + 1`.
+The [ESP32-P4 chip revision v1.3 TRM](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+defines the programmed count-minus-one rule in §5.8 p.353, the 64-bit width
+encoding in Register 5.11 pp.354–355, and `STATUS0`/`STATUS1` in Registers
+5.27/5.28 p.375. This is an observed discrepancy, not a basis for changing
+the count semantics or transfer geometry.
+
+The same run found CSI bridge depth zero before capture and 961 afterward
+(`BUF_FLOW_CTL=0x03C107F8`, with the saved writable threshold `0x000007F8`).
+The native restoration guard correctly refused to claim bridge restoration.
+The capture returned at `DMA_DRAINED`, with no cache-publication stage, CRC, or
+frame publication; the hardware runner reset the device and verified the
+factory application restore. Thus block completion is hardware-tested, but
+frame extent and safe bridge draining are not.
+
+The earlier two `MAIA_CAMERA_RAW8_FRAME_PASS` runs are not valid full-frame
+evidence: their builds reported the buffer capacity as `bytes_out` and did not
+validate `STATUS0`. A separate instrumented boot stopped before the camera
+path because a sensor mode write returned `MAIA_I2C_BUSY` with zero writes
+completed; it also restored the factory application.
+
+Do not set `BLOCK_TS=230399`, add one to `STATUS0`, discard the residual bridge
+depth, or publish a frame until the relationship among the RAW8-based
+reference configuration, ISP output packing, DMA status, and CSI bridge drain
+is verified from primary sources and a repeatable hardware result. Track this
+verification in [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).

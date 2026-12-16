@@ -43,9 +43,10 @@ int maia_camera_irq_event_probe(uint32_t *line, uint32_t *intstatus,
                                 uint32_t *effect_started);
 #endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
+#define CAMERA_CAPTURE_SEQUENCE_COUNT 2U
 int maia_camera_raw8_capture_probe(
     maia_esp32p4_camera_csi_report_t *dphy_report,
-    uint32_t *dma_status_out, uint32_t *bytes_out, uint32_t *crc_out,
+    uint32_t *dma_intstatus_out, uint32_t *bytes_out, uint32_t *crc_out,
     uint32_t *range_out, uint32_t *stage_out, uint32_t *config_offset_out,
     uint32_t *config_expected_out, uint32_t *config_observed_out);
 #endif
@@ -400,11 +401,13 @@ static void camera_mipi_probe(int probe_mode) {
     maia_lcd_output_stats_t after = {0};
     unsigned audio_wait_ticks = 0U;
     int capture_attempted = 0;
-    uint32_t capture_dma_status = 0U;
-    uint32_t capture_bytes = 0U;
-    uint32_t capture_crc = 0U;
-    uint32_t capture_range = 0U;
-    uint32_t capture_stage = 0U;
+    unsigned capture_count = 0U;
+    int capture_sequence_ok = 0;
+    uint32_t capture_dma_intstatus[CAMERA_CAPTURE_SEQUENCE_COUNT] = {0U};
+    uint32_t capture_bytes[CAMERA_CAPTURE_SEQUENCE_COUNT] = {0U};
+    uint32_t capture_crc[CAMERA_CAPTURE_SEQUENCE_COUNT] = {0U};
+    uint32_t capture_range[CAMERA_CAPTURE_SEQUENCE_COUNT] = {0U};
+    uint32_t capture_stage[CAMERA_CAPTURE_SEQUENCE_COUNT] = {0U};
     uint32_t capture_config_offset = 0U;
     uint32_t capture_config_expected = 0U;
     uint32_t capture_config_observed = 0U;
@@ -495,18 +498,40 @@ static void camera_mipi_probe(int probe_mode) {
                 if (capture_frame &&
                     access == MAIA_ESP32P4_MIPI_OWNER_OK) {
                     capture_attempted = 1;
-                    camera_probe_log(tag, "capture_begin\n");
-                    int captured = maia_camera_raw8_capture_probe(
-                        &dphy, &capture_dma_status, &capture_bytes,
-                        &capture_crc, &capture_range, &capture_stage,
-                        &capture_config_offset, &capture_config_expected,
-                        &capture_config_observed);
-                    access = captured
-                        ? MAIA_ESP32P4_MIPI_OWNER_OK
-                        : MAIA_ESP32P4_MIPI_OWNER_VERIFY;
-                    camera_probe_log(tag, "capture_returned result=");
-                    print_result(access);
-                    maia_console_puts("\n");
+                    capture_sequence_ok = 1;
+                    for (unsigned frame = 0U;
+                         frame < CAMERA_CAPTURE_SEQUENCE_COUNT; ++frame) {
+                        camera_probe_log(tag, "capture_begin frame=");
+                        print_hex32(frame);
+                        maia_console_puts("\n");
+                        int captured = maia_camera_raw8_capture_probe(
+                            &dphy, &capture_dma_intstatus[frame],
+                            &capture_bytes[frame], &capture_crc[frame],
+                            &capture_range[frame], &capture_stage[frame],
+                            &capture_config_offset, &capture_config_expected,
+                            &capture_config_observed);
+                        camera_probe_log(tag, "capture_returned frame=");
+                        print_hex32(frame);
+                        maia_console_puts(" result=");
+                        print_result(captured
+                                         ? MAIA_ESP32P4_MIPI_OWNER_OK
+                                         : MAIA_ESP32P4_MIPI_OWNER_VERIFY);
+                        maia_console_puts(" bytes=");
+                        print_hex32(capture_bytes[frame]);
+                        maia_console_puts(" crc32=");
+                        print_hex32(capture_crc[frame]);
+                        maia_console_puts(" raw_range=");
+                        print_hex32(capture_range[frame]);
+                        maia_console_puts(" stage=");
+                        print_hex32(capture_stage[frame]);
+                        maia_console_puts("\n");
+                        if (!captured) {
+                            capture_sequence_ok = 0;
+                            access = MAIA_ESP32P4_MIPI_OWNER_VERIFY;
+                            break;
+                        }
+                        ++capture_count;
+                    }
                 }
                 camera_probe_log(tag, "probe_returned\n");
                 if (access == MAIA_ESP32P4_MIPI_OWNER_OK ||
@@ -594,18 +619,22 @@ static void camera_mipi_probe(int probe_mode) {
     maia_console_puts(" lcd_timeouts=");
     print_hex32(after.timeouts);
     if (capture_frame) {
+        unsigned last_capture =
+            capture_count == 0U ? 0U : capture_count - 1U;
         maia_console_puts(" isp_inherited=");
         print_hex32(preflight.isp_fields);
-        maia_console_puts(" dma_status=");
-        print_hex32(capture_dma_status);
+        maia_console_puts(" dma_intstatus0=");
+        print_hex32(capture_dma_intstatus[last_capture]);
         maia_console_puts(" bytes=");
-        print_hex32(capture_bytes);
+        print_hex32(capture_bytes[last_capture]);
         maia_console_puts(" crc32=");
-        print_hex32(capture_crc);
+        print_hex32(capture_crc[last_capture]);
         maia_console_puts(" raw_range=");
-        print_hex32(capture_range);
+        print_hex32(capture_range[last_capture]);
         maia_console_puts(" capture_stage=");
-        print_hex32(capture_stage);
+        print_hex32(capture_stage[last_capture]);
+        maia_console_puts(" capture_count=");
+        print_hex32(capture_count);
         maia_console_puts(" dma_config_offset=");
         print_hex32(capture_config_offset);
         maia_console_puts(" dma_config_expected=");
@@ -622,7 +651,10 @@ static void camera_mipi_probe(int probe_mode) {
                  finish == MAIA_ESP32P4_MIPI_OWNER_OK &&
                  (!capture_frame ||
                   (lcd_before && lcd_after &&
-                   capture_bytes == MAIA_CAMERA_LCD_FRAME_BYTES));
+                   capture_sequence_ok &&
+                   capture_count == CAMERA_CAPTURE_SEQUENCE_COUNT &&
+                   capture_bytes[0] == MAIA_CAMERA_LCD_FRAME_BYTES &&
+                   capture_bytes[1] == MAIA_CAMERA_LCD_FRAME_BYTES));
     if (passed) {
         maia_console_puts(
             bridge_and_phy_config_clocks_off

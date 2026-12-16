@@ -5609,10 +5609,12 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - Aparelho: calculadora rápida como na referência; Notes, Files, Terminal e desktop funcionando (confirmação do usuário).
 - Pendente: o loader ainda executa módulos com símbolos não resolvidos (chamada a 0 derruba o sistema).
 
-## Câmera: primeiro quadro nativo RGB565 via ISP — 2026-12-16
+## Câmera: diagnóstico nativo RGB565 via ISP — 2026-12-16
 
-- Portada a sequência ISP da referência (ESP-IDF v5.4.2 `f5c3654a`, Apache-2.0) no diagnóstico `native_camera_raw8_capture.c`: entra RAW8 1280x720 pelo CSI e sai RGB565 (1.843.200 bytes) por DW-GDMA para a PSRAM.
+- Portada a sequência ISP da referência (ESP-IDF v5.4.2 `f5c3654a`, Apache-2.0) no diagnóstico `native_camera_raw8_capture.c`: caminho configurado RAW8 1280x720 pelo CSI para saída RGB565, com buffer PSRAM de capacidade 1.843.200 bytes; a extensão efetivamente transferida ainda não foi validada.
 - Corrigido `stream_set` do SC2356: o sensor responde NACK à escrita `0x0100`, mas a escrita é efetivada. O NACK só é aceito se a releitura confirmar o valor.
 - Corrigido o critério de drenagem do DMA: um bloco concluído (`DONE`) desabilita o canal sozinho e não sinaliza `CH_DISABLED`.
-- **HARDWARE-TESTED (quadro único):** dois boots `MAIA_CAMERA_RAW8_FRAME_PASS` com CRCs diferentes (dados vivos); app original restaurado. Host 46/46.
-- Pendente: quadros consecutivos, preview orientado e teardown/release da câmera. [Evidência](../hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).
+- **Correção da aceitação:** os dois marcadores `MAIA_CAMERA_RAW8_FRAME_PASS` anteriores não provavam um quadro completo; `bytes_out` refletia a capacidade do framebuffer e não conferia `STATUS0`. Esses resultados foram reclassificados na [evidência](../hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).
+- **HARDWARE-TESTED, captura não aceita:** o readback confirmou `BLOCK_TS=0x1C1FF`, `CTL0=0x221B14` (64 bits), `STATUS0=0x383FF` (230.399 itens), `STATUS1=0` e extensão inferida 8 bytes abaixo dos 1.843.200 esperados. A ponte terminou com profundidade 961; a guarda recusou declarar a restauração completa. Sem CRC/publicação, `probe_pass=false`; o runner restaurou e verificou o app original.
+- Um boot instrumentado anterior parou antes de CSI/ISP/DMA por `MAIA_I2C_BUSY` na primeira escrita de modo do sensor (`writes_completed=0`); restauração do app verificada.
+- Build P4 e CTest focado 46/46 passaram. [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031) bloqueia aceitar um quadro, quadros consecutivos e preview orientado; teardown/release também permanece pendente.

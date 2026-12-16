@@ -263,7 +263,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   option(MAIA_DIAGNOSTIC_CAMERA_DPHY_READY
     "DIAGNOSTIC ONLY: release camera D-PHY and observe STOPSTATE with CSI/ISP/DMA parked" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
-    "DIAGNOSTIC ONLY: attempt one candidate SC2356 RAW8 capture and publish grayscale to the LCD" OFF)
+    "DIAGNOSTIC ONLY: attempt two sequential SC2356 RAW8-to-RGB565 captures and publish them to the LCD" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
     "DIAGNOSTIC ONLY: probe CSI host version with bridge module clock on and bridge/ISP reset asserted" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE
