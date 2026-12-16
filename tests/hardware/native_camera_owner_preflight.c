@@ -622,7 +622,7 @@ static void camera_mipi_probe(int probe_mode) {
                  finish == MAIA_ESP32P4_MIPI_OWNER_OK &&
                  (!capture_frame ||
                   (lcd_before && lcd_after &&
-                   capture_bytes == MAIA_CAMERA_RAW8_FRAME_BYTES));
+                   capture_bytes == MAIA_CAMERA_LCD_FRAME_BYTES));
     if (passed) {
         maia_console_puts(
             bridge_and_phy_config_clocks_off

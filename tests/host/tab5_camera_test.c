@@ -12,6 +12,7 @@ static unsigned delays[64];
 static unsigned delay_count;
 static unsigned busy_reads;
 static unsigned busy_sensor_reads;
+static unsigned nack_sensor_reads;
 static int ignore_write_reg = -1;
 static int fail_mode_write_at = -1;
 static int sensor_read_mismatch_reg = -1;
@@ -51,6 +52,10 @@ maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *b, uint8_t addres
         return MAIA_I2C_BUSY;
     }
     if (nack_sensor) return MAIA_I2C_NACK;
+    if (nack_sensor_reads) {
+        --nack_sensor_reads;
+        return MAIA_I2C_NACK;
+    }
     if (reg == 0x3107U) *value = (uint8_t)(sensor_id >> 8U);
     else if (reg == 0x3108U) *value = (uint8_t)sensor_id;
     else if ((int)reg == sensor_read_mismatch_reg) *value = 0xFFU;
@@ -76,7 +81,7 @@ static void reset(void) {
     memset(regs, 0, sizeof(regs));
     memset(sensor_regs, 0, sizeof(sensor_regs));
     writes = delay_count = busy_reads = busy_sensor_reads = sensor_reads =
-        mode_writes = 0U;
+        mode_writes = nack_sensor_reads = 0U;
     ignore_write_reg = -1;
     fail_mode_write_at = -1;
     sensor_read_mismatch_reg = -1;
@@ -248,7 +253,29 @@ int main(void) {
     set_expander_ready();
     fail_mode_write_at = 1;
     assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_NACK);
-    assert(sensor_reads == 0U && mode_writes == 1U);
+    assert(sensor_regs[0x0100U] == 0x00U && sensor_reads == 1U &&
+           mode_writes == 1U);
+
+    /* A NACKed write that the sensor latched is accepted by readback. */
+    reset();
+    set_expander_ready();
+    fail_mode_write_at = 1;
+    sensor_regs[0x0100U] = 0x01U;
+    assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_OK);
+    assert(sensor_reads == 1U && mode_writes == 1U);
+
+    /* Stream-on readback tolerates bounded transient NACKs, not persistent. */
+    reset();
+    set_expander_ready();
+    nack_sensor_reads = 3U;
+    assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_OK);
+    assert(sensor_regs[0x0100U] == 0x01U && sensor_reads == 4U &&
+           delay_count == 3U);
+    reset();
+    set_expander_ready();
+    nack_sensor_reads = 10U;
+    assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_NACK);
+    assert(sensor_reads == 10U && mode_writes == 1U);
 
     reset();
     set_expander_ready();

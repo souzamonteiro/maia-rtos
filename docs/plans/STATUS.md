@@ -5608,3 +5608,11 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - Host: CTest 111/111 (`lcd_output_test`, `native_display_api_test` com caixa; `fatfs_test` com os imports de arquivo).
 - Aparelho: calculadora rápida como na referência; Notes, Files, Terminal e desktop funcionando (confirmação do usuário).
 - Pendente: o loader ainda executa módulos com símbolos não resolvidos (chamada a 0 derruba o sistema).
+
+## Câmera: primeiro quadro nativo RGB565 via ISP — 2026-12-16
+
+- Portada a sequência ISP da referência (ESP-IDF v5.4.2 `f5c3654a`, Apache-2.0) no diagnóstico `native_camera_raw8_capture.c`: entra RAW8 1280x720 pelo CSI e sai RGB565 (1.843.200 bytes) por DW-GDMA para a PSRAM.
+- Corrigido `stream_set` do SC2356: o sensor responde NACK à escrita `0x0100`, mas a escrita é efetivada. O NACK só é aceito se a releitura confirmar o valor.
+- Corrigido o critério de drenagem do DMA: um bloco concluído (`DONE`) desabilita o canal sozinho e não sinaliza `CH_DISABLED`.
+- **HARDWARE-TESTED (quadro único):** dois boots `MAIA_CAMERA_RAW8_FRAME_PASS` com CRCs diferentes (dados vivos); app original restaurado. Host 46/46.
+- Pendente: quadros consecutivos, preview orientado e teardown/release da câmera. [Evidência](../hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16).

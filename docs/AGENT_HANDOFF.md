@@ -103,6 +103,15 @@ with a bootable native desktop.
 
 ## Next small implementation and constraints
 
+**Camera (2026-12-16):** the native ISP RAW8→RGB565 one-shot capture is
+HARDWARE-TESTED (two passing boots, live CRCs). See
+`docs/hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16`.
+Quirks:
+- The SC2356 NACKs the `0x0100` stream write but latches it.
+- A completed DMA block does not raise `CH_DISABLED`.
+
+Next: consecutive frames and an oriented LCD preview.
+
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and
 large AST lock pressure still require separate validation. Continue toward a

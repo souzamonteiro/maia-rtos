@@ -9,6 +9,9 @@
 #define TAB5_EXPANDER1_ADDRESS 0x43U
 #define CAM_RST_BIT (1U << 6U)
 #define BUSY_ATTEMPTS 20U
+/* Tab5 hardware (2026-12-16): the SC2356 can NACK the 0x0100 stream-on
+ * write while latching it; the readback, not the write ACK, decides. */
+#define STREAM_READBACK_NACK_ATTEMPTS 10U
 #define RESET_SETTLE_MS 50U
 #define SC2356_ADDRESS 0x36U
 #define SC2356_SLEEP_MODE_REGISTER 0x0100U
@@ -179,13 +182,21 @@ maia_i2c_result_t maia_tab5_camera_stream_set(
         return MAIA_I2C_INVALID;
     }
     uint8_t expected = enabled ? 0x01U : 0x00U;
-    maia_i2c_result_t result =
+    maia_i2c_result_t written =
         write_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER, expected);
-    if (result != MAIA_I2C_OK) return result;
+    if (written != MAIA_I2C_OK && written != MAIA_I2C_NACK) return written;
     uint8_t observed = 0U;
-    result = read_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER, &observed);
-    if (result != MAIA_I2C_OK) return result;
-    return observed == expected ? MAIA_I2C_OK : MAIA_I2C_VERIFY;
+    maia_i2c_result_t result = MAIA_I2C_NACK;
+    for (unsigned attempt = 0U;
+         attempt < STREAM_READBACK_NACK_ATTEMPTS && result == MAIA_I2C_NACK;
+         ++attempt) {
+        if (attempt != 0U) delay_ms(1U);
+        result = read_sensor_reg(delay_ms, SC2356_SLEEP_MODE_REGISTER,
+                                 &observed);
+    }
+    if (result == MAIA_I2C_OK && observed == expected) return MAIA_I2C_OK;
+    if (written != MAIA_I2C_OK) return written;
+    return result != MAIA_I2C_OK ? result : MAIA_I2C_VERIFY;
 }
 
 maia_i2c_result_t maia_tab5_camera_stream_get(

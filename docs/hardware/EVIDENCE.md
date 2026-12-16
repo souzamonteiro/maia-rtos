@@ -10357,3 +10357,76 @@ pinned ESP-IDF [`bootloader_esp32p4.c`](https://github.com/espressif/esp-idf/blo
 [`bootloader_init.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/bootloader_support/src/bootloader_init.c),
 and [bootloader hook example](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/examples/custom_bootloader/bootloader_hooks/bootloader_components/my_boot_hooks/hooks.c).
 UQ-030 remains open; keep camera guards unchanged.
+
+## Native ISP RGB565 single-frame capture — 2026-12-16
+
+**Status:** HARDWARE-TESTED for one-shot single-frame capture. Consecutive
+frames, an oriented preview, and the camera claim teardown are not covered.
+
+**Sources:** ESP-IDF v5.4.2 (`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, Apache-2.0):
+- `components/esp_driver_isp` (start sequence);
+- `hal/isp_ll.h` / `clk_tree_ll` (ISP clock: CTRL25 en bit25 + src_sel=1, CTRL26 div=1);
+- `components/esp_driver_cam` CSI bridge (`hadr=1280`, `vadr=720`, burst 512).
+
+The reference Tab5 `esp_video`/`sc202cs` path at preserved baseline `bf044d3`
+selects RAW8 in and RGB565 out (not bypass), giving 1,843,200 bytes.
+
+**Implementation:** `tests/hardware/native_camera_raw8_capture.c`
+- Vendor start order: DMA config and enable → bridge enable → ISP
+  (reset release, clocks, `CNTL=0x80002441`, `FRAME_CFG=0x004FF2CF` for
+  1279/719 BGGR, `YUV_FORMAT=0`, then `isp_en`) → sensor stream on.
+- Stop: sensor stream off → ISP `CNTL=0`, `CLK_EN=0`, reset re-asserted, and
+  the saved CLKRST `REF_CLK_CTRL2`/`CTRL25`/`CTRL26` restored → bridge
+  disabled → DMA channel disabled and drained.
+- Deviation: the vendor writes ISP `INT_ENA=~ALL_MASK`; the native code
+  writes 0, because no ISP interrupt is routed.
+
+**Driver fix:** `boards/m5stack/tab5/camera.c` `stream_set`
+- On hardware the SC2356 NACKs the `0x0100` stream-on write but latches it.
+- A NACKed write is now accepted only if a bounded readback (10 attempts)
+  returns the requested value.
+- The vendor `sc202cs_set_stream` writes without any readback.
+- Host tests cover a transient NACK, a persistent NACK, an unlatched NACK
+  and a latched NACK.
+
+**Drain rule (deviation from the TRM v1.0 guidance to wait for
+`CH_DISABLED`):**
+- The completed single-block transfer reports `DMA_STATUS=0x0000000A`
+  (`DONE`), and the hardware clears the `CHEN0`/`CHEN1` channel bits by itself.
+- The disable request on the idle channel never raised `CH_DISABLED`, so the
+  previous rule stalled at stage 19 (`DMA_STOP_UNVERIFIED`) even though the
+  capture had succeeded (run `tab5-camera-isp-rgb565-diag6-20261216`).
+- Drained is now `(DISABLED | DONE)` together with the channel bits read back
+  clear. A mid-transfer abort still requires `CH_DISABLED`.
+
+**Hardware runs** (Tab5 at `/dev/cu.usbmodem1301`; image SHA-256
+`fe9fcc09…48d0`; runner `tests/hardware/run_f0_flash_probe.py`; the factory app
+was restored and its hash verified after each run). Logs are in
+`../maia-rtos-recovery/<run>/probe-boot-1.log`:
+
+| Run | Result | bytes | CRC32 | byte range | capture stage |
+|---|---|---|---|---|---|
+| `tab5-camera-isp-rgb565-diag7-20261216` | `MAIA_CAMERA_RAW8_FRAME_PASS` | `0x1C2000` | `0x63ACC664` | `0x02..0xEB` | `0x10` (STOPSTATE_VERIFIED) |
+| `tab5-camera-isp-rgb565-pass2-20261216` | `MAIA_CAMERA_RAW8_FRAME_PASS` | `0x1C2000` | `0xB8CD5B6D` | `0x00..0xED` | `0x10` |
+
+Other values from the diag7 log:
+- Sensor: `stream_on=0`, `sensor_stream=1`.
+- CSI: `csi_phy_rx_or=0x00010000`, and all CSI host interrupt registers 0.
+- ISP: `isp_int_raw=0x1c884000`.
+- DMA: `dma_status1=0`.
+- LCD: frames 0x20→0xD5, with no errors or timeouts.
+- The final D-PHY stopstate was `0x00010001`.
+
+The CRCs differ between boots, which is consistent with live sensor data. The
+image content was not inspected visually: it is published unrotated (1280-wide
+rows in the 720x1280 LCD buffer), so it looks sheared.
+
+**Host validation:** `ctest -R 'tab5_camera_test|camera_raw8_frame_plan|mipi_owner|psram'`
+passed 46/46.
+
+**Limits:**
+- One frame per boot.
+- No rotation or PPA.
+- No consecutive frames or framerate measurement.
+- The ISP is used only with its default pipeline (no AE/AWB/color tuning).
+- A CSI `phy_rx` sample showing the HS clock bit (bit17) was seen only in diag6.

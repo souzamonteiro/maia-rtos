@@ -1097,6 +1097,13 @@ pipeline. Keep the entry guards unchanged.
   reference camera sequence.
   [Protected run](EVIDENCE.md#raw8-csi-dma-start-and-stop-without-frame--2026-12-16).
 
+  **2026-12-16 update:** the native ISP port programs `CTRL25` with the
+  ESP-IDF v5.4.2 encoding (`src_sel=1`, `en`); the result equals the inherited
+  value and a full RGB565 frame was captured on the Tab5
+  ([evidence](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)).
+  This validates the vendor encoding in practice for capture, but not the
+  physical PLL identity; the question stays open as documentation only.
+
   A read-only native product trace on 2026-12-15 measured the full word
   `0x02F82000` at `maia_boot_main` entry, immediately before
   `maia_display_init()`, and immediately after it; masked camera fields were
