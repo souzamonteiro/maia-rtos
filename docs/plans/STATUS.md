@@ -5,6 +5,20 @@ Date: 2026-12-16
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## UQ-031: confirmação em memória da cauda do buffer — 2026-12-16
+
+Com logs UART adiados até depois da parada do DMA, dois boots passaram a
+guarda da ponte e sobrescreveram todos os 16 bytes marcados no fim do buffer.
+Isso inclui os 8 bytes além da extensão indicada por `STATUS0=230399`.
+Nos três boots com logs durante a captura, a ponte marcou profundidade 961
+após `stream-off` e a guarda impediu a inspeção do buffer. Nenhum quadro foi
+aceito ou publicado; o app original foi restaurado e verificado.
+
+O próximo passo é medir as linhas e o empacotamento RGB565 sob um alvo
+repetível, comparando com a referência funcional, sem depender de
+esclarecimento da Espressif. A rotação continua pendente.
+[Evidência](../hardware/EVIDENCE.md#rgb565-destination-tail-and-uart-timing--2026-12-16).
+
 ## UQ-031: readbacks CSI Bridge e extensão do quadro — 2026-12-16
 
 O ESP-IDF v5.4.2 fixado configura burst de 512 palavras de 64 bits, não

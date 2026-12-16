@@ -131,6 +131,32 @@ static const uint32_t channel_config_offsets[] = {
     0x1CU, 0x20U, 0x24U, 0x28U, 0x2CU,
 };
 
+static const struct {
+    const char *label;
+    uintptr_t address;
+} camera_csi_snapshot[] = {
+    {"csi_int_main", CSI_HOST_BASE + 0x0CU},
+    {"csi_int_phy_fatal", CSI_HOST_BASE + 0xE0U},
+    {"csi_int_pkt_fatal", CSI_HOST_BASE + 0xF0U},
+    {"csi_int_phy", CSI_HOST_BASE + 0x110U},
+    {"csi_int_bndry", CSI_HOST_BASE + 0x280U},
+    {"csi_int_seq", CSI_HOST_BASE + 0x290U},
+    {"csi_int_data_id", CSI_HOST_BASE + 0x2C0U},
+    {"csi_resetn", CSI_HOST_BASE + 0x08U},
+    {"csi_shutdownz", CSI_HOST_BASE + 0x40U},
+    {"csi_dphy_rstz", CSI_HOST_BASE + 0x44U},
+    {"brg_int_raw", CSI_BRIDGE_INT_RAW},
+    {"brg_host_ctrl", CSI_BRIDGE_BASE + 0x40U},
+    {"brg_clk_en", CSI_BRIDGE_BASE + 0x00U},
+};
+
+/* The last two DMA items distinguish the reported short extent from capacity. */
+static const uint8_t
+camera_dma_tail_pattern[2U * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM] = {
+    0x3DU, 0xA7U, 0xE2U, 0x5BU, 0x96U, 0x1CU, 0xF0U, 0x48U,
+    0x71U, 0xCEU, 0x2AU, 0xB5U, 0x0FU, 0x63U, 0xD4U, 0x89U,
+};
+
 static uint32_t camera_read(uintptr_t address) {
     return MAIA_MMIO32(address);
 }
@@ -542,19 +568,26 @@ int maia_camera_raw8_capture_probe(
         }
         return 0;
     }
+    uint8_t *tail = (uint8_t *)pixels + CAMERA_FRAME_BYTES -
+                   sizeof(camera_dma_tail_pattern);
+    uint8_t tail_saved[sizeof(camera_dma_tail_pattern)];
+    for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
+        tail_saved[i] = tail[i];
+        tail[i] = camera_dma_tail_pattern[i];
+    }
     if (!maia_psram_window_edit_prepare_dma_write(
             destination, CAMERA_FRAME_BYTES)) {
-        if (!camera_restore_pre_enable(
-                0, saved_config, saved_status_enable, saved_signal,
-                global_cfg, chen0, old_frame, old_type, old_flow,
-                old_dma_req, 1)) {
-            *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
-        }
+        /* Do not touch or publish the marked buffer after a failed handoff. */
+        *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
+        (void)camera_restore_bridge(old_frame, old_type, old_flow, old_dma_req);
         return 0;
     }
     *stage_out = CAMERA_CAPTURE_STAGE_CACHE_PREPARED;
     if (!camera_configure_dma(destination, config_offset_out,
                               config_expected_out, config_observed_out)) {
+        for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
+            tail[i] = tail_saved[i];
+        }
         if (!camera_restore_pre_enable(
                 1, saved_config, saved_status_enable, saved_signal,
                 global_cfg, chen0, old_frame, old_type, old_flow,
@@ -587,8 +620,6 @@ int maia_camera_raw8_capture_probe(
     if (isp_started) {
         stream_on = maia_tab5_camera_stream_set(camera_delay_ms, 1);
     }
-    camera_log_hex("isp_started", (uint32_t)isp_started);
-    camera_log_hex("stream_on", (uint32_t)stream_on);
     int stream_started = isp_started && stream_on == MAIA_I2C_OK;
     if (stream_started) {
         *stage_out = CAMERA_CAPTURE_STAGE_SENSOR_STREAMING;
@@ -605,32 +636,21 @@ int maia_camera_raw8_capture_probe(
             maia_task_delay_ticks(1U);
         }
     }
-    camera_log_hex("csi_phy_rx_or", phy_rx_seen);
-    camera_log_hex("csi_stopstate_and", stopstate_low);
-    camera_log_hex("csi_int_main", camera_read(CSI_HOST_BASE + 0x0CU));
-    camera_log_hex("csi_int_phy_fatal", camera_read(CSI_HOST_BASE + 0xE0U));
-    camera_log_hex("csi_int_pkt_fatal", camera_read(CSI_HOST_BASE + 0xF0U));
-    camera_log_hex("csi_int_phy", camera_read(CSI_HOST_BASE + 0x110U));
-    camera_log_hex("csi_int_bndry", camera_read(CSI_HOST_BASE + 0x280U));
-    camera_log_hex("csi_int_seq", camera_read(CSI_HOST_BASE + 0x290U));
-    camera_log_hex("csi_int_data_id", camera_read(CSI_HOST_BASE + 0x2C0U));
-    camera_log_hex("csi_resetn", camera_read(CSI_HOST_BASE + 0x08U));
-    camera_log_hex("csi_shutdownz", camera_read(CSI_HOST_BASE + 0x40U));
-    camera_log_hex("csi_dphy_rstz", camera_read(CSI_HOST_BASE + 0x44U));
-    camera_log_hex("brg_int_raw", camera_read(CSI_BRIDGE_INT_RAW));
-    camera_log_hex("brg_host_ctrl", camera_read(CSI_BRIDGE_BASE + 0x40U));
-    camera_log_hex("brg_clk_en", camera_read(CSI_BRIDGE_BASE + 0x00U));
+    /* Sample the live registers without delaying teardown on console output. */
+    uint32_t csi_values[sizeof(camera_csi_snapshot) /
+                        sizeof(camera_csi_snapshot[0])];
+    for (unsigned i = 0U; i < sizeof(csi_values) / sizeof(csi_values[0]); ++i) {
+        csi_values[i] = camera_read(camera_csi_snapshot[i].address);
+    }
     uint32_t bridge_dma_req_after = camera_read(CSI_BRIDGE_DMA_REQ_CFG);
     uint32_t bridge_dmablk_size_after =
         camera_read(CSI_BRIDGE_DMABLK_SIZE);
     uint32_t bridge_flow_after_dma_done =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
-    {
-        int stream_value = -1;
-        (void)maia_tab5_camera_stream_get(camera_delay_ms, &stream_value);
-        camera_log_hex("sensor_stream", (uint32_t)stream_value);
-    }
+    int stream_value = -1;
+    (void)maia_tab5_camera_stream_get(camera_delay_ms, &stream_value);
 
+    uint32_t status_after_wait = status;
     uint32_t dma_completed_items =
         camera_read(CAMERA_DMA_COMPLETED_ITEMS) &
         CAMERA_DMA_COMPLETED_ITEMS_MASK;
@@ -645,15 +665,9 @@ int maia_camera_raw8_capture_probe(
     int isp_parked = camera_isp_stop(&isp_saved, &isp_int_raw);
     uint32_t bridge_flow_after_isp_stop =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
-    camera_log_hex("dma_intstatus0", status);
-    camera_log_hex("dma_completed_items", dma_completed_items);
-    camera_log_hex("dma_transfer_bytes", *bytes_out);
-    camera_log_hex("dma_expected_items", CAMERA_DMA_EXPECTED_OUTPUT_ITEMS);
-    camera_log_hex("dma_block_ts", camera_read(CAMERA_DMA_CHANNEL_BASE + 0x10U));
-    camera_log_hex("dma_ctl0", camera_read(CAMERA_DMA_CHANNEL_BASE + 0x18U));
-    camera_log_hex("dma_ctl1", camera_read(CAMERA_DMA_CHANNEL_BASE + 0x1CU));
-    camera_log_hex("dma_fifo_remaining", dma_fifo_remaining);
-    camera_log_hex("isp_int_raw", isp_int_raw);
+    uint32_t dma_block_ts = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x10U);
+    uint32_t dma_ctl0 = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x18U);
+    uint32_t dma_ctl1 = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x1CU);
     camera_write(CSI_BRIDGE_ENABLE, 0U);
     uint32_t bridge_flow_after_bridge_disable =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
@@ -674,6 +688,23 @@ int maia_camera_raw8_capture_probe(
     *dma_intstatus_out = status;
     uint32_t bridge_flow_after_dma_drain =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
+    camera_log_hex("isp_started", (uint32_t)isp_started);
+    camera_log_hex("stream_on", (uint32_t)stream_on);
+    camera_log_hex("csi_phy_rx_or", phy_rx_seen);
+    camera_log_hex("csi_stopstate_and", stopstate_low);
+    for (unsigned i = 0U; i < sizeof(csi_values) / sizeof(csi_values[0]); ++i) {
+        camera_log_hex(camera_csi_snapshot[i].label, csi_values[i]);
+    }
+    camera_log_hex("sensor_stream", (uint32_t)stream_value);
+    camera_log_hex("dma_intstatus0", status_after_wait);
+    camera_log_hex("dma_completed_items", dma_completed_items);
+    camera_log_hex("dma_transfer_bytes", *bytes_out);
+    camera_log_hex("dma_expected_items", CAMERA_DMA_EXPECTED_OUTPUT_ITEMS);
+    camera_log_hex("dma_block_ts", dma_block_ts);
+    camera_log_hex("dma_ctl0", dma_ctl0);
+    camera_log_hex("dma_ctl1", dma_ctl1);
+    camera_log_hex("dma_fifo_remaining", dma_fifo_remaining);
+    camera_log_hex("isp_int_raw", isp_int_raw);
     camera_log_hex("brg_dma_req_cfg_after", bridge_dma_req_after);
     camera_log_hex("brg_dma_cfg_upd_by_blk_after",
                    (bridge_dma_req_after &
@@ -721,6 +752,13 @@ int maia_camera_raw8_capture_probe(
         return 0;
     }
     *stage_out = CAMERA_CAPTURE_STAGE_CACHE_SYNCED;
+    uint32_t tail_changed = 0U;
+    for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
+        if (tail[i] != camera_dma_tail_pattern[i]) {
+            tail_changed |= 1U << i;
+        }
+    }
+    camera_log_hex("dma_tail_changed_mask", tail_changed);
     uint8_t minimum = 0U;
     uint8_t maximum = 0U;
     const uint8_t *raw = (const uint8_t *)pixels;

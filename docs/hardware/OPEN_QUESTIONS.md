@@ -1188,21 +1188,28 @@ pipeline. Keep the entry guards unchanged.
   [hardware readbacks](EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)
   and the [boundary audit](../audits/native-camera-csi-isp-boundary.md).
 
-  **Revision-specific source review (2026-12-16):** TRM v1.3 §39.5.7
-  p.2151 defines `DMABLK_SIZE` in VDMA bursts and recommends `0x1FFF` for a
-  single-block frame. TRM §39.9.2, Register 39.147 p.2244, says bit 12 value
-  zero updates at each VDMA block completion and value one at frame end; this
+  **Revision-specific source review (2026-12-16):** the chip rev. v1.3 TRM
+  (pre-release v0.4) §34.5.5 p.1569 defines `DMABLK_SIZE` in VDMA bursts
+  and recommends `0x1FFF` for a single-block frame. Register 34.129 p.1650
+  says bit 12 value zero updates at each VDMA block completion and value one at frame end; this
   conflicts with the opposite polarity in the pinned ESP-IDF v5.4.2 register
-  header. TRM §7.9, Register 7.27 p.827, defines `STATUS0` as the actual
+  header. Register 5.27 p.375 defines `STATUS0` as the actual
   source-width item count from the previous block, so the readback is not
   merely the requested frame capacity. This source review narrows the
   interpretation but does not settle the silicon/header conflict or explain
-  the one-item shortfall.
+  why the report is one item below the buffer capacity.
 
-  **Remaining verification task:** obtain authoritative resolution of the
-  TRM/header polarity conflict or run a controlled, fail-closed hardware test;
-  reconcile the pinned transfer-size formula with the actual RGB565 output
-  extent and layout/stride; and establish a repeatable safe bridge drain on
-  Tab5 with full-frame guards/cache validation and verified owner restoration.
-  Until acceptance passes, do not adjust the count heuristically, discard
-  bridge depth, publish a frame, or implement rotation/preview.
+  **Destination tail experiment (2026-12-16):** with UART output deferred
+  until after the DMA stop check, two boots passed the bridge restore guard
+  and changed all 16 marked bytes at the end of the destination. The final
+  eight are outside the `STATUS0`-derived extent. The count was unchanged
+  and the probe did not accept a frame. Three live-UART boots stopped
+  at the depth-961 restore guard before inspecting the tail. See
+  [results and procedure](EVIDENCE.md#rgb565-destination-tail-and-uart-timing--2026-12-16).
+
+  **Remaining verification task:** use the working desktop source/firmware and
+  controlled Tab5 experiments, not vendor clarification. Verify the bytes
+  written throughout the frame, RGB565 channel/byte order and stride, then
+  qualify repeated drain and owner restoration. Do not change the disputed
+  bridge bit or adjust the count heuristically. Until acceptance passes,
+  do not discard bridge depth, publish a frame, or implement rotation/preview.

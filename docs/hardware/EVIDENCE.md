@@ -10472,21 +10472,21 @@ per block. It places `DMA_CFG_UPD_BY_BLK` at bit 12. These SDK descriptions
 identify the source configuration, not the live reset provenance.
 
 **Revision-specific source review (2026-12-16):** the ESP32-P4 chip revision
-v1.3 TRM §39.5.7 p.2151 defines `DMABLK_SIZE` as the number of VDMA bursts
-per block and recommends `0x1FFF` for a single-block frame. Its §39.9.2,
-Register 39.147 p.2244, says `DMA_CFG_UPD_BY_BLK=0` updates on each VDMA block
+v1.3 TRM (pre-release v0.4) §34.5.5 p.1569 defines `DMABLK_SIZE` as the number
+of VDMA bursts per block and recommends `0x1FFF` for a single-block frame. Its
+Register 34.129 p.1650 says `DMA_CFG_UPD_BY_BLK=0` updates on each VDMA block
 completion and `1` updates at frame end. This is the opposite of the comment
 in the pinned ESP-IDF v5.4.2 register header, which says `1` means block finish
 and `0` means frame update (and repeats `reg_dma_burst_len` for both fields).
 The observed bit-12 value of zero does not resolve which description matches
 the silicon.
 
-The same TRM §7.9, Register 7.27 p.827, defines GDMA `STATUS0` as the total
+The same TRM Register 5.27 p.375 defines GDMA `STATUS0` as the total
 number of items of width `SRC_TR_WIDTH` transferred in the previous block; on
 an error it reports the actual amount transferred without error. With the
 observed 64-bit source width, this supports treating `STATUS0=230399` as the
 reported transfer count, not as the requested frame capacity. It does not
-explain why the RGB565 path is one item short or establish output packing.
+explain why the report is one item below capacity or establish output packing.
 
 The read-only Tab5 probe observed `DMABLK_SIZE=0x1FFF` before configuration,
 after configuration, and after the completed DMA. `DMA_REQ_CFG` changed from
@@ -10516,9 +10516,10 @@ Sources: [pinned `esp_cam_ctlr_csi.c` at ESP-IDF commit
 [pinned bridge LL](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L47-L55),
 [pinned bridge register definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L45-L56),
 [DMABLK_SIZE register definition](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L356-L366),
-[ESP32-P4 chip revision v1.3 TRM §39.5.7 p.2151](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2151),
-[TRM §39.9.2, Register 39.147 p.2244 and Register 39.149 p.2245](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=2244),
-and [TRM §7.9, Register 7.27 p.827](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=827).
+[ESP32-P4 chip revision v1.3 TRM §34.5.5 p.1569](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1569),
+[TRM Register 34.129 p.1650](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1650),
+[TRM Register 34.131 p.1651](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=1651),
+and [TRM Register 5.27 p.375](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=375).
 The hardware logs and runner reports are preserved in
 [`tab5-camera-isp-rgb565-bridge-depth-stages`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-bridge-depth-stages/)
 and
@@ -10545,3 +10546,52 @@ passed 46/46.
 - No consecutive validated frames or framerate measurement.
 - The ISP is used only with its default pipeline (no AE/AWB/color tuning).
 - A CSI `phy_rx` sample showing the HS clock bit (bit17) was seen only in diag6.
+
+### RGB565 destination tail and UART timing — 2026-12-16
+
+The opt-in camera probe seeds `[1843184, 1843200)` in the LCD edit buffer
+before the existing PSRAM cache handoff to DMA. It compares each of those 16
+bytes with the known pattern only after channel stop, register restoration,
+and CPU-side cache sync. A set bit in `dma_tail_changed_mask` means that
+byte differs from the pattern, starting at bit 0 for offset 1843184. No DMA
+count, CSI setting, or frame-acceptance predicate was changed.
+
+Three warm USB boots with live UART output showed bridge depth zero after DMA
+completion and 961 after stream-off through the restore check. The guard
+stopped the probe at `DMA_DRAINED`; the CPU did not inspect the tail. With
+capture/teardown UART messages deferred until after the DMA stop check, two
+boots of image SHA-256
+`f977c19ba922c077c8c21ce146c3f4bb8d18749e9f21220359e19746d25b6e44`
+showed zero depth at all five sampled checkpoints and passed the bridge
+restore guard. Both read `STATUS0=0x383FF`, `STATUS1=0`, and
+`dma_tail_changed_mask=0xFFFF`. All eight bytes beyond the counter-derived
+extent of 1,843,192 changed. This proves modification at the end of the
+destination on these runs, not that every line contains valid RGB565, that
+`STATUS0` is universally count-minus-one, or that drain is generally safe.
+Both frames were rejected with `capture_count=0`.
+
+Build: `cmake --build build-p4-reset-probe --target maia_m0_image -j8`
+passed on macOS. The focused host CTest selector
+`tab5_camera_test|camera_raw8_frame_plan|mipi_owner|psram` passed 46/46.
+For hardware, with the Tab5 rev. v1.3 connected via USB, run the installed
+ESP-IDF tools environment's Python (only for flashing/serial capture):
+
+```sh
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" -B \
+  tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 \
+  --image build-p4-reset-probe/maia_m0.bin \
+  --out "../maia-rtos-recovery/tab5-camera-isp-rgb565-tail-$(date +%Y%m%d-%H%M%S)" \
+  --capture-seconds 35 --boots 2 --marker MAIA_CAMERA_RAW8_FRAME_FAIL
+```
+
+In the repeated runs, the runner's `probe_pass=true` means the expected
+**rejection** marker was seen, not that the camera passed. All five boots had
+`fatal=false`; each runner verified restoration of the original app
+(`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+Evidence: [initial run](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-tail-20261216/),
+[live UART repeat](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-tail-20261216-repeat/),
+and [deferred UART](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-tail-deferred-uart-20261216/).
+Visual acceptance and orientation: **NOT RUN**. After accepting the frame
+layout and adding the portrait transform, point the Tab5 at an asymmetric
+target marked `TOPO` and verify on the LCD that the top mark and left/right
+features agree with the physical scene.

@@ -133,13 +133,18 @@ Other verified quirks:
 - The SC2356 NACKs the `0x0100` stream write but latches it.
 - A completed DMA block does not raise `CH_DISABLED`.
 
-Next: resolve the TRM-v1.3/SDK-comment polarity conflict with an authoritative
-source or a controlled, fail-closed test, then verify the source-derived
-transfer size against the actual output extent/layout and safe bridge drain.
-Keep the fail-closed count check; do not implement preview or rotation until
-a complete frame and repeatable safe drain are established. A separate
-instrumented boot hit `MAIA_I2C_BUSY` before sensor writes; its factory-app
-restore also verified. This is not a reason to bypass the bus error.
+The [tail test](hardware/EVIDENCE.md#rgb565-destination-tail-and-uart-timing--2026-12-16)
+changed all 16 marked bytes at the end of the buffer in two boots while
+`STATUS0` still reported 230,399. With serial output deferred, these boots
+passed the bridge restore guard; three live-output boots hit depth 961 and
+did not inspect RAM. Neither configuration accepted a frame.
+
+Next: use the working reference and controlled reverse engineering, not
+vendor clarification. Verify the interior of the frame row by row, packed
+RGB565 byte/channel order and stride; keep the disputed bit and fail-closed
+count check unchanged. Do not implement preview or rotation until a complete
+frame and repeatable safe drain are established. `MAIA_I2C_BUSY` before
+sensor writes remains a hard failure, not a reason to bypass the bus error.
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and
