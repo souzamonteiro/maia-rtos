@@ -161,6 +161,11 @@ rejected (`capture_count=0`) and the original app was restored.
 Next: reconcile the count against destination writes and primary-source DMA
 semantics, then qualify safe channel reuse separately. Keep the disputed bit,
 geometry and fail-closed count gate unchanged; do not enable preview.
+The same chip's DPI work already qualified raw `STATUS0=N-1` for byte-exact
+SRAM copies ([audit](audits/native-dpi-dma-frame.md#counter-qualification-before-accepting-completion));
+`0x383FF` therefore matches a full 230,400-item camera frame, pending a
+camera-channel qualification. Host-tested scene tooling (no raw-frame export
+yet): [Maia Camera Validation Suite](../tests/hardware/camera/README.md).
 `MAIA_I2C_BUSY` before sensor writes remains a hard failure, not a reason to
 bypass the bus error.
 

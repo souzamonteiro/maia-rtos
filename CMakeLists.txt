@@ -2773,6 +2773,8 @@ else()
 
     add_test(NAME f0_flash_runner_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/f0_flash_runner_test.py)
     add_test(NAME http_download_fixture_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/http_download_fixture_test.py)
+    add_test(NAME camera_validation_suite_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/camera_validation_suite_test.py)
+    set_tests_properties(camera_validation_suite_test PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME psram_native_boot_capture_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/psram_native_boot_capture_test.py)
     add_test(NAME psram_boot_capture_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/psram_boot_capture_test.py)
     add_test(NAME psram_boot_transport_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/psram_boot_transport_test.py)

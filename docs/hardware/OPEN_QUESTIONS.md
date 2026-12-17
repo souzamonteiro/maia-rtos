@@ -1233,6 +1233,21 @@ pipeline. Keep the entry guards unchanged.
   `capture_count=0`, and the original app was restored. See
   [tail sweep evidence](EVIDENCE.md#64-byte-destination-tail-sweep-and-teardown-snapshots--2026-12-17).
 
+  **Cross-reference to an existing on-chip count qualification
+  (2026-12-17):** the LCD DPI work already measured byte-exact SRAM-to-SRAM
+  DW-GDMA copies of 8/8/256/4096 items, at 8-bit and 64-bit widths, that
+  reported raw `STATUS0 = N-1`
+  ([DPI DMA frame audit](../audits/native-dpi-dma-frame.md#counter-qualification-before-accepting-completion)).
+  Its accepted 230,400-item display frames also read `0x383FF`. The camera
+  frame is 230,400 64-bit items = 1,843,200 bytes, so `0x383FF` matches that
+  measured N-1 convention for a complete frame, consistent with the tail
+  sweep. This is strong supporting evidence, not closure: the camera
+  channel's handshake/flow-control configuration differs and has not been
+  qualified under that convention. The acceptance gate remains unchanged
+  until a camera-specific qualification. Scene-dependent tail evidence can
+  use the [Maia Camera Validation Suite](../../tests/hardware/camera/README.md)
+  (host-tested tooling; raw-frame export not yet implemented).
+
   **Remaining verification task:** determine why the destination tail changes
   beyond the `STATUS0`-derived extent and reconcile that observation with the
   TRM and reference setup. Keep frame acceptance closed; qualify safe channel

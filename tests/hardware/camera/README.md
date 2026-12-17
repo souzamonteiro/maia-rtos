@@ -1,0 +1,81 @@
+# Maia Camera Validation Suite
+
+Status: **HOST-TESTED tooling only**. No hardware run uses this suite yet.
+Neither firmware exports full raw frames to the Mac yet; see "Not implemented".
+
+Methodology for comparing the MaiaRTOS native camera path (B) with the working
+reference desktop firmware (A, golden reference) under identical stimuli. It
+also supplies scene-dependent evidence for UQ-031
+([OPEN_QUESTIONS.md](../../../docs/hardware/OPEN_QUESTIONS.md)). The reference
+is an experimental baseline, not pixel-exact truth: the ISP/AE/AWB state of
+the two firmwares may differ.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `stimulus.html` | Local full-screen stimuli (no server or dependencies): red, green, blue, white, black, colour bars, gray ramp, checkerboard, numbered orientation corners and an edge band. |
+| `camframe.py` | Raw RGB565 loader and metrics: MAE, RMSE, PSNR, SSIM (8×8 luminance windows), histogram distance, per-row/per-column error, tail error, diff map (PGM). |
+| `compare_frames.py` | A×A and B×B controls and A×B comparison, as a JSON report. |
+| `analyze_dma_tail.py` | Checks whether the last N pixels follow the last-row neighbours across stimulus changes. |
+
+Host regression: `tests/host/camera_validation_suite_test.py` (CTest
+`camera_validation_suite_test`; requires NumPy, otherwise SKIP).
+
+## Frame format
+
+Raw camera buffer as written by DMA, **before** LCD rotation: 1280×720,
+row-major, RGB565, little-endian (`--byteorder big` is available if the
+reference buffer is proven to differ), exactly 1,843,200 bytes. The last
+4 pixels are the final 8 DMA bytes (UQ-031). Any other file size is rejected.
+
+## Procedure
+
+1. Fix the Tab5 on a tripod facing the monitor; the monitor fills the field
+   of view. Monitor brightness fixed, auto-brightness/night shift off, room
+   lighting constant, no reflections.
+2. Open `stimulus.html` in the Mac browser, press `F` (full screen) and `H`
+   (hide HUD). Use `orientation corners` and `checkerboard` once to record
+   geometry/orientation in the raw buffer.
+3. Wait for exposure to settle after each stimulus change. Record exposure,
+   gain and white balance; lock them when both firmwares allow it.
+4. For each stimulus, capture several raw frames with firmware A, then
+   reflash B without moving anything and repeat.
+5. Tail test (UQ-031): full-screen `red → blue → red` (optionally green and
+   white). Full-screen changes are preferred to the edge band because they do
+   not depend on knowing which scene edge maps to the raw buffer end. Use the
+   edge band only after the corner pattern has established that mapping.
+
+```sh
+python3 tests/hardware/camera/analyze_dma_tail.py \
+  red=B/red_0.rgb565 blue=B/blue_0.rgb565 red=B/red_1.rgb565 --fill F81F
+python3 tests/hardware/camera/compare_frames.py \
+  --a A/red_*.rgb565 --b B/red_*.rgb565 --diff-dir out/red --out out/red.json
+```
+
+`analyze_dma_tail.py` exits 0 only for `TAIL_TRACKS_SCENE`; 1 for
+`TAIL_NOT_TRACKING`/`INCONCLUSIVE`; 2 for invalid input. A transition counts
+only when the neighbours change by at least `--min-change` (0..255 scale), and
+the tail tracks when its colour change has cosine ≥ 0.8 with the neighbours'
+change and 0.5–2× its magnitude. A tail equal to the `--fill` value fails.
+
+## Interpretation limits
+
+- A×B is meaningful only relative to A×A and B×B (`control_mae_bound`).
+  `axb_mae_exceeds_controls=true` flags a difference; false does not prove
+  correctness.
+- RGB565 values such as `0xF800`, `0x07E0` and `0x001F` are ideal encodings,
+  not expected sensor output for a red/green/blue monitor.
+- A tracking tail is evidence that the final block carries scene data. It
+  does not by itself explain the DMA counter, prove completion semantics or
+  qualify channel reuse; the fail-closed acceptance gate is unchanged.
+- Monitor PWM/refresh and rolling shutter can create bands; use several
+  frames per stimulus.
+
+## Not implemented
+
+- Full raw-frame export from MaiaRTOS to the Mac (the current probe only logs
+  the 64-byte tail and row telemetry over serial).
+- Raw-frame export from the reference firmware; the method must be found and
+  documented without altering its capture configuration.
+- Reference/MaiaRTOS capture directories and any hardware result.
