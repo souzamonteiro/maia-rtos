@@ -1215,6 +1215,13 @@ pipeline. Keep the entry guards unchanged.
   `capture_count=0` and restored the original app. See
   [row-probe results and limits](EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
 
+  **Visual diagnostic (2026-12-16):** a full-buffer magenta sentinel left
+  0 of 921,600 pixels unwritten, so the interior data was written by the
+  camera DMA. A rotated, unaccepted frame showed the owner upright, unmirrored
+  and with colors close to the reference app. `STATUS0` is still one item short,
+  and the frame was not accepted. See
+  [visual evidence](EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
+
   **Remaining verification task:** add reversible interior row markers to
   prove write coverage, then use the working desktop source/firmware and a
   controlled Tab5 scene to verify RGB565 byte/channel order and stride.

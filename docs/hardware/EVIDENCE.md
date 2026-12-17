@@ -10631,3 +10631,43 @@ the runner performed two boots and restored the original application.
 **Next:** add reversible interior row markers to establish write coverage,
 then compare controlled output against the working reference. Keep the
 count/geometry and bridge-drain gates unchanged.
+
+### Visual diagnostic frame with full-buffer sentinel — 2026-12-16
+
+The opt-in `MAIA_DIAGNOSTIC_CAMERA_VISUAL` build filled the whole 1280×720
+RGB565 LCD edit buffer with magenta `0xF81F` before handing it to DMA. After
+DMA stop, register restoration and cache synchronization, it counted the pixels
+still equal to the sentinel. It then rotated the buffer in place with the
+desktop mapping `(x,y) -> (1279-x)*720+y`, published the result, and suspended
+terminal redraws for 25 s. This path returns failure and never increments
+`capture_count`. Its log marker is
+`MAIA_CAMERA_VISUAL_DIAGNOSTIC_SHOWN (not accepted)`.
+
+The first image, `3ce1a2ea5ffcc66d76008dfdd8fe78923c6fbbd5fb96f9b3d75a26ae7017338d`, reported
+`visual_sentinel_pixels=0` and `visual_sentinel_full_rows=0`. Its rotation
+returned 0 because allocating a 115,200-byte bitmap in SRAM failed. The
+second image,
+`b1617edb2f4a6cdae04d8e3b477f65c05e625c15990aa1c92f094bde5744a5a2`, used
+cycle-leader rotation without extra memory. Before flashing, an exact
+permutation check of that rotation passed on the macOS host. The second image
+again reported zero sentinel pixels and `visual_rotated=1`. Both runs still
+reported `dma_completed_items=0x383FF` against `dma_expected_items=0x38400`,
+plus `dma_tail_changed_mask=0xFFFF`. Both restored the original app
+(`08cee753...`, `restore_verified=true`). The serial capture window ended
+before the release marker.
+
+**Coverage result:** none of the 921,600 sentinel pixels survived. This rules
+out the earlier limitation that interior row data might be stale framebuffer
+content. It does not prove that the final item was transferred: a camera pixel
+can equal `0xF81F`, and the one-item count discrepancy remains unexplained.
+
+**Owner visual observation (Tab5, room scene, the owner's face):** upright
+orientation, no mirroring, and colors very close to the working reference app's
+capture. The observation was brief and qualitative; no pixel-level comparison
+was made.
+
+Artifacts:
+[`tab5-camera-visual-20261216-1`](../../../maia-rtos-recovery/tab5-camera-visual-20261216-1/)
+and [`tab5-camera-visual-20261216-2`](../../../maia-rtos-recovery/tab5-camera-visual-20261216-2/).
+Environment: macOS host, Tab5 ESP32-P4 rev. v1.3 on `/dev/cu.usbmodem1301`,
+`run_f0_flash_probe.py` with one boot and a 60 s capture.

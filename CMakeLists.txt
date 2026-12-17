@@ -264,6 +264,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: release camera D-PHY and observe STOPSTATE with CSI/ISP/DMA parked" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
     "DIAGNOSTIC ONLY: attempt two sequential SC2356 RAW8-to-RGB565 captures and publish them to the LCD" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_VISUAL
+    "DIAGNOSTIC ONLY: rotate and show one unaccepted RAW8-to-RGB565 frame for visual inspection" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
     "DIAGNOSTIC ONLY: probe CSI host version with bridge module clock on and bridge/ISP reset asserted" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE
@@ -559,6 +561,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         drivers/camera/raw8_frame_plan.c)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=1)
+      if(MAIA_DIAGNOSTIC_CAMERA_VISUAL)
+        target_compile_definitions(maia_m0.elf PRIVATE
+          MAIA_DIAGNOSTIC_CAMERA_VISUAL=1)
+      endif()
       target_include_directories(maia_m0.elf PRIVATE
         drivers/camera)
     endif()

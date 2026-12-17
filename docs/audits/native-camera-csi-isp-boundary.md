@@ -1800,6 +1800,15 @@ a verified sensor test pattern, comparing layout against the working RGB565
 reference. Do not equate the changed tail with full-frame coverage, reinterpret
 the count heuristically, or enable preview while UQ-031 is open.
 
+### Full-buffer sentinel and visual diagnostic — 2026-12-16
+
+A magenta sentinel covering the whole buffer left zero surviving pixels after
+DMA. The interior data is therefore camera-DMA output, not stale framebuffer
+content. A rotated diagnostic frame looked visually close to the reference
+app. The one-item `STATUS0` shortfall and bridge depth remain unresolved; the
+count, geometry and bridge bit were not changed.
+[Evidence](../hardware/EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
+
 ### Interior row telemetry — 2026-12-16
 
 Two boots of the row-probe image logged 720 contiguous row indices

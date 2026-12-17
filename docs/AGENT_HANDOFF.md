@@ -114,6 +114,11 @@ restored and verified the original app. Track extent and safe bridge draining
 in [UQ-031](hardware/OPEN_QUESTIONS.md#uq-031); see the
 [hardware evidence](hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)
 and [boundary audit](audits/native-camera-csi-isp-boundary.md#measured-rgb565-dma-extent-and-bridge-depth--2026-12-16).
+A 2026-12-16 opt-in visual diagnostic (`MAIA_DIAGNOSTIC_CAMERA_VISUAL`) proved
+that DMA wrote the full buffer: 0 of 921,600 sentinel pixels survived. It also
+showed a rotated frame that, per the owner, was upright, unmirrored and close to
+the reference app's colors. This is not acceptance.
+[Evidence](hardware/EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
 Do not change the transfer count heuristically or proceed to consecutive
 frames/preview until UQ-031 passes.
 

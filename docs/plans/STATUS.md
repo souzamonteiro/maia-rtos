@@ -5,6 +5,16 @@ Date: 2026-12-16
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## UQ-031: quadro visual diagnóstico — 2026-12-16
+
+Pela primeira vez, um quadro nativo da câmera apareceu na tela. Ele foi girado
+como o desktop e exibido por 25 s, como diagnóstico, sem aceitação. Uma sentinela
+magenta no buffer inteiro mostrou que o DMA escreveu os 921.600 pixels.
+Na observação do dono, a imagem ficou em pé, sem espelhamento, com cores muito
+próximas às do app de referência. `STATUS0` continua um item abaixo do esperado
+e `capture_count=0`; por isso, a UQ-031 segue aberta.
+[Evidência](../hardware/EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
+
 ## UQ-031: telemetria das linhas internas — 2026-12-16
 
 Dois boots do probe registraram as 720 linhas, em sequência, com CRC32 distinto

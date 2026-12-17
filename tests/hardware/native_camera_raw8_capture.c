@@ -11,6 +11,9 @@
 #include <maia/kernel.h>
 #include <maia/services/lcd_output.h>
 #include <maia/soc/esp32p4_regs.h>
+#ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
+#include <maia/soc/esp32p4_display.h>
+#endif
 
 #include "raw8_frame_plan.h"
 #include "psram_dma_owner.h"
@@ -498,6 +501,86 @@ static void camera_fill_black(uint16_t *pixels) {
     }
 }
 
+#ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
+/* Magenta marks pixels the camera DMA did not overwrite. */
+#define CAMERA_VISUAL_SENTINEL 0xF81FU
+#define CAMERA_VISUAL_PIXELS (MAIA_CAMERA_LCD_FRAME_BYTES / sizeof(uint16_t))
+#define CAMERA_VISUAL_HOLD_MS 25000U
+
+static void camera_visual_fill_sentinel(uint16_t *pixels) {
+    for (uint32_t i = 0U; i < CAMERA_VISUAL_PIXELS; ++i) {
+        pixels[i] = CAMERA_VISUAL_SENTINEL;
+    }
+}
+
+static uint32_t camera_visual_next(uint32_t source) {
+    return (1279U - source % 1280U) * 720U + source / 1280U;
+}
+
+/*
+ * Rotates sensor rows (1280x720, landscape) in place into the physical
+ * 720x1280 panel order used by the desktop: (x,y) -> (1279-x)*720+y.
+ * Each cycle is rotated once, from its smallest index; leader checks use
+ * index arithmetic only. The step budget bounds a pathological cycle walk.
+ */
+static int camera_visual_rotate(uint16_t *pixels) {
+    uint32_t budget = 400000000U;
+    for (uint32_t start = 0U; start < CAMERA_VISUAL_PIXELS; ++start) {
+        uint32_t probe = camera_visual_next(start);
+        while (probe > start) {
+            if (budget-- == 0U) {
+                return 0;
+            }
+            probe = camera_visual_next(probe);
+        }
+        if (probe != start) {
+            continue;
+        }
+        uint16_t carried = pixels[start];
+        uint32_t source = start;
+        do {
+            uint32_t destination = camera_visual_next(source);
+            uint16_t displaced = pixels[destination];
+            pixels[destination] = carried;
+            carried = displaced;
+            source = destination;
+        } while (source != start);
+    }
+    return 1;
+}
+
+static void camera_visual_show(uint16_t *pixels) {
+    uint32_t untouched = 0U;
+    uint32_t untouched_rows = 0U;
+    for (uint32_t row = 0U; row < 720U; ++row) {
+        uint32_t row_untouched = 0U;
+        for (uint32_t x = 0U; x < 1280U; ++x) {
+            if (pixels[row * 1280U + x] == CAMERA_VISUAL_SENTINEL) {
+                ++row_untouched;
+            }
+        }
+        untouched += row_untouched;
+        if (row_untouched == 1280U) {
+            ++untouched_rows;
+        }
+    }
+    camera_log_hex("visual_sentinel_pixels", untouched);
+    camera_log_hex("visual_sentinel_full_rows", untouched_rows);
+    int rotated = camera_visual_rotate(pixels);
+    camera_log_hex("visual_rotated", (uint32_t)rotated);
+    maia_display_set_exclusive(1);
+    if (maia_lcd_output_edit_publish() != MAIA_OK) {
+        maia_display_set_exclusive(0);
+        camera_log_hex("visual_publish_failed", 1U);
+        return;
+    }
+    maia_console_puts("MAIA_CAMERA_VISUAL_DIAGNOSTIC_SHOWN (not accepted)\n");
+    camera_delay_ms(CAMERA_VISUAL_HOLD_MS);
+    maia_display_set_exclusive(0);
+    maia_console_puts("MAIA_CAMERA_VISUAL_DIAGNOSTIC_RELEASED\n");
+}
+#endif
+
 int maia_camera_raw8_capture_probe(
     maia_esp32p4_camera_csi_report_t *dphy_report,
     uint32_t *dma_intstatus_out, uint32_t *bytes_out, uint32_t *crc_out,
@@ -586,6 +669,9 @@ int maia_camera_raw8_capture_probe(
     uint8_t *tail = (uint8_t *)pixels + CAMERA_FRAME_BYTES -
                    sizeof(camera_dma_tail_pattern);
     uint8_t tail_saved[sizeof(camera_dma_tail_pattern)];
+#ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
+    camera_visual_fill_sentinel(pixels);
+#endif
     for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
         tail_saved[i] = tail[i];
         tail[i] = camera_dma_tail_pattern[i];
@@ -810,6 +896,11 @@ int maia_camera_raw8_capture_probe(
     *crc_out = camera_crc32(raw, *bytes_out, &minimum, &maximum);
     *range_out = ((uint32_t)minimum << 8U) | maximum;
     *stage_out = CAMERA_CAPTURE_STAGE_FRAME_VALIDATED;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
+    /* Visual inspection only; never counts as an accepted capture. */
+    camera_visual_show(pixels);
+    return 0;
+#endif
     /* RGB565 1280x720 rows are published unrotated into the 720x1280 LCD. */
     if (completed && minimum != maximum) {
         if (maia_lcd_output_edit_publish() == MAIA_OK) {
