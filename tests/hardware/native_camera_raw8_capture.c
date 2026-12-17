@@ -202,6 +202,21 @@ static uint32_t camera_crc32(const uint8_t *bytes, uint32_t length,
     return ~crc;
 }
 
+static void camera_log_row(uint32_t row, uint32_t crc, uint32_t samples,
+                           uint32_t range) {
+    static const char digits[] = "0123456789abcdef";
+    char text[] = "camera.row: 00000000 00000000 00000000 00000000\n";
+    const uint32_t values[] = {row, crc, samples, range};
+    const unsigned offsets[] = {12U, 21U, 30U, 39U};
+    for (unsigned field = 0U; field < 4U; ++field) {
+        for (unsigned i = 0U; i < 8U; ++i) {
+            text[offsets[field] + i] =
+                digits[(values[field] >> (28U - 4U * i)) & 0xFU];
+        }
+    }
+    maia_console_puts(text);
+}
+
 static int camera_channel_idle(uint32_t saved_config[11],
                                uint32_t *saved_status_enable,
                                uint32_t *saved_signal,
@@ -752,16 +767,6 @@ int maia_camera_raw8_capture_probe(
         return 0;
     }
     *stage_out = CAMERA_CAPTURE_STAGE_CACHE_SYNCED;
-    uint32_t tail_changed = 0U;
-    for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
-        if (tail[i] != camera_dma_tail_pattern[i]) {
-            tail_changed |= 1U << i;
-        }
-    }
-    camera_log_hex("dma_tail_changed_mask", tail_changed);
-    uint8_t minimum = 0U;
-    uint8_t maximum = 0U;
-    const uint8_t *raw = (const uint8_t *)pixels;
     if (*bytes_out == 0U || *bytes_out > CAMERA_FRAME_BYTES) {
         *stage_out = CAMERA_CAPTURE_STAGE_FRAME_VALIDATED;
         camera_fill_black(pixels);
@@ -770,6 +775,38 @@ int maia_camera_raw8_capture_probe(
         }
         return 0;
     }
+    const uint8_t *raw = (const uint8_t *)pixels;
+    uint32_t tail_changed = 0U;
+    for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
+        if (tail[i] != camera_dma_tail_pattern[i]) {
+            tail_changed |= 1U << i;
+        }
+    }
+    camera_log_hex("dma_tail_changed_mask", tail_changed);
+    const uint32_t row_bytes = CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT;
+    for (uint32_t row = 0U; row < MAIA_CAMERA_RAW8_HEIGHT; ++row) {
+        const uint8_t *row_data = raw + row * row_bytes;
+        uint8_t row_minimum = 0U;
+        uint8_t row_maximum = 0U;
+        uint32_t row_crc =
+            camera_crc32(row_data, row_bytes, &row_minimum, &row_maximum);
+        uint32_t first_pixel =
+            (uint32_t)row_data[0] | ((uint32_t)row_data[1] << 8U);
+        uint32_t middle_offset = (row_bytes / 2U) & ~1U;
+        uint32_t middle_pixel =
+            (uint32_t)row_data[middle_offset] |
+            ((uint32_t)row_data[middle_offset + 1U] << 8U);
+        uint32_t last_offset = row_bytes - 2U;
+        uint32_t last_pixel =
+            (uint32_t)row_data[last_offset] |
+            ((uint32_t)row_data[last_offset + 1U] << 8U);
+        uint32_t samples = first_pixel | (middle_pixel << 16U);
+        uint32_t range = last_pixel | ((uint32_t)row_minimum << 16U) |
+                         ((uint32_t)row_maximum << 24U);
+        camera_log_row(row, row_crc, samples, range);
+    }
+    uint8_t minimum = 0U;
+    uint8_t maximum = 0U;
     *crc_out = camera_crc32(raw, *bytes_out, &minimum, &maximum);
     *range_out = ((uint32_t)minimum << 8U) | maximum;
     *stage_out = CAMERA_CAPTURE_STAGE_FRAME_VALIDATED;

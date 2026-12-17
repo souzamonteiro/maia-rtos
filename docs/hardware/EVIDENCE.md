@@ -10595,3 +10595,39 @@ Visual acceptance and orientation: **NOT RUN**. After accepting the frame
 layout and adding the portrait transform, point the Tab5 at an asymmetric
 target marked `TOPO` and verify on the LCD that the top mark and left/right
 features agree with the physical scene.
+
+### Interior RGB565 row telemetry — 2026-12-16
+
+The follow-up image
+`9c9c4cde0ec899c78790ec23073180890783a9340b46de0c7ef5c06ef888890e`
+emitted one `camera.row` record for each index 0 through 719 in both Tab5
+boots. Each boot had 720 distinct row CRC32 values, and every row's
+byte-wise minimum differed from its maximum. The first/middle/last samples and
+row statistics were logged only after DMA stop, register restoration, and
+CPU-side cache synchronization.
+
+Both boots still reported `STATUS0=0x383FF`, `dma_tail_changed_mask=0xFFFF`,
+`capture_count=0`, and the expected `MAIA_CAMERA_RAW8_FRAME_FAIL` marker;
+neither emitted the PASS marker. The runner reported no fatal error and
+`restore_verified=true`, restoring the original app with SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Here `probe_pass=true` means the intended rejection marker and restoration
+were observed; it is not camera-frame acceptance.
+
+These are content measurements of the LCD edit buffer, not proof that the DMA
+wrote every interior row: this run seeded only the 16-byte tail sentinel, so
+unwritten interior bytes cannot be distinguished from pre-existing buffer
+contents. The distinct CRCs and nonconstant byte ranges therefore do not
+validate camera pixels, RGB565 channel/byte order, stride, or image orientation.
+No frame was accepted, published, or inspected visually. The preserved logs
+and report are in
+[`tab5-camera-isp-rgb565-row-probe-20261216`](../../../maia-rtos-recovery/tab5-camera-isp-rgb565-row-probe-20261216/).
+Environment: macOS host, Tab5 ESP32-P4 rev. v1.3 over USB-Serial/JTAG at
+`/dev/cu.usbmodem1301`, `esptool.py` v4.12.0. The captured run records the
+flash command
+`esptool.py --chip esp32p4 --port /dev/cu.usbmodem1301 --after no_reset write_flash 0x10000 build-p4-reset-probe/maia_m0.bin`;
+the runner performed two boots and restored the original application.
+
+**Next:** add reversible interior row markers to establish write coverage,
+then compare controlled output against the working reference. Keep the
+count/geometry and bridge-drain gates unchanged.

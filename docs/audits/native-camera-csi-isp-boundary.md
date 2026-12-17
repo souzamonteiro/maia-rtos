@@ -1799,3 +1799,19 @@ Next measure the interior of the frame row by row with a repeatable scene or
 a verified sensor test pattern, comparing layout against the working RGB565
 reference. Do not equate the changed tail with full-frame coverage, reinterpret
 the count heuristically, or enable preview while UQ-031 is open.
+
+### Interior row telemetry — 2026-12-16
+
+Two boots of the row-probe image logged 720 contiguous row indices
+(0–719), 720 distinct CRC32 values per boot, and a nonconstant byte range on
+every row. The detailed captures and limitations are recorded in
+[hardware evidence](../hardware/EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
+This probe seeded only the destination tail, not the interior rows; the
+existing LCD edit buffer may therefore account for some or all of these
+measurements. They do not prove DMA coverage or valid camera image content.
+
+Both runs remained fail-closed (`STATUS0=230399`, `capture_count=0`, failure
+marker), and the runner restored the original application. Next, seed and
+verify reversible markers within each row, then compare against a controlled
+reference scene. Keep preview disabled and do not adjust the disputed transfer
+count, geometry, or bridge bit.

@@ -139,12 +139,19 @@ changed all 16 marked bytes at the end of the buffer in two boots while
 passed the bridge restore guard; three live-output boots hit depth 961 and
 did not inspect RAM. Neither configuration accepted a frame.
 
-Next: use the working reference and controlled reverse engineering, not
-vendor clarification. Verify the interior of the frame row by row, packed
-RGB565 byte/channel order and stride; keep the disputed bit and fail-closed
-count check unchanged. Do not implement preview or rotation until a complete
-frame and repeatable safe drain are established. `MAIA_I2C_BUSY` before
-sensor writes remains a hard failure, not a reason to bypass the bus error.
+The [row probe](hardware/EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16)
+then logged 720 contiguous rows with distinct CRCs and nonconstant byte ranges
+in each of two boots. This is not proof of interior DMA coverage because the
+run did not seed row markers and the LCD edit buffer may contain prior pixels.
+Both captures remained rejected (`capture_count=0`); the runner verified
+restoration of the original app.
+
+Next: add reversible interior row markers, then compare controlled output
+against the working reference to establish write coverage, RGB565
+byte/channel order and stride. Keep the disputed bit and fail-closed count
+check unchanged. Do not implement preview or rotation until a complete frame
+and repeatable safe drain are established. `MAIA_I2C_BUSY` before sensor
+writes remains a hard failure, not a reason to bypass the bus error.
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and

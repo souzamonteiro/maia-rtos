@@ -5,6 +5,21 @@ Date: 2026-12-16
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## UQ-031: telemetria das linhas internas — 2026-12-16
+
+Dois boots do probe registraram as 720 linhas, em sequência, com CRC32 distinto
+por linha e faixa de bytes não constante em todas elas. A medição ocorreu após
+parada do DMA, restauração dos registradores e sincronização da cache. Ainda
+assim, somente a cauda do buffer tinha sentinela: o conteúdo anterior do
+framebuffer pode explicar parte ou todos os dados internos, portanto isso não
+prova cobertura do DMA nem pixels válidos.
+
+Ambos os boots mantiveram `STATUS0=230399`, `capture_count=0`, marcador de falha
+esperado e restauração verificada do app original. Nenhum quadro foi aceito ou
+publicado. Próximo passo: sentinelas reversíveis por linha e comparação
+controlada com a referência, sem alterar a contagem/geometria ou habilitar
+preview. [Evidência](../hardware/EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
+
 ## UQ-031: confirmação em memória da cauda do buffer — 2026-12-16
 
 Com logs UART adiados até depois da parada do DMA, dois boots passaram a

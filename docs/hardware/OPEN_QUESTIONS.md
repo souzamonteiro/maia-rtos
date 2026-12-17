@@ -1207,9 +1207,18 @@ pipeline. Keep the entry guards unchanged.
   at the depth-961 restore guard before inspecting the tail. See
   [results and procedure](EVIDENCE.md#rgb565-destination-tail-and-uart-timing--2026-12-16).
 
-  **Remaining verification task:** use the working desktop source/firmware and
-  controlled Tab5 experiments, not vendor clarification. Verify the bytes
-  written throughout the frame, RGB565 channel/byte order and stride, then
-  qualify repeated drain and owner restoration. Do not change the disputed
-  bridge bit or adjust the count heuristically. Until acceptance passes,
-  do not discard bridge depth, publish a frame, or implement rotation/preview.
+  **Interior row telemetry (2026-12-16):** two boots logged 720 contiguous
+  rows, with a unique CRC32 and nonconstant byte range for each row. However,
+  only the tail was seeded; the row logs cannot distinguish DMA output from
+  pre-existing LCD-buffer contents and do not establish camera data or
+  interior write coverage. Both runs still rejected the frame with
+  `capture_count=0` and restored the original app. See
+  [row-probe results and limits](EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
+
+  **Remaining verification task:** add reversible interior row markers to
+  prove write coverage, then use the working desktop source/firmware and a
+  controlled Tab5 scene to verify RGB565 byte/channel order and stride.
+  Qualify repeated drain and owner restoration afterward. Do not change the
+  disputed bridge bit or adjust the count heuristically. Until acceptance
+  passes, do not discard bridge depth, publish a frame, or implement
+  rotation/preview.
