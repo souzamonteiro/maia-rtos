@@ -10,6 +10,12 @@
 
 #define SC2356_SCCB_ADDRESS 0x36U
 #define SC2356_SLEEP_MODE_REGISTER 0x0100U
+#define SC2356_CONTENTION_RETRIES 20U
+
+static void sc2356_contention_wait(void *context) {
+    (void)context;
+    maia_task_delay_ticks(1U);
+}
 
 typedef struct {
     uint16_t reg;
@@ -92,9 +98,11 @@ maia_i2c_result_t maia_sc2356_apply_raw8_1280x720_30fps(
 
     for (unsigned i = 0U;
          i < sizeof(raw8_1280x720_30fps) / sizeof(raw8_1280x720_30fps[0]); ++i) {
-        maia_i2c_result_t result = maia_i2c_bus_write16(
-            bus, SC2356_SCCB_ADDRESS, raw8_1280x720_30fps[i].reg,
-            raw8_1280x720_30fps[i].value);
+        maia_i2c_result_t result =
+            maia_i2c_bus_write16_retry_contention(
+                bus, SC2356_SCCB_ADDRESS, raw8_1280x720_30fps[i].reg,
+                raw8_1280x720_30fps[i].value, SC2356_CONTENTION_RETRIES,
+                sc2356_contention_wait, NULL);
         if (result != MAIA_I2C_OK) return result;
         ++*writes_completed;
     }

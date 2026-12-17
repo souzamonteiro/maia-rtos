@@ -21,6 +21,18 @@ static uint16_t sensor_id = 0xEB52U;
 static unsigned sensor_reads;
 static unsigned mode_writes;
 
+maia_i2c_result_t maia_i2c_bus_write16_retry_contention(
+    maia_i2c_bus_t *b, uint8_t address, uint16_t reg, uint8_t value,
+    uint32_t retries, maia_i2c_wait_fn wait, void *context) {
+    assert(retries == 20U && wait != NULL);
+    (void)context;
+    return maia_i2c_bus_write16(b, address, reg, value);
+}
+
+void maia_task_delay_ticks(uint32_t ticks) {
+    (void)ticks;
+}
+
 maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *b, uint8_t address, uint8_t reg,
                                      uint8_t *out, uint32_t bytes) {
     assert(b == &bus && address == 0x43U && bytes == 1U && reg < sizeof(regs));
@@ -175,7 +187,10 @@ int main(void) {
            sensor_regs[0x3209U] == 0x00U &&
            sensor_regs[0x320aU] == 0x02U &&
            sensor_regs[0x320bU] == 0xd0U);
-    assert(writes == 0U && mode_writes == 130U);
+    assert(writes == 0U && mode_writes == 130U &&
+           standby_report.mode_write_contentions == 0U &&
+           standby_report.mode_write_lock_retries == 0U &&
+           standby_report.mode_write_bus_lines == 0U);
     assert(maia_tab5_camera_stream_set(delay_ms, 1) == MAIA_I2C_OK);
     assert(sensor_regs[0x0100U] == 0x01U && mode_writes == 131U);
     assert(maia_tab5_camera_stream_set(delay_ms, 0) == MAIA_I2C_OK);

@@ -54,6 +54,9 @@ typedef struct {
     uint16_t chip_id;
     uint16_t writes_completed;
     uint16_t mismatch_register;
+    uint32_t mode_write_contentions;
+    uint32_t mode_write_lock_retries;
+    uint8_t mode_write_bus_lines;
     uint8_t expected;
     uint8_t observed;
 } maia_tab5_camera_standby_report_t;

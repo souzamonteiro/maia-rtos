@@ -17,6 +17,18 @@ static uint16_t last_register;
 static uint8_t last_value;
 static uint64_t register_hash;
 
+maia_i2c_result_t maia_i2c_bus_write16_retry_contention(
+    maia_i2c_bus_t *bus, uint8_t address, uint16_t reg, uint8_t value,
+    uint32_t retries, maia_i2c_wait_fn wait, void *context) {
+    assert(retries == 20U && wait != NULL);
+    (void)context;
+    return maia_i2c_bus_write16(bus, address, reg, value);
+}
+
+void maia_task_delay_ticks(uint32_t ticks) {
+    (void)ticks;
+}
+
 maia_i2c_result_t maia_i2c_bus_write16(maia_i2c_bus_t *bus, uint8_t address,
                                        uint16_t reg, uint8_t value) {
     assert(bus != NULL && address == 0x36U);

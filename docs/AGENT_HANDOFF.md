@@ -166,8 +166,14 @@ SRAM copies ([audit](audits/native-dpi-dma-frame.md#counter-qualification-before
 `0x383FF` therefore matches a full 230,400-item camera frame, pending a
 camera-channel qualification. Host-tested scene tooling (no raw-frame export
 yet): [Maia Camera Validation Suite](../tests/hardware/camera/README.md).
-`MAIA_I2C_BUSY` before sensor writes remains a hard failure, not a reason to
-bypass the bus error.
+SC2356 mode-table writes retry only BUSY returned before acquiring the shared
+software I2C lock, bounded to 20 one-tick waits per write. Wire-level failures
+remain fatal and are never blindly retried, because a write prefix may have
+reached the sensor. Five post-fix Tab5 boots completed all 130 mode writes with
+28–30 overall bus contentions per boot; the per-writer retry counter stayed
+zero, so the retry branch has host-test coverage but no direct hardware
+execution yet. All camera frames were still rejected by UQ-031. See
+[I2C contention evidence](hardware/EVIDENCE.md#sc2356-mode-table-retry-under-shared-i2c-contention--2026-12-17).
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and

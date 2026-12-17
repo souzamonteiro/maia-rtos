@@ -5719,5 +5719,12 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - `MAIA_DIAGNOSTIC_CAMERA_SD_FRAME` grava `/sd/MCVS/frame_NNN.rgb565` e `frame_NNN.crc` (CRC-32 do quadro inteiro); a cada boot, confere todos os quadros anteriores contra o `.crc` e registra os 68 pixels finais no serial.
 - **HARDWARE-TESTED (diagnóstico, quadro não aceito):** `frame_002` (vermelho), `frame_003` (azul) e `frame_004` (vermelho) foram gravados, relidos e conferidos nos boots seguintes, com boots da referência entre eles. Os 4 pixels finais (últimos 8 bytes) acompanharam os vizinhos nas duas trocas de cor; no controle vermelho→vermelho, variação ≈0. [Evidência](../hardware/EVIDENCE.md#on-device-sd-frame-verification-and-scene-tracking-tail--2026-12-17).
 - O `frame_001` antigo foi sobrescrito com o conteúdo do `frame_000` fora do MaiaRTOS (data 1980); isso coincide com a cópia manual para o pendrive.
-- A falha de configuração do sensor no estágio 3 (`-4`, zero escritas) ocorreu em 2 de 5 boots; segue aberta.
+- A falha de configuração do sensor no estágio 3 (`-4`, zero escritas) ocorreu em 2 de 5 boots antes da correção de contenção descrita abaixo.
 - CTest focado 49/49. UQ-031 continua aberta; a aceitação continua fechada.
+
+## Câmera: contenção no barramento I2C do SC2356 — 2026-12-17
+
+- Diagnóstico do estágio 3: leitura do PID `0xEB52` passava; a primeira escrita da tabela de modo falhava com `MAIA_I2C_BUSY`, zero escritas concluídas. Um boot instrumentado registrou uma contenção e SDA/SCL baixas; os boots sem falha ainda registravam 29–31 tentativas concorrentes no barramento compartilhado.
+- Corrigido sem repetir transações potencialmente parciais: a tabela SC2356 agora repete apenas a aquisição recusada do lock de software, limitada a 20 esperas de um tick por escrita. BUSY da transação física continua sendo erro imediato, sem retry.
+- **HARDWARE-TESTED limitado:** 5/5 boots concluíram leitura de ID e 130 escritas (`stage=6`, erro 0), com 28–30 contenções gerais e zero retry do escritor por boot; SDA/SCL altos ao fim. Isso confirma a inicialização nesses boots, mas o ramo de retry foi exercitado apenas no teste host. O app de referência foi restaurado/verificado; os 5 quadros ainda foram rejeitados por UQ-031. [Evidência](../hardware/EVIDENCE.md#sc2356-mode-table-retry-under-shared-i2c-contention--2026-12-17).
+- CTest I2C/câmera 3/3 e build P4 passaram. UQ-027 e UQ-031 continuam abertas para seus escopos próprios.

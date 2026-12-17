@@ -24,7 +24,9 @@ maia_i2c_result_t maia_sc2356_probe(maia_i2c_bus_t *bus, uint16_t *chip_id);
  * Writes the software-reset and standby entries in the source sequence; it
  * does not enable streaming, MCLK, CSI, or ISP. On failure, earlier writes
  * remain applied; writes_completed counts only transactions reported OK and
- * is set to zero before the first write. Core0 task context per bus contract. */
+ * is set to zero before the first write. Retries only pre-transaction software
+ * bus-lock contention (bounded to 20 one-tick waits per write); wire failures
+ * are returned without retry. Core0 task context per bus contract. */
 maia_i2c_result_t maia_sc2356_apply_raw8_1280x720_30fps(
     maia_i2c_bus_t *bus, uint16_t *writes_completed);
 

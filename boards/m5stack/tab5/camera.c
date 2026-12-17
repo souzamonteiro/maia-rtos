@@ -245,6 +245,9 @@ maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
     report->chip_id = 0U;
     report->writes_completed = 0U;
     report->mismatch_register = 0U;
+    report->mode_write_contentions = 0U;
+    report->mode_write_lock_retries = 0U;
+    report->mode_write_bus_lines = 0U;
     report->expected = 0U;
     report->observed = 0U;
     if (!system_bus || !delay_ms) return MAIA_TAB5_CAMERA_STANDBY_INVALID;
@@ -262,8 +265,19 @@ maia_tab5_camera_standby_result_t maia_tab5_camera_standby_test(
     if (bus_result != MAIA_I2C_OK) return MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR;
 
     report->stage = MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_WRITE;
+    uint32_t contentions_before = system_bus->contentions;
+    uint32_t retries_before = system_bus->contention_retries;
     bus_result = maia_tab5_camera_apply_raw8_1280x720_30fps(
         &report->writes_completed);
+    report->mode_write_contentions =
+        system_bus->contentions - contentions_before;
+    report->mode_write_lock_retries =
+        system_bus->contention_retries - retries_before;
+    if (system_bus->lines != NULL) {
+        report->mode_write_bus_lines =
+            (uint8_t)(system_bus->lines->sample(system_bus->lines->context) &
+                      MAIA_I2C_BOTH);
+    }
     report->bus_error = bus_result;
     if (bus_result != MAIA_I2C_OK) return MAIA_TAB5_CAMERA_STANDBY_BUS_ERROR;
 

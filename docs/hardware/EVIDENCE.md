@@ -10781,4 +10781,61 @@ scene data, i.e. `STATUS0=N-1` reports a complete frame. Limits: dark scene
 (values 2–6 of 31/63), four pixels, three captures, one framing; full-frame
 A×A/B×B statistics and a reference-firmware export are not done. Frame acceptance
 remains closed. The stage-3 sensor-setup failure recurred in 2 of 5 boots
-(previously observed as `MAIA_I2C_BUSY` with zero writes) and remains open.
+before the shared-I2C contention retry was added; see the follow-up evidence
+below for diagnosis and post-fix hardware runs.
+
+### SC2356 mode-table retry under shared-I2C contention — 2026-12-17
+
+**Cause investigation:** the standby report's stage `3` is
+`MAIA_TAB5_CAMERA_STANDBY_STAGE_MODE_WRITE`, after successful SC2356 ID
+readback. In a five-boot diagnostic run before the fix, the one failure had
+`sensor_id=0xEB52`, `sensor_writes=0`, `sensor_bus_error=-4`,
+`sensor_mode_contentions=1`, and sampled SDA/SCL low (`sensor_mode_bus_lines=0`).
+The four successful boots completed all 130 writes despite 29–31 concurrent
+bus contentions. This points to transient shared-I2C software-lock contention,
+not sensor identification or mode-table data; the old mode writer returned
+immediately on BUSY.
+
+**Change:** `maia_i2c_bus_write16_retry_contention()` retries only when the
+shared software lock prevents a transaction from starting. It waits at most
+20 one-tick intervals per attempt. Once the bus lock is acquired, every
+wire-level result—including BUSY—is returned immediately, because a write
+prefix may already have reached the sensor. The SC2356 mode-table path now uses
+this bounded retry; raw bus APIs and their nonblocking behavior are unchanged.
+
+**Post-fix hardware verification:** P4 diagnostic image SHA-256
+`eadecb0750b8960f512b4ab1f34592ba1603ed7cfc72a25dbc708970bf45baf5`, flashed
+with `tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301
+--capture-seconds 120 --boots 5 --marker sensor_mode_lock_retries=`. All 5 boots
+identified `0xEB52`, completed the 130-write mode sequence (`stage=6`,
+`sensor_writes=0x82`, `sensor_bus_error=0`), and sampled both bus lines high.
+The bus recorded 28–30 contention attempts per boot, but the new per-writer
+retry counter was zero in all five runs. Thus the hardware run verifies five
+successful mode applications under ordinary concurrent bus activity, but did
+not itself exercise the retry branch; the host test exercises both lock retry
+and no-retry on wire-level BUSY. The runner restored and verified the original
+app (SHA-256 `08cee753…abc06`).
+
+All five runs still emitted `MAIA_CAMERA_RAW8_FRAME_FAIL`: sensor setup is now
+reliable in this sample, but the independent camera-frame acceptance gate
+remains closed under UQ-031. The runner's `probe_pass=true` means only that the
+requested serial marker was observed; it is not camera-frame acceptance.
+The pre-fix and post-fix captures are preserved in
+`maia-rtos-recovery/camera-i2c-origin-full-20261217/` and
+`maia-rtos-recovery/camera-i2c-retry-final-20261217/`.
+
+Build configuration and host regression commands:
+
+```sh
+cmake -S . -B build-p4-reset-probe \
+  -DMAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_SD_FRAME=ON \
+  -DMAIA_DIAGNOSTIC_CAMERA_VISUAL=OFF \
+  -DMAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP=OFF
+cmake --build build-p4-reset-probe --target maia_m0_image -j8
+cmake --build build --target i2c_bus_test sc2356_mode_test tab5_camera_test -j8
+ctest --test-dir build -R 'tab5_camera_test|i2c_bus_test|sc2356_mode_test' \
+  --output-on-failure
+```
+
+Result: P4 image structural validation passed; focused host tests passed 3/3.

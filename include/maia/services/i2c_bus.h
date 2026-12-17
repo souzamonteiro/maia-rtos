@@ -8,8 +8,9 @@ extern "C" {
 #endif
 typedef struct maia_i2c_bus {
     const maia_i2c_lines_t *lines;
-    uint32_t initialized,busy,transactions,errors,contentions;
+    uint32_t initialized,busy,transactions,errors,contentions,contention_retries;
 } maia_i2c_bus_t;
+typedef void (*maia_i2c_wait_fn)(void *context);
 /* Zero-initialized stationary storage, core0 boot IRQs-off/pre-scheduler only.
  * Adopts already prepared lines; all later clients use this object exclusively.
  * Raw callbacks/configuration must no longer be accessed by other clients.
@@ -32,6 +33,14 @@ maia_i2c_result_t maia_i2c_bus_read16(maia_i2c_bus_t *,uint8_t address,uint16_t 
 maia_i2c_result_t maia_i2c_bus_read16_repeated(maia_i2c_bus_t *,uint8_t address,uint16_t reg,uint8_t *);
 /* Write one 16-bit-addressed register under bus ownership. */
 maia_i2c_result_t maia_i2c_bus_write16(maia_i2c_bus_t *,uint8_t address,uint16_t reg,uint8_t value);
+/* Retries only when another client owns the software bus lock, before any
+ * wire transaction starts. Wire-level BUSY and all other failures are returned
+ * immediately because a write prefix may already have reached the device.
+ * contention_retries counts retries after the first attempt; wait is required
+ * when nonzero. Core0 task/IRQs-on only. */
+maia_i2c_result_t maia_i2c_bus_write16_retry_contention(
+    maia_i2c_bus_t *,uint8_t address,uint16_t reg,uint8_t value,
+    uint32_t contention_retries,maia_i2c_wait_fn wait,void *wait_context);
 /* Same ownership and context rules for 8-bit register reads and writes.
  * Writes may have reached the device even if a later phase fails. */
 maia_i2c_result_t maia_i2c_bus_read8(maia_i2c_bus_t *,uint8_t address,uint8_t reg,uint8_t *,uint32_t);

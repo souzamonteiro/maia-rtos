@@ -584,6 +584,12 @@ static void camera_mipi_probe(int probe_mode) {
     print_hex32(sensor.chip_id);
     maia_console_puts(" sensor_writes=");
     print_hex32(sensor.writes_completed);
+    maia_console_puts(" sensor_mode_contentions=");
+    print_hex32(sensor.mode_write_contentions);
+    maia_console_puts(" sensor_mode_lock_retries=");
+    print_hex32(sensor.mode_write_lock_retries);
+    maia_console_puts(" sensor_mode_bus_lines=");
+    print_hex32(sensor.mode_write_bus_lines);
     maia_console_puts(" sensor_bus_error=");
     print_hex32((uint32_t)sensor.bus_error);
     maia_console_puts(" sensor_mismatch=");
