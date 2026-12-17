@@ -2,7 +2,7 @@
 
 Status: **HOST-TESTED tooling only**. No hardware run uses this suite yet.
 MaiaRTOS can save raw frames to the SD card (`MAIA_DIAGNOSTIC_CAMERA_SD_FRAME`,
-build-verified only); the reference firmware cannot yet. See "MaiaRTOS SD export".
+hardware-run 2026-12-17: write and full readback verified); the reference firmware cannot yet. See "MaiaRTOS SD export".
 
 Methodology for comparing the MaiaRTOS native camera path (B) with the working
 reference desktop firmware (A, golden reference) under identical stimuli. It
@@ -88,7 +88,7 @@ stimulus was shown for each boot.
 
 ## Not implemented
 
-- Hardware run of the SD export (NOT RUN at the time of writing).
+- Analysis of the first red/blue SD frames (awaiting transfer to the Mac).
 - Raw-frame export from the reference firmware; the method must be found and
   documented without altering its capture configuration.
 - Reference/MaiaRTOS capture directories and any hardware result.
