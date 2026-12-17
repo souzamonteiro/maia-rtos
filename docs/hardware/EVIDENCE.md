@@ -10721,3 +10721,64 @@ Environment: macOS host, Tab5 ESP32-P4 rev. v1.3 over USB-Serial/JTAG at
 points, while writes reached the final eight destination bytes. The mismatch
 between reported count and observed destination remains open. No count,
 geometry, bridge setting, or acceptance gate was changed.
+
+### On-device SD frame verification and scene-tracking tail — 2026-12-17
+
+**Build:** `MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=ON`, `MAIA_DIAGNOSTIC_CAMERA_SD_FRAME=ON`
+(`build-p4-reset-probe`), image SHA-256
+`bad6fd00d166fdba08f7e9d6c2b5c8ecbf1dcbaf1bf12dd2ce01940d31e5185d`. Each run
+used `run_f0_flash_probe.py --boots 1 --marker MAIA_CAMERA_SD_FRAME_`; the runner
+restored the reference app (SHA-256 `08cee753…abc06`) and verified it after
+every run, so the reference firmware booted between consecutive MaiaRTOS runs.
+
+**Stimulus:** Tab5 fixed facing the local MCVS `stimulus.html` page in full
+screen, HUD hidden; pattern switched by keyboard between runs.
+
+**Procedure added to the probe:** before saving, every existing
+`/sd/MCVS/frame_NNN.rgb565` is re-read on the device and its CRC-32 compared
+with the `frame_NNN.crc` sidecar written at save time (`camera.sd_check`). The
+new frame's full CRC-32 (all 1,843,200 bytes) is logged, the file is written
+with `CREATE_NEW`, re-read byte by byte, then the sidecar is created. The last
+68 pixels of the frame (64 last-row neighbours + the 4 pixels in the final
+8 DMA bytes) are logged as RGB565 hex (`camera.tail_pixels`).
+
+| Run (log under `maia-rtos-recovery/`) | Stimulus | Result |
+|---|---|---|
+| `camera-sdv-red-20261217` | red | sensor setup failed, stage 3, `sensor_bus_error=-4`, `sensor_writes=0`; no capture |
+| `camera-sdv-red2-20261217` | red | `frame_002` CRC `10c7aa3d`, written = verified = `0x1C2000`, sidecar OK |
+| `camera-sdv-blue-20261217` | blue | `frame_002` check **OK**; `frame_003` CRC `e5992e49` saved/verified |
+| `camera-sdv-red3-20261217` | red | same stage-3 sensor failure; no capture |
+| `camera-sdv-red4-20261217` | red | `frame_002` and `frame_003` checks **OK**; `frame_004` CRC `fcb87eb3` saved/verified |
+
+**Overwritten earlier file:** on the device, `frame_000` and `frame_001`
+(written in the two runs of 2026-12-17 15:56/15:58, before sidecars existed)
+both read CRC-32 `3fc1be2b`, equal to the Mac copies. The blue run's MaiaRTOS
+log had verified `frame_001` against the blue capture (row CRC mismatch 720/720
+against the red log), and its directory timestamp read 1980-01-13 while
+MaiaRTOS FatFs (`FF_FS_NORTC`) always stamps 2026-01-01. So `frame_001` was
+rewritten after the MaiaRTOS run by another writer. Sidecar-protected frames
+survived one or two reference-firmware boots unchanged; the
+overwrite therefore coincides with the manual SD-to-pendrive copy, which has not
+been reproduced.
+
+**Tail tracking (mean RGB565 channel values; R,B 0–31, G 0–63):**
+
+| Capture | 64 last-row neighbours | 4 tail pixels |
+|---|---|---|
+| red (`frame_002`) | (3.00, 5.92, 2.00) | (3.00, 5.75, 1.75) |
+| blue (`frame_003`) | (1.72, 6.45, 4.73) | (2.00, 6.00, 4.00) |
+| red (`frame_004`) | (3.00, 5.86, 1.94) | (3.00, 5.25, 2.00) |
+
+Deltas: red→blue neighbours (−1.28, +0.53, +2.73), tail (−1.00, +0.25, +2.25);
+blue→red neighbours (+1.28, −0.59, −2.79), tail (+1.00, −0.75, −2.00);
+red→red control neighbours (0, −0.06, −0.06), tail (0, −0.50, +0.25).
+
+**Interpretation:** in two opposite stimulus transitions, the final 8 bytes beyond the
+`STATUS0`-derived extent changed in the same direction and similar magnitude as their
+neighbours, and stayed near zero in the same-stimulus control. With the earlier
+pattern sweeps, this is strong evidence that the DMA fills the last block with
+scene data, i.e. `STATUS0=N-1` reports a complete frame. Limits: dark scene
+(values 2–6 of 31/63), four pixels, three captures, one framing; full-frame
+A×A/B×B statistics and a reference-firmware export are not done. Frame acceptance
+remains closed. The stage-3 sensor-setup failure recurred in 2 of 5 boots
+(previously observed as `MAIA_I2C_BUSY` with zero writes) and remains open.

@@ -5713,3 +5713,11 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - **HARDWARE-TESTED, captura não aceita:** o readback confirmou `BLOCK_TS=0x1C1FF`, `CTL0=0x221B14` (64 bits), `STATUS0=0x383FF` (230.399 itens), `STATUS1=0` e extensão inferida 8 bytes abaixo dos 1.843.200 esperados. A ponte terminou com profundidade 961; a guarda recusou declarar a restauração completa. Sem CRC/publicação, `probe_pass=false`; o runner restaurou e verificou o app original.
 - Um boot instrumentado anterior parou antes de CSI/ISP/DMA por `MAIA_I2C_BUSY` na primeira escrita de modo do sensor (`writes_completed=0`); restauração do app verificada.
 - Build P4 e CTest focado 46/46 passaram. [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031) bloqueia aceitar um quadro, quadros consecutivos e preview orientado; teardown/release também permanece pendente.
+
+## Câmera: verificação no próprio aparelho via SD — 2026-12-17
+
+- `MAIA_DIAGNOSTIC_CAMERA_SD_FRAME` grava `/sd/MCVS/frame_NNN.rgb565` e `frame_NNN.crc` (CRC-32 do quadro inteiro); a cada boot, confere todos os quadros anteriores contra o `.crc` e registra os 68 pixels finais no serial.
+- **HARDWARE-TESTED (diagnóstico, quadro não aceito):** `frame_002` (vermelho), `frame_003` (azul) e `frame_004` (vermelho) foram gravados, relidos e conferidos nos boots seguintes, com boots da referência entre eles. Os 4 pixels finais (últimos 8 bytes) acompanharam os vizinhos nas duas trocas de cor; no controle vermelho→vermelho, variação ≈0. [Evidência](../hardware/EVIDENCE.md#on-device-sd-frame-verification-and-scene-tracking-tail--2026-12-17).
+- O `frame_001` antigo foi sobrescrito com o conteúdo do `frame_000` fora do MaiaRTOS (data 1980); isso coincide com a cópia manual para o pendrive.
+- A falha de configuração do sensor no estágio 3 (`-4`, zero escritas) ocorreu em 2 de 5 boots; segue aberta.
+- CTest focado 49/49. UQ-031 continua aberta; a aceitação continua fechada.

@@ -335,19 +335,198 @@ static maia_vfs_result_t camera_sd_retry_close(maia_vfs_fd_t fd) {
     return result;
 }
 
+static uint8_t g_camera_sd_buffer[1024];
+
+static uint32_t camera_crc32_update(uint32_t crc, const uint8_t *bytes,
+                                    uint32_t length) {
+    for (uint32_t i = 0U; i < length; ++i) {
+        crc ^= bytes[i];
+        for (unsigned bit = 0U; bit < 8U; ++bit) {
+            uint32_t mask = (uint32_t)-(int32_t)(crc & 1U);
+            crc = (crc >> 1U) ^ (0xEDB88320U & mask);
+        }
+    }
+    return crc;
+}
+
+static void camera_sd_set_index(char *path, unsigned digit, uint32_t index) {
+    path[digit] = (char)('0' + index / 100U);
+    path[digit + 1U] = (char)('0' + (index / 10U) % 10U);
+    path[digit + 2U] = (char)('0' + index % 10U);
+}
+
+static void camera_hex8(char *out, uint32_t value) {
+    static const char digits[] = "0123456789abcdef";
+    for (unsigned i = 0U; i < 8U; ++i) {
+        out[i] = digits[(value >> (28U - 4U * i)) & 0xFU];
+    }
+}
+
+/* Reads a whole file; on success returns its CRC-32 and size. */
+static maia_vfs_result_t camera_sd_file_crc(const char *path, uint32_t *crc_out,
+                                            uint32_t *size_out) {
+    maia_vfs_fd_t fd = 0U;
+    uint32_t crc = 0xFFFFFFFFU;
+    uint32_t size = 0U;
+    maia_vfs_result_t result =
+        camera_sd_retry_open(path, MAIA_VFS_OPEN_READ, &fd);
+    if (result != MAIA_VFS_OK) return result;
+    for (;;) {
+        uint32_t done = 0U;
+        result = maia_vfs_read(fd, g_camera_sd_buffer,
+                               sizeof(g_camera_sd_buffer), &done);
+        if (result == MAIA_VFS_BUSY) {
+            maia_task_delay_ticks(1U);
+            continue;
+        }
+        if (result != MAIA_VFS_OK || done == 0U) break;
+        crc = camera_crc32_update(crc, g_camera_sd_buffer, done);
+        size += done;
+    }
+    (void)camera_sd_retry_close(fd);
+    *crc_out = ~crc;
+    *size_out = size;
+    return result;
+}
+
+/* Sidecar format: 8 lowercase hex digits of the CRC-32, then a newline. */
+static int camera_sd_read_sidecar(const char *path, uint32_t *crc_out) {
+    maia_vfs_fd_t fd = 0U;
+    uint32_t done = 0U;
+    uint32_t crc = 0U;
+    char text[9];
+    if (camera_sd_retry_open(path, MAIA_VFS_OPEN_READ, &fd) != MAIA_VFS_OK) {
+        return 0;
+    }
+    maia_vfs_result_t result = MAIA_VFS_BUSY;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_read(fd, text, sizeof(text), &done);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    (void)camera_sd_retry_close(fd);
+    if (result != MAIA_VFS_OK || done != sizeof(text) || text[8] != '\n') {
+        return 0;
+    }
+    for (unsigned i = 0U; i < 8U; ++i) {
+        char c = text[i];
+        uint32_t nibble;
+        if (c >= '0' && c <= '9') nibble = (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') nibble = (uint32_t)(c - 'a' + 10);
+        else return 0;
+        crc = (crc << 4U) | nibble;
+    }
+    *crc_out = crc;
+    return 1;
+}
+
+static maia_vfs_result_t camera_sd_write_sidecar(const char *path,
+                                                 uint32_t crc) {
+    maia_vfs_fd_t fd = 0U;
+    uint32_t done = 0U;
+    char text[9];
+    camera_hex8(text, crc);
+    text[8] = '\n';
+    maia_vfs_result_t result = camera_sd_retry_open(
+        path, MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW, &fd);
+    if (result != MAIA_VFS_OK) return result;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_write(fd, text, sizeof(text), &done);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    if (camera_sd_retry_close(fd) != MAIA_VFS_OK && result == MAIA_VFS_OK) {
+        result = MAIA_VFS_IO_ERROR;
+    }
+    if (result == MAIA_VFS_OK && done != sizeof(text)) {
+        result = MAIA_VFS_IO_ERROR;
+    }
+    return result;
+}
+
+/* Logs the last 68 pixels of the frame: 64 last-row neighbours followed by
+ * the 4 tail pixels (the final 8 DMA bytes, UQ-031), as RGB565 hex. */
+static void camera_log_tail_pixels(const uint8_t *raw, uint32_t bytes) {
+    char text[4U * 68U + 1U];
+    const uint8_t *first = raw + bytes - 2U * 68U;
+    for (unsigned i = 0U; i < 68U; ++i) {
+        uint32_t pixel = (uint32_t)first[2U * i] |
+                         ((uint32_t)first[2U * i + 1U] << 8U);
+        char word[8];
+        camera_hex8(word, pixel);
+        for (unsigned j = 0U; j < 4U; ++j) text[4U * i + j] = word[4U + j];
+    }
+    text[sizeof(text) - 1U] = '\0';
+    maia_console_puts("camera.tail_pixels: ");
+    maia_console_puts(text);
+    maia_console_puts("\n");
+}
+
+/* Verifies every existing /sd/MCVS/frame_NNN.rgb565 against its .crc
+ * sidecar, then returns the first free index. Files written before sidecars
+ * existed only report their current CRC. */
+static uint32_t camera_sd_check_existing(char *frame_path, char *crc_path,
+                                         unsigned digit) {
+    uint32_t index = 0U;
+    for (; index < 1000U; ++index) {
+        maia_vfs_info_t info = {0U, 0U};
+        maia_vfs_result_t result = MAIA_VFS_BUSY;
+        camera_sd_set_index(frame_path, digit, index);
+        camera_sd_set_index(crc_path, digit, index);
+        for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+            result = maia_vfs_stat(frame_path, &info);
+            if (result != MAIA_VFS_BUSY) break;
+            maia_task_delay_ticks(1U);
+        }
+        if (result != MAIA_VFS_OK) break;
+        uint32_t expected = 0U;
+        uint32_t actual = 0U;
+        uint32_t size = 0U;
+        int has_sidecar = camera_sd_read_sidecar(crc_path, &expected);
+        result = camera_sd_file_crc(frame_path, &actual, &size);
+        char line[] = "camera.sd_check: frame_000 size=00000000 crc=00000000 "
+                      "expected=00000000 ";
+        camera_hex8(&line[sizeof("camera.sd_check: frame_000 size=") - 1U],
+                    size);
+        camera_hex8(&line[sizeof("camera.sd_check: frame_000 size=00000000 "
+                                 "crc=") - 1U], actual);
+        camera_hex8(&line[sizeof("camera.sd_check: frame_000 size=00000000 "
+                                 "crc=00000000 expected=") - 1U], expected);
+        camera_sd_set_index(line, sizeof("camera.sd_check: frame_") - 1U,
+                            index);
+        maia_console_puts(line);
+        if (result != MAIA_VFS_OK) {
+            maia_console_puts("READ_FAILED\n");
+        } else if (!has_sidecar) {
+            maia_console_puts("NO_SIDECAR\n");
+        } else if (size != CAMERA_FRAME_BYTES || actual != expected) {
+            maia_console_puts("MISMATCH\n");
+        } else {
+            maia_console_puts("OK\n");
+        }
+    }
+    return index;
+}
+
 /* Writes the unaccepted raw RGB565 frame (DMA byte order, unrotated) to
- * /sd/MCVS/frame_NNN.rgb565 and verifies it by full readback. Diagnostic
- * export only; it never changes capture acceptance. */
+ * /sd/MCVS/frame_NNN.rgb565 plus a frame_NNN.crc sidecar, and verifies it by
+ * full readback. Existing frames are checked against their sidecars first.
+ * Diagnostic export only; it never changes capture acceptance. */
 static void camera_save_frame_to_sd(const uint8_t *raw, uint32_t bytes) {
-    static uint8_t readback[1024];
     char path[] = CAMERA_SD_DIRECTORY "/frame_000.rgb565";
+    char crc_path[] = CAMERA_SD_DIRECTORY "/frame_000.crc";
     const unsigned digit = sizeof(CAMERA_SD_DIRECTORY "/frame_") - 1U;
+    const uint32_t frame_crc =
+        ~camera_crc32_update(0xFFFFFFFFU, raw, bytes);
     maia_vfs_result_t result = MAIA_VFS_NOT_MOUNTED;
     maia_vfs_fd_t fd = 0U;
     uint32_t index = 0U;
     uint32_t written = 0U;
     uint32_t verified = 0U;
+    maia_vfs_result_t sidecar = MAIA_VFS_FAILURE;
 
+    camera_log_tail_pixels(raw, bytes);
+    camera_log_hex("sd_frame_crc", frame_crc);
     if (!maia_fatfs_is_mounted()) goto report;
     for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
         result = maia_vfs_mkdir(CAMERA_SD_DIRECTORY);
@@ -355,10 +534,10 @@ static void camera_save_frame_to_sd(const uint8_t *raw, uint32_t bytes) {
         maia_task_delay_ticks(1U);
     }
     if (result != MAIA_VFS_OK && result != MAIA_VFS_EXISTS) goto report;
-    for (index = 0U; index < 1000U; ++index) {
-        path[digit] = (char)('0' + index / 100U);
-        path[digit + 1U] = (char)('0' + (index / 10U) % 10U);
-        path[digit + 2U] = (char)('0' + index % 10U);
+    for (index = camera_sd_check_existing(path, crc_path, digit);
+         index < 1000U; ++index) {
+        camera_sd_set_index(path, digit, index);
+        camera_sd_set_index(crc_path, digit, index);
         result = camera_sd_retry_open(
             path, MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW, &fd);
         if (result != MAIA_VFS_EXISTS) break;
@@ -384,7 +563,8 @@ static void camera_save_frame_to_sd(const uint8_t *raw, uint32_t bytes) {
     if (result != MAIA_VFS_OK) goto report;
     while (verified < bytes) {
         uint32_t done = 0U;
-        result = maia_vfs_read(fd, readback, sizeof(readback), &done);
+        result = maia_vfs_read(fd, g_camera_sd_buffer,
+                               sizeof(g_camera_sd_buffer), &done);
         if (result == MAIA_VFS_BUSY) {
             maia_task_delay_ticks(1U);
             continue;
@@ -392,11 +572,14 @@ static void camera_save_frame_to_sd(const uint8_t *raw, uint32_t bytes) {
         if (result != MAIA_VFS_OK || done == 0U ||
             done > bytes - verified) break;
         uint32_t i = 0U;
-        while (i < done && readback[i] == raw[verified + i]) ++i;
+        while (i < done && g_camera_sd_buffer[i] == raw[verified + i]) ++i;
         verified += i;
         if (i != done) break;
     }
     (void)camera_sd_retry_close(fd);
+    if (result == MAIA_VFS_OK && verified == bytes) {
+        sidecar = camera_sd_write_sidecar(crc_path, frame_crc);
+    }
 
 report:
     maia_console_puts("camera.sd_frame: path=");
@@ -406,7 +589,9 @@ report:
     camera_log_hex("sd_frame_index", index);
     camera_log_hex("sd_frame_written", written);
     camera_log_hex("sd_frame_verified", verified);
-    maia_console_puts(result == MAIA_VFS_OK && verified == bytes
+    camera_log_hex("sd_frame_sidecar", (uint32_t)sidecar);
+    maia_console_puts(result == MAIA_VFS_OK && verified == bytes &&
+                              sidecar == MAIA_VFS_OK
                           ? "MAIA_CAMERA_SD_FRAME_SAVED\n"
                           : "MAIA_CAMERA_SD_FRAME_FAILED\n");
 }

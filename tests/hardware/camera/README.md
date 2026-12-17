@@ -86,9 +86,20 @@ Serial reports `camera.sd_frame: path=...`, `sd_frame_written`,
 never changes frame acceptance. File order equals capture order; record which
 stimulus was shown for each boot.
 
+Each saved frame also gets `frame_NNN.crc` (8 lowercase hex digits + newline,
+CRC-32 of the whole file). On every boot, before saving, the probe re-reads all
+existing frames and prints `camera.sd_check: frame_NNN size=... crc=...
+expected=... OK|MISMATCH|NO_SIDECAR|READ_FAILED`, so external modification is
+detected on the device. It also prints `camera.sd_frame_crc` and
+`camera.tail_pixels:` (the last 68 pixels as RGB565 hex: 64 last-row neighbours
+then the 4 pixels in the final 8 DMA bytes), allowing tail analysis from the
+serial log alone. Hardware result: see
+[EVIDENCE](../../../docs/hardware/EVIDENCE.md#on-device-sd-frame-verification-and-scene-tracking-tail--2026-12-17).
+
 ## Not implemented
 
-- Analysis of the first red/blue SD frames (awaiting transfer to the Mac).
+- Full-frame A×A/B×B/A×B statistics on exported frames (tail tracking was done
+  from serial logs only).
 - Raw-frame export from the reference firmware; the method must be found and
   documented without altering its capture configuration.
 - Reference/MaiaRTOS capture directories and any hardware result.

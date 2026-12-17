@@ -1248,6 +1248,15 @@ pipeline. Keep the entry guards unchanged.
   use the [Maia Camera Validation Suite](../../tests/hardware/camera/README.md)
   (host-tested tooling; raw-frame export not yet implemented).
 
+  **On-device scene tracking of the tail (2026-12-17):** three SD-exported
+  captures (red, blue, red) logged the last 68 pixels. The 4 pixels in the
+  final 8 bytes moved with their 64 neighbours in both directions (red→blue
+  B +2.25 vs +2.73; blue→red B −2.00 vs −2.79) and stayed near zero in the
+  red→red control. Frames were verified by on-device CRC sidecars across
+  reference boots. This strongly supports `STATUS0=N-1` for a complete camera
+  frame; it is limited to a dark scene, four pixels and three captures. See
+  [on-device verification](EVIDENCE.md#on-device-sd-frame-verification-and-scene-tracking-tail--2026-12-17).
+
   **Remaining verification task:** determine why the destination tail changes
   beyond the `STATUS0`-derived extent and reconcile that observation with the
   TRM and reference setup. Keep frame acceptance closed; qualify safe channel
