@@ -45,6 +45,12 @@
 #define CAMERA_DMA_TRANSFER_BYTES_PER_ITEM 8U
 #define CAMERA_DMA_EXPECTED_OUTPUT_ITEMS \
     (CAMERA_FRAME_BYTES / CAMERA_DMA_TRANSFER_BYTES_PER_ITEM)
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+#define CAMERA_DMA_TAIL_PATTERN_BYTES 64U
+#else
+#define CAMERA_DMA_TAIL_PATTERN_BYTES \
+    (2U * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM)
+#endif
 #define CAMERA_DMA_WAIT_TICKS 500U
 #define CAMERA_DMA_DRAIN_TICKS 100U
 #define CAMERA_DMA_CHEN_ENABLE (0x101U << CAMERA_DMA_CHANNEL)
@@ -129,6 +135,18 @@ typedef struct {
     int touched;
 } camera_isp_saved_t;
 
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+typedef struct {
+    uint32_t tick;
+    uint32_t intstatus0;
+    uint32_t completed_items;
+    uint32_t fifo;
+    uint32_t chen0;
+    uint32_t chen1;
+    uint32_t bridge_flow;
+} camera_dma_snapshot_t;
+#endif
+
 static const uint32_t channel_config_offsets[] = {
     0x00U, 0x04U, 0x08U, 0x0CU, 0x10U, 0x18U,
     0x1CU, 0x20U, 0x24U, 0x28U, 0x2CU,
@@ -154,11 +172,13 @@ static const struct {
 };
 
 /* The last two DMA items distinguish the reported short extent from capacity. */
+#ifndef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
 static const uint8_t
 camera_dma_tail_pattern[2U * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM] = {
     0x3DU, 0xA7U, 0xE2U, 0x5BU, 0x96U, 0x1CU, 0xF0U, 0x48U,
     0x71U, 0xCEU, 0x2AU, 0xB5U, 0x0FU, 0x63U, 0xD4U, 0x89U,
 };
+#endif
 
 static uint32_t camera_read(uintptr_t address) {
     return MAIA_MMIO32(address);
@@ -181,6 +201,85 @@ static void camera_log_hex(const char *label, uint32_t value) {
     maia_console_puts("=");
     maia_console_puts(text);
     maia_console_puts("\n");
+}
+
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+static void camera_log_phase_hex(const char *phase, const char *label,
+                                 uint32_t value) {
+    static const char digits[] = "0123456789abcdef";
+    char text[11] = {'0', 'x'};
+    for (unsigned i = 0U; i < 8U; ++i) {
+        text[2U + i] = digits[(value >> (28U - 4U * i)) & 0xFU];
+    }
+    text[10] = '\0';
+    maia_console_puts("camera.tail_snapshot: ");
+    maia_console_puts(phase);
+    maia_console_puts(" ");
+    maia_console_puts(label);
+    maia_console_puts("=");
+    maia_console_puts(text);
+    maia_console_puts("\n");
+}
+
+static void camera_dma_snapshot(camera_dma_snapshot_t *snapshot) {
+    snapshot->tick = (uint32_t)maia_tick_get();
+    snapshot->intstatus0 = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
+    snapshot->completed_items =
+        camera_read(CAMERA_DMA_COMPLETED_ITEMS) &
+        CAMERA_DMA_COMPLETED_ITEMS_MASK;
+    snapshot->fifo =
+        camera_read(CAMERA_DMA_FIFO) & CAMERA_DMA_FIFO_REMAINING_MASK;
+    snapshot->chen0 = camera_read(CAMERA_DMA_CHEN0);
+    snapshot->chen1 = camera_read(CAMERA_DMA_CHEN1);
+    snapshot->bridge_flow = camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
+}
+
+static void camera_log_dma_snapshot(const char *phase,
+                                    const camera_dma_snapshot_t *snapshot) {
+    camera_log_phase_hex(phase, "tick", snapshot->tick);
+    camera_log_phase_hex(phase, "intstatus0", snapshot->intstatus0);
+    camera_log_phase_hex(phase, "completed_items",
+                         snapshot->completed_items);
+    camera_log_phase_hex(phase, "fifo_remaining", snapshot->fifo);
+    camera_log_phase_hex(phase, "chen0", snapshot->chen0);
+    camera_log_phase_hex(phase, "chen1", snapshot->chen1);
+    camera_log_phase_hex(phase, "bridge_flow", snapshot->bridge_flow);
+}
+
+static void camera_log_tail_byte(unsigned offset, uint8_t expected,
+                                 uint8_t observed) {
+    static const char digits[] = "0123456789abcdef";
+    char text[] = "camera.tail_byte: offset=00 expected=00 observed=00\n";
+    text[25] = digits[(offset >> 4U) & 0xFU];
+    text[26] = digits[offset & 0xFU];
+    text[37] = digits[expected >> 4U];
+    text[38] = digits[expected & 0xFU];
+    text[49] = digits[observed >> 4U];
+    text[50] = digits[observed & 0xFU];
+    maia_console_puts(text);
+}
+#endif
+
+static void camera_tail_pattern_fill(uint8_t *pattern, uint32_t *seed_out) {
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    uint32_t state =
+        0x4D414941U ^
+        ((uint32_t)MAIA_CAMERA_TAIL_PATTERN_VARIANT * 0x9E3779B9U);
+    *seed_out = state;
+    for (unsigned i = 0U; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
+        state ^= state >> 16U;
+        state *= 0x7FEB352DU;
+        state ^= state >> 15U;
+        state *= 0x846CA68BU;
+        state ^= state >> 16U;
+        pattern[i] = (uint8_t)(state >> 24U);
+    }
+#else
+    *seed_out = 0U;
+    for (unsigned i = 0U; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
+        pattern[i] = camera_dma_tail_pattern[i];
+    }
+#endif
 }
 
 static void camera_delay_ms(uint32_t milliseconds) {
@@ -602,6 +701,10 @@ int maia_camera_raw8_capture_probe(
     *bytes_out = 0U;
     *crc_out = 0U;
     *range_out = 0U;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot_t tail_snapshots[5];
+    unsigned tail_snapshot_count = 0U;
+#endif
 
     maia_camera_raw8_frame_plan_t plan;
     if (!maia_camera_raw8_frame_plan(MAIA_CAMERA_LCD_FRAME_BYTES, &plan)) {
@@ -666,15 +769,18 @@ int maia_camera_raw8_capture_probe(
         }
         return 0;
     }
+    uint8_t tail_pattern[CAMERA_DMA_TAIL_PATTERN_BYTES];
+    uint8_t tail_saved[CAMERA_DMA_TAIL_PATTERN_BYTES];
+    uint32_t tail_pattern_seed = 0U;
+    camera_tail_pattern_fill(tail_pattern, &tail_pattern_seed);
     uint8_t *tail = (uint8_t *)pixels + CAMERA_FRAME_BYTES -
-                   sizeof(camera_dma_tail_pattern);
-    uint8_t tail_saved[sizeof(camera_dma_tail_pattern)];
+                    CAMERA_DMA_TAIL_PATTERN_BYTES;
 #ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
     camera_visual_fill_sentinel(pixels);
 #endif
-    for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
+    for (unsigned i = 0U; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
         tail_saved[i] = tail[i];
-        tail[i] = camera_dma_tail_pattern[i];
+        tail[i] = tail_pattern[i];
     }
     if (!maia_psram_window_edit_prepare_dma_write(
             destination, CAMERA_FRAME_BYTES)) {
@@ -686,7 +792,7 @@ int maia_camera_raw8_capture_probe(
     *stage_out = CAMERA_CAPTURE_STAGE_CACHE_PREPARED;
     if (!camera_configure_dma(destination, config_offset_out,
                               config_expected_out, config_observed_out)) {
-        for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
+        for (unsigned i = 0U; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
             tail[i] = tail_saved[i];
         }
         if (!camera_restore_pre_enable(
@@ -737,6 +843,9 @@ int maia_camera_raw8_capture_probe(
             maia_task_delay_ticks(1U);
         }
     }
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
     /* Sample the live registers without delaying teardown on console output. */
     uint32_t csi_values[sizeof(camera_csi_snapshot) /
                         sizeof(camera_csi_snapshot[0])];
@@ -760,16 +869,25 @@ int maia_camera_raw8_capture_probe(
     *bytes_out = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM;
     maia_i2c_result_t stream_off =
         maia_tab5_camera_stream_set(camera_delay_ms, 0);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
     uint32_t bridge_flow_after_stream_off =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     uint32_t isp_int_raw = 0U;
     int isp_parked = camera_isp_stop(&isp_saved, &isp_int_raw);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
     uint32_t bridge_flow_after_isp_stop =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     uint32_t dma_block_ts = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x10U);
     uint32_t dma_ctl0 = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x18U);
     uint32_t dma_ctl1 = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x1CU);
     camera_write(CSI_BRIDGE_ENABLE, 0U);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
     uint32_t bridge_flow_after_bridge_disable =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_DISABLE);
@@ -786,6 +904,9 @@ int maia_camera_raw8_capture_probe(
         }
         maia_task_delay_ticks(1U);
     }
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
     *dma_intstatus_out = status;
     uint32_t bridge_flow_after_dma_drain =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
@@ -862,13 +983,42 @@ int maia_camera_raw8_capture_probe(
         return 0;
     }
     const uint8_t *raw = (const uint8_t *)pixels;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_log_hex("tail_pattern_variant",
+                   MAIA_CAMERA_TAIL_PATTERN_VARIANT);
+    camera_log_hex("tail_pattern_seed", tail_pattern_seed);
+    camera_log_hex("tail_pattern_bytes", CAMERA_DMA_TAIL_PATTERN_BYTES);
+    static const char *const tail_snapshot_phases[] = {
+        "wait_exit", "stream_off", "isp_stop", "bridge_disable", "dma_drain",
+    };
+    for (unsigned i = 0U; i < tail_snapshot_count; ++i) {
+        camera_log_dma_snapshot(tail_snapshot_phases[i], &tail_snapshots[i]);
+    }
+    uint32_t tail_changed_low = 0U;
+    uint32_t tail_changed_high = 0U;
+    for (unsigned i = 0U; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
+        uint8_t observed = tail[i];
+        if (observed != tail_pattern[i]) {
+            if (i < 32U) {
+                tail_changed_low |= 1U << i;
+            } else {
+                tail_changed_high |= 1U << (i - 32U);
+            }
+        }
+        camera_log_tail_byte(i, tail_pattern[i], observed);
+    }
+    camera_log_hex("tail_changed_mask_low", tail_changed_low);
+    camera_log_hex("tail_changed_mask_high", tail_changed_high);
+#endif
+#ifndef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
     uint32_t tail_changed = 0U;
-    for (unsigned i = 0U; i < sizeof(camera_dma_tail_pattern); ++i) {
-        if (tail[i] != camera_dma_tail_pattern[i]) {
+    for (unsigned i = 0U; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
+        if (tail[i] != tail_pattern[i]) {
             tail_changed |= 1U << i;
         }
     }
     camera_log_hex("dma_tail_changed_mask", tail_changed);
+#endif
     const uint32_t row_bytes = CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT;
     for (uint32_t row = 0U; row < MAIA_CAMERA_RAW8_HEIGHT; ++row) {
         const uint8_t *row_data = raw + row * row_bytes;

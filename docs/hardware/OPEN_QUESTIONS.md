@@ -1215,17 +1215,26 @@ pipeline. Keep the entry guards unchanged.
   `capture_count=0` and restored the original app. See
   [row-probe results and limits](EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
 
-  **Visual diagnostic (2026-12-16):** a full-buffer magenta sentinel left
-  0 of 921,600 pixels unwritten, so the interior data was written by the
-  camera DMA. A rotated, unaccepted frame showed the owner upright, unmirrored
-  and with colors close to the reference app. `STATUS0` is still one item short,
-  and the frame was not accepted. See
+  **Visual diagnostic (2026-12-16):** no pixel word remained equal to the
+  full-buffer magenta sentinel. This strongly supports overwrite but cannot
+  alone prove every pixel, since a camera pixel may equal the marker. The
+  owner's brief observation found the rotated, unaccepted frame upright,
+  unmirrored and close in color to the reference app. See
   [visual evidence](EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
 
-  **Remaining verification task:** add reversible interior row markers to
-  prove write coverage, then use the working desktop source/firmware and a
-  controlled Tab5 scene to verify RGB565 byte/channel order and stride.
-  Qualify repeated drain and owner restoration afterward. Do not change the
-  disputed bridge bit or adjust the count heuristically. Until acceptance
-  passes, do not discard bridge depth, publish a frame, or implement
-  rotation/preview.
+  **64-byte tail sweep and timed readbacks (2026-12-17):** two one-boot runs
+  used distinct deterministic patterns over the final 64 bytes. Every offset
+  differed from its pattern in at least one run; all final eight bytes differed
+  in both. At five teardown checkpoints, both runs consistently reported
+  `STATUS0=0x383FF`, FIFO remaining zero and `BUF_FLOW_CTL=0x3C0`. This is
+  evidence of writes beyond the count-derived extent and a stable counter
+  during those sampled intervals, not a resolution of the count semantics or a
+  general drain/reuse contract. Both captures remained rejected with
+  `capture_count=0`, and the original app was restored. See
+  [tail sweep evidence](EVIDENCE.md#64-byte-destination-tail-sweep-and-teardown-snapshots--2026-12-17).
+
+  **Remaining verification task:** determine why the destination tail changes
+  beyond the `STATUS0`-derived extent and reconcile that observation with the
+  TRM and reference setup. Keep frame acceptance closed; qualify safe channel
+  reuse separately before attempting consecutive captures. Do not change the
+  disputed bridge bit, transfer geometry, or count heuristically.

@@ -10656,10 +10656,11 @@ plus `dma_tail_changed_mask=0xFFFF`. Both restored the original app
 (`08cee753...`, `restore_verified=true`). The serial capture window ended
 before the release marker.
 
-**Coverage result:** none of the 921,600 sentinel pixels survived. This rules
-out the earlier limitation that interior row data might be stale framebuffer
-content. It does not prove that the final item was transferred: a camera pixel
-can equal `0xF81F`, and the one-item count discrepancy remains unexplained.
+**Coverage result:** none of the 921,600 pixel words remained equal to the
+magenta sentinel. This strongly supports that the frame buffer was overwritten,
+but cannot prove each pixel individually because a camera pixel can equal
+`0xF81F`. The tail sweep below directly tests a smaller destination region with
+two distinct patterns. The one-item count discrepancy remains unexplained.
 
 **Owner visual observation (Tab5, room scene, the owner's face):** upright
 orientation, no mirroring, and colors very close to the working reference app's
@@ -10671,3 +10672,52 @@ Artifacts:
 and [`tab5-camera-visual-20261216-2`](../../../maia-rtos-recovery/tab5-camera-visual-20261216-2/).
 Environment: macOS host, Tab5 ESP32-P4 rev. v1.3 on `/dev/cu.usbmodem1301`,
 `run_f0_flash_probe.py` with one boot and a 60 s capture.
+
+### 64-byte destination-tail sweep and teardown snapshots — 2026-12-17
+
+The opt-in `MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP` path seeded the final 64 bytes
+of the LCD edit buffer with a deterministic pattern, captured once, then
+recorded each expected/observed byte after DMA shutdown and cache
+synchronization. It also kept five snapshots in RAM and printed them only after
+the timed capture path: immediately after the wait loop, after sensor
+stream-off, after ISP stop, after bridge disable, and after the GDMA drain
+check. Each snapshot includes tick, channel interrupt status, `STATUS0`,
+FIFO remaining, `CHEN0`, `CHEN1`, and bridge flow.
+
+Two separately built patterns were tested. Variant 1 used seed `0xD37630F8`;
+63 of 64 observed bytes differed from the seeded values (offset `0x09` happened
+to equal its sentinel). Variant 2 used seed `0x712FBA33`; all 64 differed.
+Across the two runs, every offset differed from its seeded value in at least
+one run. In particular, the final eight bytes differed in both runs:
+`A4 19 84 19 84 19 84 19` and `E5 19 05 22 E5 19 E5 19`. The complete
+byte-by-byte expected/observed records are in the preserved probe logs.
+
+All five snapshots in both boots reported `STATUS0=0x383FF`,
+`INTSTATUS0=0xA`, FIFO remaining `0`, and `BUF_FLOW_CTL=0x3C0`; the counter
+did not change at the sampled teardown stages. `dma_drained=1`, the fail
+marker appeared, and `capture_count=0`. `BUF_FLOW_CTL=0x3C0` represents the
+previously observed zero bridge depth at these checkpoints, not a general
+drain guarantee. These runs show that the tested tail bytes were overwritten
+despite the status-derived extent ending eight bytes earlier; they do not
+reconcile `STATUS0` semantics, prove every framebuffer byte valid, or justify
+accepting frames or reusing the channel for another capture.
+
+Images: variant 1 SHA-256
+`eb70a15e8789af3fc38611decba7679bec0b2963bf78b533d9fd884d819b25bf`;
+variant 2 SHA-256
+`bfa94ea070bf5646b6d50b8e6db77239c3212a9c8c0aabdf46376f6208395250`.
+Both hardware runner reports had `fatal=false`, `probe_pass=true` for the
+expected rejection marker, and `restore_verified=true`; both restored the
+original application SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+Artifacts:
+[`variant 1`](../../../maia-rtos-recovery/tab5-camera-tail-sweep-v1-20261217/)
+and
+[`variant 2`](../../../maia-rtos-recovery/tab5-camera-tail-sweep-v2-20261217/).
+Environment: macOS host, Tab5 ESP32-P4 rev. v1.3 over USB-Serial/JTAG at
+`/dev/cu.usbmodem1301`; one boot per image, 120 s serial capture.
+
+**Result:** the status register remained stable through these sampled teardown
+points, while writes reached the final eight destination bytes. The mismatch
+between reported count and observed destination remains open. No count,
+geometry, bridge setting, or acceptance gate was changed.

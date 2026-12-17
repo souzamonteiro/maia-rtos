@@ -1,21 +1,35 @@
 # Project status
 
-Date: 2026-12-16
+Date: 2026-12-17
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## UQ-031: varredura da cauda e snapshots do DMA — 2026-12-17
+
+Dois boots usaram padrões determinísticos diferentes nos últimos 64 bytes do
+buffer. Cada byte diferiu do padrão em pelo menos um boot; os oito bytes finais
+diferiram em ambos. Em cinco pontos do teardown, `STATUS0=0x383FF`, FIFO
+restante `0` e `BUF_FLOW_CTL=0x3C0` permaneceram iguais. Isso demonstra escrita
+observável além da extensão calculada a partir do contador e estabilidade nos
+pontos amostrados, mas não explica a semântica do contador nem prova contrato
+geral de drenagem/reuso. Os dois quadros continuaram rejeitados
+(`capture_count=0`) e o app original foi restaurado.
+[Evidência](../hardware/EVIDENCE.md#64-byte-destination-tail-sweep-and-teardown-snapshots--2026-12-17).
+
 ## UQ-031: quadro visual diagnóstico — 2026-12-16
 
 Pela primeira vez, um quadro nativo da câmera apareceu na tela. Ele foi girado
-como o desktop e exibido por 25 s, como diagnóstico, sem aceitação. Uma sentinela
-magenta no buffer inteiro mostrou que o DMA escreveu os 921.600 pixels.
+como o desktop e exibido por 25 s, como diagnóstico, sem aceitação. Nenhum dos
+921.600 pixels permaneceu igual à sentinela magenta. Isso apoia a hipótese de
+overwrite, mas não prova cada pixel individualmente, pois um pixel da câmera
+pode coincidir com o marcador.
 Na observação do dono, a imagem ficou em pé, sem espelhamento, com cores muito
 próximas às do app de referência. `STATUS0` continua um item abaixo do esperado
 e `capture_count=0`; por isso, a UQ-031 segue aberta.
 [Evidência](../hardware/EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
 
-## UQ-031: telemetria das linhas internas — 2026-12-16
+## UQ-031: telemetria das linhas internas — 2026-12-16 (histórico)
 
 Dois boots do probe registraram as 720 linhas, em sequência, com CRC32 distinto
 por linha e faixa de bytes não constante em todas elas. A medição ocorreu após
@@ -28,7 +42,8 @@ Ambos os boots mantiveram `STATUS0=230399`, `capture_count=0`, marcador de falha
 esperado e restauração verificada do app original. Nenhum quadro foi aceito ou
 publicado. Próximo passo: sentinelas reversíveis por linha e comparação
 controlada com a referência, sem alterar a contagem/geometria ou habilitar
-preview. [Evidência](../hardware/EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
+preview. Os testes posteriores de sentinela e cauda estão registrados acima.
+[Evidência](../hardware/EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16).
 
 ## UQ-031: confirmação em memória da cauda do buffer — 2026-12-16
 

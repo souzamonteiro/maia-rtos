@@ -1795,18 +1795,18 @@ and blocked restoration. With UART deferred, the same sampled depth stayed
 zero in two boots. This supports removing serial output from the timed path,
 but does not prove a general drain contract or correct pixel data.
 
-Next measure the interior of the frame row by row with a repeatable scene or
-a verified sensor test pattern, comparing layout against the working RGB565
-reference. Do not equate the changed tail with full-frame coverage, reinterpret
-the count heuristically, or enable preview while UQ-031 is open.
+That earlier experiment was followed by the full-buffer sentinel and
+byte-by-byte tail sweep below. Do not equate changed destination bytes with a
+resolved count or full-frame validity.
 
 ### Full-buffer sentinel and visual diagnostic — 2026-12-16
 
 A magenta sentinel covering the whole buffer left zero surviving pixels after
-DMA. The interior data is therefore camera-DMA output, not stale framebuffer
-content. A rotated diagnostic frame looked visually close to the reference
-app. The one-item `STATUS0` shortfall and bridge depth remain unresolved; the
-count, geometry and bridge bit were not changed.
+DMA. This strongly supports overwrite but cannot prove every pixel because a
+camera value can equal the sentinel. A rotated diagnostic frame looked
+visually close to the reference app. The one-item `STATUS0` shortfall and
+bridge depth remain unresolved; the count, geometry and bridge bit were not
+changed.
 [Evidence](../hardware/EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
 
 ### Interior row telemetry — 2026-12-16
@@ -1820,7 +1820,25 @@ existing LCD edit buffer may therefore account for some or all of these
 measurements. They do not prove DMA coverage or valid camera image content.
 
 Both runs remained fail-closed (`STATUS0=230399`, `capture_count=0`, failure
-marker), and the runner restored the original application. Next, seed and
-verify reversible markers within each row, then compare against a controlled
-reference scene. Keep preview disabled and do not adjust the disputed transfer
-count, geometry, or bridge bit.
+marker), and the runner restored the original application. The later
+full-buffer sentinel and byte-by-byte tail sweep are recorded below. Keep
+preview disabled and do not adjust the disputed transfer count, geometry, or
+bridge bit.
+
+### 64-byte tail sweep and teardown snapshots — 2026-12-17
+
+Two diagnostic boots seeded the final 64 destination bytes with different
+deterministic patterns, then logged every expected/observed byte after
+cache-sync. Every byte differed from its seed in at least one run; the final
+eight differed in both. In each run, five snapshots (wait exit, sensor
+stream-off, ISP stop, bridge disable and GDMA drain check) kept `STATUS0` at
+`0x383FF`, `INTSTATUS0=0xA`, FIFO remaining at zero and bridge flow at
+`0x3C0`. The runner observed the expected rejection marker and restored the
+original app. Full logs and hashes are in
+[hardware evidence](../hardware/EVIDENCE.md#64-byte-destination-tail-sweep-and-teardown-snapshots--2026-12-17).
+
+This confirms writes into the last eight bytes despite the status-derived
+extent ending eight bytes earlier, and no counter change at the sampled
+teardown points. It does not reconcile the register with memory, establish
+universal drain safety, or qualify channel reuse for consecutive frames. Keep
+frame acceptance closed and do not alter the count, geometry or disputed bit.

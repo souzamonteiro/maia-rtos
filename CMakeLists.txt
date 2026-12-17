@@ -266,6 +266,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: attempt two sequential SC2356 RAW8-to-RGB565 captures and publish them to the LCD" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_VISUAL
     "DIAGNOSTIC ONLY: rotate and show one unaccepted RAW8-to-RGB565 frame for visual inspection" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    "DIAGNOSTIC ONLY: seed and inspect the last 64 camera DMA destination bytes across teardown" OFF)
+  set(MAIA_CAMERA_TAIL_PATTERN_VARIANT "1" CACHE STRING
+    "Deterministic camera tail pattern variant (0-255)")
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
     "DIAGNOSTIC ONLY: probe CSI host version with bridge module clock on and bridge/ISP reset asserted" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_LANE_OFF_PROBE
@@ -350,6 +354,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE OR
       MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE))
     message(FATAL_ERROR "RAW8 frame capture requires exclusive flash-XIP camera preflight")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR
+      MAIA_DIAGNOSTIC_CAMERA_VISUAL OR
+      NOT MAIA_CAMERA_TAIL_PATTERN_VARIANT MATCHES "^[0-9]+$" OR
+      MAIA_CAMERA_TAIL_PATTERN_VARIANT GREATER 255))
+    message(FATAL_ERROR "Camera tail sweep requires RAW8 capture, excludes visual mode, and needs a pattern variant from 0 to 255")
   endif()
   if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
@@ -564,6 +575,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       if(MAIA_DIAGNOSTIC_CAMERA_VISUAL)
         target_compile_definitions(maia_m0.elf PRIVATE
           MAIA_DIAGNOSTIC_CAMERA_VISUAL=1)
+      endif()
+      if(MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP)
+        target_compile_definitions(maia_m0.elf PRIVATE
+          MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP=1
+          MAIA_CAMERA_TAIL_PATTERN_VARIANT=${MAIA_CAMERA_TAIL_PATTERN_VARIANT})
       endif()
       target_include_directories(maia_m0.elf PRIVATE
         drivers/camera)

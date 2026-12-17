@@ -114,10 +114,11 @@ restored and verified the original app. Track extent and safe bridge draining
 in [UQ-031](hardware/OPEN_QUESTIONS.md#uq-031); see the
 [hardware evidence](hardware/EVIDENCE.md#native-isp-rgb565-single-frame-capture--2026-12-16)
 and [boundary audit](audits/native-camera-csi-isp-boundary.md#measured-rgb565-dma-extent-and-bridge-depth--2026-12-16).
-A 2026-12-16 opt-in visual diagnostic (`MAIA_DIAGNOSTIC_CAMERA_VISUAL`) proved
-that DMA wrote the full buffer: 0 of 921,600 sentinel pixels survived. It also
-showed a rotated frame that, per the owner, was upright, unmirrored and close to
-the reference app's colors. This is not acceptance.
+A 2026-12-16 opt-in visual diagnostic (`MAIA_DIAGNOSTIC_CAMERA_VISUAL`) found
+no pixel word equal to the full-buffer sentinel after capture. This supports
+overwrite but does not individually prove all pixels because a camera pixel
+can equal the marker. The owner's brief view was upright, unmirrored and close
+in color to the reference app. This is not acceptance.
 [Evidence](hardware/EVIDENCE.md#visual-diagnostic-frame-with-full-buffer-sentinel--2026-12-16).
 Do not change the transfer count heuristically or proceed to consecutive
 frames/preview until UQ-031 passes.
@@ -146,17 +147,22 @@ did not inspect RAM. Neither configuration accepted a frame.
 
 The [row probe](hardware/EVIDENCE.md#interior-rgb565-row-telemetry--2026-12-16)
 then logged 720 contiguous rows with distinct CRCs and nonconstant byte ranges
-in each of two boots. This is not proof of interior DMA coverage because the
-run did not seed row markers and the LCD edit buffer may contain prior pixels.
-Both captures remained rejected (`capture_count=0`); the runner verified
-restoration of the original app.
+in each of two boots. That measurement alone did not prove interior DMA
+coverage because the run did not seed row markers. Both captures remained
+rejected (`capture_count=0`); the runner verified restoration of the original
+app.
 
-Next: add reversible interior row markers, then compare controlled output
-against the working reference to establish write coverage, RGB565
-byte/channel order and stride. Keep the disputed bit and fail-closed count
-check unchanged. Do not implement preview or rotation until a complete frame
-and repeatable safe drain are established. `MAIA_I2C_BUSY` before sensor
-writes remains a hard failure, not a reason to bypass the bus error.
+The 2026-12-17 tail sweep applied two patterns to the final 64 bytes; every
+offset changed from its pattern in at least one run, and the final eight
+changed in both. Five snapshots per run kept `STATUS0=0x383FF`, FIFO remaining
+zero and bridge flow `0x3C0` through the sampled teardown. Frames remained
+rejected (`capture_count=0`) and the original app was restored.
+[Evidence](hardware/EVIDENCE.md#64-byte-destination-tail-sweep-and-teardown-snapshots--2026-12-17).
+Next: reconcile the count against destination writes and primary-source DMA
+semantics, then qualify safe channel reuse separately. Keep the disputed bit,
+geometry and fail-closed count gate unchanged; do not enable preview.
+`MAIA_I2C_BUSY` before sensor writes remains a hard failure, not a reason to
+bypass the bus error.
 
 The recorded minimal compiler reproducer is fixed; do not repeat it as an
 outstanding failure of the patched source. Full allocation-failure behavior and
