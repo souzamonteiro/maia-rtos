@@ -18,6 +18,10 @@
 #include "raw8_frame_plan.h"
 #include "psram_dma_owner.h"
 #include "mipi_owner_runtime_internal.h"
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+#include <maia/services/fatfs.h>
+#include <maia/services/vfs.h>
+#endif
 
 #define CAMERA_DMA_CHANNEL 1U
 #define CAMERA_DMA_CHANNEL_BIT (1U << CAMERA_DMA_CHANNEL)
@@ -303,6 +307,110 @@ static uint32_t camera_crc32(const uint8_t *bytes, uint32_t length,
     }
     return ~crc;
 }
+
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+#define CAMERA_SD_DIRECTORY "/sd/MCVS"
+#define CAMERA_SD_CHUNK_BYTES 32768U
+#define CAMERA_SD_BUSY_RETRIES 2000U
+
+static maia_vfs_result_t camera_sd_retry_open(const char *path,
+                                              uint32_t flags,
+                                              maia_vfs_fd_t *fd) {
+    maia_vfs_result_t result = MAIA_VFS_BUSY;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_open(path, flags, fd);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    return result;
+}
+
+static maia_vfs_result_t camera_sd_retry_close(maia_vfs_fd_t fd) {
+    maia_vfs_result_t result = MAIA_VFS_BUSY;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_close(fd);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    return result;
+}
+
+/* Writes the unaccepted raw RGB565 frame (DMA byte order, unrotated) to
+ * /sd/MCVS/frame_NNN.rgb565 and verifies it by full readback. Diagnostic
+ * export only; it never changes capture acceptance. */
+static void camera_save_frame_to_sd(const uint8_t *raw, uint32_t bytes) {
+    static uint8_t readback[1024];
+    char path[] = CAMERA_SD_DIRECTORY "/frame_000.rgb565";
+    const unsigned digit = sizeof(CAMERA_SD_DIRECTORY "/frame_") - 1U;
+    maia_vfs_result_t result = MAIA_VFS_NOT_MOUNTED;
+    maia_vfs_fd_t fd = 0U;
+    uint32_t index = 0U;
+    uint32_t written = 0U;
+    uint32_t verified = 0U;
+
+    if (!maia_fatfs_is_mounted()) goto report;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_mkdir(CAMERA_SD_DIRECTORY);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    if (result != MAIA_VFS_OK && result != MAIA_VFS_EXISTS) goto report;
+    for (index = 0U; index < 1000U; ++index) {
+        path[digit] = (char)('0' + index / 100U);
+        path[digit + 1U] = (char)('0' + (index / 10U) % 10U);
+        path[digit + 2U] = (char)('0' + index % 10U);
+        result = camera_sd_retry_open(
+            path, MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW, &fd);
+        if (result != MAIA_VFS_EXISTS) break;
+    }
+    if (result != MAIA_VFS_OK) goto report;
+    while (written < bytes) {
+        uint32_t chunk = bytes - written;
+        uint32_t done = 0U;
+        if (chunk > CAMERA_SD_CHUNK_BYTES) chunk = CAMERA_SD_CHUNK_BYTES;
+        result = maia_vfs_write(fd, raw + written, chunk, &done);
+        if (result == MAIA_VFS_BUSY) {
+            maia_task_delay_ticks(1U);
+            continue;
+        }
+        if (result != MAIA_VFS_OK || done == 0U) break;
+        written += done;
+    }
+    if (camera_sd_retry_close(fd) != MAIA_VFS_OK && result == MAIA_VFS_OK) {
+        result = MAIA_VFS_IO_ERROR;
+    }
+    if (result != MAIA_VFS_OK || written != bytes) goto report;
+    result = camera_sd_retry_open(path, MAIA_VFS_OPEN_READ, &fd);
+    if (result != MAIA_VFS_OK) goto report;
+    while (verified < bytes) {
+        uint32_t done = 0U;
+        result = maia_vfs_read(fd, readback, sizeof(readback), &done);
+        if (result == MAIA_VFS_BUSY) {
+            maia_task_delay_ticks(1U);
+            continue;
+        }
+        if (result != MAIA_VFS_OK || done == 0U ||
+            done > bytes - verified) break;
+        uint32_t i = 0U;
+        while (i < done && readback[i] == raw[verified + i]) ++i;
+        verified += i;
+        if (i != done) break;
+    }
+    (void)camera_sd_retry_close(fd);
+
+report:
+    maia_console_puts("camera.sd_frame: path=");
+    maia_console_puts(path);
+    maia_console_puts("\n");
+    camera_log_hex("sd_frame_result", (uint32_t)result);
+    camera_log_hex("sd_frame_index", index);
+    camera_log_hex("sd_frame_written", written);
+    camera_log_hex("sd_frame_verified", verified);
+    maia_console_puts(result == MAIA_VFS_OK && verified == bytes
+                          ? "MAIA_CAMERA_SD_FRAME_SAVED\n"
+                          : "MAIA_CAMERA_SD_FRAME_FAILED\n");
+}
+#endif
 
 static void camera_log_row(uint32_t row, uint32_t crc, uint32_t samples,
                            uint32_t range) {
@@ -1046,6 +1154,9 @@ int maia_camera_raw8_capture_probe(
     *crc_out = camera_crc32(raw, *bytes_out, &minimum, &maximum);
     *range_out = ((uint32_t)minimum << 8U) | maximum;
     *stage_out = CAMERA_CAPTURE_STAGE_FRAME_VALIDATED;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+    camera_save_frame_to_sd(raw, CAMERA_FRAME_BYTES);
+#endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
     /* Visual inspection only; never counts as an accepted capture. */
     camera_visual_show(pixels);

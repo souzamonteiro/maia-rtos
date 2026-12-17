@@ -268,6 +268,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: rotate and show one unaccepted RAW8-to-RGB565 frame for visual inspection" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
     "DIAGNOSTIC ONLY: seed and inspect the last 64 camera DMA destination bytes across teardown" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+    "DIAGNOSTIC ONLY: save each unaccepted raw RGB565 camera frame to /sd/MCVS with readback verification" OFF)
   set(MAIA_CAMERA_TAIL_PATTERN_VARIANT "1" CACHE STRING
     "Deterministic camera tail pattern variant (0-255)")
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
@@ -361,6 +363,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       NOT MAIA_CAMERA_TAIL_PATTERN_VARIANT MATCHES "^[0-9]+$" OR
       MAIA_CAMERA_TAIL_PATTERN_VARIANT GREATER 255))
     message(FATAL_ERROR "Camera tail sweep requires RAW8 capture, excludes visual mode, and needs a pattern variant from 0 to 255")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR NOT MAIA_PRODUCT_HIGH_SRAM))
+    message(FATAL_ERROR "Camera SD frame export requires RAW8 capture and the high-SRAM product layout")
   endif()
   if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
@@ -580,6 +586,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         target_compile_definitions(maia_m0.elf PRIVATE
           MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP=1
           MAIA_CAMERA_TAIL_PATTERN_VARIANT=${MAIA_CAMERA_TAIL_PATTERN_VARIANT})
+      endif()
+      if(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME)
+        target_compile_definitions(maia_m0.elf PRIVATE
+          MAIA_DIAGNOSTIC_CAMERA_SD_FRAME=1)
       endif()
       target_include_directories(maia_m0.elf PRIVATE
         drivers/camera)

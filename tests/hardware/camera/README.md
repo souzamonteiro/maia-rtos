@@ -1,7 +1,8 @@
 # Maia Camera Validation Suite
 
 Status: **HOST-TESTED tooling only**. No hardware run uses this suite yet.
-Neither firmware exports full raw frames to the Mac yet; see "Not implemented".
+MaiaRTOS can save raw frames to the SD card (`MAIA_DIAGNOSTIC_CAMERA_SD_FRAME`,
+build-verified only); the reference firmware cannot yet. See "MaiaRTOS SD export".
 
 Methodology for comparing the MaiaRTOS native camera path (B) with the working
 reference desktop firmware (A, golden reference) under identical stimuli. It
@@ -72,10 +73,22 @@ change and 0.5–2× its magnitude. A tail equal to the `--fill` value fails.
 - Monitor PWM/refresh and rolling shutter can create bands; use several
   frames per stimulus.
 
+## MaiaRTOS SD export
+
+Configure `build-p4-reset-probe` with `-DMAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=ON
+-DMAIA_DIAGNOSTIC_CAMERA_SD_FRAME=ON` (requires the high-SRAM product layout;
+configure fails otherwise). After the frame CRC and before any visual rotation,
+the probe writes the unaccepted 1280x720 RGB565 little-endian frame (DMA byte
+order, unrotated, 1,843,200 bytes) to the first free `/sd/MCVS/frame_NNN.rgb565`
+(`CREATE_NEW`, 000-999), then reopens and compares every byte with memory.
+Serial reports `camera.sd_frame: path=...`, `sd_frame_written`,
+`sd_frame_verified` and `MAIA_CAMERA_SD_FRAME_SAVED` or `..._FAILED`. Export
+never changes frame acceptance. File order equals capture order; record which
+stimulus was shown for each boot.
+
 ## Not implemented
 
-- Full raw-frame export from MaiaRTOS to the Mac (the current probe only logs
-  the 64-byte tail and row telemetry over serial).
+- Hardware run of the SD export (NOT RUN at the time of writing).
 - Raw-frame export from the reference firmware; the method must be found and
   documented without altering its capture configuration.
 - Reference/MaiaRTOS capture directories and any hardware result.

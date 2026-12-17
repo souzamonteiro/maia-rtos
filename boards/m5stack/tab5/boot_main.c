@@ -51,7 +51,12 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
 /* 3 KiB of the original 74752 went to lwIP static state (netif, DNS table). */
 #ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
 /* Reserve the diagnostic stack and camera path's additional low-SRAM state. */
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+/* SD export: +6 KiB probe stack and a 1 KiB readback buffer. */
+#define MAIA_LOW_HEAP_BYTES 62208
+#else
 #define MAIA_LOW_HEAP_BYTES 69376
+#endif
 #else
 #define MAIA_LOW_HEAP_BYTES 71680
 #endif
@@ -70,8 +75,14 @@ static uint8_t g_stack_idle[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_telem[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_shell[MAIA_SHELL_STACK_BYTES] MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
 #ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+/* FatFs runs on the caller stack (FF_USE_LFN=2 keeps LFN buffers there). */
+static uint8_t g_stack_camera_owner_preflight[8192]
+    __attribute__((aligned(16)));
+#else
 static uint8_t g_stack_camera_owner_preflight[2048]
     __attribute__((aligned(16)));
+#endif
 extern void maia_camera_owner_preflight_task(void *arg);
 #endif
 
