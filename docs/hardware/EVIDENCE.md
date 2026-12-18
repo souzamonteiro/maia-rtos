@@ -10895,3 +10895,15 @@ directory, `cp *.jpeg /usb/cp807` reported 4 and 5 bytes copied; `cat` of
 both USB files returned the expected payloads. The data were test fixtures,
 not encoded JPEGs. The runner verified restoration of the original firmware.
 See the [UART and restore logs](../../../maia-rtos-recovery/native-cp-usb-20261217-2115/).
+
+### Native JPEG photo from SD to USB — 2026-12-17
+
+A native baseline JPEG encoder (`services/jpeg_encoder.c`) was added: integer DCT, JFIF 4:2:0, T.81 Annex K tables with IJG quality scaling, and no heap or FPU. The host test `jpeg_encoder_test` passed. It decodes the fixtures with Pillow and a strict `djpeg`: bars at q85 reach 35.95 dB PSNR, solid colours 52.9 dB, and noise at q100 50.7 dB luma. It also rejects invalid arguments and writer failures.
+
+The P4 image was built with `MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=ON`, `MAIA_DIAGNOSTIC_CAMERA_SD_FRAME=OFF` and `MAIA_DIAGNOSTIC_CAMERA_JPEG=ON` (SHA-256 `caa79817f03a6a9cf12bc5f74b28a6298b1b3074dc58ca1a2d779e15ee5f9f8e`). It was run with `run_f0_flash_probe.py --marker MAIA_CAMERA_JPEG_USB_COPIED` on `/dev/cu.usbmodem1301`.
+
+In one boot, the probe encoded the RGB565 frame and wrote `/sd/MCVS/photo_000.jpg` (`jpeg_bytes=0x17ccf`, CRC `0xaaf244d7`, readback CRC equal). It then waited for the USB mount and copied the file to `/usb/Temp/photo_000.jpg`; the USB readback also returned CRC `0xaaf244d7`. `jpeg_encode_us` was 5,507,689 µs, including SD writes. The runner restored and verified the reference application (SHA-256 `08cee753…`).
+
+On macOS, the file from the pendrive had the same size and CRC and decoded as 1280×720 with `djpeg`. The owner saw the expected scene with a green cast. Channel means were R 54.7, G 101.6, B 63.5. Adjacent even/odd pixel differences were about 1.6, so there is no period-2 YUV-as-RGB pattern. Gray-world gains alone (R×1.857, B×1.600) yield a neutral image. The cast is therefore missing white balance/colour correction, not a pixel-format error. The reference build enables `CONFIG_ESP_IPA_AWB_GRAY_WORLD` and `CONFIG_ESP_IPA_CC_LINEAR` (`platforms/tab5/sdkconfig:2732-2743`).
+
+The frame is still a diagnostic export: [UQ-031](OPEN_QUESTIONS.md#uq-031) remains open. Artifacts: [UART and restore logs](../../../maia-rtos-recovery/native-jpeg-usb-20261217-2128/).

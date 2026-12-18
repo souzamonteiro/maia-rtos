@@ -18,9 +18,15 @@
 #include "raw8_frame_plan.h"
 #include "psram_dma_owner.h"
 #include "mipi_owner_runtime_internal.h"
-#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+#if defined(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_JPEG)
 #include <maia/services/fatfs.h>
 #include <maia/services/vfs.h>
+#endif
+#ifdef MAIA_DIAGNOSTIC_CAMERA_JPEG
+#include <maia/boards/tab5_usb_storage.h>
+#include <maia/runtime/newlib_heap.h>
+#include <maia/services/jpeg_encoder.h>
 #endif
 
 #define CAMERA_DMA_CHANNEL 1U
@@ -308,7 +314,8 @@ static uint32_t camera_crc32(const uint8_t *bytes, uint32_t length,
     return ~crc;
 }
 
-#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
+#if defined(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME) || \
+    defined(MAIA_DIAGNOSTIC_CAMERA_JPEG)
 #define CAMERA_SD_DIRECTORY "/sd/MCVS"
 #define CAMERA_SD_CHUNK_BYTES 32768U
 #define CAMERA_SD_BUSY_RETRIES 2000U
@@ -355,12 +362,14 @@ static void camera_sd_set_index(char *path, unsigned digit, uint32_t index) {
     path[digit + 2U] = (char)('0' + index % 10U);
 }
 
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
 static void camera_hex8(char *out, uint32_t value) {
     static const char digits[] = "0123456789abcdef";
     for (unsigned i = 0U; i < 8U; ++i) {
         out[i] = digits[(value >> (28U - 4U * i)) & 0xFU];
     }
 }
+#endif
 
 /* Reads a whole file; on success returns its CRC-32 and size. */
 static maia_vfs_result_t camera_sd_file_crc(const char *path, uint32_t *crc_out,
@@ -389,6 +398,7 @@ static maia_vfs_result_t camera_sd_file_crc(const char *path, uint32_t *crc_out,
     return result;
 }
 
+#ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
 /* Sidecar format: 8 lowercase hex digits of the CRC-32, then a newline. */
 static int camera_sd_read_sidecar(const char *path, uint32_t *crc_out) {
     maia_vfs_fd_t fd = 0U;
@@ -595,6 +605,206 @@ report:
                           ? "MAIA_CAMERA_SD_FRAME_SAVED\n"
                           : "MAIA_CAMERA_SD_FRAME_FAILED\n");
 }
+#endif /* MAIA_DIAGNOSTIC_CAMERA_SD_FRAME */
+#ifdef MAIA_DIAGNOSTIC_CAMERA_JPEG
+#define CAMERA_JPEG_QUALITY 85U
+#define CAMERA_USB_DIRECTORY "/usb/Temp"
+#define CAMERA_USB_MOUNT_WAIT_MS 30000U
+
+/* Both static SRAM windows are full, so the ~8.7 KiB encoder state comes
+ * from the high-SRAM heap for the duration of one export. */
+static maia_jpeg_encoder_t *g_camera_jpeg;
+
+typedef struct camera_jpeg_sink {
+    maia_vfs_fd_t fd;
+    uint32_t crc;
+    maia_vfs_result_t result;
+} camera_jpeg_sink_t;
+
+static maia_vfs_result_t camera_vfs_write_all(maia_vfs_fd_t fd,
+                                              const uint8_t *data,
+                                              uint32_t length) {
+    uint32_t written = 0U;
+    unsigned busy = 0U;
+    while (written < length) {
+        uint32_t done = 0U;
+        maia_vfs_result_t result =
+            maia_vfs_write(fd, data + written, length - written, &done);
+        if (result == MAIA_VFS_BUSY) {
+            if (++busy > CAMERA_SD_BUSY_RETRIES) return result;
+            maia_task_delay_ticks(1U);
+            continue;
+        }
+        if (result != MAIA_VFS_OK) return result;
+        if (done == 0U) return MAIA_VFS_IO_ERROR;
+        written += done;
+    }
+    return MAIA_VFS_OK;
+}
+
+static int camera_jpeg_write(void *context, const uint8_t *data,
+                             uint32_t length) {
+    camera_jpeg_sink_t *sink = (camera_jpeg_sink_t *)context;
+    sink->result = camera_vfs_write_all(sink->fd, data, length);
+    if (sink->result != MAIA_VFS_OK) return -1;
+    sink->crc = camera_crc32_update(sink->crc, data, length);
+    return 0;
+}
+
+static maia_vfs_result_t camera_retry_mkdir(const char *path) {
+    maia_vfs_result_t result = MAIA_VFS_BUSY;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_mkdir(path);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    return result == MAIA_VFS_EXISTS ? MAIA_VFS_OK : result;
+}
+
+/* Creates the first free <name>_NNN file; never overwrites old photos. */
+static maia_vfs_result_t camera_create_indexed(char *path, unsigned digit,
+                                               maia_vfs_fd_t *fd) {
+    maia_vfs_result_t result = MAIA_VFS_EXISTS;
+    for (uint32_t index = 0U; index < 1000U; ++index) {
+        camera_sd_set_index(path, digit, index);
+        result = camera_sd_retry_open(
+            path, MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW, fd);
+        if (result != MAIA_VFS_EXISTS) break;
+    }
+    return result;
+}
+
+static int camera_wait_usb_mounted(void) {
+    maia_tab5_usb_status_t status;
+    for (uint32_t waited = 0U;; waited += 100U) {
+        maia_tab5_usb_storage_get_status(&status);
+        if (status.state == MAIA_TAB5_USB_MOUNTED) break;
+        if (waited >= CAMERA_USB_MOUNT_WAIT_MS) {
+            maia_console_puts("camera.jpeg_usb: state=");
+            maia_console_puts(maia_tab5_usb_state_name(status.state));
+            maia_console_puts("\n");
+            return 0;
+        }
+        camera_delay_ms(100U);
+    }
+    return 1;
+}
+
+static maia_vfs_result_t camera_copy_file(const char *source,
+                                          maia_vfs_fd_t target) {
+    maia_vfs_fd_t fd = 0U;
+    maia_vfs_result_t result =
+        camera_sd_retry_open(source, MAIA_VFS_OPEN_READ, &fd);
+    if (result != MAIA_VFS_OK) return result;
+    for (;;) {
+        uint32_t done = 0U;
+        /* The encoder output buffer is idle once the JPEG is closed. */
+        result = maia_vfs_read(fd, g_camera_jpeg->out,
+                               sizeof(g_camera_jpeg->out), &done);
+        if (result == MAIA_VFS_BUSY) {
+            maia_task_delay_ticks(1U);
+            continue;
+        }
+        if (result != MAIA_VFS_OK || done == 0U) break;
+        result = camera_vfs_write_all(target, g_camera_jpeg->out, done);
+        if (result != MAIA_VFS_OK) break;
+    }
+    if (camera_sd_retry_close(fd) != MAIA_VFS_OK && result == MAIA_VFS_OK) {
+        result = MAIA_VFS_IO_ERROR;
+    }
+    return result;
+}
+
+/* Encodes the unaccepted RGB565 frame (unrotated 1280x720) as a baseline
+ * JPEG on /sd/MCVS/photo_NNN.jpg, verifies it by readback, then copies it to
+ * /usb/Temp/photo_NNN.jpg and verifies the copy. Diagnostic export only. */
+static void camera_save_jpeg(const uint8_t *raw) {
+    char path[] = CAMERA_SD_DIRECTORY "/photo_000.jpg";
+    char usb_path[] = CAMERA_USB_DIRECTORY "/photo_000.jpg";
+    const unsigned digit = sizeof(CAMERA_SD_DIRECTORY "/photo_") - 1U;
+    const unsigned usb_digit = sizeof(CAMERA_USB_DIRECTORY "/photo_") - 1U;
+    camera_jpeg_sink_t sink = {0U, 0xFFFFFFFFU, MAIA_VFS_OK};
+    maia_jpeg_result_t encoded = MAIA_JPEG_INVALID;
+    maia_vfs_result_t result = MAIA_VFS_NOT_MOUNTED;
+    maia_vfs_result_t usb = MAIA_VFS_NOT_MOUNTED;
+    uint32_t jpeg_bytes = 0U;
+    uint32_t jpeg_crc = 0U;
+    uint32_t check_crc = 0U;
+    uint32_t check_bytes = 0U;
+    uint32_t usb_crc = 0U;
+    uint32_t usb_bytes = 0U;
+    uint32_t encode_us = 0U;
+    int saved = 0;
+    int copied = 0;
+
+    g_camera_jpeg = maia_newlib_heap_alloc(sizeof(*g_camera_jpeg));
+    if (g_camera_jpeg == 0) {
+        result = MAIA_VFS_NO_MEMORY;
+        goto report;
+    }
+    if (!maia_fatfs_is_mounted()) goto report;
+    result = camera_retry_mkdir(CAMERA_SD_DIRECTORY);
+    if (result != MAIA_VFS_OK) goto report;
+    result = camera_create_indexed(path, digit, &sink.fd);
+    if (result != MAIA_VFS_OK) goto report;
+    uint64_t started = maia_time_us();
+    encoded = maia_jpeg_encode_rgb565(
+        g_camera_jpeg, raw, MAIA_CAMERA_RAW8_WIDTH, MAIA_CAMERA_RAW8_HEIGHT,
+        CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT, CAMERA_JPEG_QUALITY,
+        camera_jpeg_write, &sink, &jpeg_bytes);
+    encode_us = (uint32_t)(maia_time_us() - started);
+    result = sink.result;
+    if (camera_sd_retry_close(sink.fd) != MAIA_VFS_OK &&
+        result == MAIA_VFS_OK) {
+        result = MAIA_VFS_IO_ERROR;
+    }
+    if (encoded != MAIA_JPEG_OK || result != MAIA_VFS_OK) goto report;
+    jpeg_crc = ~sink.crc;
+    result = camera_sd_file_crc(path, &check_crc, &check_bytes);
+    saved = result == MAIA_VFS_OK && check_crc == jpeg_crc &&
+            check_bytes == jpeg_bytes;
+    if (!saved) goto report;
+
+    if (!camera_wait_usb_mounted()) goto report;
+    usb = camera_retry_mkdir(CAMERA_USB_DIRECTORY);
+    if (usb != MAIA_VFS_OK) goto report;
+    maia_vfs_fd_t target = 0U;
+    usb = camera_create_indexed(usb_path, usb_digit, &target);
+    if (usb != MAIA_VFS_OK) goto report;
+    usb = camera_copy_file(path, target);
+    if (camera_sd_retry_close(target) != MAIA_VFS_OK && usb == MAIA_VFS_OK) {
+        usb = MAIA_VFS_IO_ERROR;
+    }
+    if (usb != MAIA_VFS_OK) goto report;
+    usb = camera_sd_file_crc(usb_path, &usb_crc, &usb_bytes);
+    copied = usb == MAIA_VFS_OK && usb_crc == jpeg_crc &&
+             usb_bytes == jpeg_bytes;
+
+report:
+    maia_newlib_heap_free(g_camera_jpeg);
+    g_camera_jpeg = 0;
+    maia_console_puts("camera.jpeg: path=");
+    maia_console_puts(path);
+    maia_console_puts(" usb_path=");
+    maia_console_puts(usb_path);
+    maia_console_puts("\n");
+    camera_log_hex("jpeg_encode_result", (uint32_t)encoded);
+    camera_log_hex("jpeg_sd_result", (uint32_t)result);
+    camera_log_hex("jpeg_bytes", jpeg_bytes);
+    camera_log_hex("jpeg_crc", jpeg_crc);
+    camera_log_hex("jpeg_readback_crc", check_crc);
+    camera_log_hex("jpeg_encode_us", encode_us);
+    camera_log_hex("jpeg_usb_result", (uint32_t)usb);
+    camera_log_hex("jpeg_usb_bytes", usb_bytes);
+    camera_log_hex("jpeg_usb_crc", usb_crc);
+    maia_console_puts(saved ? "MAIA_CAMERA_JPEG_SAVED\n"
+                            : "MAIA_CAMERA_JPEG_FAILED\n");
+    if (saved) {
+        maia_console_puts(copied ? "MAIA_CAMERA_JPEG_USB_COPIED\n"
+                                 : "MAIA_CAMERA_JPEG_USB_FAILED\n");
+    }
+}
+#endif /* MAIA_DIAGNOSTIC_CAMERA_JPEG */
 #endif
 
 static void camera_log_row(uint32_t row, uint32_t crc, uint32_t samples,
@@ -1341,6 +1551,9 @@ int maia_camera_raw8_capture_probe(
     *stage_out = CAMERA_CAPTURE_STAGE_FRAME_VALIDATED;
 #ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
     camera_save_frame_to_sd(raw, CAMERA_FRAME_BYTES);
+#endif
+#ifdef MAIA_DIAGNOSTIC_CAMERA_JPEG
+    camera_save_jpeg(raw);
 #endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
     /* Visual inspection only; never counts as an accepted capture. */

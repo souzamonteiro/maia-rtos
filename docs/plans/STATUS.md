@@ -5749,3 +5749,10 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - Corrigido sem repetir transações potencialmente parciais: a tabela SC2356 agora repete apenas a aquisição recusada do lock de software, limitada a 20 esperas de um tick por escrita. BUSY da transação física continua sendo erro imediato, sem retry.
 - **HARDWARE-TESTED limitado:** 5/5 boots concluíram leitura de ID e 130 escritas (`stage=6`, erro 0), com 28–30 contenções gerais e zero retry do escritor por boot; SDA/SCL altos ao fim. Isso confirma a inicialização nesses boots, mas o ramo de retry foi exercitado apenas no teste host. O app de referência foi restaurado/verificado; os 5 quadros ainda foram rejeitados por UQ-031. [Evidência](../hardware/EVIDENCE.md#sc2356-mode-table-retry-under-shared-i2c-contention--2026-12-17).
 - CTest I2C/câmera 3/3 e build P4 passaram. UQ-027 e UQ-031 continuam abertas para seus escopos próprios.
+
+## Câmera: foto JPEG nativa no SD e no pendrive — 2026-12-17
+
+- Novo codificador JPEG baseline próprio (`services/jpeg_encoder.c`): só inteiros, sem heap interno, sem FPU, JFIF 4:2:0 com tabelas T.81 Anexo K. Teste host (`jpeg_encoder_test`) decodifica com Pillow e `djpeg` estrito: PSNR de 35,95 dB nas barras (q85) e de 52,9 dB nas cores sólidas; os casos negativos passam.
+- Opção `MAIA_DIAGNOSTIC_CAMERA_JPEG`: captura, codifica, grava `/sd/MCVS/photo_NNN.jpg`, relê e confere o CRC, aguarda o USB montado, copia para `/usb/Temp` e relê o destino.
+- **HARDWARE-TESTED limitado:** um boot gravou e copiou 97.487 bytes com CRC `aaf244d7` idêntico no SD, no USB e no Mac. O arquivo decodifica em 1280×720 no Mac. Codificar e gravar levou ~5,5 s, lento demais para MJPEG.
+- Limitação: a cor tem dominante verde. A análise mostra falta de AWB/CCM, não um erro de formato YUV. O quadro continua diagnóstico: a UQ-031 segue aberta e foi adiada para depois da POC. [Evidência](../hardware/EVIDENCE.md#native-jpeg-photo-from-sd-to-usb--2026-12-17).

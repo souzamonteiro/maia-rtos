@@ -270,6 +270,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: seed and inspect the last 64 camera DMA destination bytes across teardown" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
     "DIAGNOSTIC ONLY: save each unaccepted raw RGB565 camera frame to /sd/MCVS with readback verification" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_JPEG
+    "DIAGNOSTIC ONLY: encode each unaccepted camera frame as /sd/MCVS/photo_NNN.jpg and copy it to /usb/Temp" OFF)
   set(MAIA_CAMERA_TAIL_PATTERN_VARIANT "1" CACHE STRING
     "Deterministic camera tail pattern variant (0-255)")
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
@@ -367,6 +369,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR NOT MAIA_PRODUCT_HIGH_SRAM))
     message(FATAL_ERROR "Camera SD frame export requires RAW8 capture and the high-SRAM product layout")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_JPEG AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR NOT MAIA_PRODUCT_HIGH_SRAM))
+    message(FATAL_ERROR "Camera JPEG export requires RAW8 capture and the high-SRAM product layout")
   endif()
   if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
@@ -590,6 +596,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       if(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME)
         target_compile_definitions(maia_m0.elf PRIVATE
           MAIA_DIAGNOSTIC_CAMERA_SD_FRAME=1)
+      endif()
+      if(MAIA_DIAGNOSTIC_CAMERA_JPEG)
+        target_sources(maia_m0.elf PRIVATE services/jpeg_encoder.c)
+        target_compile_definitions(maia_m0.elf PRIVATE
+          MAIA_DIAGNOSTIC_CAMERA_JPEG=1)
       endif()
       target_include_directories(maia_m0.elf PRIVATE
         drivers/camera)
@@ -2617,6 +2628,17 @@ else()
     target_compile_options(camera_raw8_frame_plan_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_raw8_frame_plan_test COMMAND camera_raw8_frame_plan_test)
+    add_executable(jpeg_encoder_tool
+      tests/host/jpeg_encoder_tool.c
+      services/jpeg_encoder.c)
+    target_include_directories(jpeg_encoder_tool PRIVATE include)
+    target_compile_options(jpeg_encoder_tool PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME jpeg_encoder_test
+      COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/jpeg_encoder_test.py
+        $<TARGET_FILE:jpeg_encoder_tool>)
+    set_tests_properties(jpeg_encoder_test PROPERTIES SKIP_RETURN_CODE 77)
     add_executable(camera_resource_lease_test
       tests/host/camera_resource_lease_test.c
       drivers/camera/resource_lease.c)
