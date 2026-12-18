@@ -17,6 +17,7 @@ a migração dele é um projeto posterior (ver final).
 - [x] Console USB Serial/JTAG nativo
 - [x] I²C nativo e expansores PI4IOE
 - [x] Alimentação (LDO/PMU) e clocks
+- [x] CPU a 360 MHz nativo (CPLL; MEM/SYS 180, APB 90), medido 359 ciclos/µs no Tab5; periféricos do boot sem regressão em log (17/12). Inspeção visual do dono ainda pendente. [Evidência](../hardware/EVIDENCE.md#native-cpu-root-clock-90-to-360-mhz--2026-12-17)
 - [x] PSRAM a 200 MHz e DMA
 - [x] LCD MIPI-DSI nativo com quadros repetidos e imagem visível 👀 (candidato de refresh contínuo estável em repouso; piscada observada a cada tecla)
 - [x] Touch ST7121 nativo 👀 (device com firmware 1; GT911 não validado neste caminho)

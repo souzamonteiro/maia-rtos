@@ -51,6 +51,7 @@ SECTIONS
         _maia_flash_iram_start = ABSOLUTE(.);
         KEEP(*soc_flash.c.obj(.maia_flash_iram))
         KEEP(*soc_smp.c.obj(.maia_flash_iram))
+        KEEP(*soc_cpu_clock.c.obj(.maia_flash_iram))
         . = ALIGN(16);
         _maia_flash_iram_end = ABSOLUTE(.);
     } > SRAM_LOW :flash_iram

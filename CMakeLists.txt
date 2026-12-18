@@ -242,6 +242,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "Product: reclaim bootloader SRAM and use high L2MEM for stacks and heap (~256 KiB heap)" ON)
   option(MAIA_PRODUCT_SMP
     "Product: run the scheduler on both P4 cores (core 1 via IPI)" ON)
+  option(MAIA_PRODUCT_CPU_360
+    "Product: raise the CPU root clock from the bootloader 90 MHz to 360 MHz" ON)
   set(MAIA_PRODUCT_SHELL_AFFINITY 2 CACHE STRING
     "Product SMP: core mask for maia_shell and the apps it starts (1=core0, 2=core1, 3=any)")
   option(MAIA_DIAGNOSTIC_MODULE_TIMING
@@ -514,6 +516,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       soc/espressif/esp32p4/soc_sram.c
     )
     target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_CORE1=1)
+    if(MAIA_PRODUCT_CPU_360)
+      target_sources(maia_m0.elf PRIVATE soc/espressif/esp32p4/soc_cpu_clock.c)
+      target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_CPU_360=1)
+    endif()
     if(MAIA_PRODUCT_SMP)
       target_sources(maia_m0.elf PRIVATE soc/espressif/esp32p4/soc_smp.c)
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_PRODUCT_SMP=1
@@ -2636,6 +2642,14 @@ else()
     target_compile_options(image_awb_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME image_awb_test COMMAND image_awb_test)
+    add_executable(cpu_clock_test
+      tests/host/cpu_clock_test.c
+      soc/espressif/esp32p4/soc_cpu_clock.c)
+    target_include_directories(cpu_clock_test PRIVATE include)
+    target_compile_definitions(cpu_clock_test PRIVATE MAIA_CPU_CLOCK_HOST_TEST=1)
+    target_compile_options(cpu_clock_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME cpu_clock_test COMMAND cpu_clock_test)
     add_executable(jpeg_encoder_tool
       tests/host/jpeg_encoder_tool.c
       services/jpeg_encoder.c)

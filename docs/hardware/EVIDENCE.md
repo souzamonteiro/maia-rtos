@@ -10919,3 +10919,44 @@ The P4 image (SHA-256 `34134639c99d8ec7f65cbb7f315e2a9104dd276a186143b26c9388da9
 - With the pendrive inserted, it computed gains R `0x1d3` (1.82) and B `0x192` (1.57), wrote `/sd/MCVS/photo_002.jpg` and copied it to `/usb/Temp/photo_001.jpg`. Size was 129,338 bytes; SD, SD readback and USB readback CRCs were all `0x3fb4d074`. `jpeg_encode_us` was 5,894,666 µs.
 
 The runner verified restoration of the reference application after both runs. On macOS, the pendrive file had the same size and CRC, `djpeg` succeeded, and it decoded as 1280×720 with channel means R 76.8, G 76.5, B 76.5. The owner reported natural colour, matching the FreeRTOS reference photo. [UQ-031](OPEN_QUESTIONS.md#uq-031) remains open. Artifacts: [no-USB run](../../../maia-rtos-recovery/native-jpeg-awb-20261217/) and [USB run](../../../maia-rtos-recovery/native-jpeg-awb-20261217-b/).
+
+### Native CPU root clock 90 to 360 MHz — 2026-12-17
+
+Finding: the native image ran at the second-stage bootloader clock. A JPEG timing probe measured 473,772,395 `mcycle` in 5,263,724 µs, about 90 cycles/µs. The reference app uses `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=360` (preserved `platforms/tab5/sdkconfig:1336`).
+
+Source (pinned ESP-IDF `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, Apache-2.0):
+- `components/esp_hw_support/port/esp32p4/rtc_clk.c:206-277`:
+  - the 360 MHz profile is CPLL 360 → CPU ÷1 = 360, MEM ÷2 = 180, SYS ÷1 = 180, APB ÷2 = 90, with the constraint MEM ≤ 200 MHz, APB ≤ 100 MHz;
+  - upscaling writes dividers in the order APB, SYS, MEM, CPU, each followed by a bus update, and selects the source last.
+- `components/hal/esp32p4/include/hal/clk_tree_ll.h:519-651`:
+  - the update is `soc_clk_div_update` (`ROOT_CLK_CTRL0[4]`), then poll until it clears;
+  - divider fields hold value−1; SYS divides MEM and APB divides SYS.
+- `components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h:29-135`:
+  - `ROOT_CLK_CTRL0..3` at `0x500E6000` + `0x4`/`0x8`/`0xC`/`0x10`;
+  - CPU div [12:5], numerator [20:13], denominator [28:21];
+  - MEM div [7:0], SYS div [31:24], APB div [23:16].
+- `lp_clkrst_reg.h:662-669`: `HP_CLK_CTRL` at `0x50111040`, `hp_root_clk_src_sel` [1:0] with 1 = CPLL.
+
+Native port (`soc/espressif/esp32p4/soc_cpu_clock.c`):
+- The switch runs from `maia_soc_early_init` after console init, on core 0, with interrupts off and core 1 parked.
+- It refuses to write unless the state is exactly CPLL with CPU ÷4, MEM/SYS/APB ÷1 and no fractional numerators.
+- The register writes and the bounded update poll (100,000 reads) run from `.maia_flash_iram` (168 bytes, SRAM), because MEM_CLK clocks the flash cache. The low heap gives up 256 bytes for this.
+- Host `cpu_clock_test` passed: boot, already-360, XTAL/RC_FAST source, fractional and other divider profiles.
+
+Tab5 rev v1.3 results:
+- Camera JPEG probe, SHA-256 `add2ea311431b4ed18a18cd78f5fd74b6b795368f8d2c14e190b0c0e51828221`:
+  - `[CLK] cpu_switch result=0 src=0x1ffcfffd ctrl0=0x60->0x0 ctrl1=0x0->0x1 ctrl2=0x0->0x10000`;
+  - `measured_cycles_per_us=359` (mcycle against SYSTIMER over 10 ms).
+  - Null-sink 1280×720 encode: 1,227,159 µs, previously 5,263,724. AWB: 15,481 µs, previously 44,163. Encode plus SD write: 1,788,740 µs.
+  - Core 1, KV, SDMMC, I2C, LCD, touch, audio, C6 SDIO, camera capture and USB copy all ran in the same boot. `/usb/Temp/photo_002.jpg` was 134,401 bytes with CRC `0x57e16183` on the SD, SD readback and USB readback.
+- Default product, SHA-256 `736f39db9bc3aad4d7ec4b9ce4f30c1d5134c0c2f7c53f2e0b2e556a555111bb`:
+  - same switch lines and 359 cycles/µs;
+  - LCD, touch, module graphics, shell, audio chime and C6 link ready, no fatal within 90 s.
+- The runner restored and verified the reference app after both runs.
+
+Limits:
+- No owner visual or touch inspection at 360 MHz yet. Desktop apps, Wi-Fi traffic and long-run thermal behaviour are not yet observed.
+- Cycle-based delays still assume 400 cycles/µs (`soc_board_io.c`, `sdio_c6.c`, `sdmmc_boot.c`), so they now run about 1.1× the requested time instead of 4.4×.
+- The DCDC/LDO voltage was not changed natively, matching the IDF `rtc_clk` path, which does not touch it.
+
+Artifacts: [probe](../../../maia-rtos-recovery/native-cpu360-20261217/) and [product](../../../maia-rtos-recovery/native-cpu360-product-20261217/).

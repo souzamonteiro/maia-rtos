@@ -33,6 +33,10 @@
 #ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
 #include <maia/soc/esp32p4_regs.h>
 #endif
+#ifdef MAIA_PRODUCT_CPU_360
+#include <maia/soc/esp32p4_cpu_clock.h>
+uint64_t maia_soc_time_us(void);
+#endif
 #include <maia/version.h>
 #include <maia_shell/shell_engine.h>
 #include <stdint.h>
@@ -71,7 +75,14 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
 #endif
 #define MAIA_SHELL_STACK_BYTES 16384
 #endif
-static uint8_t g_heap_pool[MAIA_LOW_HEAP_BYTES] __attribute__((aligned(16)));
+#ifdef MAIA_PRODUCT_CPU_360
+/* Low-SRAM room for the SRAM-resident CPU root-clock switch (soc_cpu_clock.c). */
+#define MAIA_CPU_CLOCK_SRAM_RESERVE 256
+#else
+#define MAIA_CPU_CLOCK_SRAM_RESERVE 0
+#endif
+static uint8_t g_heap_pool[MAIA_LOW_HEAP_BYTES - MAIA_CPU_CLOCK_SRAM_RESERVE]
+    __attribute__((aligned(16)));
 static uint8_t g_stack_idle[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_telem[1024] __attribute__((aligned(16)));
 static uint8_t g_stack_shell[MAIA_SHELL_STACK_BYTES] MAIA_SRAM_HIGH_BSS __attribute__((aligned(16)));
@@ -957,6 +968,23 @@ static void seed_system_entropy(void) {
 }
 #endif
 
+#ifdef MAIA_PRODUCT_CPU_360
+static void report_cpu_clock(void) {
+    uint32_t c0 = 0U;
+    uint32_t c1 = 0U;
+    uint64_t t0 = maia_soc_time_us();
+    __asm__ volatile("csrr %0, mcycle" : "=r"(c0));
+    uint64_t t1 = t0;
+    while ((t1 - t0) < 10000ULL) {
+        t1 = maia_soc_time_us();
+    }
+    __asm__ volatile("csrr %0, mcycle" : "=r"(c1));
+    maia_console_puts("[CLK] measured_cycles_per_us=");
+    print_u32((c1 - c0) / (uint32_t)(t1 - t0));
+    maia_console_puts("\n");
+}
+#endif
+
 void maia_boot_main(void) {
 #ifdef MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE
     uint32_t isp_clock_boot_entry = isp_clock_trace_read();
@@ -1079,6 +1107,9 @@ void maia_boot_main(void) {
 
     /* Initialize M1 CLIC Trap Vector + 1000 Hz SYSTIMER tick */
     maia_soc_systimer_init(1000U);
+#ifdef MAIA_PRODUCT_CPU_360
+    report_cpu_clock();
+#endif
 #ifdef MAIA_PRODUCT_SMP
     /* Must claim CLIC line 17 before the display allocates dynamic lines. */
     maia_esp32p4_smp_init_core0();

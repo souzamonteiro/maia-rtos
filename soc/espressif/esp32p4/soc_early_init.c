@@ -1,5 +1,8 @@
 #include <maia/console.h>
 #include <maia/soc/esp32p4_regs.h>
+#ifdef MAIA_PRODUCT_CPU_360
+#include <maia/soc/esp32p4_cpu_clock.h>
+#endif
 
 static void disable_timg_wdt(uint32_t base) {
     MAIA_MMIO32(MAIA_ESP32P4_TIMG_WDTWPROTECT_REG(base)) = MAIA_ESP32P4_WDT_WKEY_VALUE;
@@ -32,4 +35,9 @@ void maia_soc_early_init(void) {
     MAIA_MMIO32(MAIA_ESP32P4_USB_CHIP_RST_REG) |= MAIA_ESP32P4_USB_UART_CHIP_RST_DIS;
 #endif
     maia_console_init();
+#ifdef MAIA_PRODUCT_CPU_360
+    /* Core 1 is parked and interrupts are disabled here (start.S); the UART
+     * console clock does not derive from the changed CPU/MEM/SYS roots. */
+    maia_esp32p4_cpu_clock_boot_switch();
+#endif
 }

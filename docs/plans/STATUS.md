@@ -5763,3 +5763,17 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - Novo serviço `services/image_awb.c` estima os ganhos gray-world (Q8) em subamostra 1:4, ignorando pixels saturados e pretos. O codificador ganhou `maia_jpeg_encode_rgb565_gain`, que aplica os ganhos na leitura, sem modificar o buffer DMA. Testes host `image_awb_test` e `jpeg_encoder_test` (caso `awb_q85`) passaram.
 - **HARDWARE-TESTED limitado:** no Tab5, ganhos R×1,82 e B×1,57. `photo_001.jpg` (129.338 bytes, CRC `3fb4d074`) teve CRC idêntico no SD, no USB e no Mac. As médias de canal no Mac ficaram 76,8/76,5/76,5. O dono confirmou cor natural, igual à da referência FreeRTOS.
 - Limitações: AWB só por software, sem CCM/gamma do ISP; a codificação leva ~5,9 s; a UQ-031 segue aberta. [Evidência](../hardware/EVIDENCE.md#native-gray-world-white-balance-for-jpeg--2026-12-17).
+
+## CPU nativo a 360 MHz — 2026-12-17
+
+- Descoberta: o MaiaRTOS nativo rodava no clock herdado do bootloader, ~90 ciclos/µs, enquanto a referência roda a 360 MHz. Isso explicava a lentidão do JPEG.
+- Novo `soc/espressif/esp32p4/soc_cpu_clock.c`, portado da sequência do ESP-IDF v5.4.2 (`rtc_clk.c`):
+  - CPLL 360 → CPU 360 / MEM 180 / SYS 180 / APB 90, divisores na ordem APB→SYS→MEM→CPU, cada um com update e polling limitado;
+  - as escritas rodam da SRAM;
+  - recusa qualquer estado inicial que não seja o do bootloader;
+  - opção `MAIA_PRODUCT_CPU_360` (ON).
+- Teste host `cpu_clock_test` passou.
+- **HARDWARE-TESTED limitado:** no Tab5, probe de câmera e produto mediram 359 ciclos/µs.
+  - O JPEG 1280×720 caiu de 5,26 s para 1,23 s (codificação pura) e o AWB de 44 ms para 15 ms.
+  - No mesmo boot, LCD, toque, áudio, C6, SD, câmera e cópia para USB funcionaram, sem fatal. O app original foi restaurado.
+- Limitações: falta inspeção visual do dono a 360 MHz; apps do desktop, Wi-Fi e uso prolongado ainda não foram observados. [Evidência](../hardware/EVIDENCE.md#native-cpu-root-clock-90-to-360-mhz--2026-12-17).
