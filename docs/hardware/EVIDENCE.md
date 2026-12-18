@@ -10956,7 +10956,30 @@ Tab5 rev v1.3 results:
 
 Limits:
 - No owner visual or touch inspection at 360 MHz yet. Desktop apps, Wi-Fi traffic and long-run thermal behaviour are not yet observed.
-- Cycle-based delays still assume 400 cycles/µs (`soc_board_io.c`, `sdio_c6.c`, `sdmmc_boot.c`), so they now run about 1.1× the requested time instead of 4.4×.
+- Cycle-based delays still assume 400 cycles/µs (`soc_board_io.c`, `sdio_c6.c`, `sdmmc_boot.c`), so they now run about 1.1× the requested time instead of 4.4×. This shortened the SDMMC write-busy budget below the SD spec; it was corrected in [Fast JPEG DCT and SDMMC write-busy budget](#fast-jpeg-dct-and-sdmmc-write-busy-budget--2026-12-17).
 - The DCDC/LDO voltage was not changed natively, matching the IDF `rtc_clk` path, which does not touch it.
 
 Artifacts: [probe](../../../maia-rtos-recovery/native-cpu360-20261217/) and [product](../../../maia-rtos-recovery/native-cpu360-product-20261217/).
+
+### Fast JPEG DCT and SDMMC write-busy budget — 2026-12-17
+
+Encoder (`services/jpeg_encoder.c`):
+- The 8×8 forward DCT keeps the same integer coefficients but factors the matrix product into even/odd butterflies, 22 instead of 64 multiplies per 1-D pass. Each output is the identical integer sum, so the bitstream is unchanged.
+- Quantization uses `ceil(2^24/q)` reciprocals. A Python check confirmed it is exact for every q in 1..255 and every numerator < 65,793; DCT outputs are below 2^11.
+- RGB565 to gained 8-bit conversion uses per-encode LUTs.
+- Host check: all 7 `jpeg_encoder_tool` fixtures and an encode of the real capture `MCVS/frame_010.rgb565` (q85, gains 300/256/280) are byte-identical to the previous encoder (`frame_010` SHA-1 `4b7eaf4303c68d2cdc7214339d127c83c9dfc9bd`). `jpeg_encoder_test` passed.
+
+Regression found on target:
+- The first Tab5 run with the faster encoder (image SHA-256 `987a9fec93b9847152d10cef7417b45f50bc4d3d66539a043c7c56c56ff55f71`) failed with `jpeg_encode_result=-2` and `jpeg_sd_result=-10` (`MAIA_VFS_IO_ERROR`) after 360,195 µs.
+- `boards/m5stack/tab5/sdmmc_boot.c` `wait_transfer_ready` polled CMD13 at most 100 times with `delay_us(1000)`. Delays count `mcycle` assuming 400 cycles/µs, so the budget was about 440 ms at the old 90 MHz clock and about 111 ms at 360 MHz.
+- SD Physical Layer Simplified Specification, section 4.6.2.2, allows write busy up to 250 ms (SDHC) or 500 ms (SDXC). The budget is now `SDMMC_TRANSFER_READY_POLLS=500`.
+- The SDMMC result code was not captured, so the timeout cause is inferred from the timing, not observed directly.
+- Host `tab5_sdmmc_boot_test` now expects 500/501 CMD13 attempts; all 7 SDMMC/FatFs tests passed.
+- The other cycle-delay budgets (SD ACMD41, C6 CMD5 and IO_READY) remain about 1.1 s or more at 360 MHz.
+
+Tab5 rev v1.3 rerun (image SHA-256 `02750e615ab233729b6688f19598ef619e1e0ad652b087ebc4efee81323dbee0`, 359 cycles/µs):
+- `/sd/MCVS/photo_006.jpg` was 133,990 bytes with CRC `0xf8c9e3ac`, identical on SD readback and on `/usb/Temp/photo_003.jpg` readback.
+- Encode plus SD write took 1,066,000 µs (`0x104410`), previously 1,788,740.
+- The reference app was restored and verified.
+
+Artifacts: [failed run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217/) and [passing run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217-b/).

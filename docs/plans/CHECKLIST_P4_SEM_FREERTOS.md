@@ -438,6 +438,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Corrigir a cor da foto (dominante verde): AWB gray-world nativo aplicado na codificação; o dono confirmou cor natural, igual à referência FreeRTOS. [Evidência](../hardware/EVIDENCE.md#native-gray-world-white-balance-for-jpeg--2026-12-17). Para MJPEG, avaliar levar os ganhos ao CCM do ISP.
 - [x] Corrigir `cp *.jpeg <diretório>` no shell nativo: duas origens do SD copiadas e relidas no pendrive no Tab5. [Evidência](../hardware/EVIDENCE.md#native-shell-wildcard-copy-from-sd-to-usb--2026-12-17).
 - [ ] Captura e visualização 👀
+- [x] Acelerar o JPEG para MJPEG: DCT por borboletas e quantização por recíproco, com saída bit a bit idêntica; ~0,36 s de codificação por quadro 1280×720. O orçamento de busy de escrita do SDMMC voltou à especificação (500 ms) depois da regressão exposta pelos 360 MHz (17/12). [Evidência](../hardware/EVIDENCE.md#fast-jpeg-dct-and-sdmmc-write-busy-budget--2026-12-17)
 - [ ] Depois do JPEG, gravar um clipe MJPEG diagnóstico no Tab5. Antes, verificar reuso de canal/buffers com quadros novos e parada/reinício no mesmo boot; validar o clipe no Mac. Isso não libera o preview de produção.
 
 ## Pendências conhecidas (para o final)

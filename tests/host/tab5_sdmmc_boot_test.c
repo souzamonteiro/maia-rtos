@@ -1102,7 +1102,7 @@ int main(void) {
     bad_status_after_write = 1U;
     CHECK(maia_tab5_sdmmc_boot_write_block(
               &report, expected_lba, expected_write_block) == MAIA_SDMMC_BOOT_TIMEOUT);
-    CHECK(cmd24_count == 1U && cmd13_count == 101U && report.block_write_count == 0U);
+    CHECK(cmd24_count == 1U && cmd13_count == 501U && report.block_write_count == 0U);
     CHECK(reg(CTRL)->value == 0U && reg(BMOD)->value == 0U &&
           reg(IDSTS)->value == 0U && reg(IDINTEN)->value == 0U);
 
@@ -1129,7 +1129,7 @@ int main(void) {
     CHECK(cmd7_count == 1U && !cmd13_count);
     reset_mock(); bad_status = 1U;
     sticky_block0_failure(MAIA_SDMMC_BOOT_TIMEOUT, MAIA_SDMMC_BOOT_CSD);
-    CHECK(cmd13_count == 100U && !cmd17_count);
+    CHECK(cmd13_count == 500U && !cmd17_count);
     reset_mock(); cmd17_error = 1U; full_mode = 1U;
     CHECK(maia_tab5_sdmmc_boot_read_block0(&report) == MAIA_SDMMC_BOOT_IO);
     CHECK(report.completed == MAIA_SDMMC_BOOT_SELECTED &&

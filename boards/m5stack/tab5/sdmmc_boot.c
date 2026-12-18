@@ -131,6 +131,11 @@
 #define R1_CURRENT_STATE_TRAN UINT32_C(4)
 #define R6_ERROR_MASK UINT32_C(0x0000E000)
 #define SDMMC_ACMD41_RETRIES 100U
+/* CMD13 polls, 1 ms apart, until TRAN/READY_FOR_DATA. SD Physical Layer
+ * Simplified Spec 4.6.2.2 allows 250 ms (SDHC) / 500 ms (SDXC) of write busy;
+ * the earlier 100 only held because the 90 MHz boot clock stretched each
+ * 400-cycle/us delay to ~4.4 ms. */
+#define SDMMC_TRANSFER_READY_POLLS 500U
 #define CPU_CYCLES_PER_US 400U
 #define SDMMC_TRANSFER_CLKDIV 1U
 
@@ -683,7 +688,7 @@ static maia_sdmmc_boot_result_t read_card_identity(maia_sdmmc_boot_report_t *rep
 }
 
 static maia_sdmmc_boot_result_t wait_transfer_ready(maia_sdmmc_boot_report_t *report) {
-    for (unsigned attempt = 0U; attempt < 100U; ++attempt) {
+    for (unsigned attempt = 0U; attempt < SDMMC_TRANSFER_READY_POLLS; ++attempt) {
         uint32_t status;
         maia_sdmmc_boot_result_t result = send_r1(13U, report->rca << 16U,
                                                   &status, report);

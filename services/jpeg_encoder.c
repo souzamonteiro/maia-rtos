@@ -92,18 +92,6 @@ static const jpeg_huffman_spec_t k_huffman[4] = {
     {k_ac_chroma_bits, k_ac_chroma_values, 162U, 0x11U},
 };
 
-/* round(8192 * 0.5 * c(u) * cos((2x + 1) * u * pi / 16)), c(0) = 1/sqrt 2 */
-static const int16_t k_dct[8][8] = {
-    {2896, 2896, 2896, 2896, 2896, 2896, 2896, 2896},
-    {4017, 3406, 2276, 799, -799, -2276, -3406, -4017},
-    {3784, 1567, -1567, -3784, -3784, -1567, 1567, 3784},
-    {3406, -799, -4017, -2276, 2276, 4017, 799, -3406},
-    {2896, -2896, -2896, 2896, 2896, -2896, -2896, 2896},
-    {2276, -4017, 799, 3406, -3406, -799, 4017, -2276},
-    {1567, -3784, 3784, -1567, -1567, 3784, -3784, 1567},
-    {799, -2276, 3406, -4017, 4017, -3406, 2276, -799},
-};
-
 static void jpeg_flush(maia_jpeg_encoder_t *e) {
     if (e->out_used != 0U && !e->failed) {
         if (e->write(e->context, e->out, e->out_used) != 0) {
@@ -173,34 +161,70 @@ static void jpeg_value(maia_jpeg_encoder_t *e, int32_t value,
     jpeg_bits(e, (uint32_t)value, category);
 }
 
+/* 8-point forward DCT with coefficients round(8192 * 0.5 * c(u) *
+ * cos((2x + 1) * u * pi / 16)), c(0) = 1/sqrt 2. The matrix product is
+ * factored into even/odd butterflies (22 instead of 64 multiplies); each
+ * output is the same integer sum, so the result is bit-identical. */
+static void jpeg_dct8(int32_t x0, int32_t x1, int32_t x2, int32_t x3,
+                      int32_t x4, int32_t x5, int32_t x6, int32_t x7,
+                      int32_t out[8]) {
+    int32_t e0 = x0 + x7;
+    int32_t e1 = x1 + x6;
+    int32_t e2 = x2 + x5;
+    int32_t e3 = x3 + x4;
+    int32_t o0 = x0 - x7;
+    int32_t o1 = x1 - x6;
+    int32_t o2 = x2 - x5;
+    int32_t o3 = x3 - x4;
+    int32_t ee0 = e0 + e3;
+    int32_t ee1 = e1 + e2;
+    int32_t eo0 = e0 - e3;
+    int32_t eo1 = e1 - e2;
+    out[0] = 2896 * (ee0 + ee1);
+    out[4] = 2896 * (ee0 - ee1);
+    out[2] = 3784 * eo0 + 1567 * eo1;
+    out[6] = 1567 * eo0 - 3784 * eo1;
+    out[1] = 4017 * o0 + 3406 * o1 + 2276 * o2 + 799 * o3;
+    out[3] = 3406 * o0 - 799 * o1 - 4017 * o2 - 2276 * o3;
+    out[5] = 2276 * o0 - 4017 * o1 + 799 * o2 + 3406 * o3;
+    out[7] = 799 * o0 - 2276 * o1 + 3406 * o2 - 4017 * o3;
+}
+
+/* round(|value| / q) through the per-table reciprocal ceil(2^24 / q); exact
+ * for |value| + q / 2 < 65793, far above the DCT output range (< 2^11). */
+static int32_t jpeg_quantize(int32_t value, uint32_t q, uint32_t reciprocal) {
+    uint32_t magnitude = (uint32_t)(value < 0 ? -value : value) + q / 2U;
+    int32_t quotient =
+        (int32_t)(((uint64_t)magnitude * reciprocal) >> 24U);
+    return value < 0 ? -quotient : quotient;
+}
+
 /* Forward DCT, quantization and entropy coding of one level-shifted block. */
 static void jpeg_block(maia_jpeg_encoder_t *e, const int16_t *block,
                        unsigned quant, unsigned dc_table, int32_t *dc_pred) {
     int32_t *work = e->work;
+    int32_t sums[8];
     for (unsigned y = 0U; y < 8U; ++y) {
+        const int16_t *r = block + y * 8U;
+        jpeg_dct8(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], sums);
         for (unsigned u = 0U; u < 8U; ++u) {
-            int32_t sum = 0;
-            for (unsigned x = 0U; x < 8U; ++x) {
-                sum += (int32_t)block[y * 8U + x] * k_dct[u][x];
-            }
-            work[y * 8U + u] = (sum + 4096) >> 13;
+            work[y * 8U + u] = (sums[u] + 4096) >> 13;
         }
     }
     int32_t coeff[64];
     for (unsigned u = 0U; u < 8U; ++u) {
+        const int32_t *c = work + u;
+        jpeg_dct8(c[0], c[8], c[16], c[24], c[32], c[40], c[48], c[56], sums);
         for (unsigned v = 0U; v < 8U; ++v) {
-            int32_t sum = 0;
-            for (unsigned y = 0U; y < 8U; ++y) {
-                sum += work[y * 8U + u] * k_dct[v][y];
-            }
-            int32_t value = (sum + 4096) >> 13;
-            int32_t q = e->quant[quant][v * 8U + u];
-            value = value >= 0 ? (value + q / 2) / q : -((-value + q / 2) / q);
+            int32_t value = (sums[v] + 4096) >> 13;
+            unsigned k = v * 8U + u;
+            value = jpeg_quantize(value, e->quant[quant][k],
+                                  e->quant_reciprocal[quant][k]);
             /* Annex K AC tables stop at category 10; DC needs 11 bits. */
             int32_t limit = (u | v) == 0U ? 2047 : 1023;
             if (value > limit) value = limit;
             if (value < -limit) value = -limit;
-            coeff[v * 8U + u] = value;
+            coeff[k] = value;
         }
     }
 
@@ -276,25 +300,33 @@ static void jpeg_headers(maia_jpeg_encoder_t *e, uint32_t width,
     for (unsigned i = 0U; i < sizeof(sos); ++i) jpeg_byte(e, sos[i]);
 }
 
-static int32_t jpeg_gain(uint32_t value, uint32_t gain_q8) {
+static uint8_t jpeg_gain(uint32_t value, uint32_t gain_q8) {
     uint32_t scaled = (value * gain_q8 + 128U) >> 8U;
-    return (int32_t)(scaled > 255U ? 255U : scaled);
+    return (uint8_t)(scaled > 255U ? 255U : scaled);
 }
 
-static void jpeg_pixel(const uint8_t *pixels, uint32_t stride, uint32_t width,
-                       uint32_t height, uint32_t x, uint32_t y,
-                       const uint16_t gain_q8[3], int32_t *r, int32_t *g,
+static void jpeg_build_gain_lut(maia_jpeg_encoder_t *e,
+                                const uint16_t gain_q8[3]) {
+    for (uint32_t v = 0U; v < 32U; ++v) {
+        e->lut_r[v] = jpeg_gain((v << 3U) | (v >> 2U), gain_q8[0]);
+        e->lut_b[v] = jpeg_gain((v << 3U) | (v >> 2U), gain_q8[2]);
+    }
+    for (uint32_t v = 0U; v < 64U; ++v) {
+        e->lut_g[v] = jpeg_gain((v << 2U) | (v >> 4U), gain_q8[1]);
+    }
+}
+
+static void jpeg_pixel(const maia_jpeg_encoder_t *e, const uint8_t *pixels,
+                       uint32_t stride, uint32_t width, uint32_t height,
+                       uint32_t x, uint32_t y, int32_t *r, int32_t *g,
                        int32_t *b) {
     if (x >= width) x = width - 1U;
     if (y >= height) y = height - 1U;
     const uint8_t *p = pixels + (size_t)y * stride + (size_t)x * 2U;
     uint32_t v = (uint32_t)p[0] | ((uint32_t)p[1] << 8U);
-    uint32_t r5 = (v >> 11U) & 0x1FU;
-    uint32_t g6 = (v >> 5U) & 0x3FU;
-    uint32_t b5 = v & 0x1FU;
-    *r = jpeg_gain((r5 << 3U) | (r5 >> 2U), gain_q8[0]);
-    *g = jpeg_gain((g6 << 2U) | (g6 >> 4U), gain_q8[1]);
-    *b = jpeg_gain((b5 << 3U) | (b5 >> 2U), gain_q8[2]);
+    *r = e->lut_r[(v >> 11U) & 0x1FU];
+    *g = e->lut_g[(v >> 5U) & 0x3FU];
+    *b = e->lut_b[v & 0x1FU];
 }
 
 static int16_t jpeg_clamp_shift(int32_t value) {
@@ -352,7 +384,12 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565_gain(
         e->quant[0][k] = (uint8_t)(luma < 1U ? 1U : luma > 255U ? 255U : luma);
         e->quant[1][k] =
             (uint8_t)(chroma < 1U ? 1U : chroma > 255U ? 255U : chroma);
+        for (unsigned t = 0U; t < 2U; ++t) {
+            uint32_t q = e->quant[t][k];
+            e->quant_reciprocal[t][k] = ((1U << 24U) + q - 1U) / q;
+        }
     }
+    jpeg_build_gain_lut(e, gain_q8);
     for (unsigned t = 0U; t < 4U; ++t) jpeg_build_huffman(e, t);
 
     jpeg_headers(e, width, height);
@@ -373,8 +410,8 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565_gain(
                         int32_t r;
                         int32_t g;
                         int32_t b;
-                        jpeg_pixel(pixels, stride_bytes, width, height,
-                                   mx + px, my + py, gain_q8, &r, &g, &b);
+                        jpeg_pixel(e, pixels, stride_bytes, width, height,
+                                   mx + px, my + py, &r, &g, &b);
                         int32_t luma =
                             (19595 * r + 38470 * g + 7471 * b + 32768) >> 16;
                         unsigned block = (py >> 3U) * 2U + (px >> 3U);

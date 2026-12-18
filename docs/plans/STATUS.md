@@ -5777,3 +5777,10 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
   - O JPEG 1280×720 caiu de 5,26 s para 1,23 s (codificação pura) e o AWB de 44 ms para 15 ms.
   - No mesmo boot, LCD, toque, áudio, C6, SD, câmera e cópia para USB funcionaram, sem fatal. O app original foi restaurado.
 - Limitações: falta inspeção visual do dono a 360 MHz; apps do desktop, Wi-Fi e uso prolongado ainda não foram observados. [Evidência](../hardware/EVIDENCE.md#native-cpu-root-clock-90-to-360-mhz--2026-12-17).
+
+## Câmera: JPEG 3,4× mais rápido e correção do busy de escrita do SD — 2026-12-17
+
+- O codificador JPEG agora calcula a DCT 8×8 com borboletas par/ímpar sobre os mesmos coeficientes (22 multiplicações por linha em vez de 64), quantiza por recíproco Q24 em vez de dividir e converte o pixel por LUT de ganho. A saída é **bit a bit idêntica** à anterior: 7 fixtures host e um quadro real da câmera (`MCVS/frame_010`, SHA-1 `4b7eaf43…`). O recíproco foi verificado exaustivamente para q=1..255 e numerador < 65.793. `jpeg_encoder_test` passou.
+- Regressão encontrada e corrigida: com o encode mais rápido, a primeira execução no Tab5 falhou na gravação (`jpeg_sd_result=-10`). O `wait_transfer_ready` do SDMMC permitia 100 consultas CMD13 de "1 ms". Os atrasos assumem 400 ciclos/µs; a 90 MHz isso dava ~440 ms, e a 360 MHz só ~110 ms. Esse limite fica abaixo dos 250 ms (SDHC) / 500 ms (SDXC) de busy de escrita da especificação SD (Physical Layer Simplified, 4.6.2.2). Agora `SDMMC_TRANSFER_READY_POLLS=500`. Os testes host SDMMC/FatFs (7/7) passaram. A falha é coerente com essa causa, mas não foi instrumentada diretamente.
+- **HARDWARE-TESTED limitado:** no Tab5 a 360 MHz, a codificação levou ~0,36 s (antes 1,23 s). Codificar e gravar `photo_006.jpg` (133.990 bytes) levou 1,07 s (antes 1,79 s). O CRC `f8c9e3ac` foi idêntico no SD, na releitura e em `/usb/Temp/photo_003.jpg`. O app original foi restaurado.
+- Limitação: agora o gargalo é a escrita no SD (~0,7 s por foto, blocos únicos com CMD13). Isso precisa entrar no orçamento do MJPEG.

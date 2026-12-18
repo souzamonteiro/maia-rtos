@@ -23,11 +23,15 @@ typedef int (*maia_jpeg_write_fn)(void *context, const uint8_t *data,
 
 #define MAIA_JPEG_OUTPUT_BUFFER_BYTES 4096U
 
-/* Opaque working state (~8 KiB); callers provide storage, e.g. static. */
+/* Opaque working state (~9 KiB); callers provide storage, e.g. static. */
 typedef struct maia_jpeg_encoder {
     uint16_t huff_code[4][256];
     uint8_t huff_size[4][256];
     uint8_t quant[2][64];          /* natural (row-major) order */
+    uint32_t quant_reciprocal[2][64];
+    uint8_t lut_r[32];
+    uint8_t lut_g[64];
+    uint8_t lut_b[32];
     int16_t y[4][64];
     int16_t cb[64];
     int16_t cr[64];
