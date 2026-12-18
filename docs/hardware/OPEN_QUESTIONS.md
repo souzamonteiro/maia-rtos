@@ -1246,7 +1246,7 @@ pipeline. Keep the entry guards unchanged.
   qualified under that convention. The acceptance gate remains unchanged
   until a camera-specific qualification. Scene-dependent tail evidence can
   use the [Maia Camera Validation Suite](../../tests/hardware/camera/README.md)
-  (host-tested tooling; raw-frame export not yet implemented).
+  and its native raw-frame SD export.
 
   **On-device scene tracking of the tail (2026-12-17):** three SD-exported
   captures (red, blue, red) logged the last 68 pixels. The 4 pixels in the
@@ -1259,6 +1259,10 @@ pipeline. Keep the entry guards unchanged.
 
   **Remaining verification task:** determine why the destination tail changes
   beyond the `STATUS0`-derived extent and reconcile that observation with the
-  TRM and reference setup. Keep frame acceptance closed; qualify safe channel
-  reuse separately before attempting consecutive captures. Do not change the
-  disputed bridge bit, transfer geometry, or count heuristically.
+  TRM and reference setup. The owner deferred that investigation and the
+  remaining general frame-qualification work until after the first complete
+  desktop POC. Keep production frame acceptance closed. A diagnostic JPEG
+  from one capture may proceed first, followed by diagnostic MJPEG only
+  after qualifying safe channel and buffer reuse for consecutive captures.
+  Do not change the disputed bridge bit, transfer geometry, or count
+  heuristically.

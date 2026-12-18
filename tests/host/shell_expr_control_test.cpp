@@ -174,6 +174,44 @@ int main() {
     assert(file_info.st_size == 2000);
     assert(shell.execute("rm big.txt") == 0);
     assert(shell.execute("rm large.txt") == 0);
+
+    assert(shell.execute("mkdir Temp") == 0);
+    for (int i = 0; i < 17; ++i) {
+        snprintf(command, sizeof(command), "echo frame-%02d > frame-%02d.jpeg", i, i);
+        assert(shell.execute(command) == 0);
+    }
+    assert(shell.execute("cp *.jpeg missing") == 1);
+    assert(stat((std::string(temp_dir) + "/missing").c_str(), &file_info) != 0);
+    assert(shell.execute("cp *.jpeg Temp") == 0);
+    for (int i = 0; i < 17; ++i) {
+        char expected[32];
+        snprintf(expected, sizeof(expected), "frame-%02d\n", i);
+        snprintf(command, sizeof(command), "cat Temp/frame-%02d.jpeg", i);
+        s_last_out[0] = '\0';
+        assert(shell.execute(command) == 0);
+        assert(strcmp(s_last_out, expected) == 0);
+        snprintf(command, sizeof(command), "rm Temp/frame-%02d.jpeg", i);
+        assert(shell.execute(command) == 0);
+    }
+    assert(shell.execute("cp frame-00.jpeg .") == 1);
+    assert(shell.execute("cp frame-00.jpeg renamed.jpeg") == 0);
+    s_last_out[0] = '\0';
+    assert(shell.execute("cat renamed.jpeg") == 0);
+    assert(strcmp(s_last_out, "frame-00\n") == 0);
+    assert(shell.execute("rm renamed.jpeg") == 0);
+    for (int i = 17; i < MSH_MAX_ARGS - 1; ++i) {
+        snprintf(command, sizeof(command), "echo extra > frame-%02d.jpeg", i);
+        assert(shell.execute(command) == 0);
+    }
+    s_last_out[0] = '\0';
+    assert(shell.execute("cp *.jpeg Temp") == 1);
+    assert(strstr(s_last_out, "after wildcard expansion") != nullptr);
+    assert(shell.execute("rmdir Temp") == 0);
+    for (int i = 0; i < MSH_MAX_ARGS - 1; ++i) {
+        snprintf(command, sizeof(command), "rm frame-%02d.jpeg", i);
+        assert(shell.execute(command) == 0);
+    }
+
     s_last_out[0] = '\0';
     assert(shell.execute("echo PIPE | cat") == 0);
     assert(strcmp(s_last_out, "PIPE\n") == 0);

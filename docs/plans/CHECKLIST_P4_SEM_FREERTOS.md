@@ -428,19 +428,23 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [ ] Exportar quadros RGB565 brutos completos para o Mac, tanto do MaiaRTOS quanto do firmware de referência, e rodar a suíte com o monitor (vermelho → azul → vermelho).
   - [ ] Explicar o item final que falta (`STATUS0=0x383FF`). Há evidência forte de N-1: no mesmo chip, cópias SRAM com todos os bytes conferidos retornaram `STATUS0=N-1`, mas isso ainda não foi qualificado no canal da câmera. Drenar a bridge com segurança antes de aceitar quadros e habilitar o preview contínuo.
   - [ ] Validar a extensão no interior do buffer, stride e formato RGB565 contra a referência funcional, e qualificar a drenagem da CSI Bridge com a captura completa. [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).
-  - [ ] Quadros consecutivos e preview orientado/rotacionado no LCD, somente depois de UQ-031 aceitar um quadro completo.
+  - [ ] Quadros consecutivos e preview orientado/rotacionado no LCD em produção, somente depois de UQ-031 aceitar um quadro completo.
   - [ ] Resolver/documentar a divergência de ordem TRM v1.0 §43.7.1.1 vs. claim da ponte na referência ESP-IDF v5.4.2 e fechar UQ-016 para teardown; a captura diagnóstica existente não fecha esses contratos. [UQ-029](../hardware/OPEN_QUESTIONS.md) e [UQ-016](../hardware/OPEN_QUESTIONS.md).
   - [ ] Resolver a posição/liberação do pulso de reset no fluxo combinado (§39.7.1/§39.7.5 versus §43.7.1.1). A errata v1.6 não resolve o texto, mas o porte segue a implementação de referência já usada para o acesso estacionado. [Auditoria](../audits/native-camera-csi-isp-boundary.md#official-errata-cross-check-for-the-csiisp-reset-sequence--2026-12-12) e [UQ-016](../hardware/OPEN_QUESTIONS.md).
   - [ ] Fechar UQ-031: provar a extensão de saída, stride, guardas/cache e drenagem da ponte; depois qualificar teardown/release sob UQ-016. O bloco DMA ativo foi exercitado, mas o quadro não foi aceito e a ponte reteve profundidade 961. [Questões abertas](../hardware/OPEN_QUESTIONS.md).
 - [ ] PPA
-- [ ] JPEG por hardware
+- [ ] JPEG nativo no Tab5: codificar uma captura diagnóstica RGB565, salvar no SD e copiar automaticamente apenas o novo JPEG para `/usb/Temp`. Conferir tamanho e CRC no destino, e abrir a foto no Mac em 1280×720. Preservar o SD se o USB falhar e não sinalizar exportação bem-sucedida.
+- [x] Corrigir `cp *.jpeg <diretório>` no shell nativo: duas origens do SD copiadas e relidas no pendrive no Tab5. [Evidência](../hardware/EVIDENCE.md#native-shell-wildcard-copy-from-sd-to-usb--2026-12-17).
 - [ ] Captura e visualização 👀
-- [ ] Vídeo 👀
+- [ ] Depois do JPEG, gravar um clipe MJPEG diagnóstico no Tab5. Antes, verificar reuso de canal/buffers com quadros novos e parada/reinício no mesmo boot; validar o clipe no Mac. Isso não libera o preview de produção.
 
 ## Pendências conhecidas (para o final)
 
 Itens que não impedem o porte. Ficam registrados para serem tratados antes
 ou durante a F10, depois que os drivers estiverem integrados.
+
+**Câmera (F8)**
+- [ ] Depois da primeira POC com desktop completo, retomar a investigação restante da [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031): semântica de `STATUS0`, extensão/stride contra a referência e aceitação geral de quadros. Isso não bloqueia o JPEG diagnóstico nem substitui a validação de reuso exigida para MJPEG.
 
 **Display (F0)**
 - [ ] Medir os intervalos de refresh no device; a piscada foi resolvida com double buffering, mas a causa original não foi medida.

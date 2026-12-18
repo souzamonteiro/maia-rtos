@@ -5,6 +5,17 @@ Date: 2026-12-17
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Shell nativo: cópia por curinga do SD para USB — 2026-12-17
+
+`cp *.jpeg <diretório>` usa o último argumento como destino e preserva os
+nomes das origens. O CTest verificou 17 arquivos e rejeição de lote acima do
+limite sem copiar arquivos. No Tab5, duas amostras distintas no SD foram
+copiadas por curinga e relidas no pendrive. São amostras de texto, não fotos.
+Próximos marcos: foto JPEG com cópia verificada para USB, depois MJPEG com
+reuso qualificado. O restante da UQ-031 fica para depois da primeira POC
+com desktop completo.
+[Evidência](../hardware/EVIDENCE.md#native-shell-wildcard-copy-from-sd-to-usb--2026-12-17).
+
 ## Câmera: gradiente verde e formato de pixel — 2026-12-17
 
 **HARDWARE-TESTED limitado:** o Tab5 gravou e releu o quadro diagnóstico

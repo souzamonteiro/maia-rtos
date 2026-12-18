@@ -1127,16 +1127,14 @@ public:
                                             (unsigned int)strlen(de->d_name), &match_ws, &limits);
             if (m_rc == MAIA_GLOB_MATCH) {
                 if (has_dir) {
-                    char full[128];
-                    if (strcmp(dir_part, "/") == 0) {
-                        snprintf(full, sizeof(full), "/%s", de->d_name);
-                    } else {
-                        snprintf(full, sizeof(full), "%s/%s", dir_part, de->d_name);
-                    }
-                    matched_entries.push_back(full);
+                    matched_entries.push_back(std::string(dir_part) +
+                                              (strcmp(dir_part, "/") == 0 ? "" : "/") +
+                                              de->d_name);
                 } else {
                     matched_entries.push_back(de->d_name);
                 }
+                if (matched_entries.size() > static_cast<size_t>(max_args - out_argc))
+                    break;
             }
         }
         closedir(d);
@@ -1146,10 +1144,11 @@ public:
         free(ranges);
         free(ws_mem);
 
+        if (matched_entries.size() > static_cast<size_t>(max_args - out_argc))
+            return -1;
         std::sort(matched_entries.begin(), matched_entries.end());
 
         for (const auto &entry : matched_entries) {
-            if (out_argc >= max_args) break;
             storage.push_back(entry);
             out_argv[out_argc++] = const_cast<char*>(storage.back().c_str());
         }
@@ -1203,17 +1202,29 @@ public:
 
         // Wildcard expansion using maiaglob
         std::vector<std::string> glob_storage;
-        glob_storage.reserve(16);
         char *argv[MSH_MAX_ARGS];
         int argc = 0;
 
-        for (int i = 0; i < raw_argc && argc < MSH_MAX_ARGS; ++i) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p) {
+            println("Too many command arguments");
+            set_last_status(1);
+            return 1;
+        }
+        for (int i = 0; i < raw_argc; ++i) {
             if (i == 0 || raw_quoted[i] || !has_wildcards(raw_argv[i])) {
                 argv[argc++] = raw_argv[i];
                 continue;
             }
 
-            int matches = expand_glob_pattern(raw_argv[i], argv, glob_storage, argc, MSH_MAX_ARGS);
+            glob_storage.reserve(MSH_MAX_ARGS);
+            const int limit = MSH_MAX_ARGS - (raw_argc - i - 1);
+            int matches = expand_glob_pattern(raw_argv[i], argv, glob_storage, argc, limit);
+            if (matches < 0) {
+                println("Too many command arguments after wildcard expansion");
+                set_last_status(1);
+                return 1;
+            }
             if (matches == 0) {
                 argv[argc++] = raw_argv[i];
             }
@@ -2064,7 +2075,7 @@ private:
         println("  wc [-l -w -c]     - Count lines, words and bytes of file or pipe");
         println("  cmd1 | cmd2       - Pipeline execution chaining output to input");
         println("  mkdir / rmdir / rm - Create/remove empty directories or files");
-        println("  cp <src> <dst>    - Copy files between SD card and USB drive");
+        println("  cp <src>... <dst> - Copy files; multiple sources require a directory");
         println("  mount / umount    - Inspect and cleanly unmount /usb storage");
         println("  usb [rescan|eject] - Show USB pendrive status, rescan or eject");
         println("  wallpaper [file]  - Apply 1280x720 RGB565 wallpaper to display");
@@ -3973,13 +3984,59 @@ private:
 
     int cmd_cp(int argc, char **argv) {
         if (argc < 3) {
-            println("Usage: cp <src> <dst>");
+            println("Usage: cp <src>... <dst>");
             return 1;
         }
-        char src[128];
         char dst[128];
-        resolve_path(argv[1], src, sizeof(src));
-        resolve_path(argv[2], dst, sizeof(dst));
+        resolve_path(argv[argc - 1], dst, sizeof(dst));
+        if (strlen(dst) == sizeof(dst) - 1) {
+            println("cp: destination path too long");
+            return 1;
+        }
+        struct stat st;
+        const bool dst_is_dir = stat(dst, &st) == 0 && S_ISDIR(st.st_mode);
+        if (argc > 3 && !dst_is_dir) {
+            println("cp: multiple sources require an existing destination directory");
+            return 1;
+        }
+        for (int i = 1; i < argc - 1; ++i) {
+            char src[128];
+            resolve_path(argv[i], src, sizeof(src));
+            if (strlen(src) == sizeof(src) - 1) {
+                println("cp: source path too long");
+                return 1;
+            }
+            if (!dst_is_dir) return copy_file(src, dst);
+
+            const char *name = strrchr(src, '/');
+            name = name ? name + 1 : src;
+            char file_dst[128];
+            const size_t dst_len = strlen(dst);
+            const int len = snprintf(file_dst, sizeof(file_dst), "%s%s%s", dst,
+                                     dst_len && dst[dst_len - 1] == '/' ? "" : "/", name);
+            if (len < 0 || static_cast<size_t>(len) >= sizeof(file_dst)) {
+                println("cp: destination path too long");
+                return 1;
+            }
+            if (copy_file(src, file_dst) != 0) return 1;
+        }
+        return 0;
+    }
+
+    int copy_file(const char *src, const char *dst) {
+        struct stat src_info, dst_info;
+        if (stat(src, &src_info) == 0) {
+            if (S_ISDIR(src_info.st_mode)) {
+                println("cp: cannot copy a directory");
+                return 1;
+            }
+            if (strcmp(src, dst) == 0 ||
+                (src_info.st_ino != 0 && stat(dst, &dst_info) == 0 &&
+                 src_info.st_dev == dst_info.st_dev && src_info.st_ino == dst_info.st_ino)) {
+                println("cp: source and destination are the same file");
+                return 1;
+            }
+        }
 
         FILE *f_in = fopen(src, "rb");
         if (!f_in) {
@@ -3989,21 +4046,21 @@ private:
             return 1;
         }
 
-        FILE *f_out = fopen(dst, "wb");
-        if (!f_out) {
-            fclose(f_in);
-            char err[160];
-            snprintf(err, sizeof(err), "cp: cannot create destination '%s'", dst);
-            println(err);
-            return 1;
-        }
-
         const size_t buf_sz = 16384;
         uint8_t *buf = (uint8_t *)malloc(buf_sz);
         if (!buf) {
             fclose(f_in);
-            fclose(f_out);
             println("cp: out of memory for copy buffer");
+            return 1;
+        }
+
+        FILE *f_out = fopen(dst, "wb");
+        if (!f_out) {
+            free(buf);
+            fclose(f_in);
+            char err[160];
+            snprintf(err, sizeof(err), "cp: cannot create destination '%s'", dst);
+            println(err);
             return 1;
         }
 

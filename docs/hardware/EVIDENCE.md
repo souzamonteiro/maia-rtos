@@ -10870,3 +10870,28 @@ and [copied frame and sidecar](../../../maia-rtos-recovery/MCVS/).
 This is one native stimulus capture, not a reference-firmware comparison or
 a full DMA qualification. [UQ-031](OPEN_QUESTIONS.md#uq-031) remains open;
 no frame acceptance or preview gate changed.
+
+### Native shell wildcard copy from SD to USB — 2026-12-17
+
+The shell already expanded wildcards, but `cp` treated the first two
+expanded operands as source and destination. It now consumes the final
+operand as the destination and joins source basenames to an existing
+directory. Expansion retains valid argument pointers and rejects excess
+matches instead of dropping the destination.
+
+On macOS, `cmake --build build --target shell_expr_control_test -j6` and
+`ctest --test-dir build -R '^shell_expr_control_test$' --output-on-failure`
+passed (1/1). Cases cover 17 distinct copies, rejection of a nonexistent
+multi-source destination, self-copy, single-file rename, and rejection
+before copying when glob matches exceed the argument limit.
+
+The native P4 image built with camera capture/SD export disabled passed
+structural validation (SHA-256
+`d0539daf7ed592496f3184ab723566450c5457a2a22092930b7b9a70318b1571`).
+Via `run_f0_flash_probe.py` over Tab5 USB-Serial/JTAG
+(`/dev/cu.usbmodem1301`), the shell created `a.jpeg` and `b.jpeg` in a fresh
+SD directory, with distinct text payloads `RED\n` and `BLUE\n`. From that
+directory, `cp *.jpeg /usb/cp807` reported 4 and 5 bytes copied; `cat` of
+both USB files returned the expected payloads. The data were test fixtures,
+not encoded JPEGs. The runner verified restoration of the original firmware.
+See the [UART and restore logs](../../../maia-rtos-recovery/native-cp-usb-20261217-2115/).
