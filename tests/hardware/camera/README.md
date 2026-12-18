@@ -1,8 +1,9 @@
 # Maia Camera Validation Suite
 
-Status: **HOST-TESTED tooling only**. No hardware run uses this suite yet.
-MaiaRTOS can save raw frames to the SD card (`MAIA_DIAGNOSTIC_CAMERA_SD_FRAME`,
-hardware-run 2026-12-17: write and full readback verified); the reference firmware cannot yet. See "MaiaRTOS SD export".
+Status: **HARDWARE-TESTED for one native green-ramp capture and SD export**.
+The copied raw frame matched the on-device CRC-32. The reference firmware
+cannot yet export raw frames. See "MaiaRTOS SD export" and the
+[green-ramp result](../../../docs/hardware/EVIDENCE.md#green-ramp-pixel-packing-check--2026-12-17).
 
 Methodology for comparing the MaiaRTOS native camera path (B) with the working
 reference desktop firmware (A, golden reference) under identical stimuli. It
@@ -15,7 +16,7 @@ the two firmwares may differ.
 
 | File | Purpose |
 |---|---|
-| `stimulus.html` | Local full-screen stimuli (no server or dependencies): red, green, blue, white, black, colour bars, gray ramp, checkerboard, numbered orientation corners and an edge band. |
+| `stimulus.html` | Local full-screen stimuli (no server or dependencies): red, green, blue, white, black, colour bars, gray ramp, checkerboard, numbered orientation corners, edge band and a black-to-full-green ramp (`G`). |
 | `camframe.py` | Raw RGB565 loader and metrics: MAE, RMSE, PSNR, SSIM (8×8 luminance windows), histogram distance, per-row/per-column error, tail error, diff map (PGM). |
 | `compare_frames.py` | A×A and B×B controls and A×B comparison, as a JSON report. |
 | `analyze_dma_tail.py` | Checks whether the last N pixels follow the last-row neighbours across stimulus changes. |
@@ -36,8 +37,9 @@ reference buffer is proven to differ), exactly 1,843,200 bytes. The last
    of view. Monitor brightness fixed, auto-brightness/night shift off, room
    lighting constant, no reflections.
 2. Open `stimulus.html` in the Mac browser, press `F` (full screen) and `H`
-   (hide HUD). Use `orientation corners` and `checkerboard` once to record
-   geometry/orientation in the raw buffer.
+   (hide HUD). Press `G` for the horizontal black-to-full-green ramp. Use
+   `orientation corners` and `checkerboard` once to record geometry/orientation
+   in the raw buffer.
 3. Wait for exposure to settle after each stimulus change. Record exposure,
    gain and white balance; lock them when both firmwares allow it.
 4. For each stimulus, capture several raw frames with firmware A, then
@@ -102,4 +104,4 @@ serial log alone. Hardware result: see
   from serial logs only).
 - Raw-frame export from the reference firmware; the method must be found and
   documented without altering its capture configuration.
-- Reference/MaiaRTOS capture directories and any hardware result.
+- Versioned reference/MaiaRTOS capture directories.

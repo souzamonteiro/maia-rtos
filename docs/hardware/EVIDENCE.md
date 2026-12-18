@@ -10839,3 +10839,34 @@ ctest --test-dir build -R 'tab5_camera_test|i2c_bus_test|sc2356_mode_test' \
 ```
 
 Result: P4 image structural validation passed; focused host tests passed 3/3.
+
+### Green-ramp pixel packing check — 2026-12-17
+
+The Tab5 faced the full-screen Maia Camera Validation Suite black-to-green
+ramp (`G`, HUD hidden). The macOS host ran `run_f0_flash_probe.py` on
+`/dev/cu.usbmodem1301` with the same diagnostic image as above (SHA-256
+`eadecb0750b8960f512b4ab1f34592ba1603ed7cfc72a25dbc708970bf45baf5`),
+`--boots 1 --capture-seconds 600 --marker
+MAIA_CAMERA_SD_FRAME_SAVED`. The on-device export wrote and read back all
+1,843,200 bytes of `/sd/MCVS/frame_020.rgb565` and wrote its `.crc` sidecar.
+On the Mac, the copied frame's CRC-32 (`2f84e8cc`) matched both the sidecar and
+the pre-write UART CRC. The runner verified restoration of the original app.
+The earlier 120-second run left `frame_019` without a sidecar; the subsequent
+boot found it with the CRC logged before that earlier write (`f45a72d2`).
+
+Interpreting the copied buffer as 921,600 little-endian 16-bit words,
+bit 0 was zero in 742,773 pixels and one in 178,827; bit 15 was always
+zero. The mean green value in eight equal-width vertical bands under
+RGB565 was 4.84, 5.57, 6.69, 7.98, 9.70, 10.85, 10.58, and 9.13 out of 63.
+After normalizing each channel by its own range, green dominated all eight
+bands in RGB565. In R5G5B5A1, blue dominated all eight, and the putative
+alpha bit was not constant. This favors RGB565 for this capture and is
+consistent with `ISP_CNTL=0x80002443` and the pinned ISP reference path
+described above. The scene did not exercise bit 15, so this frame alone
+cannot rule out a high-bit alpha layout.
+
+Artifacts: [UART log and restore report](../../../maia-rtos-recovery/camera-green-ramp-20261217-1952/)
+and [copied frame and sidecar](../../../maia-rtos-recovery/MCVS/).
+This is one native stimulus capture, not a reference-firmware comparison or
+a full DMA qualification. [UQ-031](OPEN_QUESTIONS.md#uq-031) remains open;
+no frame acceptance or preview gate changed.

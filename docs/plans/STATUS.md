@@ -5,14 +5,24 @@ Date: 2026-12-17
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Câmera: gradiente verde e formato de pixel — 2026-12-17
+
+**HARDWARE-TESTED limitado:** o Tab5 gravou e releu o quadro diagnóstico
+`frame_020` no SD; no Mac, os 1.843.200 bytes conferiram com o CRC do buffer
+e do arquivo auxiliar (`2f84e8cc`). RGB565 preservou a dominância do verde
+nas oito faixas verticais; em R5G5B5A1, o azul dominou e o
+suposto alfa variou. Uma captura não valida o DMA nem libera o preview.
+[Evidência](../hardware/EVIDENCE.md#green-ramp-pixel-packing-check--2026-12-17).
+
 ## UQ-031: Maia Camera Validation Suite e convenção N-1 — 2026-12-17
 
 Criada a ferramenta em `tests/hardware/camera/`: página HTML local de
 estímulos, métricas A×A/B×B/A×B e analisador da cauda. **HOST-TESTED**:
 `camera_validation_suite_test`, com casos positivos e negativos, passou no
-CTest. Sem execução em hardware: nenhum dos firmwares exporta ainda quadros
-brutos completos para o Mac. A UQ-031 passou a citar a qualificação já
-existente no mesmo chip, em que `STATUS0` informa N-1 após cópias com
+CTest. A exportação nativa para o Mac foi verificada posteriormente no teste
+acima; a exportação do firmware de referência continua pendente. A UQ-031
+passou a citar a qualificação já existente no mesmo chip, em que `STATUS0`
+informa N-1 após cópias com
 todos os bytes conferidos. Assim, `0x383FF` é compatível com um quadro de
 230.400 itens. A qualificação ainda não vale especificamente para o canal da
 câmera, e o gate de aceitação continua fechado.
