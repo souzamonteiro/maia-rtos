@@ -11004,10 +11004,10 @@ Artifacts: [failed run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217
   - `ffprobe -count_frames` gave `mjpeg,640,360,1000000/1096607,32.898210,30`;
   - `ffmpeg -v error -f null` reported no errors;
   - frames 0/15/29 were inspected visually as a natural-colour scene.
+- Owner review: on 2026-12-18, the owner confirmed “O vídeo ficou bom.” This records visual acceptance of the clip, not general camera-frame acceptance.
 - Not established:
   - general frame acceptance (UQ-031: one trailing DMA item and the strict `MAIA_CAMERA_RAW8_FRAME_FAIL`);
   - continuous streaming without per-frame stream restart;
-  - the owner's playback review.
 
 Host: `ctest -R "jpeg_encoder|sdmmc|fatfs|vfs"` passed 9/9. The product image (`build-p4-product`) builds.
 

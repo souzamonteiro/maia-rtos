@@ -5808,5 +5808,5 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
   - o marcador estrito `MAIA_CAMERA_RAW8_FRAME_FAIL` continua, e a UQ-031 segue aberta;
   - o LCD fica preto durante a gravação (sem preview);
   - não há áudio nem captura contínua sem reinício do stream;
-  - o dono ainda não assistiu o clipe.
+  - o dono assistiu ao clipe e confirmou: “O vídeo ficou bom.” Essa revisão visual não altera o status diagnóstico nem fecha a UQ-031.
 - [Evidência](../hardware/EVIDENCE.md#diagnostic-mjpeg-clip-with-30-same-boot-captures--2026-12-18).

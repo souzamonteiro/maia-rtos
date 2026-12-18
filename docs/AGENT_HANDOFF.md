@@ -4467,3 +4467,14 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   order (DMA and bridge, configure/enable ISP, stream-on), then require a
   complete RGB565 frame with bounded shutdown. Do not wait for UQ-030 or
   assume vendor `bypass_isp` leaves ISP in reset.
+
+## MJPEG clip owner review — 2026-12-18
+
+- **Task:** record the owner's visual review of the diagnostic clip.
+- **Implemented:** the owner watched the clip and confirmed: “O vídeo ficou bom.”
+  STATUS, EVIDENCE and CHECKLIST now record this review.
+- **Not changed:** no camera acceptance criteria or UQ-031 status changed.
+- **Validation:** documentation-only; `git diff --check` and evidence-link
+  verification.
+- **Next small task:** improve MJPEG frame rate and add LCD preview while
+  retaining the strict UQ-031 boundary.
