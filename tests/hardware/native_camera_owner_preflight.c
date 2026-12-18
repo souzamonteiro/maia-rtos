@@ -43,7 +43,12 @@ int maia_camera_irq_event_probe(uint32_t *line, uint32_t *intstatus,
                                 uint32_t *effect_started);
 #endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
+#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+#define CAMERA_CAPTURE_SEQUENCE_COUNT MAIA_CAMERA_MJPEG_FRAMES
+void maia_camera_mjpeg_finish(void);
+#else
 #define CAMERA_CAPTURE_SEQUENCE_COUNT 2U
+#endif
 int maia_camera_raw8_capture_probe(
     maia_esp32p4_camera_csi_report_t *dphy_report,
     uint32_t *dma_intstatus_out, uint32_t *bytes_out, uint32_t *crc_out,
@@ -532,6 +537,9 @@ static void camera_mipi_probe(int probe_mode) {
                         }
                         ++capture_count;
                     }
+#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+                    maia_camera_mjpeg_finish();
+#endif
                 }
                 camera_probe_log(tag, "probe_returned\n");
                 if (access == MAIA_ESP32P4_MIPI_OWNER_OK ||

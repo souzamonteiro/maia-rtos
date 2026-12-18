@@ -10983,3 +10983,32 @@ Tab5 rev v1.3 rerun (image SHA-256 `02750e615ab233729b6688f19598ef619e1e0ad652b0
 - The reference app was restored and verified.
 
 Artifacts: [failed run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217/) and [passing run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217-b/).
+
+### Diagnostic MJPEG clip with 30 same-boot captures — 2026-12-18
+
+- Build:
+  - `cmake -S . -B build-p4-reset-probe -DMAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=ON -DMAIA_DIAGNOSTIC_CAMERA_SD_FRAME=OFF -DMAIA_DIAGNOSTIC_CAMERA_JPEG=ON -DMAIA_DIAGNOSTIC_CAMERA_MJPEG=ON`, then `cmake --build build-p4-reset-probe --target maia_m0_image`;
+  - image SHA-256 `41b8fb6c12664ddbd35c50b1a05e109dd05c4d8fcd60184faff6d08a2cfd48a1`, CPU at 360 MHz.
+- Run: `run_f0_flash_probe.py --capture-seconds 150 --boots 1 --marker MAIA_CAMERA_MJPEG_USB_COPIED`, with a USB pendrive in the Tab5.
+  - Result: marker true, fatal false, and the original app was restored with its SHA-256 verified (`08cee753…`).
+- Capture reuse: all 30 sequential captures ran in one boot.
+  - Each reported `dma_completed_items=0x383FF` (expected `0x38400`), `bytes=0x1C1FF8` and a distinct frame CRC (frame 0 `9A4CD6B0`, frame 1 `B510EB62`, …).
+  - Each returned the diagnostic stage `0x10` after STOPSTATE.
+  - AWB gains from frame 0: R `0x1DD`, B `0x195` (Q8).
+- Clip:
+  - `/sd/MCVS/clip_000.avi`, 30 frames, `mjpeg_file_bytes=0x79BEA` (498,666), equal to the SD readback length, CRC `0xE1A79E56`;
+  - `/usb/Temp/clip_000.avi` has the same length and CRC;
+  - measured `us_per_frame=0x10BB9F` (1,096,607 µs) and `encode_write_us_total=0x880C3A` (8.9 s for 30 frames).
+- Mac validation of `/Volumes/SANDISK/Temp/clip_000.avi`:
+  - CRC `e1a79e56`;
+  - `ffprobe -count_frames` gave `mjpeg,640,360,1000000/1096607,32.898210,30`;
+  - `ffmpeg -v error -f null` reported no errors;
+  - frames 0/15/29 were inspected visually as a natural-colour scene.
+- Not established:
+  - general frame acceptance (UQ-031: one trailing DMA item and the strict `MAIA_CAMERA_RAW8_FRAME_FAIL`);
+  - continuous streaming without per-frame stream restart;
+  - the owner's playback review.
+
+Host: `ctest -R "jpeg_encoder|sdmmc|fatfs|vfs"` passed 9/9. The product image (`build-p4-product`) builds.
+
+Artifacts: [run](../../../maia-rtos-recovery/tab5-camera-mjpeg-20261218-1/).

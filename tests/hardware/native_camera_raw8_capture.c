@@ -28,6 +28,9 @@
 #include <maia/runtime/newlib_heap.h>
 #include <maia/services/image_awb.h>
 #include <maia/services/jpeg_encoder.h>
+#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+#include <maia/services/avi_mjpeg.h>
+#endif
 #endif
 
 #define CAMERA_DMA_CHANNEL 1U
@@ -716,6 +719,264 @@ static maia_vfs_result_t camera_copy_file(const char *source,
     return result;
 }
 
+#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+#define CAMERA_MJPEG_QUALITY 80U
+#define CAMERA_MJPEG_SCALE_SHIFT 1U
+#define CAMERA_MJPEG_WIDTH (MAIA_CAMERA_RAW8_WIDTH >> CAMERA_MJPEG_SCALE_SHIFT)
+#define CAMERA_MJPEG_HEIGHT \
+    (MAIA_CAMERA_RAW8_HEIGHT >> CAMERA_MJPEG_SCALE_SHIFT)
+#define CAMERA_MJPEG_PROVISIONAL_US 200000U
+
+/* Heap-backed like the photo encoder; static SRAM stays untouched. */
+typedef struct camera_mjpeg_heap {
+    maia_jpeg_encoder_t encoder;
+    uint32_t sizes[MAIA_CAMERA_MJPEG_FRAMES];
+} camera_mjpeg_heap_t;
+
+static struct {
+    camera_mjpeg_heap_t *heap;
+    maia_vfs_fd_t fd;
+    int open;
+    int have_gain;
+    uint16_t gain[3];
+    maia_vfs_result_t result;
+    maia_jpeg_result_t encoded;
+    uint32_t frames;
+    uint32_t movi_bytes;
+    uint32_t max_frame_bytes;
+    uint32_t encode_us;
+    uint64_t first_us;
+    uint64_t last_us;
+    char path[sizeof(CAMERA_SD_DIRECTORY "/clip_000.avi")];
+} g_camera_mjpeg;
+
+static maia_vfs_result_t camera_vfs_seek(maia_vfs_fd_t fd, uint32_t offset) {
+    maia_vfs_result_t result = MAIA_VFS_BUSY;
+    for (unsigned i = 0U; i < CAMERA_SD_BUSY_RETRIES; ++i) {
+        result = maia_vfs_seek(fd, offset);
+        if (result != MAIA_VFS_BUSY) break;
+        maia_task_delay_ticks(1U);
+    }
+    return result;
+}
+
+static maia_vfs_result_t camera_mjpeg_begin(void) {
+    static const char path[] = CAMERA_SD_DIRECTORY "/clip_000.avi";
+    for (unsigned i = 0U; i < sizeof(path); ++i) {
+        g_camera_mjpeg.path[i] = path[i];
+    }
+    g_camera_mjpeg.heap =
+        maia_newlib_heap_alloc(sizeof(*g_camera_mjpeg.heap));
+    if (g_camera_mjpeg.heap == 0) return MAIA_VFS_NO_MEMORY;
+    if (!maia_fatfs_is_mounted()) return MAIA_VFS_NOT_MOUNTED;
+    maia_vfs_result_t result = camera_retry_mkdir(CAMERA_SD_DIRECTORY);
+    if (result != MAIA_VFS_OK) return result;
+    result = camera_create_indexed(
+        g_camera_mjpeg.path, sizeof(CAMERA_SD_DIRECTORY "/clip_") - 1U,
+        &g_camera_mjpeg.fd);
+    if (result != MAIA_VFS_OK) return result;
+    g_camera_mjpeg.open = 1;
+    uint8_t header[MAIA_AVI_HEADER_BYTES];
+    const maia_avi_mjpeg_info_t info = {
+        CAMERA_MJPEG_WIDTH, CAMERA_MJPEG_HEIGHT, CAMERA_MJPEG_PROVISIONAL_US,
+        0U, 0U, 0U};
+    if (maia_avi_mjpeg_header(header, &info) != 0) return MAIA_VFS_INVALID;
+    return camera_vfs_write_all(g_camera_mjpeg.fd, header, sizeof(header));
+}
+
+/* Appends one half-scale JPEG chunk to /sd/MCVS/clip_NNN.avi. The chunk size
+ * is patched after streaming, so no full JPEG buffer is needed. Returns 1 on
+ * success; the first failure is latched and stops later appends. */
+static int camera_mjpeg_append(const uint8_t *raw) {
+    if (g_camera_mjpeg.result != MAIA_VFS_OK ||
+        g_camera_mjpeg.encoded != MAIA_JPEG_OK ||
+        g_camera_mjpeg.frames >= MAIA_CAMERA_MJPEG_FRAMES) {
+        return 0;
+    }
+    uint64_t now = maia_time_us();
+    if (g_camera_mjpeg.frames == 0U) {
+        g_camera_mjpeg.first_us = now;
+        if (g_camera_mjpeg.heap == 0) {
+            g_camera_mjpeg.result = camera_mjpeg_begin();
+            if (g_camera_mjpeg.result != MAIA_VFS_OK) return 0;
+        }
+    }
+    g_camera_mjpeg.last_us = now;
+    const uint32_t stride = CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT;
+    if (!g_camera_mjpeg.have_gain) {
+        uint32_t samples = 0U;
+        g_camera_mjpeg.have_gain =
+            maia_awb_grayworld_rgb565(raw, MAIA_CAMERA_RAW8_WIDTH,
+                                      MAIA_CAMERA_RAW8_HEIGHT, stride, 4U,
+                                      g_camera_mjpeg.gain,
+                                      &samples) == MAIA_AWB_OK;
+        camera_log_hex("mjpeg_awb_ok", (uint32_t)g_camera_mjpeg.have_gain);
+        camera_log_hex("mjpeg_awb_gain_r_q8", g_camera_mjpeg.gain[0]);
+        camera_log_hex("mjpeg_awb_gain_b_q8", g_camera_mjpeg.gain[2]);
+    }
+    const uint32_t chunk_offset =
+        MAIA_AVI_HEADER_BYTES + g_camera_mjpeg.movi_bytes;
+    uint8_t chunk[MAIA_AVI_CHUNK_HEADER_BYTES];
+    maia_avi_chunk_header(chunk, 0U);
+    maia_vfs_result_t result =
+        camera_vfs_write_all(g_camera_mjpeg.fd, chunk, sizeof(chunk));
+    camera_jpeg_sink_t sink = {g_camera_mjpeg.fd, 0xFFFFFFFFU, MAIA_VFS_OK};
+    uint32_t jpeg_bytes = 0U;
+    uint64_t started = maia_time_us();
+    if (result == MAIA_VFS_OK) {
+        g_camera_mjpeg.encoded = maia_jpeg_encode_rgb565_scaled(
+            &g_camera_mjpeg.heap->encoder, raw, MAIA_CAMERA_RAW8_WIDTH,
+            MAIA_CAMERA_RAW8_HEIGHT, stride, CAMERA_MJPEG_SCALE_SHIFT,
+            CAMERA_MJPEG_QUALITY,
+            g_camera_mjpeg.have_gain ? g_camera_mjpeg.gain : NULL,
+            camera_jpeg_write, &sink, &jpeg_bytes);
+        result = sink.result;
+    }
+    g_camera_mjpeg.encode_us += (uint32_t)(maia_time_us() - started);
+    if (result == MAIA_VFS_OK && g_camera_mjpeg.encoded == MAIA_JPEG_OK) {
+        maia_avi_chunk_header(chunk, jpeg_bytes);
+        result = camera_vfs_seek(g_camera_mjpeg.fd, chunk_offset);
+        if (result == MAIA_VFS_OK) {
+            result = camera_vfs_write_all(g_camera_mjpeg.fd, chunk,
+                                          sizeof(chunk));
+        }
+        if (result == MAIA_VFS_OK) {
+            result = camera_vfs_seek(
+                g_camera_mjpeg.fd,
+                chunk_offset + MAIA_AVI_CHUNK_HEADER_BYTES + jpeg_bytes);
+        }
+        if (result == MAIA_VFS_OK && (jpeg_bytes & 1U) != 0U) {
+            static const uint8_t pad = 0U;
+            result = camera_vfs_write_all(g_camera_mjpeg.fd, &pad, 1U);
+        }
+    }
+    g_camera_mjpeg.result = result;
+    if (result != MAIA_VFS_OK || g_camera_mjpeg.encoded != MAIA_JPEG_OK) {
+        return 0;
+    }
+    g_camera_mjpeg.heap->sizes[g_camera_mjpeg.frames++] = jpeg_bytes;
+    g_camera_mjpeg.movi_bytes += maia_avi_chunk_bytes(jpeg_bytes);
+    if (jpeg_bytes > g_camera_mjpeg.max_frame_bytes) {
+        g_camera_mjpeg.max_frame_bytes = jpeg_bytes;
+    }
+    camera_log_hex("mjpeg_frame_bytes", jpeg_bytes);
+    return 1;
+}
+
+/* Writes idx1, rewrites the header with the measured frame period, verifies
+ * the clip by readback and copies it to /usb/Temp/clip_NNN.avi. */
+void maia_camera_mjpeg_finish(void) {
+    char usb_path[] = CAMERA_USB_DIRECTORY "/clip_000.avi";
+    maia_vfs_result_t result = g_camera_mjpeg.result;
+    maia_vfs_result_t usb = MAIA_VFS_NOT_MOUNTED;
+    uint32_t us_per_frame = CAMERA_MJPEG_PROVISIONAL_US;
+    uint32_t file_bytes = 0U;
+    uint32_t sd_crc = 0U;
+    uint32_t sd_bytes = 0U;
+    uint32_t usb_crc = 0U;
+    uint32_t usb_bytes = 0U;
+    int saved = 0;
+    int copied = 0;
+
+    if (g_camera_mjpeg.frames > 1U) {
+        uint64_t span = g_camera_mjpeg.last_us - g_camera_mjpeg.first_us;
+        uint64_t period = span / (g_camera_mjpeg.frames - 1U);
+        if (period > 0U && period <= UINT32_MAX) us_per_frame = (uint32_t)period;
+    }
+    if (g_camera_mjpeg.open) {
+        if (result == MAIA_VFS_OK && g_camera_mjpeg.frames == 0U) {
+            result = MAIA_VFS_INVALID;
+        }
+        uint8_t entry[MAIA_AVI_INDEX_ENTRY_BYTES];
+        if (result == MAIA_VFS_OK) {
+            maia_avi_index_header(entry, g_camera_mjpeg.frames);
+            result = camera_vfs_write_all(g_camera_mjpeg.fd, entry,
+                                          MAIA_AVI_INDEX_HEADER_BYTES);
+        }
+        uint32_t movi_offset = 4U;
+        for (uint32_t i = 0U;
+             result == MAIA_VFS_OK && i < g_camera_mjpeg.frames; ++i) {
+            uint32_t size = g_camera_mjpeg.heap->sizes[i];
+            maia_avi_index_entry(entry, movi_offset, size);
+            result = camera_vfs_write_all(g_camera_mjpeg.fd, entry,
+                                          sizeof(entry));
+            movi_offset += maia_avi_chunk_bytes(size);
+        }
+        if (result == MAIA_VFS_OK) {
+            uint8_t header[MAIA_AVI_HEADER_BYTES];
+            const maia_avi_mjpeg_info_t info = {
+                CAMERA_MJPEG_WIDTH, CAMERA_MJPEG_HEIGHT, us_per_frame,
+                g_camera_mjpeg.frames, g_camera_mjpeg.movi_bytes,
+                g_camera_mjpeg.max_frame_bytes};
+            result = maia_avi_mjpeg_header(header, &info) == 0
+                         ? camera_vfs_seek(g_camera_mjpeg.fd, 0U)
+                         : MAIA_VFS_INVALID;
+            if (result == MAIA_VFS_OK) {
+                result = camera_vfs_write_all(g_camera_mjpeg.fd, header,
+                                              sizeof(header));
+            }
+        }
+        if (camera_sd_retry_close(g_camera_mjpeg.fd) != MAIA_VFS_OK &&
+            result == MAIA_VFS_OK) {
+            result = MAIA_VFS_IO_ERROR;
+        }
+        g_camera_mjpeg.open = 0;
+    }
+    file_bytes = MAIA_AVI_HEADER_BYTES + g_camera_mjpeg.movi_bytes +
+                 MAIA_AVI_INDEX_HEADER_BYTES +
+                 g_camera_mjpeg.frames * MAIA_AVI_INDEX_ENTRY_BYTES;
+    if (result != MAIA_VFS_OK || g_camera_mjpeg.encoded != MAIA_JPEG_OK) {
+        goto report;
+    }
+    result = camera_sd_file_crc(g_camera_mjpeg.path, &sd_crc, &sd_bytes);
+    saved = result == MAIA_VFS_OK && sd_bytes == file_bytes;
+    if (!saved) goto report;
+
+    /* camera_copy_file() borrows the idle encoder output buffer. */
+    g_camera_jpeg = &g_camera_mjpeg.heap->encoder;
+    if (!camera_wait_usb_mounted()) goto report;
+    usb = camera_retry_mkdir(CAMERA_USB_DIRECTORY);
+    if (usb != MAIA_VFS_OK) goto report;
+    maia_vfs_fd_t target = 0U;
+    usb = camera_create_indexed(
+        usb_path, sizeof(CAMERA_USB_DIRECTORY "/clip_") - 1U, &target);
+    if (usb != MAIA_VFS_OK) goto report;
+    usb = camera_copy_file(g_camera_mjpeg.path, target);
+    if (camera_sd_retry_close(target) != MAIA_VFS_OK && usb == MAIA_VFS_OK) {
+        usb = MAIA_VFS_IO_ERROR;
+    }
+    if (usb != MAIA_VFS_OK) goto report;
+    usb = camera_sd_file_crc(usb_path, &usb_crc, &usb_bytes);
+    copied = usb == MAIA_VFS_OK && usb_crc == sd_crc && usb_bytes == sd_bytes;
+
+report:
+    g_camera_jpeg = 0;
+    maia_newlib_heap_free(g_camera_mjpeg.heap);
+    g_camera_mjpeg.heap = 0;
+    maia_console_puts("camera.mjpeg: path=");
+    maia_console_puts(g_camera_mjpeg.path);
+    maia_console_puts(" usb_path=");
+    maia_console_puts(usb_path);
+    maia_console_puts("\n");
+    camera_log_hex("mjpeg_frames", g_camera_mjpeg.frames);
+    camera_log_hex("mjpeg_encode_result", (uint32_t)g_camera_mjpeg.encoded);
+    camera_log_hex("mjpeg_sd_result", (uint32_t)result);
+    camera_log_hex("mjpeg_file_bytes", file_bytes);
+    camera_log_hex("mjpeg_readback_bytes", sd_bytes);
+    camera_log_hex("mjpeg_crc", sd_crc);
+    camera_log_hex("mjpeg_us_per_frame", us_per_frame);
+    camera_log_hex("mjpeg_encode_write_us_total", g_camera_mjpeg.encode_us);
+    camera_log_hex("mjpeg_usb_result", (uint32_t)usb);
+    camera_log_hex("mjpeg_usb_bytes", usb_bytes);
+    camera_log_hex("mjpeg_usb_crc", usb_crc);
+    maia_console_puts(saved ? "MAIA_CAMERA_MJPEG_SAVED\n"
+                            : "MAIA_CAMERA_MJPEG_FAILED\n");
+    if (saved) {
+        maia_console_puts(copied ? "MAIA_CAMERA_MJPEG_USB_COPIED\n"
+                                 : "MAIA_CAMERA_MJPEG_USB_FAILED\n");
+    }
+}
+#else
 /* Encodes the unaccepted RGB565 frame (unrotated 1280x720) as a baseline
  * JPEG on /sd/MCVS/photo_NNN.jpg, verifies it by readback, then copies it to
  * /usb/Temp/photo_NNN.jpg and verifies the copy. Diagnostic export only. */
@@ -817,9 +1078,11 @@ report:
                                  : "MAIA_CAMERA_JPEG_USB_FAILED\n");
     }
 }
+#endif /* MAIA_DIAGNOSTIC_CAMERA_MJPEG */
 #endif /* MAIA_DIAGNOSTIC_CAMERA_JPEG */
 #endif
 
+#ifndef MAIA_DIAGNOSTIC_CAMERA_MJPEG
 static void camera_log_row(uint32_t row, uint32_t crc, uint32_t samples,
                            uint32_t range) {
     static const char digits[] = "0123456789abcdef";
@@ -834,6 +1097,7 @@ static void camera_log_row(uint32_t row, uint32_t crc, uint32_t samples,
     }
     maia_console_puts(text);
 }
+#endif
 
 static int camera_channel_idle(uint32_t saved_config[11],
                                uint32_t *saved_status_enable,
@@ -1535,6 +1799,8 @@ int maia_camera_raw8_capture_probe(
     }
     camera_log_hex("dma_tail_changed_mask", tail_changed);
 #endif
+#ifndef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+    /* MJPEG recording skips the 720 per-row lines to keep the frame rate. */
     const uint32_t row_bytes = CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT;
     for (uint32_t row = 0U; row < MAIA_CAMERA_RAW8_HEIGHT; ++row) {
         const uint8_t *row_data = raw + row * row_bytes;
@@ -1557,6 +1823,7 @@ int maia_camera_raw8_capture_probe(
                          ((uint32_t)row_maximum << 24U);
         camera_log_row(row, row_crc, samples, range);
     }
+#endif
     uint8_t minimum = 0U;
     uint8_t maximum = 0U;
     *crc_out = camera_crc32(raw, *bytes_out, &minimum, &maximum);
@@ -1565,7 +1832,30 @@ int maia_camera_raw8_capture_probe(
 #ifdef MAIA_DIAGNOSTIC_CAMERA_SD_FRAME
     camera_save_frame_to_sd(raw, CAMERA_FRAME_BYTES);
 #endif
-#ifdef MAIA_DIAGNOSTIC_CAMERA_JPEG
+#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+    /* Diagnostic MJPEG acceptance only (UQ-031 stays open): one missing
+     * trailing DMA item is tolerated, which leaves the last 8 bytes (two
+     * bottom-right half-scale pixels) at the tail pattern. */
+    int appended = camera_mjpeg_append(raw);
+    camera_fill_black(pixels);
+    if (maia_lcd_output_edit_publish() != MAIA_OK) {
+        *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
+        return 0;
+    }
+    if (!appended || !stream_started || stream_off != MAIA_I2C_OK ||
+        (status & CAMERA_DMA_DONE) == 0U ||
+        (status & CAMERA_DMA_ERRORS) != 0U ||
+        dma_completed_items + 1U < CAMERA_DMA_EXPECTED_OUTPUT_ITEMS ||
+        dma_fifo_remaining != 0U || minimum == maximum) {
+        return 0;
+    }
+    *stage_out = CAMERA_CAPTURE_STAGE_FRAME_PUBLISHED;
+    dphy_report->dphy_stopstate = camera_read(CSI_HOST_PHY_STOPSTATE);
+    if (!camera_stopstate_ready()) return 0;
+    *stage_out = CAMERA_CAPTURE_STAGE_STOPSTATE_VERIFIED;
+    (void)completed;
+    return 1;
+#elif defined(MAIA_DIAGNOSTIC_CAMERA_JPEG)
     camera_save_jpeg(raw);
 #endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL

@@ -274,6 +274,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: save each unaccepted raw RGB565 camera frame to /sd/MCVS with readback verification" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_JPEG
     "DIAGNOSTIC ONLY: encode each unaccepted camera frame as /sd/MCVS/photo_NNN.jpg and copy it to /usb/Temp" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_MJPEG
+    "DIAGNOSTIC ONLY: record unaccepted frames as a half-scale /sd/MCVS/clip_NNN.avi and copy it to /usb/Temp" OFF)
+  set(MAIA_CAMERA_MJPEG_FRAMES "30" CACHE STRING
+    "Frames recorded by the diagnostic MJPEG clip (2-64)")
   set(MAIA_CAMERA_TAIL_PATTERN_VARIANT "1" CACHE STRING
     "Deterministic camera tail pattern variant (0-255)")
   option(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE
@@ -375,6 +379,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   if(MAIA_DIAGNOSTIC_CAMERA_JPEG AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR NOT MAIA_PRODUCT_HIGH_SRAM))
     message(FATAL_ERROR "Camera JPEG export requires RAW8 capture and the high-SRAM product layout")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_MJPEG AND NOT MAIA_DIAGNOSTIC_CAMERA_JPEG)
+    message(FATAL_ERROR "Camera MJPEG recording requires MAIA_DIAGNOSTIC_CAMERA_JPEG")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_MJPEG AND
+     (MAIA_CAMERA_MJPEG_FRAMES LESS 2 OR MAIA_CAMERA_MJPEG_FRAMES GREATER 64))
+    message(FATAL_ERROR "MAIA_CAMERA_MJPEG_FRAMES must be 2-64")
   endif()
   if(MAIA_DIAGNOSTIC_CAMERA_BRIDGE_CLOCK_PROBE AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT OR
@@ -608,6 +619,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
           services/image_awb.c)
         target_compile_definitions(maia_m0.elf PRIVATE
           MAIA_DIAGNOSTIC_CAMERA_JPEG=1)
+      endif()
+      if(MAIA_DIAGNOSTIC_CAMERA_MJPEG)
+        target_sources(maia_m0.elf PRIVATE services/avi_mjpeg.c)
+        target_compile_definitions(maia_m0.elf PRIVATE
+          MAIA_DIAGNOSTIC_CAMERA_MJPEG=1
+          MAIA_CAMERA_MJPEG_FRAMES=${MAIA_CAMERA_MJPEG_FRAMES}U)
       endif()
       target_include_directories(maia_m0.elf PRIVATE
         drivers/camera)
@@ -2652,6 +2669,7 @@ else()
     add_test(NAME cpu_clock_test COMMAND cpu_clock_test)
     add_executable(jpeg_encoder_tool
       tests/host/jpeg_encoder_tool.c
+      services/avi_mjpeg.c
       services/jpeg_encoder.c)
     target_include_directories(jpeg_encoder_tool PRIVATE include)
     target_compile_options(jpeg_encoder_tool PRIVATE

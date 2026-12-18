@@ -80,6 +80,19 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565_gain(
     const uint16_t gain_q8[3], maia_jpeg_write_fn write, void *context,
     uint32_t *bytes_out);
 
+/*
+ * As maia_jpeg_encode_rgb565_gain, encoding the source downscaled by
+ * 2^`scale_shift` (0 or 1): each output pixel is the box average of the
+ * gained 2x2 source pixels. `width`/`height` describe the source; the JPEG
+ * is (width >> shift) x (height >> shift), both of which must be >= 1.
+ * Shift 0 produces exactly the maia_jpeg_encode_rgb565_gain output.
+ */
+maia_jpeg_result_t maia_jpeg_encode_rgb565_scaled(
+    maia_jpeg_encoder_t *encoder, const uint8_t *pixels, uint32_t width,
+    uint32_t height, uint32_t stride_bytes, uint32_t scale_shift,
+    uint32_t quality, const uint16_t gain_q8[3], maia_jpeg_write_fn write,
+    void *context, uint32_t *bytes_out);
+
 #ifdef __cplusplus
 }
 #endif

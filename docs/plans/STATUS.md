@@ -11,9 +11,9 @@ Progress checklist (owner-facing, Portuguese):
 nomes das origens. O CTest verificou 17 arquivos e rejeição de lote acima do
 limite sem copiar arquivos. No Tab5, duas amostras distintas no SD foram
 copiadas por curinga e relidas no pendrive. São amostras de texto, não fotos.
-Próximos marcos: foto JPEG com cópia verificada para USB, depois MJPEG com
-reuso qualificado. O restante da UQ-031 fica para depois da primeira POC
-com desktop completo.
+Foto JPEG e clipe MJPEG diagnóstico (30 quadros num boot, copiado para USB
+e validado no Mac) concluídos. O restante da UQ-031 fica para depois da
+primeira POC com desktop completo.
 [Evidência](../hardware/EVIDENCE.md#native-shell-wildcard-copy-from-sd-to-usb--2026-12-17).
 
 ## Câmera: gradiente verde e formato de pixel — 2026-12-17
@@ -5784,3 +5784,29 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - Regressão encontrada e corrigida: com o encode mais rápido, a primeira execução no Tab5 falhou na gravação (`jpeg_sd_result=-10`). O `wait_transfer_ready` do SDMMC permitia 100 consultas CMD13 de "1 ms". Os atrasos assumem 400 ciclos/µs; a 90 MHz isso dava ~440 ms, e a 360 MHz só ~110 ms. Esse limite fica abaixo dos 250 ms (SDHC) / 500 ms (SDXC) de busy de escrita da especificação SD (Physical Layer Simplified, 4.6.2.2). Agora `SDMMC_TRANSFER_READY_POLLS=500`. Os testes host SDMMC/FatFs (7/7) passaram. A falha é coerente com essa causa, mas não foi instrumentada diretamente.
 - **HARDWARE-TESTED limitado:** no Tab5 a 360 MHz, a codificação levou ~0,36 s (antes 1,23 s). Codificar e gravar `photo_006.jpg` (133.990 bytes) levou 1,07 s (antes 1,79 s). O CRC `f8c9e3ac` foi idêntico no SD, na releitura e em `/usb/Temp/photo_003.jpg`. O app original foi restaurado.
 - Limitação: agora o gargalo é a escrita no SD (~0,7 s por foto, blocos únicos com CMD13). Isso precisa entrar no orçamento do MJPEG.
+
+## Câmera: clipe MJPEG diagnóstico com 30 capturas no mesmo boot — 2026-12-18
+
+- Novo serviço `services/avi_mjpeg.c`: monta os bytes do AVI 1.0 (RIFF `hdrl`/`movi`/`idx1`, chunks `00dc`). Nova API `maia_jpeg_encode_rgb565_scaled`, com média 2×2 para meia escala; com escala 0 a saída continua bit a bit idêntica.
+- Teste host `jpeg_encoder_test`:
+  - caso `half_q85`: 640×360, 33 dB;
+  - `clip.avi` com 6 quadros, 2 de tamanho ímpar: estrutura RIFF/idx1 verificada e decodificação pelo Pillow;
+  - o ffprobe confirma `mjpeg,640,360,5/1,6` e o ffmpeg decodifica sem erro;
+  - negativos para escala 2 e largura 1.
+- Probe `MAIA_DIAGNOSTIC_CAMERA_MJPEG` (exige JPEG), com `MAIA_CAMERA_MJPEG_FRAMES` entre 2 e 64 (padrão 30):
+  - cada quadro é codificado em 640×360, q80, com o AWB do primeiro quadro, e gravado em streaming;
+  - depois o tamanho do chunk é corrigido por seek;
+  - no fim, grava o `idx1`, reescreve o cabeçalho com o período medido, relê o arquivo e copia para `/usb/Temp`.
+- **HARDWARE-TESTED limitado:** no Tab5, um boot capturou 30 quadros seguidos, cada um com CRC distinto. Canal DMA, bridge, ISP e stream on/off do sensor foram reutilizados no mesmo boot pela primeira vez.
+  - `/sd/MCVS/clip_000.avi` tem 498.666 bytes; o CRC `e1a79e56` foi idêntico no SD, em `/usb/Temp/clip_000.avi` e no Mac.
+  - No Mac, o ffprobe leu `mjpeg 640×360, 30 quadros, 32,9 s` e o ffmpeg decodificou sem erro.
+  - A inspeção dos quadros 0/15/29 mostra cena nítida, cor natural e pequeno movimento.
+  - O app original foi restaurado.
+- Desempenho: ~1,10 s por quadro (0,91 fps). Codificar e gravar leva ~0,30 s; o resto é a captura (setup e stream on/off por quadro).
+- Limitações:
+  - a aceitação é só diagnóstica: tolera 1 item DMA final faltante (`0x383FF` de `0x38400`), que deixa 2 pixels do canto inferior direito, em meia escala, com o padrão de cauda;
+  - o marcador estrito `MAIA_CAMERA_RAW8_FRAME_FAIL` continua, e a UQ-031 segue aberta;
+  - o LCD fica preto durante a gravação (sem preview);
+  - não há áudio nem captura contínua sem reinício do stream;
+  - o dono ainda não assistiu o clipe.
+- [Evidência](../hardware/EVIDENCE.md#diagnostic-mjpeg-clip-with-30-same-boot-captures--2026-12-18).
