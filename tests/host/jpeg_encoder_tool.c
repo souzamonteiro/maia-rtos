@@ -24,24 +24,28 @@ static uint16_t rgb565(uint32_t r, uint32_t g, uint32_t b) {
     return (uint16_t)(((r >> 3U) << 11U) | ((g >> 2U) << 5U) | (b >> 3U));
 }
 
-static int emit(const char *dir, const char *name, const uint8_t *pixels,
-                uint32_t width, uint32_t height, uint32_t stride,
-                uint32_t quality) {
+/* Writes `expected` (or `pixels` when NULL) as the reference .rgb565 and the
+ * encoding of `pixels` with `gain_q8` as the .jpg. */
+static int emit_gain(const char *dir, const char *name, const uint8_t *pixels,
+                     const uint8_t *expected, uint32_t width, uint32_t height,
+                     uint32_t stride, uint32_t quality,
+                     const uint16_t gain_q8[3]) {
+    const uint8_t *reference = expected != NULL ? expected : pixels;
     char path[512];
     snprintf(path, sizeof(path), "%s/%s.rgb565", dir, name);
     FILE *raw = fopen(path, "wb");
     if (raw == NULL) return 0;
     for (uint32_t y = 0U; y < height; ++y) {
-        fwrite(pixels + (size_t)y * stride, 1U, (size_t)width * 2U, raw);
+        fwrite(reference + (size_t)y * stride, 1U, (size_t)width * 2U, raw);
     }
     fclose(raw);
     snprintf(path, sizeof(path), "%s/%s.jpg", dir, name);
     FILE *jpg = fopen(path, "wb");
     if (jpg == NULL) return 0;
     uint32_t bytes = 0U;
-    maia_jpeg_result_t result = maia_jpeg_encode_rgb565(
-        &g_encoder, pixels, width, height, stride, quality, write_file, jpg,
-        &bytes);
+    maia_jpeg_result_t result = maia_jpeg_encode_rgb565_gain(
+        &g_encoder, pixels, width, height, stride, quality, gain_q8,
+        write_file, jpg, &bytes);
     long size = ftell(jpg);
     fclose(jpg);
     if (result != MAIA_JPEG_OK || size != (long)bytes) {
@@ -51,6 +55,20 @@ static int emit(const char *dir, const char *name, const uint8_t *pixels,
     }
     printf("%s %ux%u q%u %u bytes\n", name, width, height, quality, bytes);
     return 1;
+}
+
+static int emit(const char *dir, const char *name, const uint8_t *pixels,
+                uint32_t width, uint32_t height, uint32_t stride,
+                uint32_t quality) {
+    return emit_gain(dir, name, pixels, NULL, width, height, stride, quality,
+                     NULL);
+}
+
+static void fill(uint8_t *frame, uint32_t count, uint16_t value) {
+    for (uint32_t i = 0U; i < count; ++i) {
+        frame[i * 2U] = (uint8_t)value;
+        frame[i * 2U + 1U] = (uint8_t)(value >> 8U);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -83,6 +101,18 @@ int main(int argc, char **argv) {
         maia_jpeg_encode_rgb565(&g_encoder, frame, 8U, 8U, 16U, 85U, NULL,
                                 NULL, NULL) != MAIA_JPEG_INVALID) {
         fprintf(stderr, "invalid-argument contract failed\n");
+        return 1;
+    }
+    static const uint16_t zero_gain[3] = {256U, 0U, 256U};
+    static const uint16_t big_gain[3] = {256U, 256U,
+                                         MAIA_JPEG_GAIN_MAX_Q8 + 1U};
+    if (maia_jpeg_encode_rgb565_gain(&g_encoder, frame, 8U, 8U, 16U, 85U,
+                                     zero_gain, write_file, stdout, NULL) !=
+            MAIA_JPEG_INVALID ||
+        maia_jpeg_encode_rgb565_gain(&g_encoder, frame, 8U, 8U, 16U, 85U,
+                                     big_gain, write_file, stdout, NULL) !=
+            MAIA_JPEG_INVALID) {
+        fprintf(stderr, "invalid-gain contract failed\n");
         return 1;
     }
     uint32_t budget = 100U;
@@ -129,6 +159,20 @@ int main(int argc, char **argv) {
             frame[i * 2U + 1U] = (uint8_t)(solids[s].value >> 8U);
         }
         ok = emit(dir, solids[s].name, frame, 64U, 48U, 128U, 85U);
+    }
+
+    /* Green-cast grey (R 49, G 101, B 57) with white-balance gains must
+     * decode as neutral grey; the source frame stays unmodified. */
+    if (ok) {
+        static const uint16_t gains[3] = {528U, 256U, 454U};
+        uint8_t *neutral = malloc(64U * 48U * 2U);
+        if (neutral == NULL) return 1;
+        fill(frame, 64U * 48U, rgb565(49U, 101U, 57U));
+        fill(neutral, 64U * 48U, rgb565(101U, 101U, 101U));
+        ok = emit_gain(dir, "awb_q85", frame, neutral, 64U, 48U, 128U, 85U,
+                       gains) &&
+             frame[0] == (uint8_t)rgb565(49U, 101U, 57U);
+        free(neutral);
     }
 
     /* Odd size, padded stride and random noise at q100 exercise partial

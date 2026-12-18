@@ -10907,3 +10907,15 @@ In one boot, the probe encoded the RGB565 frame and wrote `/sd/MCVS/photo_000.jp
 On macOS, the file from the pendrive had the same size and CRC and decoded as 1280×720 with `djpeg`. The owner saw the expected scene with a green cast. Channel means were R 54.7, G 101.6, B 63.5. Adjacent even/odd pixel differences were about 1.6, so there is no period-2 YUV-as-RGB pattern. Gray-world gains alone (R×1.857, B×1.600) yield a neutral image. The cast is therefore missing white balance/colour correction, not a pixel-format error. The reference build enables `CONFIG_ESP_IPA_AWB_GRAY_WORLD` and `CONFIG_ESP_IPA_CC_LINEAR` (`platforms/tab5/sdkconfig:2732-2743`).
 
 The frame is still a diagnostic export: [UQ-031](OPEN_QUESTIONS.md#uq-031) remains open. Artifacts: [UART and restore logs](../../../maia-rtos-recovery/native-jpeg-usb-20261217-2128/).
+
+### Native gray-world white balance for JPEG — 2026-12-17
+
+Cause of the green cast: the native ISP runs with `ISP_CNTL=0x80002443`, so `ccm_en` (bit 8) is 0. Pinned ESP-IDF `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0` `components/soc/esp32p4/register/soc/isp_struct.h` defines `ccm_en` at `ISP_CNTL[8]` and the 13-bit sign-magnitude CCM coefficients at `ISP_CCM_COEF0..5`. The reference IPA uses `CONFIG_ESP_IPA_AWB_GRAY_WORLD` and `CONFIG_ESP_IPA_CC_LINEAR`. No CCM register was written natively in this change.
+
+A native gray-world estimator (`services/image_awb.c`) samples every 4th pixel in x and y, skips clipped and black pixels, and returns Q8 gains clamped to [0.25, 4.0]. `maia_jpeg_encode_rgb565_gain` applies the gains while reading pixels and leaves the DMA frame unmodified. Host tests `image_awb_test` and `jpeg_encoder_test` passed (2/2). The new `awb_q85` case decodes a green-cast grey encoded with gains as neutral grey at ≥38 dB. The tests also reject gains of 0 and above 4.0.
+
+The P4 image (SHA-256 `34134639c99d8ec7f65cbb7f315e2a9104dd276a186143b26c9388da9b53b681`) ran twice:
+- With the pendrive absent, it computed gains R `0x1dc`, B `0x19b` over 57,600 samples and saved `/sd/MCVS/photo_001.jpg`. It reported `MAIA_CAMERA_JPEG_USB_FAILED` (`state=no device`), as designed.
+- With the pendrive inserted, it computed gains R `0x1d3` (1.82) and B `0x192` (1.57), wrote `/sd/MCVS/photo_002.jpg` and copied it to `/usb/Temp/photo_001.jpg`. Size was 129,338 bytes; SD, SD readback and USB readback CRCs were all `0x3fb4d074`. `jpeg_encode_us` was 5,894,666 µs.
+
+The runner verified restoration of the reference application after both runs. On macOS, the pendrive file had the same size and CRC, `djpeg` succeeded, and it decoded as 1280×720 with channel means R 76.8, G 76.5, B 76.5. The owner reported natural colour, matching the FreeRTOS reference photo. [UQ-031](OPEN_QUESTIONS.md#uq-031) remains open. Artifacts: [no-USB run](../../../maia-rtos-recovery/native-jpeg-awb-20261217/) and [USB run](../../../maia-rtos-recovery/native-jpeg-awb-20261217-b/).

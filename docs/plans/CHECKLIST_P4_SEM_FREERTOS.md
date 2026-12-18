@@ -434,7 +434,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
   - [ ] Fechar UQ-031: provar a extensão de saída, stride, guardas/cache e drenagem da ponte; depois qualificar teardown/release sob UQ-016. O bloco DMA ativo foi exercitado, mas o quadro não foi aceito e a ponte reteve profundidade 961. [Questões abertas](../hardware/OPEN_QUESTIONS.md).
 - [ ] PPA
 - [x] JPEG nativo no Tab5: codificar uma captura diagnóstica RGB565, salvar no SD e copiar automaticamente apenas o novo JPEG para `/usb/Temp`. Conferir tamanho e CRC no destino, e abrir a foto no Mac em 1280×720. Preservar o SD se o USB falhar e não sinalizar exportação bem-sucedida. Feito: `photo_000.jpg`, 97.487 bytes, CRC `aaf244d7` idêntico no SD, no USB e no Mac. [Evidência](../hardware/EVIDENCE.md#native-jpeg-photo-from-sd-to-usb--2026-12-17).
-- [ ] Corrigir a cor da foto (dominante verde): falta balanço de branco/CCM, que a referência faz no IPA (AWB gray-world + CC linear).
+- [x] Corrigir a cor da foto (dominante verde): AWB gray-world nativo aplicado na codificação; o dono confirmou cor natural, igual à referência FreeRTOS. [Evidência](../hardware/EVIDENCE.md#native-gray-world-white-balance-for-jpeg--2026-12-17). Para MJPEG, avaliar levar os ganhos ao CCM do ISP.
 - [x] Corrigir `cp *.jpeg <diretório>` no shell nativo: duas origens do SD copiadas e relidas no pendrive no Tab5. [Evidência](../hardware/EVIDENCE.md#native-shell-wildcard-copy-from-sd-to-usb--2026-12-17).
 - [ ] Captura e visualização 👀
 - [ ] Depois do JPEG, gravar um clipe MJPEG diagnóstico no Tab5. Antes, verificar reuso de canal/buffers com quadros novos e parada/reinício no mesmo boot; validar o clipe no Mac. Isso não libera o preview de produção.

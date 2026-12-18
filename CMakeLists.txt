@@ -598,7 +598,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
           MAIA_DIAGNOSTIC_CAMERA_SD_FRAME=1)
       endif()
       if(MAIA_DIAGNOSTIC_CAMERA_JPEG)
-        target_sources(maia_m0.elf PRIVATE services/jpeg_encoder.c)
+        target_sources(maia_m0.elf PRIVATE services/jpeg_encoder.c
+          services/image_awb.c)
         target_compile_definitions(maia_m0.elf PRIVATE
           MAIA_DIAGNOSTIC_CAMERA_JPEG=1)
       endif()
@@ -2628,6 +2629,13 @@ else()
     target_compile_options(camera_raw8_frame_plan_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_raw8_frame_plan_test COMMAND camera_raw8_frame_plan_test)
+    add_executable(image_awb_test
+      tests/host/image_awb_test.c
+      services/image_awb.c)
+    target_include_directories(image_awb_test PRIVATE include)
+    target_compile_options(image_awb_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME image_awb_test COMMAND image_awb_test)
     add_executable(jpeg_encoder_tool
       tests/host/jpeg_encoder_tool.c
       services/jpeg_encoder.c)

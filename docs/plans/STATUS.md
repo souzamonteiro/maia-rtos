@@ -5756,3 +5756,10 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - Opção `MAIA_DIAGNOSTIC_CAMERA_JPEG`: captura, codifica, grava `/sd/MCVS/photo_NNN.jpg`, relê e confere o CRC, aguarda o USB montado, copia para `/usb/Temp` e relê o destino.
 - **HARDWARE-TESTED limitado:** um boot gravou e copiou 97.487 bytes com CRC `aaf244d7` idêntico no SD, no USB e no Mac. O arquivo decodifica em 1280×720 no Mac. Codificar e gravar levou ~5,5 s, lento demais para MJPEG.
 - Limitação: a cor tem dominante verde. A análise mostra falta de AWB/CCM, não um erro de formato YUV. O quadro continua diagnóstico: a UQ-031 segue aberta e foi adiada para depois da POC. [Evidência](../hardware/EVIDENCE.md#native-jpeg-photo-from-sd-to-usb--2026-12-17).
+
+## Câmera: balanço de branco nativo na foto JPEG — 2026-12-17
+
+- Causa da dominante verde: o ISP nativo roda com `ccm_en=0` (`ISP_CNTL=0x80002443`), sem AWB nem CCM; a referência aplica AWB gray-world + CC linear no IPA.
+- Novo serviço `services/image_awb.c` estima os ganhos gray-world (Q8) em subamostra 1:4, ignorando pixels saturados e pretos. O codificador ganhou `maia_jpeg_encode_rgb565_gain`, que aplica os ganhos na leitura, sem modificar o buffer DMA. Testes host `image_awb_test` e `jpeg_encoder_test` (caso `awb_q85`) passaram.
+- **HARDWARE-TESTED limitado:** no Tab5, ganhos R×1,82 e B×1,57. `photo_001.jpg` (129.338 bytes, CRC `3fb4d074`) teve CRC idêntico no SD, no USB e no Mac. As médias de canal no Mac ficaram 76,8/76,5/76,5. O dono confirmou cor natural, igual à da referência FreeRTOS.
+- Limitações: AWB só por software, sem CCM/gamma do ISP; a codificação leva ~5,9 s; a UQ-031 segue aberta. [Evidência](../hardware/EVIDENCE.md#native-gray-world-white-balance-for-jpeg--2026-12-17).

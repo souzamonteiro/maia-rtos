@@ -60,6 +60,22 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565(maia_jpeg_encoder_t *encoder,
                                            void *context,
                                            uint32_t *bytes_out);
 
+/* Per-channel gains are Q8 (256 = 1.0), applied to 8-bit R, G, B with
+ * saturation before colour conversion; valid range 1..MAIA_JPEG_GAIN_MAX_Q8. */
+#define MAIA_JPEG_GAIN_MAX_Q8 1024U
+
+/*
+ * As maia_jpeg_encode_rgb565, applying `gain_q8` (R, G, B) to every pixel
+ * read; the source frame is never modified. NULL means unity gains. Gains of
+ * zero or above MAIA_JPEG_GAIN_MAX_Q8 return MAIA_JPEG_INVALID. Same thread
+ * contract as maia_jpeg_encode_rgb565.
+ */
+maia_jpeg_result_t maia_jpeg_encode_rgb565_gain(
+    maia_jpeg_encoder_t *encoder, const uint8_t *pixels, uint32_t width,
+    uint32_t height, uint32_t stride_bytes, uint32_t quality,
+    const uint16_t gain_q8[3], maia_jpeg_write_fn write, void *context,
+    uint32_t *bytes_out);
+
 #ifdef __cplusplus
 }
 #endif

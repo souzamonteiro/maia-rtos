@@ -26,6 +26,7 @@
 #ifdef MAIA_DIAGNOSTIC_CAMERA_JPEG
 #include <maia/boards/tab5_usb_storage.h>
 #include <maia/runtime/newlib_heap.h>
+#include <maia/services/image_awb.h>
 #include <maia/services/jpeg_encoder.h>
 #endif
 
@@ -747,11 +748,23 @@ static void camera_save_jpeg(const uint8_t *raw) {
     if (result != MAIA_VFS_OK) goto report;
     result = camera_create_indexed(path, digit, &sink.fd);
     if (result != MAIA_VFS_OK) goto report;
+    /* The ISP CCM is off, so white balance is applied while encoding. */
+    uint16_t awb_gain[3];
+    uint32_t awb_samples = 0U;
+    maia_awb_result_t awb = maia_awb_grayworld_rgb565(
+        raw, MAIA_CAMERA_RAW8_WIDTH, MAIA_CAMERA_RAW8_HEIGHT,
+        CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT, 4U, awb_gain,
+        &awb_samples);
+    camera_log_hex("jpeg_awb_result", (uint32_t)awb);
+    camera_log_hex("jpeg_awb_samples", awb_samples);
+    camera_log_hex("jpeg_awb_gain_r_q8", awb_gain[0]);
+    camera_log_hex("jpeg_awb_gain_b_q8", awb_gain[2]);
     uint64_t started = maia_time_us();
-    encoded = maia_jpeg_encode_rgb565(
+    encoded = maia_jpeg_encode_rgb565_gain(
         g_camera_jpeg, raw, MAIA_CAMERA_RAW8_WIDTH, MAIA_CAMERA_RAW8_HEIGHT,
         CAMERA_FRAME_BYTES / MAIA_CAMERA_RAW8_HEIGHT, CAMERA_JPEG_QUALITY,
-        camera_jpeg_write, &sink, &jpeg_bytes);
+        awb == MAIA_AWB_OK ? awb_gain : NULL, camera_jpeg_write, &sink,
+        &jpeg_bytes);
     encode_us = (uint32_t)(maia_time_us() - started);
     result = sink.result;
     if (camera_sd_retry_close(sink.fd) != MAIA_VFS_OK &&

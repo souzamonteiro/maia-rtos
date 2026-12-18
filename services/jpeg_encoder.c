@@ -276,9 +276,15 @@ static void jpeg_headers(maia_jpeg_encoder_t *e, uint32_t width,
     for (unsigned i = 0U; i < sizeof(sos); ++i) jpeg_byte(e, sos[i]);
 }
 
+static int32_t jpeg_gain(uint32_t value, uint32_t gain_q8) {
+    uint32_t scaled = (value * gain_q8 + 128U) >> 8U;
+    return (int32_t)(scaled > 255U ? 255U : scaled);
+}
+
 static void jpeg_pixel(const uint8_t *pixels, uint32_t stride, uint32_t width,
-                       uint32_t height, uint32_t x, uint32_t y, int32_t *r,
-                       int32_t *g, int32_t *b) {
+                       uint32_t height, uint32_t x, uint32_t y,
+                       const uint16_t gain_q8[3], int32_t *r, int32_t *g,
+                       int32_t *b) {
     if (x >= width) x = width - 1U;
     if (y >= height) y = height - 1U;
     const uint8_t *p = pixels + (size_t)y * stride + (size_t)x * 2U;
@@ -286,9 +292,9 @@ static void jpeg_pixel(const uint8_t *pixels, uint32_t stride, uint32_t width,
     uint32_t r5 = (v >> 11U) & 0x1FU;
     uint32_t g6 = (v >> 5U) & 0x3FU;
     uint32_t b5 = v & 0x1FU;
-    *r = (int32_t)((r5 << 3U) | (r5 >> 2U));
-    *g = (int32_t)((g6 << 2U) | (g6 >> 4U));
-    *b = (int32_t)((b5 << 3U) | (b5 >> 2U));
+    *r = jpeg_gain((r5 << 3U) | (r5 >> 2U), gain_q8[0]);
+    *g = jpeg_gain((g6 << 2U) | (g6 >> 4U), gain_q8[1]);
+    *b = jpeg_gain((b5 << 3U) | (b5 >> 2U), gain_q8[2]);
 }
 
 static int16_t jpeg_clamp_shift(int32_t value) {
@@ -305,11 +311,31 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565(maia_jpeg_encoder_t *e,
                                            maia_jpeg_write_fn write,
                                            void *context,
                                            uint32_t *bytes_out) {
+    return maia_jpeg_encode_rgb565_gain(e, pixels, width, height, stride_bytes,
+                                        quality, NULL, write, context,
+                                        bytes_out);
+}
+
+maia_jpeg_result_t maia_jpeg_encode_rgb565_gain(
+    maia_jpeg_encoder_t *e, const uint8_t *pixels, uint32_t width,
+    uint32_t height, uint32_t stride_bytes, uint32_t quality,
+    const uint16_t gain_q8[3], maia_jpeg_write_fn write, void *context,
+    uint32_t *bytes_out) {
+    static const uint16_t unity[3] = {256U, 256U, 256U};
     if (bytes_out != NULL) *bytes_out = 0U;
     if (e == NULL || pixels == NULL || write == NULL || width == 0U ||
         height == 0U || width > 65535U || height > 65535U ||
         stride_bytes / 2U < width || quality == 0U || quality > 100U) {
         return MAIA_JPEG_INVALID;
+    }
+    if (gain_q8 == NULL) {
+        gain_q8 = unity;
+    } else {
+        for (unsigned c = 0U; c < 3U; ++c) {
+            if (gain_q8[c] == 0U || gain_q8[c] > MAIA_JPEG_GAIN_MAX_Q8) {
+                return MAIA_JPEG_INVALID;
+            }
+        }
     }
     e->out_used = 0U;
     e->bit_buffer = 0U;
@@ -348,7 +374,7 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565(maia_jpeg_encoder_t *e,
                         int32_t g;
                         int32_t b;
                         jpeg_pixel(pixels, stride_bytes, width, height,
-                                   mx + px, my + py, &r, &g, &b);
+                                   mx + px, my + py, gain_q8, &r, &g, &b);
                         int32_t luma =
                             (19595 * r + 38470 * g + 7471 * b + 32768) >> 16;
                         unsigned block = (py >> 3U) * 2U + (px >> 3U);
