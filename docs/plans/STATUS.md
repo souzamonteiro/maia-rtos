@@ -1,9 +1,23 @@
 # Project status
 
-Date: 2026-12-17
+Date: 2026-12-18
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Ownership de intervalos de buffers PSRAM — HOST-TESTED, não integrado — 2026-12-18
+
+Adicionado um modelo privado de leases por intervalo `[início, fim)`: faixas
+adjacentes podem coexistir; sobreposição, overflow, tabela cheia, token obsoleto
+e geração esgotada são tratados explicitamente; quarantine mantém a faixa
+reservada. O teste usa endereços sintéticos, sem definir buffer de câmera.
+
+Build com `-Wall -Wextra -Wpedantic -Werror` dos testes de intervalo, lease
+lógico e sessão de captura: **PASS**; CTest focado **3/3 PASS**. O helper não é
+allocator, não valida endereços reais/DMA/cache, não contém lock e não está
+integrado aos owners LCD/câmera. Nenhum teste físico foi executado.
+UQ-031/UQ-032 permanecem abertas.
+[Auditoria](../audits/native-psram-buffer-ownership.md).
 
 ## Shell nativo: cópia por curinga do SD para USB — 2026-12-17
 

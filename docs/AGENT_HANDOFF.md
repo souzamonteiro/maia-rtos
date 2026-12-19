@@ -4521,3 +4521,24 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   only the first4KiB was restored before the RAM-only runner reset to flash.
 - **Next small task:** specify non-overlapping LCD/camera memory ownership, then
   implement bounded native rearm/backpressure without inferring UQ-031 geometry.
+
+## Host-only PSRAM buffer-range ownership — 2026-12-18
+
+- **Task:** define and test non-overlapping buffer ownership before continuous
+  camera rearm, without inventing the unresolved camera extent or buffer count.
+- **Implemented:** private fixed-slot interval leases use checked half-open
+  ranges, exact owner/generation tokens, and sticky quarantine. Adjacent
+  intervals are accepted; overlap and overflow are rejected.
+- **Validation:** `cmake --preset maia-host`,
+  the interval/logical-lease/capture-session targets built with warnings as
+  errors, and the focused related CTest set passed (3/3).
+- **Limitations:** synthetic host addresses only; no allocation, lock, mapping,
+  DMA/cache qualification, camera/display integration, or device test. The
+  current LCD source range remains a software placement contract, not evidence
+  of camera coexistence. UQ-031/UQ-032 remain open.
+- **Files:** `drivers/camera/buffer_range_lease.{h,c}`,
+  `tests/host/camera_buffer_range_lease_test.c`, CMake, buffer ownership audit,
+  CSI/ISP audit, OPEN_QUESTIONS, STATUS and checklist.
+- **Next small task:** integrate interval claims with actual LCD/camera buffer
+  lifetimes only after the camera extent is accepted; then build bounded DMA
+  rearm/backpressure with explicit cache handoff.

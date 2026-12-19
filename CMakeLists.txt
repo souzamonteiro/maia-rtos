@@ -2687,6 +2687,15 @@ else()
     target_compile_options(camera_resource_lease_test PRIVATE
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_resource_lease_test COMMAND camera_resource_lease_test)
+    add_executable(camera_buffer_range_lease_test
+      tests/host/camera_buffer_range_lease_test.c
+      drivers/camera/buffer_range_lease.c)
+    target_include_directories(camera_buffer_range_lease_test PRIVATE
+      drivers/camera)
+    target_compile_options(camera_buffer_range_lease_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME camera_buffer_range_lease_test
+      COMMAND camera_buffer_range_lease_test)
     add_executable(esp32p4_mipi_owner_model_test
       tests/host/esp32p4_mipi_owner_model_test.c
       soc/espressif/esp32p4/mipi_owner_state.c

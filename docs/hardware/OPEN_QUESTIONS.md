@@ -1301,3 +1301,9 @@ pipeline. Keep the entry guards unchanged.
   HARDWARE-TESTED; it does not establish camera-buffer ownership or resolve
   UQ-031 geometry. See the
   [PSRAM evidence](EVIDENCE.md#native-mapped-psram-window-extended-to-8-mib--2026-12-18).
+
+  A HOST-TESTED half-open range-lease model now detects overlap and preserves
+  quarantined ranges, but remains unconnected to firmware and does not assign
+  a camera buffer. Its tests use synthetic addresses; UQ-031 still blocks
+  selecting camera extent/count. See the
+  [ownership audit](../audits/native-psram-buffer-ownership.md).

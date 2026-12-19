@@ -23,6 +23,10 @@ RAW8-input/RGB565-output transfer sizing. Neither candidate has been qualified
 by native camera capture; see
 [source reconciliation](#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
 
+A private host-only interval-lease model now rejects overlapping buffer ranges,
+but it is not connected to the LCD or camera runtime and does not resolve
+UQ-031/UQ-032. See the [PSRAM buffer-ownership audit](native-psram-buffer-ownership.md).
+
 ## Host-tested source groundwork — not frame capture
 
 The native Tab5 driver now has diagnostic stream control for sensor register
