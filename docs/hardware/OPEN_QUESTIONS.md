@@ -1266,3 +1266,28 @@ pipeline. Keep the entry guards unchanged.
   after qualifying safe channel and buffer reuse for consecutive captures.
   Do not change the disputed bridge bit, transfer geometry, or count
   heuristically.
+
+### UQ-032
+
+- [ ] **Native continuous CSI stream and frame-buffer ownership:**
+  the native MJPEG probe currently starts and stops sensor streaming, ISP and
+  bridge around each single-block capture. The preserved camera application
+  instead queues two buffers, starts V4L2 streaming once, and dequeues/processes/
+  requeues buffers; pinned `esp_video` obtains the next DMA buffer in its
+  transfer-completion callback and uses a backup buffer when none is queued.
+  That application/controller flow is a design reference only. Its source uses
+  FreeRTOS queues/ISR services, ESP-IDF GDMA and ESP cache APIs, none of which
+  may become runtime dependencies. The controller's RAW8-input-derived
+  transfer size also intersects UQ-031; do not copy it or alter native geometry
+  as part of this question.
+
+  **Verification task:** implement a bounded native buffer handoff/rearm path
+  using MaiaRTOS scheduling, the existing shared DW-GDMA IRQ ownership and
+  explicit cache/DMA ownership. Keep frame acceptance diagnostic and keep
+  UQ-031 open. On the Tab5, verify at least 30 distinct completed transfers
+  during one sensor-stream-on interval, bounded dropping/backpressure when the
+  JPEG consumer is slower than the sensor, no DMA/bridge errors or buffer
+  overwrite, and orderly stop/restore; report measured frame rate rather than
+  claiming the sensor's configured nominal rate. No FreeRTOS/ESP-IDF runtime
+  linkage is permitted. See the [source-only review](EVIDENCE.md#continuous-csi-stream-reference-and-native-port-boundary--2026-12-18)
+  and [CSI/ISP audit](../audits/native-camera-csi-isp-boundary.md#continuous-csi-stream-reference-and-native-port-boundary).

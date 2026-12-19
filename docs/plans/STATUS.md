@@ -5810,3 +5810,22 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
   - não há áudio nem captura contínua sem reinício do stream;
   - o dono assistiu ao clipe e confirmou: “O vídeo ficou bom.” Essa revisão visual não altera o status diagnóstico nem fecha a UQ-031.
 - [Evidência](../hardware/EVIDENCE.md#diagnostic-mjpeg-clip-with-30-same-boot-captures--2026-12-18).
+
+## Próximo passo da câmera: caminho de stream CSI contínuo — 2026-12-18
+
+- **DESIGN / SOURCE-AUDITED:** a referência M5Stack mantém o stream ligado,
+  alterna dois buffers V4L2 e os devolve após processamento. O `esp_video`
+  0.7.0 agenda o próximo buffer no callback DMA e usa um buffer reserva quando
+  a fila está vazia.
+- **Não portado:** o controlador de referência usa filas/ISR FreeRTOS e APIs
+  GDMA/cache do ESP-IDF. Nenhuma dessas dependências pode entrar no MaiaRTOS.
+- **Limite importante:** o tamanho de transferência do controlador calcula
+  com RAW8 de entrada, embora os buffers usem RGB565 de saída; isso cruza a
+  UQ-031 e não será copiado como configuração nativa.
+- **Próxima entrega:** fila e rearmamento DMA nativos, com buffer ownership,
+  backpressure/drop explícito e cache handoff. Primeiro medir 30 transferências
+  num único intervalo de stream no Tab5; preview LCD vem depois. UQ-031 segue
+  aberta e a aceitação continua diagnóstica.
+- [Evidência](../hardware/EVIDENCE.md#continuous-csi-stream-reference-and-native-port-boundary--2026-12-18)
+  · [UQ-032](../hardware/OPEN_QUESTIONS.md#uq-032)
+  · [auditoria](../audits/native-camera-csi-isp-boundary.md#continuous-csi-stream-reference-and-native-port-boundary).

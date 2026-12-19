@@ -1842,3 +1842,43 @@ extent ending eight bytes earlier, and no counter change at the sampled
 teardown points. It does not reconcile the register with memory, establish
 universal drain safety, or qualify channel reuse for consecutive frames. Keep
 frame acceptance closed and do not alter the count, geometry or disputed bit.
+
+### Continuous CSI stream reference and native port boundary
+
+**Source review only; no continuous CSI stream or DMA was tested in this
+review.**
+
+The preserved M5Stack camera application
+([`hal_camera.cpp`](../../platforms/tab5/main/hal/components/hal_camera.cpp))
+requests two V4L2 buffers, queues them, starts streaming once, and repeatedly
+dequeues a completed buffer, processes it and requeues it. The bundled
+Espressif `esp_video` 0.7.0 CSI backend, pinned at commit
+[`4cf66fe7aa60df51e6d858047651d089e44e6a2e`](https://github.com/espressif/esp-video-components/tree/4cf66fe7aa60df51e6d858047651d089e44e6a2e),
+sets `CSI_QUEUE_ITEMS=1`, obtains the next buffer in its transaction callback,
+and falls back to its controller backup buffer when no user buffer is queued.
+Its DMA-completion ISR configures/enables the next transfer before publishing
+the previous completed buffer. The application uses V4L2; the CSI backend
+depends on the ESP-IDF camera-controller interface.
+
+The controller implementation is in the pinned ESP-IDF v5.4.2
+[`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c)
+(`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`, Apache-2.0). It uses
+FreeRTOS queue/ISR APIs and ESP-IDF GDMA/cache services; these are source
+references only and must not enter the MaiaRTOS runtime or be retained as a
+compatibility layer. The `esp_video` component is Espressif MIT-licensed.
+
+Important interaction with UQ-031: the controller's transfer-size field is
+derived from input BPP (`h_res * v_res * in_bpp / 64`), while buffer capacity
+is derived from output BPP. For RAW8→RGB565, this reproduces the unresolved
+source/output-size discrepancy; it is not an approved native DMA size. Do not
+copy the formula, change `BLOCK_TS`, or relax production acceptance based on
+this source.
+
+The current native MJPEG path still configures and completes one DMA block,
+then stops the sensor, ISP and bridge for each frame. A native continuous
+design therefore needs an ISR-bounded next-buffer rearm, explicit buffer
+ownership/backpressure (including a safe drop/backup path), and cache handoff
+outside long ISR work. It must use MaiaRTOS APIs and the existing shared
+DW-GDMA IRQ owner. This is **DESIGN only**; Tab5 continuous streaming remains
+unverified under [UQ-032](../hardware/OPEN_QUESTIONS.md#uq-032). See the
+[source review and limitations](../hardware/EVIDENCE.md#continuous-csi-stream-reference-and-native-port-boundary--2026-12-18).

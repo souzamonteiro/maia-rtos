@@ -4477,4 +4477,23 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Validation:** documentation-only; `git diff --check` and evidence-link
   verification.
 - **Next small task:** improve MJPEG frame rate and add LCD preview while
-  retaining the strict UQ-031 boundary.
+  keeping the diagnostic-only acceptance and UQ-031 open.
+
+## Continuous CSI stream source review — 2026-12-18
+
+- **Task:** identify a source-grounded path to avoid restarting the camera for
+  every diagnostic MJPEG frame.
+- **Implemented:** reviewed the preserved M5Stack two-buffer V4L2 loop,
+  Espressif `esp_video` 0.7.0 queue/backup-buffer callbacks, and pinned
+  ESP-IDF v5.4.2 CSI controller completion/rearm order. Added UQ-032 and
+  synchronized EVIDENCE, the CSI/ISP audit, STATUS and CHECKLIST.
+- **Not implemented:** no firmware, register writes, stream-on interval or DMA
+  behavior changed or tested. No foreign runtime/API was ported.
+- **Key risk:** the reference transfer size is input-RAW8-derived while its
+  destination capacity is output-RGB565-derived; this remains entangled with
+  UQ-031. Do not copy that geometry or relax frame acceptance.
+- **Validation:** documentation-only; verify source revisions/licenses,
+  internal links and `git diff --check`.
+- **Next small task:** design and implement a bounded native frame queue and
+  DMA rearm callback using the existing MaiaRTOS DW-GDMA IRQ ownership,
+  explicit cache handoff and a safe drop/backup policy; then validate on Tab5.

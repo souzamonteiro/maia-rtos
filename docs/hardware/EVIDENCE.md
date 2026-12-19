@@ -11012,3 +11012,37 @@ Artifacts: [failed run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217
 Host: `ctest -R "jpeg_encoder|sdmmc|fatfs|vfs"` passed 9/9. The product image (`build-p4-product`) builds.
 
 Artifacts: [run](../../../maia-rtos-recovery/tab5-camera-mjpeg-20261218-1/).
+
+### Continuous CSI stream reference and native port boundary — 2026-12-18
+
+**SOURCE REVIEW ONLY.** No firmware, register configuration, camera stream or
+DMA was changed or tested in this review.
+
+- The preserved M5Stack `hal_camera.cpp` sets up two V4L2 buffers, queues both,
+  starts the stream once, then repeatedly dequeues a completed buffer,
+  processes it for display and queues it again.
+- The pinned Espressif `esp_video` 0.7.0 CSI backend uses one controller queue
+  item. Its `on_get_new_trans` callback selects a queued frame buffer (or the
+  controller's backup buffer); on DMA completion, the driver selects and starts
+  the next transfer before delivering the completed buffer to its callback.
+- The application pattern is useful design evidence, not permission to link
+  V4L2, ESP-IDF or FreeRTOS. The bundled `esp_video` source is Espressif MIT,
+  commit `4cf66fe7aa60df51e6d858047651d089e44e6a2e`. The pinned ESP-IDF v5.4.2
+  CSI controller source is Apache-2.0, commit
+  `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`; its FreeRTOS queue, ISR and cache
+  APIs must not become MaiaRTOS dependencies.
+- Important boundary: the pinned controller computes
+  `csi_transfer_size` from `h_res * v_res * input_bpp / 64`, while the frame
+  buffer length is computed using output BPP. For RAW8-to-RGB565, do not
+  transplant this transfer-size formula: its relation to the Tab5's observed
+  `STATUS0`, tail writes and bridge drain remains part of UQ-031.
+- The current native MJPEG diagnostic still performs a single-block capture
+  and tears down sensor stream, ISP and bridge for each frame. Continuous
+  stream scheduling, buffer ownership/backpressure, and cache handoff are
+  **DESIGN / NOT HARDWARE-TESTED** under [UQ-032](OPEN_QUESTIONS.md#uq-032).
+
+Primary source links:
+[esp_video 0.7.0 CSI backend](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c),
+[ESP-IDF v5.4.2 CSI controller](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
+[M5Stack camera app in the preserved source](../../platforms/tab5/main/hal/components/hal_camera.cpp),
+and [continuous capture example](../../platforms/tab5/components/esp_video/examples/capture_stream/main/capture_stream_main.c).
