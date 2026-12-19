@@ -2696,6 +2696,15 @@ else()
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME camera_buffer_range_lease_test
       COMMAND camera_buffer_range_lease_test)
+    add_executable(camera_stream_handoff_model_test
+      tests/host/camera_stream_handoff_model_test.c
+      drivers/camera/stream_handoff_model.c)
+    target_include_directories(camera_stream_handoff_model_test PRIVATE
+      drivers/camera)
+    target_compile_options(camera_stream_handoff_model_test PRIVATE
+      -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME camera_stream_handoff_model_test
+      COMMAND camera_stream_handoff_model_test)
     add_executable(esp32p4_mipi_owner_model_test
       tests/host/esp32p4_mipi_owner_model_test.c
       soc/espressif/esp32p4/mipi_owner_state.c

@@ -443,6 +443,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Ampliar e validar no Tab5 a janela CPU da PSRAM para 8 MiB, incluindo teste integral de escrita/leitura, 128 entradas MMU e restauração. **HARDWARE-TESTED limitado**; cache/DMA concorrente, inicialização a frio, 32 MiB completos e buffers de câmera continuam pendentes. [Evidência](../hardware/EVIDENCE.md#native-mapped-psram-window-extended-to-8-mib--2026-12-18) e [auditoria](../audits/native-psram-window.md#8-mib-extension--2026-12-18).
 - [x] Modelo host-only de ownership por intervalos de buffers PSRAM: rejeita overlap, overflow e reutilização de token obsoleto; quarantine retém a faixa (**HOST-TESTED**, endereços sintéticos; sem allocator ou integração runtime). [Auditoria](../audits/native-psram-buffer-ownership.md).
 - [ ] Implementar stream CSI contínuo no MaiaRTOS: fila/rearmamento nativos, buffers com ownership/cache explícitos e backpressure/drop seguro; validar 30 transferências em um único stream no Tab5. UQ-031 permanece separada. [UQ-032](../hardware/OPEN_QUESTIONS.md#uq-032)
+  - [x] Modelo host-only da política de handoff: buffers livres/prontos/em consumo, backup/drop sob pressão, tokens contra release obsoleto e decisão de stop no próximo boundary seguro. **HOST-TESTED**, frames sintéticos de 64 bytes; sem integração DMA/IRQ/task, cache real ou teste físico. [Auditoria](../audits/native-camera-stream-handoff.md).
 - [ ] Depois de validar o stream contínuo, adicionar preview no LCD durante a gravação.
 
 ## Pendências conhecidas (para o final)

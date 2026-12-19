@@ -5,6 +5,25 @@ Date: 2026-12-18
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Modelo host-only de handoff CSI contínuo — 2026-12-18
+
+Criada política de fila com descritores de capacidade fornecidos pelo chamador,
+um buffer de descarte, tokens de geração e decisões de rearmamento/drop. As
+transições de evento são O(1); a inicialização percorre a tabela finita. Os
+testes usam apenas frames sintéticos de 64 bytes.
+
+Build com warnings-as-errors dos modelos de stream, intervalos PSRAM, leases
+lógicos e sessão one-shot: **PASS**; CTest relacionado **4/4 PASS**. O modelo
+exige byte count exato e boundary seguro; só publica buffer normal após cache
+sync reportado. Falha de transferência, extent curto, cache/boundary inseguro
+ou preparação DMA recusada deixam a faixa afetada em quarantine. O evento
+`STOP` apenas decide não fornecer próximo buffer; não para hardware.
+
+**Não implementado:** integração com sensor, CSI/ISP, DW-GDMA/IRQ, cache,
+MaiaRTOS task, PSRAM range lease ou MJPEG; nenhum teste físico. UQ-031 e UQ-016
+continuam gates; UQ-032 não está concluída.
+[Auditoria](../audits/native-camera-stream-handoff.md).
+
 ## Ownership de intervalos de buffers PSRAM — HOST-TESTED, não integrado — 2026-12-18
 
 Adicionado um modelo privado de leases por intervalo `[início, fim)`: faixas

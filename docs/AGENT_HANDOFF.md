@@ -4542,3 +4542,24 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** integrate interval claims with actual LCD/camera buffer
   lifetimes only after the camera extent is accepted; then build bounded DMA
   rearm/backpressure with explicit cache handoff.
+
+## Host-only camera stream handoff policy — 2026-12-18
+
+- **Task:** advance UQ-032 with a bounded buffer-state/selection model without
+  assuming the unresolved frame geometry or changing hardware.
+- **Implemented:** fixed caller-provided descriptor array; O(1) free/ready
+  queues; one backup/drop buffer; generation-checked consumer tokens; explicit
+  `REARM_BUFFER`, `REARM_BACKUP` and safe-boundary `STOP` decisions.
+- **Validation:** host build with warnings-as-errors and related CTest set
+  passed (4/4): stream handoff, PSRAM range lease, logical resource lease and
+  one-shot capture session models. Test payloads are synthetic 64-byte frames.
+- **Limitations:** no real addresses/range leases, DMA/cache operation, IRQ,
+  scheduler, sensor, CSI/ISP, MJPEG integration or hardware test. `STOP` means
+  “do not select another buffer”; it does not stop or drain hardware.
+  UQ-031/UQ-016 remain open and UQ-032 is not complete.
+- **Files:** `drivers/camera/stream_handoff_model.{h,c}`,
+  `tests/host/camera_stream_handoff_model_test.c`, CMake, stream-handoff audit,
+  CSI/ISP audit, OPEN_QUESTIONS, STATUS and checklist.
+- **Next small task:** connect this policy to real buffer leases and the native
+  camera owner only after validating boundary/teardown conditions; then plan
+  the hardware capture procedure for one continuous stream.

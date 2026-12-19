@@ -1307,3 +1307,11 @@ pipeline. Keep the entry guards unchanged.
   a camera buffer. Its tests use synthetic addresses; UQ-031 still blocks
   selecting camera extent/count. See the
   [ownership audit](../audits/native-psram-buffer-ownership.md).
+
+  A second HOST-TESTED policy model represents the ready/processing/DMA states,
+  selects a backup/drop buffer under consumer pressure, and emits a stop
+  decision only at a caller-reported safe boundary. It uses synthetic
+  64-byte frames; its booleans are test inputs, not hardware observations.
+  It is not integrated with the camera service, DW-GDMA IRQ, PSRAM leases or
+  sensor stream. UQ-031/UQ-016 and the physical UQ-032 acceptance remain open.
+  See the [handoff audit](../audits/native-camera-stream-handoff.md).

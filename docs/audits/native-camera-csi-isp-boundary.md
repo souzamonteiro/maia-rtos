@@ -27,6 +27,11 @@ A private host-only interval-lease model now rejects overlapping buffer ranges,
 but it is not connected to the LCD or camera runtime and does not resolve
 UQ-031/UQ-032. See the [PSRAM buffer-ownership audit](native-psram-buffer-ownership.md).
 
+The subsequent host-only stream-handoff policy models queue pressure, backup
+drops, consumer tokens and boundary-stop decisions; it likewise does not touch
+DMA/IRQ or establish continuous capture. See the
+[stream handoff audit](native-camera-stream-handoff.md).
+
 ## Host-tested source groundwork — not frame capture
 
 The native Tab5 driver now has diagnostic stream control for sensor register
