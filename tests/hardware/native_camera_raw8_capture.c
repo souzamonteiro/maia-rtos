@@ -1703,6 +1703,12 @@ int maia_camera_raw8_capture_probe(
     *dma_intstatus_out = status;
     uint32_t bridge_flow_after_dma_stop =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
+    uint32_t dma_state_before_stop =
+        ((chen0_before_dma_stop & CAMERA_DMA_CHANNEL_STATE_MASK) != 0U
+             ? 1U
+             : 0U) |
+        ((abort_before_dma_stop & CAMERA_DMA_CHANNEL_BIT) != 0U ? 2U : 0U);
+    camera_log_hex("dma_state_before_stop", dma_state_before_stop);
     if (!drained) {
         camera_log_hex("isp_started", (uint32_t)isp_started);
         camera_log_hex("stream_on", (uint32_t)stream_on);

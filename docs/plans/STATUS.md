@@ -35,16 +35,40 @@ então para/reseta o ISP. O reset do CSI-host continua fora deste escopo.
 `camera_capture_session_test`: **1/1 PASS**; build
 `cmake --build build-p4-reset-probe --target maia_m0.elf -j4`: **PASS**, com
 `OWNER_PREFLIGHT`, RAW8, JPEG e MJPEG habilitados; `git diff --check`: **PASS**.
-Hardware CSI/ISP: **NOT RUN**. A validação física futura deve executar o probe
-RAW8 via `native_camera_owner_preflight.c` no fluxo protegido de captura e
-restauração da aplicação original, inspecionando `dma_stop_requested`,
-`dma_status_before_stop`, `dma_status_final`, `dma_chen0_after_stop` e
-`dma_abort_after_stop`. Se houve pedido de stop, exigir `CH_DISABLED` e estado
-inativo; se não, confirmar estado terminal anterior ao pedido (`DONE` limpo ou
-`CH_DISABLED`) e canal/ABORT inativos. O runner RAM de M2M não executa este caminho
-integrado. Isso não fecha UQ-016 nem UQ-031.
+Hardware CSI/ISP: **HARDWARE-TESTED limitado à conclusão natural**; o caminho
+de parada ativa ainda não foi exercitado. O runner RAM de M2M não executa este
+caminho integrado. A tentativa protegida está detalhada abaixo e não fecha
+UQ-016 nem UQ-031.
 [Contrato e limites](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19);
 [fontes TRM](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14).
+
+## Execução protegida do gate de câmera: conclusão natural — 2026-12-19
+
+Build flash-XIP com `OWNER_PREFLIGHT`, RAW8, JPEG e MJPEG: **PASS**, SHA-256
+`37cc2b06cdbac957fbbecd06b4e8ffd3887d0d47d37fb59f4446059de18e7329`.
+`camera_capture_session_test`: **1/1 PASS**. A captura protegida no Tab5 teve
+28 inícios e 28 amostras pré-parada; todas registraram
+`dma_state_before_stop=0`, `dma_stop_requested=0`,
+`dma_status_before_stop=0xA`, `dma_status_final=0xA` e `dma_drained=1`.
+O estado compactado representa apenas o canal da câmera e seu ABORT inativos;
+não afirma que todo o DW-GDMA estava ocioso.
+
+Vinte e sete quadros chegaram a `capture_returned` e produziram
+`mjpeg_frame_bytes`. A amostra do DMA reportou `0x383FF` itens frente a
+`0x38400` esperados (`0x1C1FF8` bytes, oito abaixo da capacidade); o 28º quadro
+não chegou ao marcador de retorno antes de terminar a janela de captura de
+35 s. O runner reportou `marker=false`, `fatal=false`,
+`probe_pass=false` e restaurou/verificou o app original com SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+O caminho de parada ativa não foi exercitado. A gravação MJPEG foi interrompida
+antes da finalização do AVI; um arquivo parcial indexado pode permanecer em
+`/sd/MCVS`. A listagem/leitura desse diretório não retornou resultado, portanto
+o sufixo do arquivo e sua limpeza não estão confirmados. Os logs de restauração
+indicam USB mass-storage sem mídia; nenhuma cópia foi verificada. Não apagar
+arquivo por suposição.
+[Captura e relatório](../../../maia-rtos-recovery/tab5-camera-gdma-teardown-20261219-01/);
+[tentativa protegida de listagem](../../../maia-rtos-recovery/tab5-camera-mjpeg-cleanup-20261219-03/).
 
 ## Rastreio do owner nativo de câmera — auditoria de código — 2026-12-19
 

@@ -78,9 +78,11 @@ the terminal DMA condition, it disables the bridge and then stops/resets the
 ISP. It still does not issue a CSI-host reset.
 
 The shared gate has host tests for natural completion, stop acknowledgement,
-dirty completion and active-channel rejection. This ordering is
-HOST-TESTED/build-checked only; it has not been exercised on CSI hardware.
-Its success path checks PHY STOPSTATE only after publishing the LCD edit buffer
+dirty completion and active-channel rejection. At the time of this source
+audit, the ordering was HOST-TESTED/build-checked only. A later protected Tab5
+run exercised only the pre-existing natural-completion branch; the active-stop
+`CH_DISABLED` branch remains untested (see the hardware follow-up below). Its
+success path checks PHY STOPSTATE only after publishing the LCD edit buffer
 ([publish/STOPSTATE](../../tests/hardware/native_camera_raw8_capture.c#L1866)).
 
 After any capture attempt, the outer diagnostic owner quarantines the camera
@@ -115,13 +117,30 @@ ends at `0x4ff67800`; the 0x18800 high heap still ends at `0x4ff80000`, exactly
 at the region limit. This consumes the former 1 KiB high-SRAM margin; no stack
 size or linker limit changed. The previous 112-byte measurement remains
 unreconciled, and is not claimed to represent this exact profile. No host test
-was added for this placement-only change. Hardware test: **NOT RUN**.
+was added for this placement-only change. A later protected hardware attempt
+is recorded below; it does not exercise the active-stop branch.
 
 **Disposition:** no MMIO sequence was changed. UQ-016's required ordered
 disable/drain/acknowledgement and reset contract remains unresolved for this
 probe; UQ-031 still blocks accepting the extent, bridge drain and frame layout.
-The host-only models remain unconnected. Hardware test for this trace:
-**NOT RUN**.
+The host-only models remain unconnected. Active-stop hardware validation for
+this trace remains **NOT RUN**.
+
+## Protected capture follow-up: natural completion only — 2026-12-19
+
+**HARDWARE-TESTED, limited.** The protected Tab5 run recorded 28 pre-stop
+samples, all with the camera channel/ABORT packed state idle,
+`dma_stop_requested=0`, and natural status `0xA`; all reported
+`dma_drained=1`. Thus the test passed through the natural-completion branch,
+not the active disable/`CH_DISABLED` acknowledgement branch.
+
+Twenty-seven capture returns and MJPEG frame-byte records were logged. Each of
+the 28 DMA samples reported `0x383FF` items versus `0x38400` expected
+(`0x1C1FF8` bytes); the 28th attempt did not produce a return marker within the
+35-second capture window. The runner reported no fatal marker and verified
+restoration of the preserved app. It did not produce the 30-frame AVI
+finalization marker or a USB copy. A partial indexed AVI may remain on SD; its
+suffix and cleanup were not verified. See the [measured evidence and limits](../hardware/EVIDENCE.md#2026-12-19-protected-csiisp-run-natural-completion-only).
 
 ## Host-tested source groundwork — not frame capture
 

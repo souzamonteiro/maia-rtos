@@ -9890,14 +9890,16 @@ and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a
 
 ### 2026-12-19 bounded camera GDMA stop gate before ISP teardown
 
-**HOST-TESTED; camera hardware NOT RUN.** The test-only RAW8 probe now checks
-for an already-terminal state with idle channel/ABORT state before requesting
-disable: clean natural `DMA_DONE` or `CH_DISABLED`. If it must request disable,
-only `CH_DISABLED` with idle channel/ABORT state satisfies the stop gate. A
-timeout returns before bridge disable or ISP stop/reset, retaining the probe's
-capture ownership in quarantine. After a terminal DMA condition, the probe
-disables the bridge and then stops/resets the ISP. It does not reset the CSI
-host.
+**HOST-TESTED; HARDWARE-TESTED limitado à conclusão natural.** The test-only
+RAW8 probe checks for an already-terminal state with idle channel/ABORT state
+before requesting disable: clean natural `DMA_DONE` or `CH_DISABLED`. If it
+must request disable, only `CH_DISABLED` with idle channel/ABORT state
+satisfies the stop gate. A timeout returns before bridge disable or ISP
+stop/reset, retaining the probe's capture ownership in quarantine. After a
+terminal DMA condition, the probe disables the bridge and then stops/resets
+the ISP. It does not reset the CSI host. The protected hardware attempt below
+exercised only the already-terminal natural-completion branch; it did not test
+an active disable request.
 
 Environment: macOS host, configured `maia-host` CMake preset and existing
 `build-p4-reset-probe` ESP32-P4 product configuration.
@@ -9912,20 +9914,57 @@ git diff --check
 
 Results: `camera_capture_session_test` **1/1 PASS**; the P4 product diagnostic
 target with camera owner preflight, RAW8, JPEG and MJPEG enabled built
-successfully; `git diff --check` **PASS**. CSI camera hardware was **NOT RUN**.
-For a later physical check, run the protected product camera preflight/capture
-flow on the Tab5 and preserve its UART log plus the existing application
-backup/restore verification. If `dma_stop_requested=1`, require the final
-`CH_DISABLED` bit and clear `dma_chen0_after_stop`/`dma_abort_after_stop`; if it
-is zero, require a pre-request terminal status (`DMA_DONE` without errors or
-already-set `CH_DISABLED`) and idle state. The separate RAM
-M2M runner does not exercise this camera path. This does not validate active
-CSI transfer drain, camera buffer extent, bridge drain, runtime ownership or
+successfully; `git diff --check` **PASS**. The protected camera-path follow-up
+is recorded below. The separate RAM M2M runner does not exercise active CSI
+transfer drain, camera buffer extent, bridge drain, runtime ownership or
 coexistence with LCD, and does not close UQ-016 or UQ-031.
 
 The ordering contract is from ESP32-P4 TRM v1.0 §43.7.2 (p.2607) and the
 `CH_DISABLED_INTSTAT` semantics from §7.5.7 (pp.789–790), cited above. The
 bounded software poll is not a measured wall-clock or WCET guarantee.
+
+### 2026-12-19 protected CSI/ISP run: natural completion only
+
+**HARDWARE-TESTED, limited; active-stop branch NOT RUN.** A flash-XIP image
+with `OWNER_PREFLIGHT`, RAW8, JPEG and MJPEG enabled
+(`37cc2b06cdbac957fbbecd06b4e8ffd3887d0d47d37fb59f4446059de18e7329`) ran
+through the protected owner-preflight flow on the Tab5. All 28 pre-stop samples
+reported `dma_state_before_stop=0`, `dma_stop_requested=0`,
+`dma_status_before_stop=0xA`, `dma_status_final=0xA`, and `dma_drained=1`.
+The packed field covers only the camera channel's CHEN state and its ABORT
+bit; it is not a global DW-GDMA-idle assertion.
+
+The 28 samples reported `dma_completed_items=0x383FF` versus
+`dma_expected_items=0x38400`, `dma_transfer_bytes=0x1C1FF8`, and zero FIFO
+remaining. Twenty-seven `capture_returned` records and 27
+`mjpeg_frame_bytes` records were captured. The 28th attempt had begun and
+reached the natural-completion telemetry but had no return marker before the
+runner's 35-second capture window ended. No `mjpeg_file_bytes`/finalization
+record or completion marker was captured. The diagnostic MJPEG path tolerates
+one trailing DMA item; this does not qualify the full frame extent or resolve
+UQ-031.
+
+Runner report: `marker=false`, `fatal=false`, `probe_pass=false`,
+`restore_verified=true`. The preserved application backup was 2,093,696 bytes
+with SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`, and the
+runner verified restoration. The incomplete MJPEG writer may have left a
+partial indexed AVI in `/sd/MCVS`; its exact suffix was not observed.
+`camera_create_indexed()` uses `CREATE_NEW`, so the diagnostic does not
+overwrite an existing indexed clip. A read-only directory listing did not
+return a result; no file was deleted. The restore logs report USB mass storage
+not found, and no USB copy was verified.
+
+Primary semantics: ESP32-P4 chip revision v1.3 TRM, pre-release v0.4,
+§5.5.7 pp.337–338 (channel disable/drain) and §7.5.5/§7.5.7 pp.787, 789–790
+(transfer completion versus disabled acknowledgement):
+[official TRM](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf).
+The measurement does not exercise the requested active-stop acknowledgement.
+
+Artifacts: [protected UART capture](../../../maia-rtos-recovery/tab5-camera-gdma-teardown-20261219-01/probe-boot-1.log),
+[runner report](../../../maia-rtos-recovery/tab5-camera-gdma-teardown-20261219-01/report.json),
+[restore boot](../../../maia-rtos-recovery/tab5-camera-gdma-teardown-20261219-01/restore-boot.log),
+[read-only listing attempt report](../../../maia-rtos-recovery/tab5-camera-mjpeg-cleanup-20261219-03/report.json).
 
 ## Parked CSI Bridge reset field probe design 2026-12-14
 

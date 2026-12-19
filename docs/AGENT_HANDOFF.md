@@ -48,11 +48,17 @@ before disabling the CSI bridge or stopping/resetting ISP. A pre-existing
 clean `DMA_DONE` or `CH_DISABLED` with idle channel/ABORT is terminal; after a
 disable request, only `CH_DISABLED` with idle channel/ABORT passes. Timeout
 returns before downstream shutdown, preserving quarantine. Host gate test and
-P4 RAW8/JPEG/MJPEG diagnostic build pass; CSI/ISP hardware validation was NOT
-RUN. The CSI-host reset sequence and UQ-016/UQ-031 remain open.
+P4 RAW8/JPEG/MJPEG diagnostic build pass. A protected Tab5 run exercised only
+the natural-completion branch: 28 pre-stop samples had idle camera-channel
+state, `dma_stop_requested=0`, and status `0xA`; 27 capture returns were logged
+before the 35-second window ended during the next attempt. The active-stop
+branch remains NOT RUN. The AVI was not finalized, its partial SD file was not
+identified/cleaned, and USB export was not verified. The runner restored and
+verified the original app. The CSI-host reset sequence and UQ-016/UQ-031 remain
+open.
 See [status](plans/STATUS.md#stop-gdma-antes-do-teardown-ispbridge--2026-12-19),
 [source audit](audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19),
-and [evidence](hardware/EVIDENCE.md#2026-12-19-bounded-camera-gdma-stop-gate-before-isp-teardown).
+and [evidence](hardware/EVIDENCE.md#2026-12-19-protected-csiisp-run-natural-completion-only).
 
 ## Read next
 
