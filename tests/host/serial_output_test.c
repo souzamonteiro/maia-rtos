@@ -33,6 +33,14 @@ maia_status_t maia_task_wait_notification(uint32_t timeout) {
 uintptr_t maia_arch_irq_save(void) { uintptr_t old=irq_state;irq_state=0U;++saves;return old; }
 void maia_arch_irq_restore(uintptr_t old) { irq_state=old&8U;++restores; }
 maia_task_id_t maia_task_current_id(void) { return current; }
+static int sched_started;static unsigned delays,keep_ready,finish_at,active_until;
+int maia_sched_started(void) { return sched_started; }
+/* Models another task running while the caller sleeps one tick. */
+void maia_task_delay_ticks(uint32_t ticks) {
+    if (ticks != 1U) ++violations;
+    if (++delays < active_until) { maia_task_id_t me=current;current=0;maia_console_putc('.');current=me; }
+    if (delays == finish_at) { maia_task_id_t me=current;current=0;maia_console_putc('\n');current=me; }
+}
 maia_status_t maia_task_get_info(uint32_t id, maia_task_info_t *out) {
     if (id != 0U) return MAIA_ERR_INVALID;
     out->state=MAIA_TASK_READY;return MAIA_OK;
@@ -50,7 +58,7 @@ void maia_serial_tx_test_write(uintptr_t address, uint32_t value) {
     ++writes;if (irq_state) ++violations;
     if (address == MAIA_ESP32P4_USB_EP1_REG) { if (!usb_ready) ++violations;usb[usb_n++]=(uint8_t)value; }
     else if (address == MAIA_ESP32P4_UART0_FIFO_REG) uart[uart_n++]=(uint8_t)value;
-    else if (address == MAIA_ESP32P4_USB_EP1_CONF_REG && value == MAIA_ESP32P4_USB_WR_DONE) { ++commits;usb_ready=0U; }
+    else if (address == MAIA_ESP32P4_USB_EP1_CONF_REG && value == MAIA_ESP32P4_USB_WR_DONE) { ++commits;if (!keep_ready) usb_ready=0U; }
     else ++violations;
 }
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d\n",__LINE__);return 1; } } while(0)
@@ -84,6 +92,28 @@ int main(void) {
     maia_console_putc('F');CHECK(maia_console_boot_log(&logged) == log && logged == 6U);
     CHECK(display == 7U);display=2U;
     memcpy(usb,"A\r\n",3U);memcpy(uart,"A\r\n",3U);usb_n=saved_usb_n;uart_n=saved_uart_n;
+    /* Line arbitration: prompt broken after the wait bound, then reprinted. */
+    unsigned line_start=usb_n,saved_display=display;uint8_t saved_usb[64];memcpy(saved_usb,usb,sizeof saved_usb);
+    usb_ready=1U;keep_ready=1U;sched_started=1;current=0;maia_console_puts("msh> ");
+    current=1;delays=0U;maia_console_puts("X\n");
+    current=0;maia_console_puts("a\n");
+    static const char broken[]="msh> \r\nX\r\nmsh> a\r\n";
+    CHECK(delays == 20U && usb_n-line_start == sizeof broken-1U && memcmp(usb+line_start,broken,sizeof broken-1U) == 0);
+    /* Owner finishing its line while the waiter sleeps: no break, no reprint. */
+    line_start=usb_n;current=0;maia_console_puts("ab");
+    current=1;delays=0U;finish_at=3U;maia_console_puts("Y\n");finish_at=0U;
+    static const char waited[]="ab\r\nY\r\n";
+    CHECK(delays == 3U && usb_n-line_start == sizeof waited-1U && memcmp(usb+line_start,waited,sizeof waited-1U) == 0);
+    /* An owner still writing is never broken, even past the idle bound. */
+    line_start=usb_n;current=0;maia_console_puts("w");
+    current=1;delays=0U;active_until=30U;finish_at=30U;maia_console_puts("V\n");finish_at=active_until=0U;
+    CHECK(delays == 30U && usb_n-line_start == 35U && memcmp(usb+line_start+30U,"\r\nV\r\n",5U) == 0);
+    /* Not in task context: written directly, never waits. */
+    line_start=usb_n;current=0;maia_console_puts("q");current=-1;delays=0U;maia_console_puts("Z\n");
+    current=0;maia_console_puts("\n");
+    CHECK(delays == 0U && memcmp(usb+line_start,"qZ\r\n\r\n",7U) == 0);
+    sched_started=0;keep_ready=0U;current=-1;usb_n=line_start=0U;memcpy(usb,saved_usb,sizeof saved_usb);
+    usb_n=saved_usb_n;display=saved_display;
     usb_ready=1U;CHECK(maia_serial_tx_try_put(NULL,MAIA_SERIAL_TX_USB,'p') == 0);
     CHECK(maia_serial_output_init(0,MAIA_SERIAL_TX_USB) == MAIA_ERR_PERM);
     irq_state=0U;

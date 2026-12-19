@@ -11318,3 +11318,17 @@ port gave `echo COLD_TX_OK` without reset. `bootlog` showed `Cold MIPI`,
 (`maia-rtos-recovery/native-full-install-20261219/bootlog-power-on.txt`).
 Host: `serial_output_test` PASS (stall drop, recovery, WR_DONE re-arm,
 boot-log freeze).
+
+Console line arbitration (same date, HARDWARE-TESTED on warm RTS reset):
+the power-on boot log showed the shell banner (core 1) interleaved byte by
+byte with `[AUDIO]` (core 0), and the `msh>` prompt buried under later C6
+messages, so the user had to press ENTER. `maia_console_putc` now gives a
+task the console from the first byte of a line to its `\n`; a partial line
+idle for 20 ticks is broken, the waiter's line printed, the partial line
+(prompt plus typed text, 128 bytes max) reprinted before ownership returns.
+ISR/IRQ-masked/pre-scheduler writers are not arbitrated and never wait;
+waiters give up after 200 ticks. Line buffers use LP SRAM (boot log shrunk
+to 7936 bytes). Result: banner lines intact, each async C6/chime line
+followed by a fresh `msh> `; `help` (5304 bytes) and `echo ARB_OK` normal.
+Host: `serial_output_test` covers prompt break/reprint, waiter released by
+owner, active owner never broken, non-task writer never waits.

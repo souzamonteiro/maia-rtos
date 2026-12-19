@@ -23,13 +23,18 @@ void maia_soc_early_init(void);
 /** Initialize the diagnostic console. */
 void maia_console_init(void);
 
-/** Legacy TX only: bounded attempts, not a time bound. A sink that exhausts
+/** Lines are arbitrated between tasks (interrupts enabled, scheduler started):
+ * a line is not interleaved with another task's output. A task may wait up to
+ * ~200 scheduler ticks for the line; a partial line idle for 20 ticks (e.g. a
+ * prompt) is broken and reprinted after the waiter's line. ISRs, IRQ-masked code and
+ * early boot never wait and are not arbitrated.
+ * Legacy TX only: bounded attempts, not a time bound. A sink that exhausts
  * the bound (no USB host reading) drops bytes until it accepts one again. After managed TX claim,
  * putc/write/puts/flush are suppressed; use serial_output to report errors/FULL.
  * Managed TX suppresses display mirroring as well. */
 void maia_console_putc(char c);
 
-/** First console bytes captured since reset (up to 8 KiB, write-once).
+/** First console bytes captured since reset (up to 7936 bytes, write-once).
  * Stores the captured length in `*length`; the first call stops capture.
  * Any context. */
 const char *maia_console_boot_log(size_t *length);

@@ -14,6 +14,8 @@ int maia_tab5_keyboard_getc_nonblocking(void) { ++keyboard_calls;return 'k'; }
 uintptr_t maia_arch_irq_save(void) { uintptr_t old=irq_state;irq_state=0U;++saves;return old; }
 void maia_arch_irq_restore(uintptr_t previous) { irq_state=previous&8U;++restores; }
 maia_task_id_t maia_task_current_id(void) { return current; }
+int maia_sched_started(void) { return 0; }
+void maia_task_delay_ticks(uint32_t ticks) { (void)ticks; }
 maia_status_t maia_task_get_info(uint32_t id, maia_task_info_t *out) {
     if (id != 0U) return MAIA_ERR_INVALID;
     out->state=MAIA_TASK_READY;return MAIA_OK;
