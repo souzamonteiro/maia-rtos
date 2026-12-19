@@ -8,10 +8,22 @@
 /* Legacy best-effort output only; bounded attempts, no time guarantee. */
 #define MAIA_CONSOLE_SPIN_LIMIT 2000000U
 void maia_console_init(void) { maia_serial_tx_legacy_init(); }
+/* As ESP-IDF f5c3654 usb_serial_jtag_vfs.c:148-170: once a sink times out
+ * (USB cable attached but no host reading), drop bytes after one attempt
+ * until the FIFO accepts data again, so boot never crawls at the spin limit.
+ * A stalled USB endpoint with nothing uncommitted is re-armed (WR_DONE). */
+static volatile uint8_t s_sink_stalled[2];
 static void legacy_putc(maia_serial_tx_sink_t sink, uint8_t byte) {
-    for (uint32_t spin=0U;spin<MAIA_CONSOLE_SPIN_LIMIT;++spin) {
-        if (maia_serial_tx_try_put(NULL,sink,byte) != -1) return;
+    unsigned index = sink == MAIA_SERIAL_TX_USB ? 0U : 1U;
+    uint32_t limit = s_sink_stalled[index] ? 1U : MAIA_CONSOLE_SPIN_LIMIT;
+    for (uint32_t spin=0U;spin<limit;++spin) {
+        if (maia_serial_tx_try_put(NULL,sink,byte) != -1) {
+            s_sink_stalled[index] = 0U;
+            return;
+        }
     }
+    s_sink_stalled[index] = 1U;
+    if (sink == MAIA_SERIAL_TX_USB) (void)maia_serial_tx_usb_rearm(NULL);
 }
 void maia_console_flush(void) { (void)maia_serial_tx_flush(NULL,MAIA_SERIAL_TX_USB); }
 
@@ -26,8 +38,12 @@ static char s_boot_log[MAIA_CONSOLE_BOOT_LOG_BYTES];
 #endif
 static uint32_t s_boot_log_used MAIA_SRAM_HIGH_BSS;
 
+/* Reading freezes capture so replayed output is not captured again. */
+#define MAIA_CONSOLE_BOOT_LOG_FROZEN 0x80000000U
+
 const char *maia_console_boot_log(size_t *length) {
-    uint32_t used = __atomic_load_n(&s_boot_log_used, __ATOMIC_ACQUIRE);
+    uint32_t used = __atomic_fetch_or(&s_boot_log_used, MAIA_CONSOLE_BOOT_LOG_FROZEN, __ATOMIC_ACQ_REL);
+    used &= ~MAIA_CONSOLE_BOOT_LOG_FROZEN;
     if (length != NULL) *length = used < MAIA_CONSOLE_BOOT_LOG_BYTES ? used : MAIA_CONSOLE_BOOT_LOG_BYTES;
     return s_boot_log;
 }

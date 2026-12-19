@@ -72,6 +72,18 @@ int main(void) {
     usb_ready=1U;uart_count=0U;usb_n=uart_n=0U;
     maia_console_puts("A\n");
     CHECK(usb_n == 3U && uart_n == 3U && memcmp(usb,"A\r\n",3U) == 0 && memcmp(uart,"A\r\n",3U) == 0 && display == 2U);
+    /* No USB host reading: one bounded timeout, then drop until it drains. */
+    unsigned saved_usb_n=usb_n,saved_uart_n=uart_n;
+    usb_ready=0U;usb_n=uart_n=0U;unsigned stall_reads=reads,stall_commits=commits;
+    maia_console_putc('B');CHECK(reads-stall_reads > 1000000U && usb_n == 0U && uart_n == 1U && commits == stall_commits+1U);
+    stall_reads=reads;maia_console_putc('C');CHECK(reads-stall_reads <= 3U && usb_n == 0U && uart_n == 2U && commits == stall_commits+2U);
+    usb_ready=1U;maia_console_putc('D');CHECK(usb_n == 1U && usb[0] == 'D');
+    usb_ready=0U;stall_reads=reads;maia_console_putc('E');CHECK(reads-stall_reads > 1000000U);
+    size_t logged=0U;const char *log=maia_console_boot_log(&logged);
+    CHECK(logged == 6U && memcmp(log,"A\nBCDE",6U) == 0);
+    maia_console_putc('F');CHECK(maia_console_boot_log(&logged) == log && logged == 6U);
+    CHECK(display == 7U);display=2U;
+    memcpy(usb,"A\r\n",3U);memcpy(uart,"A\r\n",3U);usb_n=saved_usb_n;uart_n=saved_uart_n;
     usb_ready=1U;CHECK(maia_serial_tx_try_put(NULL,MAIA_SERIAL_TX_USB,'p') == 0);
     CHECK(maia_serial_output_init(0,MAIA_SERIAL_TX_USB) == MAIA_ERR_PERM);
     irq_state=0U;

@@ -23,13 +23,15 @@ void maia_soc_early_init(void);
 /** Initialize the diagnostic console. */
 void maia_console_init(void);
 
-/** Legacy TX only: bounded attempts, not a time bound. After managed TX claim,
+/** Legacy TX only: bounded attempts, not a time bound. A sink that exhausts
+ * the bound (no USB host reading) drops bytes until it accepts one again. After managed TX claim,
  * putc/write/puts/flush are suppressed; use serial_output to report errors/FULL.
  * Managed TX suppresses display mirroring as well. */
 void maia_console_putc(char c);
 
 /** First console bytes captured since reset (up to 8 KiB, write-once).
- * Stores the captured length in `*length`; any context, read-only. */
+ * Stores the captured length in `*length`; the first call stops capture.
+ * Any context. */
 const char *maia_console_boot_log(size_t *length);
 
 /** Write `len` bytes from `buf` to the console and flush. */

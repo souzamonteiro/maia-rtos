@@ -11282,3 +11282,39 @@ reset after a native cold boot (`Native LCD startup failed`). Log
 `boot-warm-after-native.log`: `psram_boot_skipped 0x500`, `xtal20_start`
 through `LCD service ready`; repeated once more with the same result.
 Logs are in `maia-rtos-recovery/native-full-install-20261219/`.
+
+## Native console without a USB host reader — 2026-12-19
+
+Status: HARDWARE-TESTED (Tab5, ESP32-P4 rev v1.3, real power-on with
+battery and USB removed ~10 s).
+
+Finding: on a power-on boot with USB attached but no host process reading,
+each console byte waited the full `MAIA_CONSOLE_SPIN_LIMIT`; the scheduler
+started only at SYSTIMER ~77 s. Fix (`soc_console.c:legacy_putc`), ported
+from ESP-IDF f5c3654a `esp_driver_usb_serial_jtag/src/usb_serial_jtag_vfs.c`
+lines 148-170: after one full timeout the sink is marked stalled and later
+bytes get a single attempt until the FIFO accepts data again. UART output
+is unaffected.
+
+Second finding: after that boot, USB RX worked but TX never resumed.
+Registers read on the LCD: `EP1_CONF=0x00000000` (IN_EP_DATA_FREE=0),
+`IN_EP1_ST=0x00000001`, `INT_RAW=0xB30E` (SOF, IN_TOKEN_REC_IN_EP1,
+USB_BUS_RESET, DTR/RTS/line-coding changes). Writing `WR_DONE` (`poke
+0x500D2004 0x1`) immediately restored TX. Per ESP-IDF
+`hal/esp32p4/include/hal/usb_serial_jtag_ll.h:168-185`, WR_DONE makes the
+buffer available to the host. `maia_serial_tx_usb_rearm` now writes WR_DONE
+once per stalled/dropped USB byte when no bytes are uncommitted and
+DATA_FREE is 0. Root cause of the stuck endpoint (bus reset vs.
+uncommitted 64-byte packet) is not isolated.
+
+Boot capture: the first 8 KiB of console output are kept in LP SRAM
+`0x50109000` (`.maia_lp_bootlog`, outside RTC retain and ROM data per
+ESP-IDF `ld/esp32p4/memory.ld.in:31-102`) and frozen on first `bootlog`.
+
+Result after power-on (USB reconnected afterwards, no reader during boot):
+banner in 1-2 s, chime <1 s, keyboard `help`/`ps` responsive; opening the
+port gave `echo COLD_TX_OK` without reset. `bootlog` showed `Cold MIPI`,
+`psram_boot stage=7`, LCD, touch, SDMMC, FatFs and C6 link ready
+(`maia-rtos-recovery/native-full-install-20261219/bootlog-power-on.txt`).
+Host: `serial_output_test` PASS (stall drop, recovery, WR_DONE re-arm,
+boot-log freeze).

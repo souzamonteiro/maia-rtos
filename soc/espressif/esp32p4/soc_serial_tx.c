@@ -51,6 +51,14 @@ int maia_serial_tx_try_put(const void *owner, maia_serial_tx_sink_t sink, uint8_
     } else status=-3;
     maia_arch_irq_restore(irq);return status;
 }
+int maia_serial_tx_usb_rearm(const void *owner) {
+    uintptr_t irq=maia_arch_irq_save();int status=0;
+    if (owner != tx_owner) status=-2;
+    else if (!usb_count && !(read_register(MAIA_ESP32P4_USB_EP1_CONF_REG)&MAIA_ESP32P4_USB_SERIAL_IN_EP_DATA_FREE)) {
+        write_register(MAIA_ESP32P4_USB_EP1_CONF_REG,MAIA_ESP32P4_USB_WR_DONE);status=1;
+    }
+    maia_arch_irq_restore(irq);return status;
+}
 int maia_serial_tx_flush(const void *owner, maia_serial_tx_sink_t sink) {
     uintptr_t irq=maia_arch_irq_save();int status=0;
     if (owner != tx_owner) status=-2;

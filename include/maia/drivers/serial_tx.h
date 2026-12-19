@@ -21,6 +21,11 @@ int maia_serial_tx_claim(const void *owner);
 int maia_serial_tx_may_write(const void *owner);
 int maia_serial_tx_try_put(const void *owner, maia_serial_tx_sink_t sink, uint8_t byte);
 int maia_serial_tx_flush(const void *owner, maia_serial_tx_sink_t sink);
+/* USB only: when no bytes are uncommitted but the IN endpoint is not free,
+ * write WR_DONE once. Observed on Tab5 after host enumeration: FIFO empty,
+ * DATA_FREE stuck at 0 until WR_DONE. Returns 1 kicked, 0 nothing to do, -2
+ * wrong token. Same context rules as try_put. */
+int maia_serial_tx_usb_rearm(const void *owner);
 #ifdef __cplusplus
 }
 #endif
