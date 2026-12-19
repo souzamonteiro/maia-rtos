@@ -11243,3 +11243,42 @@ Result: `[F2] Native SDMMC block service ready`, `FatFs mounted`,
 Display still fails `Native DSI CSI preparation` in cold state (separate
 task). Commands: host `tab5_sdmmc_boot_test` and
 `tab5_sdmmc_cmd8_fault_test` PASS.
+
+## Native MIPI/GDMA and PSRAM cold-reset acquisition — 2026-12-19
+
+Status: HARDWARE-TESTED with MIPI and VO2 left in reset state by the
+preceding power-cycle; repeated warm (RTS) resets also HARDWARE-TESTED.
+Full power-on boot replay via `bootlog` pending.
+
+MIPI (`soc_display_native.c:display_native_cold_mipi`). Cold state from
+`cold-regs.txt`: `HP_SYS_CLKRST+0x14=0xE6DF97FF` (bit13 `gdma_cpu_clk_en`
+clear), `+0x18` bit5 (`gdma_sys_clk_en`) and MIPI sys bits 10-12 clear,
+`peri_clk_ctrl03` MIPI phy bits clear, `hp_rst_en0` bits 21/26-29 clear.
+The warm park+gate sequence (`soc_mipi_park.c`) instead requires an active
+CSI path. Ported from ESP-IDF f5c3654a `hal/esp32p4/include/hal/dw_gdma_ll.h`
+`dw_gdma_ll_enable_bus_clock` (soc_clk_ctrl0 bit13 + soc_clk_ctrl1 bit5)
+and `dw_gdma_ll_reset_register` (hp_rst_en0 bit21 pulse); bit names from
+`soc/esp32p4/register/soc/hp_sys_clkrst_struct.h`. DSI bridge, CSI host,
+CSI bridge and ISP resets (bits 26-29) are then held, matching the state the
+park+gate path produces. Runs only when every listed field is exactly in
+reset state; read-back verified. Log `boot-cold-mipi.log`:
+`Cold MIPI state: GDMA clock on, MIPI resets held`, `ST7121 physical reset
+verified`, `DSI panel id=00FBA080`; it then stopped at `xtal20_start=-5`.
+
+PSRAM (`soc_display_product.c:native_lcd_start`): the existing HOST-TESTED
+`maia_esp32p4_psram_boot_initialize200` (VO2 1900 mV supply, MPLL 400 MHz,
+calibration) is now the power-on path; `xtal20_start` is skipped after it.
+Log `boot-cold-psram.log`: `psram_boot result=0 stage=7`, `cache_adopt`,
+`x8_mode`, `fast_start(200)`, `window_start`, `window_sync` OK, LCD service,
+touch, audio, SDMMC, FatFs and C6 SDIO ready.
+
+Warm-reset selection: `boot20` reports `failed_guards=0x500`
+(`VO2_ENABLED|DIVIDER_NOT_XTAL`) after firmware that left VO2 on and the
+PSRAM clock select at `0x1000` (`peek 0x500E6030=0x0000D05D`). Exactly
+those guards (VO2 required) select the warm path; `xtal20_start` keeps its
+own exact checks (select `0x1000`, MSPI clock words `0x30103`). Negative
+finding: requiring `failed_guards==VO2_ENABLED` alone rejected every warm
+reset after a native cold boot (`Native LCD startup failed`). Log
+`boot-warm-after-native.log`: `psram_boot_skipped 0x500`, `xtal20_start`
+through `LCD service ready`; repeated once more with the same result.
+Logs are in `maia-rtos-recovery/native-full-install-20261219/`.

@@ -124,7 +124,54 @@ static int display_native_prepare_csi(void) {
            display_native_dma_quiet();
 }
 
+/* Cold-reset path. ESP-IDF f5c3654 dw_gdma_ll_enable_bus_clock
+ * (soc_clk_ctrl0 bit13, soc_clk_ctrl1 bit5) and dw_gdma_ll_reset_register
+ * (hp_rst_en0 bit21 pulse), then hold the DSI bridge, CSI host, CSI bridge
+ * and ISP resets (hp_rst_en0 bits 26-29). With every MIPI clock still gated
+ * this is the state the warm park+gate sequence produces. Returns 1 when
+ * acquired, 0 when the state is not exactly cold (warm path applies), and
+ * -1 on a verification failure. */
+static int display_native_cold_mipi(void) {
+    const uintptr_t cpureg = DISPLAY_HP_CLKRST_BASE + 0x14U;
+    const uintptr_t sysreg = MAIA_ESP32P4_HP_MIPI_SYS_CLK_REG;
+    const uintptr_t phyreg = MAIA_ESP32P4_HP_MIPI_PHY_CLK_REG;
+    const uintptr_t resetreg = DISPLAY_HP_CLKRST_BASE + 0xC0U;
+    const uint32_t gdma_reset = 1U << 21U;
+    const uint32_t mipi_resets = 0x3C000000U;
+    uint32_t cpu = MAIA_MMIO32(cpureg);
+    uint32_t sys = MAIA_MMIO32(sysreg);
+    uint32_t phy = MAIA_MMIO32(phyreg);
+    uint32_t reset = MAIA_MMIO32(resetreg);
+    if ((cpu & (1U << 13U)) || (sys & 0x1C20U) ||
+        (phy & MAIA_ESP32P4_HP_MIPI_PHY_CLK_MASK) ||
+        (reset & (mipi_resets | gdma_reset)) ||
+        (MAIA_MMIO32(DISPLAY_HP_CLKRST_BASE + 0xCCU) & 0x7800U)) {
+        return 0;
+    }
+    display_native_write32(cpureg, cpu | (1U << 13U));
+    display_native_write32(sysreg, sys | (1U << 5U));
+    display_native_write32(resetreg, reset | gdma_reset);
+    display_native_write32(resetreg, reset);
+    display_native_write32(resetreg, reset | mipi_resets);
+    if (MAIA_MMIO32(cpureg) != (cpu | (1U << 13U)) ||
+        MAIA_MMIO32(sysreg) != (sys | (1U << 5U)) ||
+        MAIA_MMIO32(phyreg) != phy ||
+        MAIA_MMIO32(resetreg) != (reset | mipi_resets) ||
+        !display_native_dma_quiet()) {
+        return -1;
+    }
+    return 1;
+}
+
 static int display_native_prepare_mipi(void) {
+    int cold = display_native_cold_mipi();
+    if (cold < 0) {
+        return display_native_fail("cold MIPI acquisition", MAIA_MIPI_PARK_VERIFY);
+    }
+    if (cold > 0) {
+        maia_console_puts("[DISPLAY] Cold MIPI state: GDMA clock on, MIPI resets held\n");
+        return 0;
+    }
     if (!display_native_prepare_csi()) {
         return display_native_fail("CSI preparation", MAIA_MIPI_PARK_BUSY);
     }

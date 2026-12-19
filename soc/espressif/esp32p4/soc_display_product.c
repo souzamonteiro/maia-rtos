@@ -242,6 +242,8 @@ static const char *const banner[PROMPT_ROW_START] = {
     "--------------------------------------------------------------------------------",
 };
 
+static maia_psram_boot_report_t s_psram_boot MAIA_SRAM_HIGH_BSS;
+
 static int native_lcd_start(void) {
     maia_psram_cache_report_t cache;
     maia_psram_snapshot_t snapshot;
@@ -251,15 +253,31 @@ static int native_lcd_start(void) {
     maia_psram_window_report_t window;
     maia_psram_result_t result;
 
+    /* Power-on state: VO2 off, so the boot-lifetime supply/MPLL/calibration
+     * path owns the PSRAM clock. A warm reset after firmware that already
+     * enabled VO2 (and left the MPLL divider selected) is refused by those
+     * guards only; xtal20_start then checks that warm state exactly. */
+    const uint32_t warm_guards = MAIA_PSRAM_BOOT_GUARD_VO2_ENABLED |
+                                 MAIA_PSRAM_BOOT_GUARD_DIVIDER_NOT_XTAL;
+    result = maia_esp32p4_psram_boot_initialize200(10000U, &s_psram_boot);
+    int cold = result == MAIA_PSRAM_OK;
+    report_step(cold ? "psram_boot" : "psram_boot_skipped", (uint32_t)result,
+                cold ? s_psram_boot.stage : s_psram_boot.failed_guards);
+    if (!cold && (result != MAIA_PSRAM_BUSY ||
+                  !(s_psram_boot.failed_guards & MAIA_PSRAM_BOOT_GUARD_VO2_ENABLED) ||
+                  (s_psram_boot.failed_guards & ~warm_guards) != 0U)) return -1;
+
     result = maia_esp32p4_psram_cache_adopt(&cache);
     report_step("cache_adopt", (uint32_t)result, cache.stage);
     if (result != MAIA_PSRAM_OK) return -1;
     result = maia_esp32p4_psram_snapshot(&snapshot);
     report_step("snapshot", (uint32_t)result, 0U);
     if (result != MAIA_PSRAM_OK) return -1;
-    result = maia_esp32p4_psram_xtal20_start(&clock);
-    report_step("xtal20_start", (uint32_t)result, clock.stage);
-    if (result != MAIA_PSRAM_OK) return -1;
+    if (!cold) {
+        result = maia_esp32p4_psram_xtal20_start(&clock);
+        report_step("xtal20_start", (uint32_t)result, clock.stage);
+        if (result != MAIA_PSRAM_OK) return -1;
+    }
     result = maia_esp32p4_psram_x8_mode(0U, 10000U, &mode);
     report_step("x8_mode", (uint32_t)result, mode.stage);
     if (result != MAIA_PSRAM_OK) {
