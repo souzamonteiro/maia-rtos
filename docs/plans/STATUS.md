@@ -17,11 +17,19 @@ com stream-on/off.
 O probe desliga ISP antes de desabilitar bridge/GDMA e aceita `DMA_DONE` com
 CHEN limpo como alternativa a `DMA_DISABLED`; isso não demonstra o ACK
 `CH_DISABLED` separado da UQ-016. Após tentativa de captura, o owner MIPI
-permanece em quarantine. Um erro na preparação de cache/DMA após adquirir o
-lease de edição do LCD retorna sem publicar o buffer, e não há API de abort
-desse lease; esse caminho pode deixar o estado de edição ativo. Nenhuma
-sequência MMIO foi alterada e não houve teste físico nesta auditoria. UQ-016 e
-UQ-031 seguem abertas.
+permanece em quarantine. Se a preparação de cache/DMA falha após adquirir o
+lease de edição do LCD, o probe agora chama `maia_lcd_output_edit_abort()` e
+registra o resultado. Com ownership íntegro, o backend devolve o buffer pela
+handoff guardada de cache/ownership, sem agendar troca de framebuffer, e força
+preservação completa antes da próxima reutilização. Se a janela PSRAM já está
+faulted, o abort falha fechado, o serviço retém os recursos e não permite
+reutilização. Nenhuma sequência MMIO foi alterada.
+
+**Validação:** `lcd_output_test`, `dsi_dpi_test` e `psram_window_test`: **3/3
+PASS**. O link P4 RAW8 falha em `SRAM_LOW` por 112 bytes; o build do commit
+baseline `b8555e0` com as mesmas opções falha pelo mesmo valor, portanto esta
+unidade não acrescenta o incremento de 128 bytes da primeira implementação.
+Hardware: **NOT RUN**. UQ-016 e UQ-031 seguem abertas.
 [Rastreio e limites](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
 
 ## Modelo host-only de handoff CSI contínuo — 2026-12-18

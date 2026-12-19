@@ -4600,10 +4600,11 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   one-shot `tests/hardware/native_camera_raw8_capture.c` probe. It borrows the
   LCD edit backbuffer, uses the framebuffer-sized candidate extent, and does
   not invoke the host capture-session or stream/range lease models. MJPEG
-  diagnostic iterations each execute a separate sensor stream-on/off. If cache
-  preparation fails after the LCD edit lease is acquired, the probe returns
-  without publishing the marked buffer; the LCD service has no edit-abort API,
-  so that failure path can leave its edit state active.
+  diagnostic iterations each execute a separate sensor stream-on/off. At this
+  audit checkpoint, if cache preparation failed after the LCD edit lease was
+  acquired, the probe returned without publishing the marked buffer; the LCD
+  service had no edit-abort API, so that failure path could leave its edit
+  state active. The following host-tested unit addresses this lease edge.
 - **Teardown boundary:** the probe's order is sensor off, ISP stop/reset,
   bridge disable, then GDMA disable/poll. The poll accepts `DMA_DONE` with CHEN
   clear as an alternative to `DMA_DISABLED`, not the separate TRM `CH_DISABLED`
@@ -4615,10 +4616,44 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   **NOT RUN**.
 - **Files:** CSI/ISP boundary audit, OPEN_QUESTIONS, STATUS, checklist and this
   handoff.
-- **Risks:** the LCD edit-lease failure path needs a safe abort/recovery
-  contract; UQ-016 shutdown order/acknowledgement and UQ-031 frame/bridge extent
-  remain open. No buffer range can be bound to runtime ownership yet.
-- **Next small task:** define and validate the LCD edit-lease abort/recovery
-  behavior for the cache-preparation failure path, then use the pinned
-  TRM/vendor source and captured target evidence to settle teardown acceptance
-  before runtime-owner integration. Do not reorder live MMIO speculatively.
+- **Risks at that checkpoint:** the LCD edit-lease failure path needed a safe
+  abort/recovery contract; UQ-016 shutdown order/acknowledgement and UQ-031
+  frame/bridge extent remained open. No buffer range could be bound to runtime
+  ownership yet.
+- **Next small task at that checkpoint:** define and validate the LCD
+  edit-lease abort/recovery behavior for the cache-preparation failure path.
+  See the following host-tested unit for that result; use pinned TRM/vendor
+  source and captured target evidence to settle teardown acceptance before
+  runtime-owner integration. Do not reorder live MMIO speculatively.
+
+## Host-tested LCD edit-lease abort — 2026-12-19
+
+- **Task:** prevent a cache/DMA preparation failure from stranding the LCD
+  edit lease, without changing camera MMIO or clearing sticky PSRAM faults.
+- **Implemented:** the probe calls `maia_lcd_output_edit_abort()` and records
+  its result. With healthy ownership, the backend returns the edit range
+  through the existing guarded cache/ownership handoff without scheduling a
+  framebuffer swap; the complete backbuffer is marked stale for the next
+  lease. If the PSRAM window is faulted, the abort fails closed and the LCD
+  service retains its resources in a terminal error state.
+- **Not implemented:** no CSI/GDMA teardown, `CH_DISABLED` acknowledgement,
+  MIPI release, production camera service, frame acceptance or hardware
+  validation. UQ-016/UQ-031 remain open.
+- **Files changed:** LCD output public/service APIs, DSI async backend, PSRAM
+  ownership handoff, RAW8 probe, focused host tests, CSI/ISP audit,
+  OPEN_QUESTIONS, STATUS and checklist.
+- **Test results:** `cmake --preset maia-host`; build
+  `lcd_output_test dsi_dpi_test psram_window_test`; focused CTest **3/3 PASS**;
+  `git diff --check` PASS. The RAW8 P4 `maia_m0.elf` link fails because
+  `SRAM_LOW` is over by 112 bytes. A detached build at baseline `b8555e0` with
+  the same options fails by the same 112 bytes. Reusing the existing guarded
+  handoff removed the 128-byte increase from the first implementation; no
+  stack or linker limit was changed.
+- **Hardware evidence:** NOT RUN. No hardware facts or captures were added.
+- **Known risks:** this only prevents a healthy LCD lease from being stranded;
+  a PSRAM ownership fault remains reset-only. Camera teardown/bridge drain and
+  frame geometry remain unqualified.
+- **Next small task:** resolve the existing 112-byte P4 low-SRAM link overflow
+  in its owning image/memory configuration, then resume source-grounded
+  UQ-016 teardown verification; do not reduce stacks or alter the linker
+  window without evidence.

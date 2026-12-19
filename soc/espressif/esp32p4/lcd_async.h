@@ -35,6 +35,9 @@ uint16_t *maia_lcd_async_edit_begin(void);
  * leased backbuffer. DMA reads the front while the owner copies it. */
 int maia_lcd_async_edit_preserve(void);
 maia_dsi_access_result_t maia_lcd_async_edit_publish(void);
+/* Discard a backbuffer edit. On failure, marks the stream terminal; the PSRAM
+ * owner remains quarantined if its edit ownership cannot be returned. */
+maia_dsi_access_result_t maia_lcd_async_edit_abort(void);
 /* Native-orientation half-open rectangle [x0,x1)x[y0,y1) of 720x1280 pixels. */
 typedef struct maia_lcd_async_box {uint32_t x0,y0,x1,y1;} maia_lcd_async_box_t;
 /* Publish declaring the only pixels changed since preserve. The two buffers then

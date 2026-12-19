@@ -6,9 +6,10 @@ void maia_lcd_output_test_reset(void);
 void maia_lcd_output_test_set_running(void);
 maia_status_t maia_lcd_output_test_service_edit(void);
 void maia_lcd_output_test_present(void);
+maia_status_t maia_lcd_output_test_finish_failed(void);
 static uintptr_t mask;static maia_task_id_t current;
 static uint64_t ticks;static unsigned prepared,active,paused,pause_requested,pending,notify_bit,frames,waits,cancels,stops,edits,publishes,edit_fail,publish_fail,drawn,timeout_mode,early_stop,drain_once,delays,stop_fails,update_during_run,update_queued,stop_after_frames,swap_pending,first_frame_pending,presented;
-static unsigned preserve_calls,preserve_fail,client_notify,box_publishes;static maia_lcd_async_box_t last_box;
+static unsigned preserve_calls,preserve_fail,client_notify,box_publishes,edit_aborts,edit_abort_fail;static maia_lcd_async_box_t last_box;
 static maia_lcd_wake_t wake_fn;static void *wake_arg;
 static void draw(uint16_t *,uint32_t,uint32_t,void *);
 uintptr_t maia_arch_irq_save(void){uintptr_t previous=mask;mask=0;return previous;}
@@ -21,8 +22,11 @@ maia_status_t maia_task_wait_notification(uint32_t timeout){
  if(current==8){
   assert(mask==8&&timeout==MAIA_TASK_WAIT_FOREVER);
   if(client_notify){client_notify=0;return MAIA_OK;}
-  current=7;(void)maia_lcd_output_test_service_edit();
-  maia_lcd_output_test_present();current=8;
+  current=7;
+  maia_status_t serviced=maia_lcd_output_test_service_edit();
+  if(serviced==MAIA_OK)maia_lcd_output_test_present();
+  else (void)maia_lcd_output_test_finish_failed();
+  current=8;
   assert(client_notify);client_notify=0;return MAIA_OK;
  }
  assert(mask==8&&timeout>0&&timeout<=100);++waits;
@@ -59,6 +63,10 @@ maia_dsi_access_result_t maia_lcd_async_edit_publish(void){
 maia_dsi_access_result_t maia_lcd_async_edit_publish_box(const maia_lcd_async_box_t *b){
  assert(b);last_box=*b;++box_publishes;return maia_lcd_async_edit_publish();
 }
+maia_dsi_access_result_t maia_lcd_async_edit_abort(void){
+ assert(mask==8&&prepared);++edit_aborts;
+ return edit_abort_fail?MAIA_DSI_ACCESS_FAILED:MAIA_DSI_ACCESS_OK;
+}
 static unsigned direct_held,direct_flushes;static maia_lcd_async_box_t direct_box;
 uint16_t *maia_lcd_async_direct_begin(void){assert(!mask);if(!prepared||direct_held||swap_pending||first_frame_pending)return 0;direct_held=1;return pixels;}
 maia_dsi_access_result_t maia_lcd_async_direct_flush(const maia_lcd_async_box_t *b){assert(b&&direct_held);direct_box=*b;++direct_flushes;return MAIA_DSI_ACCESS_OK;}
@@ -68,7 +76,7 @@ static void draw(uint16_t *p,uint32_t w,uint32_t h,void *arg){
  assert(maia_lcd_output_request_update(draw,arg)==MAIA_ERR_BUSY);
  p[0]=0xF800;
 }
-static void setup(void){maia_lcd_output_test_reset();mask=0;current=-1;ticks=0;prepared=active=paused=pause_requested=pending=notify_bit=frames=waits=cancels=stops=edits=publishes=edit_fail=publish_fail=drawn=timeout_mode=early_stop=drain_once=delays=stop_fails=update_during_run=update_queued=swap_pending=first_frame_pending=presented=preserve_calls=preserve_fail=client_notify=box_publishes=direct_held=direct_flushes=0;stop_after_frames=2;}
+static void setup(void){maia_lcd_output_test_reset();mask=0;current=-1;ticks=0;prepared=active=paused=pause_requested=pending=notify_bit=frames=waits=cancels=stops=edits=publishes=edit_fail=publish_fail=drawn=timeout_mode=early_stop=drain_once=delays=stop_fails=update_during_run=update_queued=swap_pending=first_frame_pending=presented=preserve_calls=preserve_fail=client_notify=box_publishes=edit_aborts=edit_abort_fail=direct_held=direct_flushes=0;stop_after_frames=2;}
 int main(void){
  maia_lcd_output_stats_t r;
  setup();assert(maia_lcd_output_request_stop()==MAIA_ERR_INVALID);
@@ -104,6 +112,20 @@ int main(void){
  assert(maia_lcd_output_edit_publish_region(1,2,3,4)==MAIA_OK&&box_publishes==1&&publishes==2);
  assert(last_box.x0==1&&last_box.y0==2&&last_box.x1==3&&last_box.y1==4);
  current=7;mask=8;assert(maia_lcd_output_request_stop()==MAIA_OK);
+
+ setup();assert(maia_lcd_output_init(7)==MAIA_OK);maia_lcd_output_test_set_running();current=8;mask=8;
+ leased=0;assert(maia_lcd_output_edit_begin(&leased)==MAIA_OK&&leased==pixels);
+ leased[0]=0x07E0;assert(maia_lcd_output_edit_abort()==MAIA_OK&&edit_aborts==1&&!publishes);
+ leased=0;assert(maia_lcd_output_edit_begin(&leased)==MAIA_OK&&leased==pixels&&preserve_calls==2);
+ assert(maia_lcd_output_edit_publish()==MAIA_OK&&publishes==1);
+
+ setup();assert(maia_lcd_output_init(7)==MAIA_OK);maia_lcd_output_test_set_running();current=8;mask=8;
+ leased=0;assert(maia_lcd_output_edit_begin(&leased)==MAIA_OK&&leased==pixels);
+ edit_abort_fail=1;stop_fails=1;
+ assert(maia_lcd_output_edit_abort()==MAIA_ERR_BUSY&&edit_aborts==1&&cancels==1&&stops==1);
+ assert(maia_lcd_output_stats(&r)==MAIA_OK&&!r.stopped&&r.errors==2);
+ assert(maia_lcd_output_edit_begin(&other)==MAIA_ERR_INVALID);
+ assert(maia_lcd_output_request_update(draw,&drawn)==MAIA_ERR_INVALID);
 
  setup();assert(maia_lcd_output_init(7)==MAIA_OK);maia_lcd_output_test_set_running();current=8;mask=8;preserve_fail=1;
  leased=0;assert(maia_lcd_output_edit_begin(&leased)==MAIA_ERR_BUSY&&leased==0&&preserve_calls==1);

@@ -117,9 +117,13 @@ int main(void){
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_OK);
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;reg[0][0x50/4]=reg[1][0x14/4]=0x10001;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
+    assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);
+    setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;reg[0][0x50/4]=reg[1][0x14/4]=0x10001;cache_ready();
+    assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
     assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);dma_active=1;
     assert(maia_psram_window_edit_begin(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
     rom_fail=6;assert(!maia_psram_window_edit_prepare_dma_write(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
+    assert(!maia_psram_window_edit_publish(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
     assert(!maia_psram_window_dma_release());sticky();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_FAILED);
     for(unsigned i=0;i<4U;++i){setup();rom_fail=i;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_IO);n=reads;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_FAILED&&reads==n);}

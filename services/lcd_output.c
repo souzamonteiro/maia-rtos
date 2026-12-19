@@ -8,7 +8,7 @@ static unsigned initialized,running;
 static unsigned editing;
 static maia_lcd_draw_fn pending_draw;
 static void *pending_arg;
-enum { EDIT_IDLE,EDIT_REQUESTED,EDIT_READY,EDIT_ACTIVE,EDIT_PUBLISH_REQUESTED,EDIT_WAIT_PRESENTED,EDIT_COMPLETE,EDIT_FAILED };
+enum { EDIT_IDLE,EDIT_REQUESTED,EDIT_READY,EDIT_ACTIVE,EDIT_PUBLISH_REQUESTED,EDIT_ABORT_REQUESTED,EDIT_WAIT_PRESENTED,EDIT_COMPLETE,EDIT_ABORT_COMPLETE,EDIT_FAILED };
 static unsigned edit_state;
 static maia_task_id_t edit_client=-1;
 static uint16_t *edit_pixels;
@@ -48,6 +48,19 @@ static maia_status_t edit_wait(unsigned wanted,maia_task_id_t client,uint16_t **
         if(waited!=MAIA_OK)return waited;
     }
 }
+static maia_status_t finish_run(unsigned failed){
+    uintptr_t irq=maia_arch_irq_save();
+    if(failed){++stats.errors;(void)maia_lcd_async_cancel();}
+    maia_dsi_access_result_t stopped=maia_lcd_async_stop();stats.stopped=stopped==MAIA_DSI_ACCESS_OK;
+    if(!stats.stopped)++stats.errors;
+    if(direct_client>=0){maia_lcd_async_direct_end();direct_client=-1;}
+    if(edit_state!=EDIT_IDLE){
+        edit_status=MAIA_ERR_BUSY;edit_pixels=0;edit_state=EDIT_FAILED;
+        if(edit_client>=0)(void)maia_task_notify(edit_client);
+    }
+    pending_draw=0;pending_arg=0;editing=0;running=0;
+    maia_arch_irq_restore(irq);return failed||!stats.stopped?MAIA_ERR_BUSY:MAIA_OK;
+}
 maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels){
     if(!pixels)return MAIA_ERR_INVALID;
     *pixels=0;
@@ -68,6 +81,22 @@ maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels){
 }
 static maia_status_t edit_publish(unsigned boxed,uint32_t x0,uint32_t y0,uint32_t x1,uint32_t y1);
 maia_status_t maia_lcd_output_edit_publish(void){return edit_publish(0,0,0,0,0);}
+maia_status_t maia_lcd_output_edit_abort(void){
+    maia_task_id_t client=maia_task_current_id();
+    uintptr_t irq=maia_arch_irq_save();maia_status_t result=MAIA_OK;
+    if(!irq)result=MAIA_ERR_PERM;
+    else if(!initialized||!running||stats.stopped)result=MAIA_ERR_INVALID;
+    else if(client<0||client==stats.owner)result=MAIA_ERR_PERM;
+    else if(edit_client!=client||edit_state!=EDIT_ACTIVE)result=MAIA_ERR_INVALID;
+    else {
+        edit_state=EDIT_ABORT_REQUESTED;
+        result=maia_task_notify(stats.owner);
+        if(result!=MAIA_OK)edit_state=EDIT_ACTIVE;
+    }
+    maia_arch_irq_restore(irq);
+    if(result!=MAIA_OK)return result;
+    return edit_wait(EDIT_ABORT_COMPLETE,client,0);
+}
 maia_status_t maia_lcd_output_edit_publish_region(uint32_t x0,uint32_t y0,uint32_t x1,uint32_t y1){
     if(x0>x1||y0>y1||x1>720U||y1>1280U)return MAIA_ERR_INVALID;
     return edit_publish(1,x0,y0,x1,y1);
@@ -158,7 +187,7 @@ static maia_dsi_access_result_t wait_frame(void){
 maia_status_t maia_lcd_output_request_update(maia_lcd_draw_fn draw,void *arg){
     if(!draw)return MAIA_ERR_INVALID;
     uintptr_t irq=maia_arch_irq_save();maia_status_t result=MAIA_OK;
-    if(!initialized||stats.stopped||stats.stop_requested)result=MAIA_ERR_INVALID;
+    if(!initialized||stats.stopped||stats.stop_requested||stats.errors)result=MAIA_ERR_INVALID;
     else if(pending_draw||editing||edit_state!=EDIT_IDLE||direct_client>=0||stats.presented<stats.updates)result=MAIA_ERR_BUSY;
     else {
         pending_arg=arg;pending_draw=draw;
@@ -171,6 +200,14 @@ static maia_status_t service_edit(void){
     uintptr_t irq=maia_arch_irq_save();
     if(edit_state==EDIT_WAIT_PRESENTED&&stats.presented>=edit_target){
         edit_state=EDIT_COMPLETE;(void)maia_task_notify(edit_client);
+        maia_arch_irq_restore(irq);return MAIA_OK;
+    }
+    if(edit_state==EDIT_ABORT_REQUESTED){
+        maia_arch_irq_restore(irq);
+        maia_dsi_access_result_t aborted=maia_lcd_async_edit_abort();
+        if(aborted!=MAIA_DSI_ACCESS_OK)return MAIA_ERR_BUSY;
+        irq=maia_arch_irq_save();
+        editing=0;edit_state=EDIT_ABORT_COMPLETE;(void)maia_task_notify(edit_client);
         maia_arch_irq_restore(irq);return MAIA_OK;
     }
     if(edit_state==EDIT_PUBLISH_REQUESTED){
@@ -223,7 +260,7 @@ maia_status_t maia_lcd_output_init(maia_task_id_t owner){
     maia_arch_irq_restore(irq);return result;
 }
 maia_status_t maia_lcd_output_request_stop(void){
-    uintptr_t irq=maia_arch_irq_save();maia_status_t result=initialized&&!stats.stopped?MAIA_OK:MAIA_ERR_INVALID;
+    uintptr_t irq=maia_arch_irq_save();maia_status_t result=initialized&&!stats.stopped&&!stats.errors?MAIA_OK:MAIA_ERR_INVALID;
     if(result==MAIA_OK&&(edit_state!=EDIT_IDLE||direct_client>=0))result=MAIA_ERR_BUSY;
     if(result==MAIA_OK){
         stats.stop_requested=1;
@@ -238,7 +275,7 @@ maia_status_t maia_lcd_output_stats(maia_lcd_output_stats_t *out){
 }
 maia_status_t maia_lcd_output_run(void){
     uintptr_t irq=maia_arch_irq_save();
-    if(!initialized||running||stats.stopped||!irq||maia_task_current_id()!=stats.owner){maia_arch_irq_restore(irq);return MAIA_ERR_PERM;}
+    if(!initialized||running||stats.stopped||stats.errors||!irq||maia_task_current_id()!=stats.owner){maia_arch_irq_restore(irq);return MAIA_ERR_PERM;}
     running=1;maia_arch_irq_restore(irq);unsigned failed=0,started=0;
     for(;;){
         irq=maia_arch_irq_save();unsigned stop=stats.stop_requested;
@@ -296,17 +333,7 @@ maia_status_t maia_lcd_output_run(void){
         if(result==MAIA_DSI_ACCESS_TIMEOUT){irq=maia_arch_irq_save();++stats.timeouts;maia_arch_irq_restore(irq);}
         if(result!=MAIA_DSI_ACCESS_OK){failed=1;break;}
     }
-    irq=maia_arch_irq_save();
-    if(failed){++stats.errors;(void)maia_lcd_async_cancel();}
-    maia_dsi_access_result_t stopped=maia_lcd_async_stop();stats.stopped=stopped==MAIA_DSI_ACCESS_OK;
-    if(!stats.stopped)++stats.errors;
-    if(direct_client>=0){maia_lcd_async_direct_end();direct_client=-1;}
-    if(edit_state!=EDIT_IDLE){
-        edit_status=MAIA_ERR_BUSY;edit_pixels=0;edit_state=EDIT_FAILED;
-        if(edit_client>=0)(void)maia_task_notify(edit_client);
-    }
-    pending_draw=0;pending_arg=0;editing=0;running=0;
-    maia_arch_irq_restore(irq);return failed||!stats.stopped?MAIA_ERR_BUSY:MAIA_OK;
+    return finish_run(failed);
 }
 #ifdef MAIA_LCD_OUTPUT_TEST
 void maia_lcd_output_test_reset(void);
@@ -314,4 +341,5 @@ void maia_lcd_output_test_reset(void){initialized=running=editing=0;direct_clien
 void maia_lcd_output_test_set_running(void){running=1;}
 maia_status_t maia_lcd_output_test_service_edit(void){return service_edit();}
 void maia_lcd_output_test_present(void){stats.presented=stats.updates;(void)service_edit();}
+maia_status_t maia_lcd_output_test_finish_failed(void){return finish_run(1);}
 #endif

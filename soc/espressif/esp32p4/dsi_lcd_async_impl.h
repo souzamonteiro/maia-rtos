@@ -2,6 +2,7 @@
  * frame boundaries. DPI/DSI video remains active while the backbuffer is drawn. */
 #include <maia/arch/irq.h>
 #include <maia/soc/esp32p4_psram.h>
+#include "psram_dma_owner.h"
 enum { ASYNC_FREE,ASYNC_READY,ASYNC_ACTIVE,ASYNC_ERROR,ASYNC_STOPPED,ASYNC_PAUSED };
 static unsigned async_phase,async_pending,async_irq_bad,async_pause_requested,async_video_active;
 static unsigned async_editing,async_swap_pending,async_first_frame_pending,async_direct;
@@ -166,6 +167,28 @@ int maia_lcd_async_edit_preserve(void){
 static maia_dsi_access_result_t async_edit_publish(const maia_lcd_async_box_t *box,unsigned boxed);
 maia_dsi_access_result_t maia_lcd_async_edit_publish(void){return async_edit_publish(0,0);}
 maia_dsi_access_result_t maia_lcd_async_edit_publish_box(const maia_lcd_async_box_t *box){return async_edit_publish(box,1);}
+maia_dsi_access_result_t maia_lcd_async_edit_abort(void){
+    if(!dsi_context())return MAIA_DSI_ACCESS_CONTEXT;
+    uintptr_t irq=maia_arch_irq_save();
+    if(!async_editing||(async_phase!=ASYNC_READY&&async_phase!=ASYNC_ACTIVE)){
+        maia_arch_irq_restore(irq);return MAIA_DSI_ACCESS_BUSY;
+    }
+    uint32_t source=async_back_source;
+    maia_arch_irq_restore(irq);
+    /* Return DMA ownership without scheduling a framebuffer swap. */
+    if(!maia_psram_window_edit_publish(source,DSI_FB_BYTES)){
+        irq=maia_arch_irq_save();
+        async_editing=0;async_irq_bad=1;async_phase=ASYNC_ERROR;
+        maia_arch_irq_restore(irq);return MAIA_DSI_ACCESS_FAILED;
+    }
+    irq=maia_arch_irq_save();
+    if(async_phase!=ASYNC_READY&&async_phase!=ASYNC_ACTIVE){
+        async_editing=0;async_irq_bad=1;async_phase=ASYNC_ERROR;
+        maia_arch_irq_restore(irq);return MAIA_DSI_ACCESS_FAILED;
+    }
+    async_set_stale(0);async_editing=0;
+    maia_arch_irq_restore(irq);return MAIA_DSI_ACCESS_OK;
+}
 static maia_dsi_access_result_t async_edit_publish(const maia_lcd_async_box_t *box,unsigned boxed){
     uintptr_t irq=maia_arch_irq_save();
     if(!async_editing||(async_phase!=ASYNC_READY&&async_phase!=ASYNC_ACTIVE)){

@@ -53,11 +53,11 @@ static uint32_t spatial_list[80];
 #ifdef MAIA_DSI_FRAMEBUFFER_PROBE
 #include "dsi_framebuffer_probe.h"
 #include "psram_dma_owner.h"
-static unsigned fb_mode,fb_lease,fb_available,fb_releases,fb_release_fail,fb_rewinds,fb_drop_rewind;
+static unsigned fb_mode,fb_lease,fb_available,fb_releases,fb_release_fail,fb_rewinds,fb_drop_rewind,fb_edit_abort_fail;
 static uint32_t fb_current_source;
 uint32_t maia_psram_window_dma_acquire(void){if(!fb_available||fb_lease)return 0;fb_lease=1;fb_current_source=DSI_FB_SOURCE;return DSI_FB_SOURCE;}
-int maia_psram_window_dma_live(void){return fb_lease==1;}
-int maia_psram_window_dma_release(void){assert(!frame_cfg&&!frame_channels);if(fb_release_fail)return 0;++fb_releases;fb_lease=0;return 1;}
+int maia_psram_window_dma_live(void){return fb_lease==1||fb_lease==2;}
+int maia_psram_window_dma_release(void){assert(!frame_cfg&&!frame_channels);if(fb_release_fail||fb_lease!=1)return 0;++fb_releases;fb_lease=0;return 1;}
 #endif
 #ifdef MAIA_DSI_LCD_STREAM
 #include "lcd_async.h"
@@ -74,6 +74,7 @@ uint32_t maia_psram_window_edit_begin(uint32_t source,uint32_t bytes){
 int maia_psram_window_edit_publish(uint32_t source,uint32_t bytes){
  assert(fb_lease==2&&bytes==DSI_FB_BYTES&&(source==DSI_FB_SOURCE||source==DSI_FB_BACK_SOURCE));
  assert(frame_cfg==3U||(!frame_cfg&&!frame_channels));
+ if(fb_edit_abort_fail){fb_lease=3;return 0;}
  fb_lease=1;if(!frame_cfg)fb_current_source=source;return 1;
 }
 static unsigned direct_flushes;static uint32_t direct_first,direct_bytes;
@@ -529,7 +530,7 @@ static void setup_spatial(void){
 }
 #ifdef MAIA_DSI_FRAMEBUFFER_PROBE
 static void setup_fb(void){
- setup_channel();fb_mode=fb_available=1;fb_lease=fb_releases=fb_release_fail=fb_rewinds=fb_drop_rewind=0;
+ setup_channel();fb_mode=fb_available=1;fb_lease=fb_releases=fb_release_fail=fb_rewinds=fb_drop_rewind=fb_edit_abort_fail=0;
  frame_cfg=frame_channels=frame_writes=frame_drop=frame_progress=frame_started=frame_early_disable=frame_timeout=frame_underrun=frame_clock_loss=frame_clean_stuck=frame_applied=refresh_drop_clear=0;
  frame_gen=frame_common_gen=0xFFFFFFFFU;frame_finish=4;fb_current_source=DSI_FB_SOURCE;
 }
@@ -761,6 +762,11 @@ int main(void) {
  assert(!frame_channels);stream_irq(stream_irq_arg);assert(frame_cfg==3U&&frame_channels);
  assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK);
  maia_lcd_async_report(&ar);assert(ar.frames==14U&&ar.presented==1U);
+ assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_SOURCE&&fb_lease==2);
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!async_editing);
+ assert(async_stale.x0==0U&&async_stale.y0==0U&&async_stale.x1==720U&&async_stale.y1==1280U);
+ assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_SOURCE&&fb_lease==2);
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!async_editing);
  assert(maia_lcd_async_direct_begin()==(uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE);
  assert(!maia_lcd_async_direct_begin()&&!maia_lcd_async_edit_begin()&&maia_lcd_async_request_pause()==MAIA_DSI_ACCESS_BUSY);
  maia_lcd_async_box_t direct={2U,3U,6U,5U},outside={0U,0U,721U,1U},empty={4U,4U,4U,9U};
@@ -790,7 +796,6 @@ int main(void) {
   assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK&&maia_lcd_async_is_paused());
   assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
  }
-
  /* Camera coexistence: CSI/ISP clock/reset fields and other DW-GDMA
   * channels may change while the stream runs; DSI fields may not. */
  setup_fb();stream_fake=1;assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
@@ -842,6 +847,14 @@ int main(void) {
  assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);frame_timeout=1;
  assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK);
  assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_OK&&!fb_lease);
+
+ setup_fb();stream_fake=1;fb_edit_abort_fail=1;
+ assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
+ assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);
+ assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE&&fb_lease==2);
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_FAILED&&async_phase==ASYNC_ERROR&&!async_editing&&fb_lease==3);
+ assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK);
+ assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_VERIFY&&fb_lease==3);
 #endif
  puts("PASS: actual native DPI staging, exact80MHz route/RGB565/timing,20 dropped stores, drift/errors and sticky guarded refusal");
 }

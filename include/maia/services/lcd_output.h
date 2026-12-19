@@ -28,13 +28,21 @@ maia_status_t maia_lcd_output_request_update(maia_lcd_draw_fn,void *);
 /* Task-only incremental edit lease for native modules. The single LCD owner
  * leases and seeds the backbuffer from the current front before returning it.
  * The caller may edit only the borrowed buffer and must publish it before
- * requesting another lease. Publish waits until the new frame is presented.
+ * requesting another lease, or abort the lease to discard those edits.
+ * Publish waits until the new frame is presented.
  * Only one client lease may exist; stop is rejected while a lease is active.
  * The client must be a different task from the LCD owner and keep the lease
- * pointer only until publish returns. OK; BUSY for another client/stop; PERM
- * for IRQ-off/non-task/owner callers; INVALID if the service is not running. */
+ * pointer only until publish or abort returns. OK; BUSY for another client/
+ * stop; PERM for IRQ-off/non-task/owner callers; INVALID if service is stopped. */
 maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels);
 maia_status_t maia_lcd_output_edit_publish(void);
+/* Task-only, current-lease owner. Discards the edit without scheduling a frame
+ * swap; the backbuffer is fully preserved before its next lease. OK if cache/DMA
+ * ownership is intact and the LCD service remains usable. If ownership is
+ * faulted, the LCD worker fails closed and retains resources; recovery is
+ * reset-only. BUSY in that case; INVALID without the active lease; PERM for
+ * IRQ-off/non-task/owner callers. The borrowed pointer is invalid on return. */
+maia_status_t maia_lcd_output_edit_abort(void);
 /* Same as edit_publish, declaring that only the native-orientation half-open box
  * [x0,x1)x[y0,y1) (720x1280) changed since the lease began. The next lease then
  * seeds only that box instead of copying the whole frame. An understated box

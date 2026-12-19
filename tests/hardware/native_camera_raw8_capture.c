@@ -1566,7 +1566,13 @@ int maia_camera_raw8_capture_probe(
             destination, CAMERA_FRAME_BYTES)) {
         /* Do not touch or publish the marked buffer after a failed handoff. */
         *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
-        (void)camera_restore_bridge(old_frame, old_type, old_flow, old_dma_req);
+        int bridge_restored =
+            camera_restore_bridge(old_frame, old_type, old_flow, old_dma_req);
+        maia_status_t edit_abort = maia_lcd_output_edit_abort();
+        camera_log_hex("lcd_edit_abort_status", (uint32_t)edit_abort);
+        if (!bridge_restored || edit_abort != MAIA_OK) {
+            *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
+        }
         return 0;
     }
     *stage_out = CAMERA_CAPTURE_STAGE_CACHE_PREPARED;

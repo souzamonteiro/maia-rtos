@@ -204,6 +204,13 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   the §39.7.1 pulse with the later §43.7.1.1 reset assertion. Keep this
   question open; the software implementation does not resolve the TRM text.
 
+  **LCD edit-lease safety note (2026-12-19):** the LCD service now has a
+  host-tested abort path for a client edit lease. It returns healthy PSRAM
+  ownership without scheduling a display swap and fails closed if the PSRAM
+  window is already faulted. This does not implement or validate the required
+  CSI/GDMA disable acknowledgement, reset order, or live camera teardown;
+  UQ-016 remains open.
+
   **Parked access qualified (2026-12-12):** the bounded native port follows
   the pinned vendor driver for host reset release, bridge reset release and
   D-PHY configuration clock. It passed two Tab5 boots with continued LCD DMA.
@@ -1333,8 +1340,9 @@ pipeline. Keep the entry guards unchanged.
   backbuffer and performs a separate one-shot stream-on/off sequence for each
   frame in the diagnostic loop. The host capture-session and stream/range
   models are not called from this path. If DMA cache preparation fails after
-  acquiring the LCD edit lease, the probe returns without publishing the
-  marked buffer and the LCD service has no corresponding edit-abort API; this
-  failure path can leave the edit state active. The teardown/owner limits and
-  this failure edge are recorded in the
+  acquiring the LCD edit lease, the probe now calls
+  `maia_lcd_output_edit_abort()` and logs its result. Healthy PSRAM ownership is
+  returned without scheduling a display swap; a sticky PSRAM fault remains
+  quarantined and fails closed. This closes only the stranded LCD edit-lease
+  edge, not camera teardown. The teardown/owner limits are recorded in the
   [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).

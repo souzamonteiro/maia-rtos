@@ -80,16 +80,24 @@ After any capture attempt, the outer diagnostic owner quarantines the camera
 MIPI claim, including after a successful frame
 ([owner quarantine](../../tests/hardware/native_camera_owner_preflight.c#L545)).
 Thus it intentionally does not release the MIPI resources for subsequent
-runtime use. There is also a concrete edit-lease failure edge: if
-`maia_psram_window_edit_prepare_dma_write` fails after the LCD edit lease was
-acquired, the probe restores the bridge and returns without publishing the
-marked buffer
+runtime use. A cache/DMA preparation failure after acquiring the LCD edit lease
+now restores the bridge and calls `maia_lcd_output_edit_abort()`, recording its
+status
 ([failure branch](../../tests/hardware/native_camera_raw8_capture.c#L1565)).
-The LCD service exposes edit-begin and edit-publish, but no edit-abort API; its
-state remains active on that path, blocking another edit until separately
-recovered ([service state/API](../../services/lcd_output.c#L11)). The outer
-MIPI quarantine is not a per-buffer or LCD-lease recovery API. This is
-fail-closed diagnostic behavior, not a reusable owner lifecycle.
+With healthy PSRAM ownership, the LCD backend returns the edit range through
+the existing guarded cache/ownership handoff without scheduling a framebuffer
+swap, then marks the whole backbuffer stale so a later lease first preserves
+the complete front image. If PSRAM ownership is faulted, the handoff fails;
+the service enters its terminal error path and retains the resources rather
+than clearing sticky fault state. This repairs the stranded-lease edge but is
+not a per-buffer camera lifecycle or a reusable MIPI owner.
+
+The focused host tests pass (3/3). The P4 RAW8 firmware link remains blocked by
+a 112-byte `SRAM_LOW` overflow; the pre-change baseline `b8555e0`, built with
+the same diagnostic options, has the identical overflow. The first abort
+implementation added 128 bytes to the low-SRAM image; this version reuses the
+existing PSRAM handoff and returns to the baseline footprint. No linker limits
+or stack sizes were changed. Hardware test for this trace: **NOT RUN**.
 
 **Disposition:** no MMIO sequence was changed. UQ-016's required ordered
 disable/drain/acknowledgement and reset contract remains unresolved for this
