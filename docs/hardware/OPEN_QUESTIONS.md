@@ -212,6 +212,15 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   remaining port from the working reference. Active teardown remains open.
   [Hardware evidence](EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12).
 
+  **Current diagnostic source trace (2026-12-19):** the RAW8 probe currently
+  stops the ISP before disabling the bridge and requesting GDMA disable; its
+  bounded poll accepts `DMA_DONE` plus clear CHEN state as an alternative to
+  `DMA_DISABLED`. It does not establish the separate TRM `CH_DISABLED`
+  acknowledgement or issue a CSI-host reset in that per-capture cleanup.
+  The outer diagnostic owner quarantines its MIPI claim after any capture
+  attempt. This trace is not a hardware result and does not close the live-stop
+  gate. See the [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
+
   **VDMA design selection:** CSI-specific §39.7.3 p2155 calls for linked-list
   mode; generic contiguous single-block mode is a separate procedure
   (§7.5.4.1 p783 / §7.7.4 p795). The design selects a one-entry CSI list with
@@ -1318,3 +1327,14 @@ pipeline. Keep the entry guards unchanged.
   DW-GDMA IRQ, cache, or sensor stream. UQ-031/UQ-016 and physical UQ-032
   acceptance remain open. See the
   [handoff audit](../audits/native-camera-stream-handoff.md).
+
+  **Current native owner trace (2026-12-19):** the checked-in capture path is
+  still a hardware diagnostic, not a camera service. It borrows the LCD edit
+  backbuffer and performs a separate one-shot stream-on/off sequence for each
+  frame in the diagnostic loop. The host capture-session and stream/range
+  models are not called from this path. If DMA cache preparation fails after
+  acquiring the LCD edit lease, the probe returns without publishing the
+  marked buffer and the LCD service has no corresponding edit-abort API; this
+  failure path can leave the edit state active. The teardown/owner limits and
+  this failure edge are recorded in the
+  [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).

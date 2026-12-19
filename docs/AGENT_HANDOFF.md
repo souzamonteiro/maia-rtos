@@ -4589,3 +4589,36 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** trace the existing native camera owner’s buffer and
   teardown boundary against UQ-031/UQ-016; do not bind runtime ranges or assert
   safe reuse until those contracts are verified.
+
+## Existing native camera owner/buffer/teardown trace — 2026-12-19
+
+- **Task:** inspect the current native capture owner and map its buffer lifetime
+  and teardown against UQ-031/UQ-016, without changing MMIO or choosing frame
+  geometry.
+- **Finding:** there is no production camera capture service yet. The checked-in
+  capture path is `tests/hardware/native_camera_owner_preflight.c` calling the
+  one-shot `tests/hardware/native_camera_raw8_capture.c` probe. It borrows the
+  LCD edit backbuffer, uses the framebuffer-sized candidate extent, and does
+  not invoke the host capture-session or stream/range lease models. MJPEG
+  diagnostic iterations each execute a separate sensor stream-on/off. If cache
+  preparation fails after the LCD edit lease is acquired, the probe returns
+  without publishing the marked buffer; the LCD service has no edit-abort API,
+  so that failure path can leave its edit state active.
+- **Teardown boundary:** the probe's order is sensor off, ISP stop/reset,
+  bridge disable, then GDMA disable/poll. The poll accepts `DMA_DONE` with CHEN
+  clear as an alternative to `DMA_DISABLED`, not the separate TRM `CH_DISABLED`
+  acknowledgement. The capture routine does not issue a CSI-host reset. After
+  any capture attempt, the outer MIPI owner quarantines its claim; the path is
+  diagnostic and does not release it for runtime reuse.
+- **Validation:** source trace only; no code or MMIO changes. `git diff --check`
+  is the acceptance check for the documentation update. Hardware test:
+  **NOT RUN**.
+- **Files:** CSI/ISP boundary audit, OPEN_QUESTIONS, STATUS, checklist and this
+  handoff.
+- **Risks:** the LCD edit-lease failure path needs a safe abort/recovery
+  contract; UQ-016 shutdown order/acknowledgement and UQ-031 frame/bridge extent
+  remain open. No buffer range can be bound to runtime ownership yet.
+- **Next small task:** define and validate the LCD edit-lease abort/recovery
+  behavior for the cache-preparation failure path, then use the pinned
+  TRM/vendor source and captured target evidence to settle teardown acceptance
+  before runtime-owner integration. Do not reorder live MMIO speculatively.

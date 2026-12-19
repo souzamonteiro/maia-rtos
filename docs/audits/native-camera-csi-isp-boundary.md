@@ -30,6 +30,73 @@ models are not connected to the LCD or camera runtime and do not resolve
 UQ-031/UQ-032. See the [PSRAM buffer-ownership audit](native-psram-buffer-ownership.md)
 and [stream handoff audit](native-camera-stream-handoff.md).
 
+## Existing native diagnostic capture-owner and teardown trace — 2026-12-19
+
+This is a source audit of the existing diagnostic path, not a production-driver
+or hardware qualification. The owner-preflight task calls
+[`maia_camera_raw8_capture_probe`](../../tests/hardware/native_camera_raw8_capture.c#L1463)
+from a serial capture loop
+([call site](../../tests/hardware/native_camera_owner_preflight.c#L512)).
+`CAMERA_CAPTURE_SEQUENCE_COUNT` is two for the ordinary RAW8 probe and follows
+the MJPEG frame count for the diagnostic MJPEG build
+([sequence selection](../../tests/hardware/native_camera_owner_preflight.c#L47)).
+Each loop iteration invokes the whole one-shot probe, which starts and stops
+the sensor stream; a multi-frame diagnostic sequence is not one uninterrupted
+sensor-stream interval.
+
+The probe uses the existing LCD edit lease as its DMA destination:
+[`maia_lcd_output_edit_begin`](../../services/lcd_output.c#L51) gives the
+non-owner task a seeded backbuffer, while publish hands that buffer back to
+the LCD owner and waits for presentation
+([edit service](../../services/lcd_output.c#L170),
+[API contract](../../include/maia/services/lcd_output.h#L30)). The probe checks
+the pointer fits its 32-bit DMA register and is 128-byte aligned
+([destination checks](../../tests/hardware/native_camera_raw8_capture.c#L1524)).
+It then uses the candidate `MAIA_CAMERA_LCD_FRAME_BYTES` extent for cache
+preparation/synchronization and DMA validation
+([frame plan](../../drivers/camera/raw8_frame_plan.c#L3),
+[cache preparation](../../tests/hardware/native_camera_raw8_capture.c#L1565),
+[post-DMA sync](../../tests/hardware/native_camera_raw8_capture.c#L1751)).
+This is a borrowed LCD buffer and a probe-specific candidate extent, not an
+independently allocated camera range or an accepted UQ-031 layout. The probe
+does not call the host-only `capture_session`, stream-handoff, or address-range
+lease models; repository references show those are used only by host tests.
+
+The hardware probe's local preflight checks the chosen GDMA channel, status and
+FIFO are idle, and that CSI bridge is disabled with zero reported depth before
+it configures the candidate transfer. It polls completion in task context; it
+does not use a camera completion ISR or the host stream-handoff queue. After
+the transfer attempt, the cleanup order in the probe is sensor stream-off,
+ISP stop/reset, CSI bridge disable, then GDMA disable and bounded polling
+([teardown sequence](../../tests/hardware/native_camera_raw8_capture.c#L1652)).
+The poll accepts either `DMA_DISABLED` or ordinary `DMA_DONE`, together with
+clear CHEN state ([poll predicate](../../tests/hardware/native_camera_raw8_capture.c#L1678)).
+It does not require the separate `CH_DISABLED` stop acknowledgement described
+by UQ-016; nor does this capture routine issue a CSI-host reset. Its success
+path checks PHY STOPSTATE only after publishing the LCD edit buffer
+([publish/STOPSTATE](../../tests/hardware/native_camera_raw8_capture.c#L1866)).
+
+After any capture attempt, the outer diagnostic owner quarantines the camera
+MIPI claim, including after a successful frame
+([owner quarantine](../../tests/hardware/native_camera_owner_preflight.c#L545)).
+Thus it intentionally does not release the MIPI resources for subsequent
+runtime use. There is also a concrete edit-lease failure edge: if
+`maia_psram_window_edit_prepare_dma_write` fails after the LCD edit lease was
+acquired, the probe restores the bridge and returns without publishing the
+marked buffer
+([failure branch](../../tests/hardware/native_camera_raw8_capture.c#L1565)).
+The LCD service exposes edit-begin and edit-publish, but no edit-abort API; its
+state remains active on that path, blocking another edit until separately
+recovered ([service state/API](../../services/lcd_output.c#L11)). The outer
+MIPI quarantine is not a per-buffer or LCD-lease recovery API. This is
+fail-closed diagnostic behavior, not a reusable owner lifecycle.
+
+**Disposition:** no MMIO sequence was changed. UQ-016's required ordered
+disable/drain/acknowledgement and reset contract remains unresolved for this
+probe; UQ-031 still blocks accepting the extent, bridge drain and frame layout.
+The host-only models remain unconnected. Hardware test for this trace:
+**NOT RUN**.
+
 ## Host-tested source groundwork — not frame capture
 
 The native Tab5 driver now has diagnostic stream control for sensor register

@@ -1,9 +1,28 @@
 # Project status
 
-Date: 2026-12-18
+Date: 2026-12-19
 
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+
+## Rastreio do owner nativo de câmera — auditoria de código — 2026-12-19
+
+O caminho atual de captura continua sendo um probe em
+`tests/hardware/`, não um serviço/driver de câmera de produção. Cada captura
+empresta o backbuffer pelo lease de edição do LCD e usa a extensão candidata do
+framebuffer; o modelo de sessão e os modelos de stream/range não são chamados
+por esse caminho. O loop de MJPEG executa probes one-shot separados, cada um
+com stream-on/off.
+
+O probe desliga ISP antes de desabilitar bridge/GDMA e aceita `DMA_DONE` com
+CHEN limpo como alternativa a `DMA_DISABLED`; isso não demonstra o ACK
+`CH_DISABLED` separado da UQ-016. Após tentativa de captura, o owner MIPI
+permanece em quarantine. Um erro na preparação de cache/DMA após adquirir o
+lease de edição do LCD retorna sem publicar o buffer, e não há API de abort
+desse lease; esse caminho pode deixar o estado de edição ativo. Nenhuma
+sequência MMIO foi alterada e não houve teste físico nesta auditoria. UQ-016 e
+UQ-031 seguem abertas.
+[Rastreio e limites](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
 
 ## Modelo host-only de handoff CSI contínuo — 2026-12-18
 
