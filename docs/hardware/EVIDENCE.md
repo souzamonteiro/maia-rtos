@@ -11083,3 +11083,36 @@ qualification. It does not resolve camera frame extent or bridge drain (UQ-031)
 and does not implement continuous CSI ownership/rearm (UQ-032). See the
 [audit](../audits/native-psram-window.md#8-mib-extension--2026-12-18) and
 [sanitized UART capture](../audits/native-psram-window-8mib-hardware.txt).
+
+## Active DW-GDMA stop on camera-assigned channel — 2026-12-19
+
+Primary references: [ESP32-P4 chip revision v1.3 TRM, pre-release v0.4,
+§5.5.7 pp.337–338](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+for in-flight non-suspended channel disable/drain behavior; pinned
+[ESP-IDF v5.4.2 `dw_gdma_reg.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h)
+and [`dw_gdma_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dw_gdma_ll.h)
+for CHEN/ABORT/status fields and the channel-disable write-enable strobe.
+The [SRAM transfer audit](../audits/native-vdma-transfer.md) records the
+TRM/source revision, owned-buffer and cache contract; no ESP-IDF runtime or
+FreeRTOS code is linked into this probe.
+
+On the Tab5 ESP32-P4 rev.1.3, the opt-in RAM probe ran contiguous 8-bit M2M on
+Maia channel1 / DW-GDMA CH2 using the owned 66,048-byte NOLOAD SRAM reservation
+and its non-cacheable alias. It observed active `CHEN0=0x2`, `ABORT=0`, and
+progress before requesting disable. Three polls later, status was exactly
+`CH_DISABLED=0x40000000`, `CHEN0=0`, `ABORT=0`. The destination held a correct
+stable partial prefix of `0x430` (1,072) of 32,768 bytes; bad bytes/errors were
+zero, source and guards remained intact, and sampled MIPI/other-channel state
+and channel configuration were restored. Final CFG/channels/abort/FIFO/status/
+common values were zero. Strict runner PASS. A read-only preflight initially
+observed `INTSIGNAL_EN=0xFFFFFFFF`; the probe preserves its writable bits,
+masks them while transferring, and verifies restoration.
+
+This is hardware evidence for an active M2M stop on the camera-assigned
+DW-GDMA channel only. It does not exercise CSI/ISP, the camera peripheral
+handshake, frame extent, PHY/bridge shutdown, LCD coexistence or SMP. The
+runner issued a hard reset toward the preserved flash application; desktop
+behavior was not independently checked in this run. No flash/SD write occurred.
+UQ-015/UQ-016/UQ-031 remain open. See the
+[audit](../audits/native-vdma-camera-channel-stop.md) and
+[sanitized capture](../audits/native-vdma-camera-channel-stop-hardware.txt).

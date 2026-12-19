@@ -82,7 +82,7 @@ runner always resets to preserved flash. No abort/clock/power fallback.
 Reproducible build/run procedure:
 
 ```sh
-cmake -S . -B /tmp/maia-native-vdma-transfer-20261112 -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake -DMAIA_NATIVE_PROBE_MIPI=ON -DMAIA_NATIVE_PROBE_VDMA_STOP=ON -DMAIA_NATIVE_PROBE_VDMA_TRANSFER=ON
+cmake -S . -B /tmp/maia-native-vdma-transfer-20261112 -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake -DMAIA_USE_FLASH_PRODUCT_LINKER=OFF -DMAIA_NATIVE_PROBE_MIPI=ON -DMAIA_NATIVE_PROBE_VDMA_STOP=ON -DMAIA_NATIVE_PROBE_VDMA_TRANSFER=ON
 cmake --build /tmp/maia-native-vdma-transfer-20261112 --target maia_sched_probe_ram -j4
 /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python -m esptool --chip esp32p4 elf2image /tmp/maia-native-vdma-transfer-20261112/maia_sched_probe_ram.elf
 /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_native_scheduler_probe.py --image /tmp/maia-native-vdma-transfer-20261112/maia_sched_probe_ram.bin --log /tmp/maia-vdma-transfer-hardware.log --vdma-transfer --capture-seconds 12
@@ -143,7 +143,21 @@ selection; runner and host fixtures; audit/evidence/status. No production driver
 public DMA API, scheduler, parser or canonical linker modifications. Existing
 native stop API is exercised unchanged. Complete desktop still uses FreeRTOS.
 
+## Follow-up: active camera-assigned channel 1 — 2026-12-19
+
+The separate [channel-stop probe](native-vdma-camera-channel-stop.md) extends
+the hardware evidence from channel0 to Maia channel1 / DW-GDMA CH2 using the
+same owned-SRAM M2M fixture. It observed active `CHEN0=2`, then `CH_DISABLED`
+`0x40000000` after a disable request and three bounded polls. The stable partial
+prefix was 1,072/32,768 bytes; guards, sampled state and configuration
+restoration passed. This remains M2M evidence, not CSI/ISP or camera traffic.
+
+The RAM-loaded target returned PASS and the runner issued a reset toward the
+preserved flash image; desktop behavior was not separately verified in this
+run. The hardware log and limits are in the linked follow-up. UQ-015/UQ-016/
+UQ-031 remain open.
+
 Next small task: native DSI/CSI PHY/bridge stop and failure contract, keeping bus
 clocks live until VDMA completion. Peripheral destination handshakes, multiple
 simultaneous channels and physical failures are separate tests. Do not treat
-this SRAM result as a full MIPI shutdown or relax power/reset guards yet.
+either SRAM result as a full MIPI shutdown or relax power/reset guards yet.

@@ -156,9 +156,11 @@ clock/power writes. No active-stream stop test has run.
 Follow-up to UQ-015: [native VDMA stop](../audits/native-vdma-stop.md) uses TRM
 v0.4 DMAC_CFG0 global EN completion (p349), with bounded channel-disable requests
 and no clock/reset/abort writes. Target empty-controller arm/stop passes;
-active-transfer stop is HOST-TESTED only. Need native DMA-visible memory/cache
-fixture and actual traffic test, then PHY/bridge completion before clock gating.
-This does not establish the whole MIPI shutdown or retire VO3/panel-reset guards.
+at that time active-transfer stop was HOST-TESTED only. Later owned-SRAM M2M
+tests on channel0 and the camera-assigned channel1 passed on hardware; they do
+not exercise CSI/peripheral traffic. PHY/bridge completion before clock gating
+remains unverified. This does not establish the whole MIPI shutdown or retire
+VO3/panel-reset guards.
 
 Follow-up UQ-015: [active SRAM VDMA stop](../audits/native-vdma-transfer.md) now
 hardware-tests channel0 single-block M2M: full32KiB copy, then genuine active
@@ -166,6 +168,15 @@ stop with1152B partial result, intact boundaries and stable post-stop memory.
 Native memory/cache handling is fixture-specific (NOLOAD reservation/NC alias/
 pinned ROM range operation), not a general allocator or PSRAM ownership solution.
 DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain open.
+
+Follow-up UQ-015 (2026-12-19):
+[camera-assigned channel stop](../audits/native-vdma-camera-channel-stop.md)
+also hardware-tests Maia channel1 / DW-GDMA CH2 with active SRAM M2M. The
+channel enable readback was set before the transfer witness; a disable request
+produced the exact `CH_DISABLED` status in three polls and left a stable partial
+prefix with guards/configuration restored. This does not start CSI/ISP or prove
+the camera peripheral handshake, camera frame drain, live DSI coexistence or
+PHY/bridge shutdown. UQ-015 remains open.
 
 - [ ] **UQ-016 (Live MIPI/ISP shutdown vs boot parking):** current official
   ESP32-P4 TRM v1.0 §43.7.2 p2607 requires related VDMA channels disabled and
@@ -187,8 +198,9 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   and the pinned LL says suspend does not guarantee current-transaction
   completion. Native design should request disable and wait boundedly for
   `CH_DISABLED_INTSTAT` plus disabled channel state; on timeout retain the
-  channel/buffer in quarantine. No implementation or hardware timing has been
-  validated. See the [source reconciliation](../audits/native-camera-csi-isp-boundary.md#trm-v10-reset-and-vdma-stopdrain-source-reconciliation--2026-12-14)
+  channel/buffer in quarantine. The separate SRAM M2M channel tests do not
+  implement or validate this integrated CSI/ISP procedure or its hardware
+  timing. See the [source reconciliation](../audits/native-camera-csi-isp-boundary.md#trm-v10-reset-and-vdma-stopdrain-source-reconciliation--2026-12-14)
   and [evidence](EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14).
 
   **Reset polarity resolved; combined placement open:** v1.0 p1162 says
@@ -229,6 +241,13 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
   diagnostic owner quarantines its MIPI claim after any capture attempt. This
   is not a hardware result and does not close the live-stop gate. See the
   [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
+
+  **Limited active-stop hardware result (2026-12-19):** a separate owned-SRAM
+  M2M test on camera-assigned DW-GDMA channel1 observed its active enable bit,
+  requested disable and observed `CH_DISABLED` with a stable partial buffer.
+  This validates only that channel's generic M2M stop path; it does not exercise
+  the CSI-specific transfer, the ISP/CSI-host reset order or camera teardown.
+  UQ-016 remains open. See the [test contract and capture](../audits/native-vdma-camera-channel-stop.md).
 
   **VDMA design selection:** CSI-specific §39.7.3 p2155 calls for linked-list
   mode; generic contiguous single-block mode is a separate procedure

@@ -1723,6 +1723,69 @@ def evaluate_vdma_transfer(output):
             not verify['status'] & 0x023f7fe0 and verify['common'] == 0)
 
 
+def evaluate_vdma_camera_stop(output):
+    """Require an active channel-1 transfer, exact disable ACK, and restoration."""
+    lines = output.replace('\r', '').splitlines()
+    header = 'MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=1 owned-sram channel=1'
+    passed = 'MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS'
+    if (lines.count(header) != 1 or lines.count(passed) != 1 or
+            any(word in output for word in ('FAIL', 'FATAL', 'MAIA_STACK_FAULT'))):
+        return False
+    schemas = {
+        'DMA_CAMERA_MEMORY': 'start end alias bytes cache_line prepared'.split(),
+        'DMA_CAMERA_STOP': ('active requested polls status chen0_before abort_before '
+                            'status_before chen0_after abort_after').split(),
+        'DMA_CAMERA_VERIFY': ('copied bad guards stable preserved restored cfg channels '
+                              'abort fifo status0 status1 common').split(),
+    }
+    rows = {}
+    for line in lines:
+        if not line.startswith('DMA_CAMERA_'):
+            continue
+        kind = line.split()[0]
+        if kind not in schemas or kind in rows:
+            return False
+        match = re.fullmatch(
+            kind + ''.join(' ' + key + r'=([0-9a-f]{8})'
+                           for key in schemas[kind]), line)
+        if match is None:
+            return False
+        rows[kind] = dict(zip(
+            schemas[kind], (int(value, 16) for value in match.groups())))
+    if rows.keys() != schemas.keys():
+        return False
+    memory, stop, verify = (rows[key] for key in schemas)
+    if not (0x4ff00000 <= memory['start'] < memory['end'] <= 0x4ff28000 and
+            memory['start'] % 128 == 0 and
+            memory['end'] - memory['start'] == 66048 and
+            memory['alias'] == memory['start'] + 0x40000000 and
+            memory['bytes'] == 32768 and
+            memory['cache_line'] in (16, 32, 64, 128) and
+            memory['prepared'] == 1):
+        return False
+    if not (stop['active'] == 1 and stop['requested'] == 2 and
+            1 <= stop['polls'] <= 4096 and stop['status'] == 0x40000000 and
+            stop['chen0_before'] & 0x000f000f == 2 and
+            stop['abort_before'] == 0 and
+            not stop['status_before'] & (0x2 | 0x40000000 | 0x023f7fe0) and
+            stop['chen0_after'] & 0x000f000f == 0 and
+            stop['abort_after'] == 0):
+        return False
+    if not (0 < verify['copied'] < 32768 and verify['bad'] == 0 and
+            all(verify[key] == 1 for key in
+                ('guards', 'stable', 'preserved', 'restored')) and
+            all(verify[key] == 0 for key in
+                ('cfg', 'channels', 'abort', 'fifo', 'status0',
+                 'status1', 'common'))):
+        return False
+    positions = [lines.index(header)]
+    positions.extend(lines.index(next(line for line in lines
+                                     if line.startswith(kind + ' ')))
+                    for kind in schemas)
+    positions.append(lines.index(passed))
+    return positions == sorted(positions)
+
+
 def evaluate_vdma_stop(output, armed=False):
     if not evaluate_mipi(output, allow_stop=True):
         return False
@@ -1990,6 +2053,7 @@ def main():
     parser.add_argument('--vdma-list', action='store_true', help='qualify two-block SRAM list fetch and exact pixels')
     parser.add_argument('--vdma-count', action='store_true', help='qualify completion counter using SRAM copies')
     parser.add_argument('--vdma-transfer', action='store_true', help='verify owned SRAM DMA copy and active-channel stop')
+    parser.add_argument('--vdma-camera-stop', action='store_true', help='verify active camera-channel-1 stop acknowledgement using owned SRAM M2M')
     parser.add_argument('--vdma-stop', action='store_true', help='verify stopped VDMA adoption')
     parser.add_argument('--vdma-arm-empty', action='store_true', help='arm empty VDMA and verify native global stop; no transfers')
     parser.add_argument('--mipi-state', action='store_true', help='verify read-only inherited MIPI/DW-GDMA state')
@@ -2104,9 +2168,14 @@ def main():
     if args.mipi_gate:
         args.mipi_park = True
     if args.mipi_park:
-        if args.vdma_transfer or args.vdma_stop or args.vdma_arm_empty:
+        if (args.vdma_transfer or args.vdma_camera_stop or args.vdma_stop or
+                args.vdma_arm_empty):
             parser.error('MIPI park excludes VDMA workloads')
         args.mipi_state = True
+    if args.vdma_camera_stop:
+        if args.vdma_list or args.vdma_count or args.vdma_arm_empty:
+            parser.error('camera-channel stop excludes list, count and empty-arm profiles')
+        args.vdma_transfer = True
     if args.vdma_list:
         if args.vdma_count:parser.error('VDMA list excludes count profile')
         args.vdma_transfer = True
@@ -2356,7 +2425,10 @@ def main():
         elif args.mipi_park:
             passed = evaluate_mipi_park(output)
         elif args.vdma_transfer:
-            passed = evaluate_vdma_list(output) if args.vdma_list else evaluate_vdma_count(output) if args.vdma_count else evaluate_vdma_transfer(output)
+            passed = (evaluate_vdma_camera_stop(output) if args.vdma_camera_stop else
+                      evaluate_vdma_list(output) if args.vdma_list else
+                      evaluate_vdma_count(output) if args.vdma_count else
+                      evaluate_vdma_transfer(output))
         elif args.vdma_stop:
             passed = evaluate_vdma_stop(output, args.vdma_arm_empty)
         elif args.mipi_state:
@@ -2425,7 +2497,7 @@ def main():
             print('[HOST] RAM native diagnostic:',
                   'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
             return 0 if passed else 1
-        print('[HOST] Native LCD task/IRQ service:' if args.lcd_stream else '[HOST] Full PSRAM framebuffer transfer/recovery:' if args.dpi_framebuffer else '[HOST] Full-frame PSRAM DMA destination write:' if args.psram_dma_write else '[HOST] Operational PSRAM clock/window/DMA:' if args.psram_fast else '[HOST] PSRAM source DMA burst bytes:' if args.psram_dma else '[HOST] Native CPU8MiB PSRAM window/data/restore:' if args.psram_window else '[HOST] Ported HEX PSRAM array patterns/restore:' if args.psram_array else '[HOST] Native XTAL20 PSRAM clock/identity/restore:' if args.psram_clock else '[HOST] Inherited HEX PSRAM identity and restore:' if args.psram_id else '[HOST] PSRAM state observation (not memory readiness):' if args.psram_state else '[HOST] Central32-row native DMA pixels:' if args.dpi_dma_center else '[HOST] Finite five-block spatial DMA pixels:' if args.dpi_dma_spatial else '[HOST] Bounded solid DMA refresh and recovery:' if args.dpi_dma_refresh else '[HOST] Single solid DMA frame and recovery:' if args.dpi_dma_frame else '[HOST] Inactive DMA channel/DSI flow stage:' if args.dpi_dma_stage else '[HOST] Owned SRAM tile/descriptors, DMA inactive:' if args.dpi_dma_tile else '[HOST] Native inactive bridge and update publication:' if args.dpi_bridge else '[HOST] Native host color bars and command recovery:' if args.dpi_pattern else '[HOST] RGB565 and inactive native DPI clock:' if args.dpi_clock else '[HOST] Inactive native DPI configuration:' if args.dpi_stage else '[HOST] Native panel power transition:' if args.panel_power else '[HOST] Native ST7121 program:' if args.st7121 else '[HOST] Quiet panel reset and DSI response:' if args.dsi_reset else '[HOST] DSI RDDID response:' if args.dsi_read else '[HOST] DSI LP long framing:' if args.dsi_long else '[HOST] DSI LP short packets:' if args.dsi_short else '[HOST] DSI command config:' if args.dsi_command else '[HOST] DSI PHY:' if args.dsi_phy else '[HOST] DSI reference:' if args.dsi_reference else '[HOST] DSI config access:' if args.dsi_access else '[HOST] Guarded VO3 cycle:' if args.vo3_cycle else '[HOST] MIPI clock gating:' if args.mipi_gate else '[HOST] MIPI reset parking:' if args.mipi_park else '[HOST] Finite two-block SRAM list copy:' if args.vdma_list else '[HOST] SRAM completion counter qualification:' if args.vdma_count else '[HOST] Active VDMA transfer:' if args.vdma_transfer else '[HOST] VDMA stop:' if args.vdma_stop else '[HOST] MIPI observation:' if args.mipi_state else '[HOST] LDO3 planning:' if args.ldo3 else '[HOST] Touch identity:' if args.touch_identify else '[HOST] Expected fatal trap:' if args.expect_fatal_cause is not None else '[HOST] Native preemption:', 'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
+        print('[HOST] Native LCD task/IRQ service:' if args.lcd_stream else '[HOST] Full PSRAM framebuffer transfer/recovery:' if args.dpi_framebuffer else '[HOST] Full-frame PSRAM DMA destination write:' if args.psram_dma_write else '[HOST] Operational PSRAM clock/window/DMA:' if args.psram_fast else '[HOST] PSRAM source DMA burst bytes:' if args.psram_dma else '[HOST] Native CPU8MiB PSRAM window/data/restore:' if args.psram_window else '[HOST] Ported HEX PSRAM array patterns/restore:' if args.psram_array else '[HOST] Native XTAL20 PSRAM clock/identity/restore:' if args.psram_clock else '[HOST] Inherited HEX PSRAM identity and restore:' if args.psram_id else '[HOST] PSRAM state observation (not memory readiness):' if args.psram_state else '[HOST] Central32-row native DMA pixels:' if args.dpi_dma_center else '[HOST] Finite five-block spatial DMA pixels:' if args.dpi_dma_spatial else '[HOST] Bounded solid DMA refresh and recovery:' if args.dpi_dma_refresh else '[HOST] Single solid DMA frame and recovery:' if args.dpi_dma_frame else '[HOST] Inactive DMA channel/DSI flow stage:' if args.dpi_dma_stage else '[HOST] Owned SRAM tile/descriptors, DMA inactive:' if args.dpi_dma_tile else '[HOST] Native inactive bridge and update publication:' if args.dpi_bridge else '[HOST] Native host color bars and command recovery:' if args.dpi_pattern else '[HOST] RGB565 and inactive native DPI clock:' if args.dpi_clock else '[HOST] Inactive native DPI configuration:' if args.dpi_stage else '[HOST] Native panel power transition:' if args.panel_power else '[HOST] Native ST7121 program:' if args.st7121 else '[HOST] Quiet panel reset and DSI response:' if args.dsi_reset else '[HOST] DSI RDDID response:' if args.dsi_read else '[HOST] DSI LP long framing:' if args.dsi_long else '[HOST] DSI LP short packets:' if args.dsi_short else '[HOST] DSI command config:' if args.dsi_command else '[HOST] DSI PHY:' if args.dsi_phy else '[HOST] DSI reference:' if args.dsi_reference else '[HOST] DSI config access:' if args.dsi_access else '[HOST] Guarded VO3 cycle:' if args.vo3_cycle else '[HOST] MIPI clock gating:' if args.mipi_gate else '[HOST] MIPI reset parking:' if args.mipi_park else '[HOST] Finite two-block SRAM list copy:' if args.vdma_list else '[HOST] SRAM completion counter qualification:' if args.vdma_count else '[HOST] Active camera channel-1 stop:' if args.vdma_camera_stop else '[HOST] Active VDMA transfer:' if args.vdma_transfer else '[HOST] VDMA stop:' if args.vdma_stop else '[HOST] MIPI observation:' if args.mipi_state else '[HOST] LDO3 planning:' if args.ldo3 else '[HOST] Touch identity:' if args.touch_identify else '[HOST] Expected fatal trap:' if args.expect_fatal_cause is not None else '[HOST] Native preemption:', 'PASS' if passed else 'FAIL / NOT DEMONSTRATED')
     return 0 if passed else 1
 
 

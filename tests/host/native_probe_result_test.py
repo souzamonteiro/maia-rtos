@@ -428,6 +428,34 @@ assert not runner.evaluate_vdma_transfer(transfer+transfer)
 assert not runner.evaluate_vdma_transfer(transfer.replace('DMA_COPY matched','DMA_UNKNOWN matched'))
 print('PASS: DMA transfer evidence requires bounded memory, copy, active stop and partial stable result')
 
+camera_stop = """MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=1 owned-sram channel=1
+DMA_CAMERA_MEMORY start=4ff08000 end=4ff18200 alias=8ff08000 bytes=00008000 cache_line=00000040 prepared=00000001
+DMA_CAMERA_STOP active=00000001 requested=00000002 polls=00000002 status=40000000 chen0_before=00000002 abort_before=00000000 status_before=00000000 chen0_after=00000000 abort_after=00000000
+DMA_CAMERA_VERIFY copied=00000400 bad=00000000 guards=00000001 stable=00000001 preserved=00000001 restored=00000001 cfg=00000000 channels=00000000 abort=00000000 fifo=00000000 status0=00000000 status1=00000000 common=00000000
+MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS
+"""
+assert runner.evaluate_vdma_camera_stop(camera_stop)
+assert not runner.evaluate_vdma_transfer(camera_stop)
+for old, new in [
+        ('active=00000001', 'active=00000000'),
+        ('requested=00000002', 'requested=00000001'),
+        ('status=40000000', 'status=00000000'),
+        ('chen0_before=00000002', 'chen0_before=00020000'),
+        ('abort_before=00000000', 'abort_before=00000002'),
+        ('status_before=00000000', 'status_before=00000002'),
+        ('chen0_after=00000000', 'chen0_after=00000002'),
+        ('polls=00000002', 'polls=00001001'),
+        ('copied=00000400', 'copied=00000000'),
+        ('restored=00000001', 'restored=00000000'),
+        ('alias=8ff08000', 'alias=4ff08000'),
+        ('end=4ff18200', 'end=4ff28200')]:
+    assert not runner.evaluate_vdma_camera_stop(camera_stop.replace(old, new, 1))
+assert not runner.evaluate_vdma_camera_stop(camera_stop + camera_stop)
+assert not runner.evaluate_vdma_camera_stop(
+    camera_stop.replace('MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS',
+                        'MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_FAIL'))
+print('PASS: camera-channel DMA stop evidence requires active CHEN, exact ACK, partial copy and restored state')
+
 park = """MIPI_PARK_SETUP sys_before=0c0d5678 sys_ready=0c0d5e78 dsi_phy=00000002 csi_phy=00000001 armed=0000000f live=00000000
 MIPI_PARK result=00000000 stage=00000004 attempted=0000000f dsi_bridge=00000000 csi_bridge=00000000 dsi_phy=00000000 csi_phy=00000000 preserved=00000001 duplicate_busy=00000001
 MAIA_NATIVE_MIPI_PARK_PASS

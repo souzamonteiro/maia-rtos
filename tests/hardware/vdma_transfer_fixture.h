@@ -21,7 +21,19 @@
 #define DMA_FIXTURE_ERRORS 0x023F7FE0U
 #define DMA_FIXTURE_CTL0 5U
 #define DMA_FIXTURE_CFG1 0x18U
+#define DMA_FIXTURE_DONE (1U << 1U)
+#define DMA_FIXTURE_DISABLED (1U << 30U)
 #define DMA_FIXTURE_CH2_CONFIG_WORDS 11U
+#define DMA_FIXTURE_CAMERA_CHANNEL 1U
+#define DMA_FIXTURE_CAMERA_CHANNEL_BIT (1U << DMA_FIXTURE_CAMERA_CHANNEL)
+#define DMA_FIXTURE_CAMERA_CHEN_STATE_MASK \
+    (DMA_FIXTURE_CAMERA_CHANNEL_BIT | (DMA_FIXTURE_CAMERA_CHANNEL_BIT << 16U))
+
+static inline int dma_fixture_active_stop_acknowledged(uint32_t status,
+                                                       int channel_active) {
+    return !channel_active && status == DMA_FIXTURE_DISABLED;
+}
+
 static inline int dma_fixture_ch2_configuration_matches_reset(
         const uint32_t values[DMA_FIXTURE_CH2_CONFIG_WORDS]) {
     static const uint32_t reset_values[DMA_FIXTURE_CH2_CONFIG_WORDS]={

@@ -32,6 +32,15 @@ The working firmware uses ESP-IDF/FreeRTOS and is not yet compliant with R-002.
 Its project-native kernel is a separate build, not a second running scheduler.
 Do not claim that the current functional desktop is already an independent RTOS.
 
+## Active camera-channel stop probe — 2026-12-19
+
+The new RAM-only probe hardware-tested an active single-block SRAM M2M transfer
+on Maia channel1 / DW-GDMA CH2. It observed `CHEN0=2`, requested disable, and
+received `CH_DISABLED=0x40000000` after three polls; a stable partial prefix of
+1,072/32,768 bytes, guards, sampled state and configuration restoration passed.
+This is not CSI/ISP traffic or camera teardown. UQ-015/UQ-016/UQ-031 remain open.
+See [audit and sanitized capture](audits/native-vdma-camera-channel-stop.md).
+
 ## Read next
 
 1. [Current status](plans/STATUS.md).

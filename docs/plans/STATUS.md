@@ -5,6 +5,23 @@ Date: 2026-12-19
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Parada ativa no canal da câmera com M2M — 2026-12-19
+
+O probe isolado executou M2M SRAM no Maia channel 1 / DW-GDMA CH2, observou
+CHEN0 ativo e confirmou `CH_DISABLED=0x40000000` três polls após o pedido de
+disable. O destino preservou prefixo parcial estável de 1.072/32.768 bytes;
+guardas, fonte, snapshot dos demais canais/MIPI e restauração passaram. O
+readback inicial de `INTSIGNAL_EN=0xFFFFFFFF` foi preservado, mascarado durante
+o M2M e restaurado.
+
+Host `vdma_transfer_fixture_test` + `native_probe_result_test`: **2/2 PASS**.
+Build RAM P4: runtime-symbol gate PASS; imagem confinada ao L2MEM e validada
+antes de acesso ao hardware. Runner RAM no Tab5: **PASS**; emitiu reset para a
+imagem preservada da flash, mas o desktop não foi verificado separadamente
+nesta execução. Nenhuma escrita em flash/SD, CSI, ISP, sensor, reset/clock MIPI
+ou painel. Este teste não é captura nem teardown CSI/ISP; UQ-015/UQ-016/UQ-031
+continuam abertas. [Auditoria e captura](../audits/native-vdma-camera-channel-stop.md).
+
 ## Rastreio do owner nativo de câmera — auditoria de código — 2026-12-19
 
 O caminho atual de captura continua sendo um probe em

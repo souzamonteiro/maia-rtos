@@ -15,6 +15,13 @@ static void write32(uintptr_t address,uint32_t value) {
 static uint32_t read32(uintptr_t address) { if (address == channel_base+0x90U && count == 11U) return 0xFFFFFFFFU;assert(address == last_address);return last_value ^ (drop == count ? 1U : 0U); }
 int main(void) {
     assert(DMA_FIXTURE_TOTAL == 66048U);
+    assert(dma_fixture_active_stop_acknowledged(DMA_FIXTURE_DISABLED, 0));
+    assert(!dma_fixture_active_stop_acknowledged(0U, 0));
+    assert(!dma_fixture_active_stop_acknowledged(DMA_FIXTURE_DISABLED, 1));
+    assert(!dma_fixture_active_stop_acknowledged(
+        DMA_FIXTURE_DISABLED | DMA_FIXTURE_DONE, 0));
+    assert(!dma_fixture_active_stop_acknowledged(
+        DMA_FIXTURE_DISABLED | DMA_FIXTURE_ERRORS, 0));
     uint32_t ch2_reset_config[DMA_FIXTURE_CH2_CONFIG_WORDS]={
         0U,0U,0U,0U,0U,0x00001200U,0U,0U,0x0004001BU,0U,0U
     };
