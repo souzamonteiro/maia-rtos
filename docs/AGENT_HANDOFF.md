@@ -4497,3 +4497,27 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** design and implement a bounded native frame queue and
   DMA rearm callback using the existing MaiaRTOS DW-GDMA IRQ ownership,
   explicit cache handoff and a safe drop/backup policy; then validate on Tab5.
+
+## 8 MiB native PSRAM window — 2026-12-18
+
+- **Task:** provide the next memory prerequisite for camera buffering by
+  expanding the boot-exclusive native CPU mapping, without changing CSI/DMA
+  geometry.
+- **Implemented:** mapped physical `[0, 8 MiB)` at `0x4B800000` with 128
+  64-KiB pages (MMU slots 896–1023). The report remains 536 bytes by storing
+  format-checked 13-bit PSRAM MMU entries in `uint16_t`.
+- **Files:** public PSRAM header, internal window driver, P4 native probe,
+  strict probe parser/host fixture, CMake option description, PSRAM audit,
+  EVIDENCE, OPEN_QUESTIONS, STATUS and checklist.
+- **Validation:** `psram_window_test` and `native_probe_result_test` pass.
+  P4 RAM probe build passed the native-runtime symbol gate. On Tab5 rev1.3,
+  2,097,152 words matched FNV-1a `465bfb4c`; all 128 MMU entries/selector and
+  PSRAM mode/clock restored; saved first4KiB restored and reread. The strict
+  runner passed. Sanitized capture:
+  `docs/audits/native-psram-window-8mib-hardware.txt`.
+- **Not implemented:** no DMA/cache concurrency, allocator, LCD reservation,
+  camera buffers, CSI stream or frame-geometry change. UQ-031/UQ-032 remain
+  open. Test overwrote the rest of the 8-MiB physical range intentionally;
+  only the first4KiB was restored before the RAM-only runner reset to flash.
+- **Next small task:** specify non-overlapping LCD/camera memory ownership, then
+  implement bounded native rearm/backpressure without inferring UQ-031 geometry.

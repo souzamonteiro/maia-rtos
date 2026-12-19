@@ -8,6 +8,11 @@
 - [ ] **UQ-006 (Secondary Core Bring-Up & IPI — startup partially hardware-tested):** The pinned vendor clock/reset/unstall/ROM boot-mailbox protocol started an isolated SRAM worker on HP core 1 twice on the Tab5 rev-v1.3 (26/11). Both boots verified `hart=1`, a dedicated stack, 1,024 release/acquire mailbox exchanges and a stop acknowledgement. Original app restored/hash-verified. This does not qualify IPI/CLIC, per-core traps/TLS, cache/PSRAM access, scheduler SMP or concurrent drivers; those remain open. See the core-1 startup section of `EVIDENCE.md` and `../../../maia-rtos-recovery/native-tab5-core1-startup-20261126-02/`.
 - [ ] **UQ-007 (Cache, PSRAM & DMA Coherency):** Preserved sdkconfig sets L2 lines to128B (L1 64B); native cache/MMU setup, PSRAM initialization and runtime ownership remain open; see [display baseline audit](../audits/display-baseline-audit.md). A boot-exclusive 200 MHz M2M probe now verified one 1280x720-sized PSRAM destination write, cache handoff, guards, CPU readback and diagnostic-pattern restoration ([audit](../audits/native-psram-dma-write.md)). This does not establish accepted CSI/ISP camera output extent, buffer layout/stride, runtime concurrency, cold startup or a general cache API. The camera path has since reached DMA block completion, but its transfer count and bridge depth remain unresolved; validate before accepting a complete frame under [UQ-031](#uq-031) and the [CSI/ISP boundary](../audits/native-camera-csi-isp-boundary.md). The earlier [PSRAM source DMA qualification](../audits/native-psram-dma.md) remains limited to PSRAM-to-SRAM reads.
 
+  A separate warm, boot-exclusive CPU mapping passed an 8-MiB write/read and
+  MMU restoration test; this does not close runtime ownership, cache/DMA
+  coherency, cold startup, or full-capacity questions. See the
+  [8-MiB evidence](EVIDENCE.md#native-mapped-psram-window-extended-to-8-mib--2026-12-18).
+
   **Camera source gap (2026-12-12):** the ESP32-P4 chip revision 1.3 TRM
   pre-release v0.4 defines CSI-Bridge HADR width in 64-bit data units
   (§34.7.2 p.1573; register 34.133 p.1652) and `BLOCK_TS` in source-width
@@ -1291,3 +1296,8 @@ pipeline. Keep the entry guards unchanged.
   claiming the sensor's configured nominal rate. No FreeRTOS/ESP-IDF runtime
   linkage is permitted. See the [source-only review](EVIDENCE.md#continuous-csi-stream-reference-and-native-port-boundary--2026-12-18)
   and [CSI/ISP audit](../audits/native-camera-csi-isp-boundary.md#continuous-csi-stream-reference-and-native-port-boundary).
+
+  The boot-exclusive 8-MiB CPU PSRAM mapping prerequisite is now
+  HARDWARE-TESTED; it does not establish camera-buffer ownership or resolve
+  UQ-031 geometry. See the
+  [PSRAM evidence](EVIDENCE.md#native-mapped-psram-window-extended-to-8-mib--2026-12-18).

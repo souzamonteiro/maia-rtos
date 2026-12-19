@@ -11046,3 +11046,40 @@ Primary source links:
 [ESP-IDF v5.4.2 CSI controller](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
 [M5Stack camera app in the preserved source](../../platforms/tab5/main/hal/components/hal_camera.cpp),
 and [continuous capture example](../../platforms/tab5/components/esp_video/examples/capture_stream/main/capture_stream_main.c).
+
+## Native mapped PSRAM window extended to 8 MiB — 2026-12-18
+
+**HARDWARE-TESTED, LIMITED.** On the Tab5 ESP32-P4 revision 1.3, the protected
+RAM-only probe mapped physical PSRAM `[0, 8 MiB)` at virtual
+`[0x4B800000, 0x4C000000)` using 128 64-KiB MMU entries (slots 896–1023).
+The ESP32-P4 TRM identifies cached external-RAM addresses
+`0x48000000..0x4BFFFFFF` and explains MMU translation
+([chip revision v1.3 TRM, pre-release v0.4, §9.3, Table 9.3-1, PDF p. 910](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf#page=910)).
+The pinned ESP-IDF v5.4.2 source defines the 64-KiB PSRAM page, 1024 MMU
+entries, address range, and entry encoding
+([`ext_mem_defs.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/include/soc/ext_mem_defs.h),
+[`mmu_ll.h`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mmu_ll.h),
+[`mmu_hal_map_region`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mmu_hal.c)).
+These files are design references only; no ESP-IDF runtime or FreeRTOS code is
+linked.
+
+The probe wrote and reread all 2,097,152 words: `matched=00200000`,
+expected/actual FNV-1a `465bfb4c`. It verified all 128 mapped entries
+(`0xC00..0xC7F`) and restoration of the original MMU entries and selector;
+the strict runner accepted every phase. The first 4 KiB saved through the
+independent HEX command path was read back byte-exactly, restored, and reread.
+The rest of the tested 8 MiB was intentionally overwritten and is **not**
+restored; the RAM probe then reset to the preserved flash application. No flash
+write occurred. Cache bootstrap is boot-global and is not undone by window stop.
+The RAM ELF (37,772 bytes) SHA-256 is
+`d80764141acaaf7345a21aea363c7f0fc66362e688c280e7c0aca74767c9eadc`; the
+loaded ESP32-P4 image (24,704 bytes) SHA-256 is
+`3ec433625a41512dc2ec324b7ca1c4f5c0e0547da8975322de6611e272e15589`.
+
+The mapping operation ran in the existing warm, exclusive PSRAM probe at the
+XTAL20 phase. The 8-MiB test is not a cold-start, full-32-MiB capacity,
+throughput, DMA, concurrent-client, allocator, LCD, or camera-buffer
+qualification. It does not resolve camera frame extent or bridge drain (UQ-031)
+and does not implement continuous CSI ownership/rearm (UQ-032). See the
+[audit](../audits/native-psram-window.md#8-mib-extension--2026-12-18) and
+[sanitized UART capture](../audits/native-psram-window-8mib-hardware.txt).

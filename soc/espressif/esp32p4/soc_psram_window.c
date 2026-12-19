@@ -17,7 +17,13 @@ static uint32_t saved[WINDOW_REGS],current[WINDOW_REGS],table[WINDOW_MMU_PAGES],
 int maia_psram_window_test_rom(unsigned,void *);
 void maia_psram_window_test_reset(void);
 void maia_psram_window_test_reset(void){cache_state=window_state=FREE;}
-static int cache_call(unsigned op,cache_mode *mode){return maia_psram_window_test_rom(op,mode);}
+static int cache_call(unsigned op,cache_mode *mode){
+    if(op==4U||op==5U){
+        maia_psram_cache_range_test_t range={MAIA_PSRAM_WINDOW_VADDR,MAIA_PSRAM_WINDOW_BYTES};
+        return maia_psram_window_test_rom(op,&range);
+    }
+    return maia_psram_window_test_rom(op,mode);
+}
 #else
 static int cache_call(unsigned op,cache_mode *mode){
     if(op==0U)((void(*)(void))(uintptr_t)0x4FC003DCU)();
@@ -118,7 +124,10 @@ static int table_matches(unsigned mapped){
 }
 static void report(maia_psram_window_report_t *r,unsigned mapped){
     r->vaddr=MAIA_PSRAM_WINDOW_VADDR;r->bytes=MAIA_PSRAM_WINDOW_BYTES;r->physical=0;
-    for(unsigned i=0;i<WINDOW_MMU_PAGES;++i){r->mmu_before[i]=table[i];r->mmu_after[i]=mapped?0xC00U+i:table[i];}
+    for(unsigned i=0;i<WINDOW_MMU_PAGES;++i){
+        r->mmu_before[i]=(uint16_t)table[i];
+        r->mmu_after[i]=(uint16_t)(mapped?0xC00U+i:table[i]);
+    }
 }
 static maia_psram_result_t init_report(uint32_t budget,maia_psram_window_report_t *r){
     if(!r)return MAIA_PSRAM_INVALID;
@@ -166,7 +175,17 @@ maia_psram_result_t maia_esp32p4_psram_window_start(uint32_t budget,maia_psram_w
     if(!guards())return MAIA_PSRAM_CHANGED;
     window_state=FAULTED;r->stage=1;
     if(!drained(budget,r))return MAIA_PSRAM_TIMEOUT;
-    for(unsigned i=0;i<WINDOW_MMU_PAGES;++i){if(!select_entry(i))return MAIA_PSRAM_VERIFY;table[i]=psram_read(WINDOW_MMU_CONTENT);}
+    for(unsigned i=0;i<WINDOW_MMU_PAGES;++i){
+        if(!select_entry(i))return MAIA_PSRAM_VERIFY;
+        uint32_t entry=psram_read(WINDOW_MMU_CONTENT);
+        if(entry>0x1FFFU){
+            if(!guards())return MAIA_PSRAM_VERIFY;
+            psram_write(WINDOW_MMU_INDEX,saved_index);
+            if(!guards()||psram_read(WINDOW_MMU_INDEX)!=saved_index)return MAIA_PSRAM_VERIFY;
+            return MAIA_PSRAM_VERIFY;
+        }
+        table[i]=entry;
+    }
     for(unsigned i=0;i<WINDOW_REGS-1U;++i){
         uint32_t v=(saved[i]&~window_plan[i].mask)|window_plan[i].value;
         if(!reg_write(i,v))return MAIA_PSRAM_VERIFY;

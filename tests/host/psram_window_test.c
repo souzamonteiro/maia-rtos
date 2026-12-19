@@ -48,7 +48,12 @@ void maia_psram_test_write(uintptr_t p,uint32_t value){
 int maia_psram_window_test_rom(unsigned op,void *arg){
     ++rom_calls;if(op==rom_fail)return -1;
     if(op==3U){struct mode{uint32_t size;uint16_t line;uint8_t ways;uint32_t type;} *m=arg;assert(m->type==5U);m->size=131072U;m->line=128;m->ways=8;}
-    if(op==4U){assert((reg[0][0x3C/4]&0x80000001U)==1U);if(sync_busy)busy=1;}
+    if(op==4U||op==5U){
+        maia_psram_cache_range_test_t *r=arg;
+        assert(r&&r->address==MAIA_PSRAM_WINDOW_VADDR&&
+               r->bytes==MAIA_PSRAM_WINDOW_BYTES);
+        if(op==4U){assert((reg[0][0x3C/4]&0x80000001U)==1U);if(sync_busy)busy=1;}
+    }
     if(op==6U){maia_psram_cache_range_test_t *r=arg;assert(r&&r->address>=MAIA_PSRAM_WINDOW_VADDR+128U&&(r->bytes==921600U||r->bytes==1843200U));}
     return 0;
 }
@@ -75,6 +80,7 @@ static void unchanged(void){assert(!memcmp(reg,initial_reg,sizeof reg)&&!memcmp(
 static void sticky(void){maia_psram_window_report_t r;unsigned n=reads,w=writes;assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_FAILED&&reads==n&&writes==w);}
 int main(void){
     maia_psram_cache_report_t c;maia_psram_window_report_t r;setup();
+    assert(sizeof r==536U);
     assert(maia_esp32p4_psram_window_start(3,0)==MAIA_PSRAM_INVALID&&!reads);
     assert(maia_esp32p4_psram_window_start(0,&r)==MAIA_PSRAM_INVALID&&!reads);
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_BUSY&&!reads);
@@ -82,7 +88,9 @@ int main(void){
     setup();crypt_word=1U<<18U;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_BUSY&&!rom_calls);
     setup();crypt_word=3U<<18U;cache_ready();
     setup();cache_ready();unsigned n=reads;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_BUSY&&reads==n);
-    assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK&&r.stage==4&&r.vaddr==0x4B800000U&&r.bytes==0x400000U);
+    assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK&&r.stage==4&&r.vaddr==0x4B800000U&&r.bytes==0x800000U);
+    assert(r.mmu_before[MAIA_PSRAM_WINDOW_MMU_PAGES-1U]==0U&&
+           r.mmu_after[MAIA_PSRAM_WINDOW_MMU_PAGES-1U]==0xC7FU);
     n=reads;assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_BUSY&&reads==n);
     assert(maia_esp32p4_psram_window_sync(3,&r)==MAIA_PSRAM_OK&&r.stage==5);
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_OK&&r.stage==6&&r.restored);unchanged();
@@ -124,6 +132,12 @@ int main(void){
     setup();rom_fail=3;assert(maia_esp32p4_psram_cache_adopt(&c)==MAIA_PSRAM_IO);assert(maia_esp32p4_psram_cache_adopt(&c)==MAIA_PSRAM_FAILED);
     setup();cache_ready();busy=1;assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_TIMEOUT&&r.polls==3U);sticky();
     setup();cache_ready();drop_mmu=900;assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_VERIFY&&!(reg[0][0x3C/4]&1U));sticky();
+    setup();cache_ready();mmu[896]=initial_mmu[896]=0x2000U;
+    assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_VERIFY&&r.stage==1U);
+    unchanged();sticky();
+    setup();cache_ready();mmu[896]=initial_mmu[896]=0x2000U;
+    assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_VERIFY&&r.stage==1U);
+    unchanged();sticky();
     for(unsigned i=0;i<28U;++i){
         setup();cache_ready();drop_reg=i;
         assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_VERIFY);sticky();

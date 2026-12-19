@@ -5829,3 +5829,26 @@ exclusões. Nenhum novo teste no Tab5 nesta etapa.
 - [Evidência](../hardware/EVIDENCE.md#continuous-csi-stream-reference-and-native-port-boundary--2026-12-18)
   · [UQ-032](../hardware/OPEN_QUESTIONS.md#uq-032)
   · [auditoria](../audits/native-camera-csi-isp-boundary.md#continuous-csi-stream-reference-and-native-port-boundary).
+
+## Janela CPU PSRAM de 8 MiB — HARDWARE-TESTED limitado — 2026-12-18
+
+- **Implementado:** a janela nativa passou de 4 para 8 MiB; o relatório mantém o
+  footprint anterior com entradas MMU compactadas em 16 bits e rejeita entradas
+  acima dos 13 bits definidos para PSRAM. Testes host cobrem a última página e
+  a recusa/restauração do seletor para uma entrada fora do formato.
+- **Validação:** `psram_window_test` e `native_probe_result_test` passaram;
+  build P4 com GCC 14.2 e gate de símbolos/runtime passou. O link emitiu um
+  aviso não fatal de segmento RWX. Probe real no Tab5: 2.097.152 palavras
+  conferidas, FNV-1a `465bfb4c`, 128 páginas mapeadas/restauradas, conteúdo
+  original de 4 KiB restaurado e relido, modo/clock PSRAM restaurados.
+- **Limitações:** operação warm e exclusiva na fase XTAL20; os outros 8 MiB do
+  intervalo de teste foram sobrescritos intencionalmente e não restaurados.
+  Não prova boot frio, 32 MiB, DMA/cache concorrente, throughput nem buffers de
+  câmera. ROM cache bootstrap é global ao boot e não é desfeito pelo stop.
+  UQ-031 e UQ-032 permanecem abertas.
+- **Evidência:** [captura UART](../audits/native-psram-window-8mib-hardware.txt),
+  [audit](../audits/native-psram-window.md#8-mib-extension--2026-12-18),
+  [fontes/referências](../hardware/EVIDENCE.md#native-mapped-psram-window-extended-to-8-mib--2026-12-18).
+- **Próximo passo pequeno:** definir a reserva e ownership sem sobreposição entre
+  LCD e buffers de câmera; não alterar a geometria DMA ainda não resolvida em
+  UQ-031.

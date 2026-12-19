@@ -54,3 +54,57 @@ At nominal20MHz, higher operating speed/burst qualification remains necessary fo
 existing DPI rate. Next qualify clock/DMA and present a full framebuffer, then
 continuous driver/acceptance and touch. Full installed desktop remains the original
 ESP-IDF/FreeRTOS fallback; independent diagnostic imports none of that runtime.
+
+## 8 MiB extension — 2026-12-18
+
+**HARDWARE-TESTED, LIMITED.** The fixed CPU mapping now covers physical
+`[0, 8 MiB)` at `0x4B800000..0x4C000000` with 128 64-KiB pages in MMU slots
+896–1023. This fits the cached external-RAM range in the ESP32-P4 revision 1.3
+TRM (§9.3, Table 9.3-1, PDF p. 910); the pinned ESP-IDF v5.4.2 memory-map
+definitions and `mmu_hal_map_region` are cited in the
+[hardware evidence](../hardware/EVIDENCE.md#native-mapped-psram-window-extended-to-8-mib--2026-12-18).
+
+The Tab5 probe matched all 2,097,152 words with FNV-1a `465bfb4c`, then
+restored all 128 original MMU entries, selector, window controller state, and
+PSRAM mode/clock. The strict result parser passed. Its saved first 4 KiB was
+restored and independently reread; the remaining tested 8 MiB was deliberately
+overwritten and is not restored. The runner used RAM-only loading and reset to
+the preserved flash image. The [UART capture](native-psram-window-8mib-hardware.txt)
+contains the exact target records, with the host's unique device identifier
+omitted. The RAM ELF SHA-256 is
+`d80764141acaaf7345a21aea363c7f0fc66362e688c280e7c0aca74767c9eadc`; the
+loaded image SHA-256 is
+`3ec433625a41512dc2ec324b7ca1c4f5c0e0547da8975322de6611e272e15589`.
+
+Environment: macOS, Tab5 ESP32-P4 rev1.3, RISC-V GCC 14.2.0, Python 3.14.5,
+esptool 4.12.0. The runtime-symbol gate passed; the linker emitted a
+non-fatal RWX load-segment warning.
+
+```sh
+cmake -S . -B /tmp/maia-native-psram-window \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
+  -DMAIA_NATIVE_PROBE_PSRAM_STATE=ON \
+  -DMAIA_NATIVE_PROBE_PSRAM_ID=ON \
+  -DMAIA_NATIVE_PROBE_PSRAM_CLOCK=ON \
+  -DMAIA_NATIVE_PROBE_PSRAM_ARRAY=ON \
+  -DMAIA_NATIVE_PROBE_PSRAM_WINDOW=ON
+cmake --build /tmp/maia-native-psram-window --target maia_sched_probe_ram -j4
+~/.espressif/python_env/idf5.4_py3.14_env/bin/python -m esptool \
+  --chip esp32p4 elf2image /tmp/maia-native-psram-window/maia_sched_probe_ram.elf
+PYTHONDONTWRITEBYTECODE=1 ~/.espressif/python_env/idf5.4_py3.14_env/bin/python \
+  tests/hardware/run_native_scheduler_probe.py \
+  --image /tmp/maia-native-psram-window/maia_sched_probe_ram.bin \
+  --log /tmp/maia-native-psram-window/native-psram-window.log \
+  --port /dev/cu.usbmodem1301 --psram-window --capture-seconds 20
+```
+
+Actual result: `MAIA_NATIVE_PSRAM_WINDOW_PASS` and strict host
+`Native CPU8MiB PSRAM window/data/restore: PASS`; 2,097,152/2,097,152 words
+matched, expected/actual hash `465bfb4c`, 128 mapping entries and selector
+restored, first 4 KiB restored/read back. `load_ram` was used; no flash write.
+
+**Not established:** cold startup, all 32 MiB, higher-speed operation,
+throughput, DMA/cache ownership under concurrent clients, allocator integration,
+LCD operation, or camera-buffer ownership. This is only a boot-exclusive CPU
+mapping prerequisite; UQ-031 and UQ-032 remain open. ROM cache bootstrap is
+boot-global and is not reversed by window stop.
