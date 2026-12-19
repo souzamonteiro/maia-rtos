@@ -66,17 +66,21 @@ The hardware probe's local preflight checks the chosen GDMA channel, status and
 FIFO are idle, and that CSI bridge is disabled with zero reported depth before
 it configures the candidate transfer. It polls completion in task context; it
 does not use a camera completion ISR or the host stream-handoff queue. After
-the transfer attempt, the cleanup order in the probe is sensor stream-off,
-ISP stop/reset, CSI bridge disable, then GDMA disable and bounded polling
-([teardown sequence](../../tests/hardware/native_camera_raw8_capture.c#L1652)).
-The poll accepts either `DMA_DISABLED` or a clean natural single-block
-`DMA_DONE` (no error bits), together with clear CHEN state
-([poll predicate](../../tests/hardware/native_camera_raw8_capture.c#L1680)).
-The shared gate is host-tested for dirty completion and active-channel
-rejection. The clean `DMA_DONE` case describes natural one-block completion,
-not the separate `CH_DISABLED` acknowledgement required for an active stop by
-UQ-016. Nor does this capture routine issue a CSI-host reset. Its success path
-checks PHY STOPSTATE only after publishing the LCD edit buffer
+the transfer attempt, cleanup now samples GDMA after sensor stream-off. A
+pre-existing terminal state is accepted only when the channel/ABORT state is
+idle: either clean natural `DMA_DONE` or `CH_DISABLED`. Otherwise the probe
+requests channel disable and its bounded poll requires the `CH_DISABLED` bit
+with channel/ABORT state idle; a post-request `DMA_DONE` alone is not accepted
+([stop gate](../../tests/hardware/native_camera_raw8_capture.c#L1666)).
+If acknowledgement is absent, the probe returns before disabling the bridge or
+stopping/resetting the ISP, leaving the capture resources quarantined. After
+the terminal DMA condition, it disables the bridge and then stops/resets the
+ISP. It still does not issue a CSI-host reset.
+
+The shared gate has host tests for natural completion, stop acknowledgement,
+dirty completion and active-channel rejection. This ordering is
+HOST-TESTED/build-checked only; it has not been exercised on CSI hardware.
+Its success path checks PHY STOPSTATE only after publishing the LCD edit buffer
 ([publish/STOPSTATE](../../tests/hardware/native_camera_raw8_capture.c#L1866)).
 
 After any capture attempt, the outer diagnostic owner quarantines the camera

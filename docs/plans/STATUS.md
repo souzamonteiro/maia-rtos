@@ -22,6 +22,30 @@ nesta execução. Nenhuma escrita em flash/SD, CSI, ISP, sensor, reset/clock MIP
 ou painel. Este teste não é captura nem teardown CSI/ISP; UQ-015/UQ-016/UQ-031
 continuam abertas. [Auditoria e captura](../audits/native-vdma-camera-channel-stop.md).
 
+## Stop GDMA antes do teardown ISP/bridge — 2026-12-19
+
+O probe RAW8 agora verifica estado terminal já presente (`DONE` limpo ou
+`CH_DISABLED`) com canal/ABORT inativos antes de qualquer pedido de disable.
+Se pedir disable, só aceita o bit `CH_DISABLED` com canal/ABORT inativos;
+`DONE` posterior ao pedido não é ACK. Sem ACK dentro do limite de polls,
+retorna antes de desabilitar a bridge
+ou parar/resetar o ISP. Após a condição terminal do DMA, desabilita a bridge e
+então para/reseta o ISP. O reset do CSI-host continua fora deste escopo.
+
+`camera_capture_session_test`: **1/1 PASS**; build
+`cmake --build build-p4-reset-probe --target maia_m0.elf -j4`: **PASS**, com
+`OWNER_PREFLIGHT`, RAW8, JPEG e MJPEG habilitados; `git diff --check`: **PASS**.
+Hardware CSI/ISP: **NOT RUN**. A validação física futura deve executar o probe
+RAW8 via `native_camera_owner_preflight.c` no fluxo protegido de captura e
+restauração da aplicação original, inspecionando `dma_stop_requested`,
+`dma_status_before_stop`, `dma_status_final`, `dma_chen0_after_stop` e
+`dma_abort_after_stop`. Se houve pedido de stop, exigir `CH_DISABLED` e estado
+inativo; se não, confirmar estado terminal anterior ao pedido (`DONE` limpo ou
+`CH_DISABLED`) e canal/ABORT inativos. O runner RAM de M2M não executa este caminho
+integrado. Isso não fecha UQ-016 nem UQ-031.
+[Contrato e limites](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19);
+[fontes TRM](../hardware/EVIDENCE.md#trm-v10-csi-reset-and-vdma-stopdrain-reconciliation--2026-12-14).
+
 ## Rastreio do owner nativo de câmera — auditoria de código — 2026-12-19
 
 O caminho atual de captura continua sendo um probe em
@@ -31,16 +55,17 @@ framebuffer; o modelo de sessão e os modelos de stream/range não são chamados
 por esse caminho. O loop de MJPEG executa probes one-shot separados, cada um
 com stream-on/off.
 
-O probe desliga ISP antes de desabilitar bridge/GDMA e aceita `DMA_DONE` com
-CHEN limpo como alternativa a `DMA_DISABLED`; isso não demonstra o ACK
-`CH_DISABLED` separado da UQ-016. Após tentativa de captura, o owner MIPI
-permanece em quarantine. Se a preparação de cache/DMA falha após adquirir o
-lease de edição do LCD, o probe agora chama `maia_lcd_output_edit_abort()` e
-registra o resultado. Com ownership íntegro, o backend devolve o buffer pela
-handoff guardada de cache/ownership, sem agendar troca de framebuffer, e força
-preservação completa antes da próxima reutilização. Se a janela PSRAM já está
-faulted, o abort falha fechado, o serviço retém os recursos e não permite
-reutilização. Nenhuma sequência MMIO foi alterada.
+O stop de GDMA agora antecede a desabilitação da bridge e o stop/reset do ISP.
+`DMA_DONE` só cobre conclusão natural já observada com o canal inativo antes do
+pedido; após pedido, o gate exige `CH_DISABLED`. Sem ACK, o probe retorna antes
+do teardown downstream e os recursos ficam em quarantine. O owner MIPI segue
+em quarantine após qualquer captura. Se a preparação de cache/DMA falha após
+adquirir o lease de edição do LCD, o probe chama
+`maia_lcd_output_edit_abort()` e registra o resultado. Com ownership íntegro,
+o backend devolve o buffer pela handoff guardada de cache/ownership, sem
+agendar troca de framebuffer, e força preservação completa antes da próxima
+reutilização. Se a janela PSRAM já está faulted, o abort falha fechado, o
+serviço retém os recursos e não permite reutilização.
 
 **Testes da unidade de lease anterior:** `lcd_output_test`, `dsi_dpi_test` e
 `psram_window_test`: **3/3 PASS**.

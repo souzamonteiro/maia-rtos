@@ -7,12 +7,21 @@
 #define CAMERA_DMA_DISABLED (1U << 30U)
 #define CAMERA_DMA_ERRORS 0x00003FE0U
 
+static inline int camera_dma_natural_completion(uint32_t status,
+                                                int channel_active) {
+    return !channel_active && (status & CAMERA_DMA_DONE) != 0U &&
+           (status & CAMERA_DMA_ERRORS) == 0U;
+}
+
+static inline int camera_dma_stop_acknowledged(uint32_t status,
+                                               int channel_active) {
+    return !channel_active && (status & CAMERA_DMA_DISABLED) != 0U;
+}
+
 static inline int camera_dma_destination_stable(uint32_t status,
                                                 int channel_active) {
-    if (channel_active) return 0;
-    if (status & CAMERA_DMA_DISABLED) return 1;
-    return (status & CAMERA_DMA_DONE) != 0U &&
-           (status & CAMERA_DMA_ERRORS) == 0U;
+    return camera_dma_stop_acknowledged(status, channel_active) ||
+           camera_dma_natural_completion(status, channel_active);
 }
 
 #endif

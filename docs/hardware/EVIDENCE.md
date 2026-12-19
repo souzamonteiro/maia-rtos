@@ -9888,6 +9888,45 @@ and [revision history, Table 5](https://docs.espressif.com/projects/esp-chip-err
 [pinned `mipi_csi_ll.h`, bridge reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L52);
 and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L112-L135).
 
+### 2026-12-19 bounded camera GDMA stop gate before ISP teardown
+
+**HOST-TESTED; camera hardware NOT RUN.** The test-only RAW8 probe now checks
+for an already-terminal state with idle channel/ABORT state before requesting
+disable: clean natural `DMA_DONE` or `CH_DISABLED`. If it must request disable,
+only `CH_DISABLED` with idle channel/ABORT state satisfies the stop gate. A
+timeout returns before bridge disable or ISP stop/reset, retaining the probe's
+capture ownership in quarantine. After a terminal DMA condition, the probe
+disables the bridge and then stops/resets the ISP. It does not reset the CSI
+host.
+
+Environment: macOS host, configured `maia-host` CMake preset and existing
+`build-p4-reset-probe` ESP32-P4 product configuration.
+
+Commands and actual results:
+
+```sh
+cmake --preset maia-host && cmake --build --preset maia-host --target camera_capture_session_test -j4 && ctest --preset maia-host -R '^camera_capture_session_test$'
+cmake --build build-p4-reset-probe --target maia_m0.elf -j4
+git diff --check
+```
+
+Results: `camera_capture_session_test` **1/1 PASS**; the P4 product diagnostic
+target with camera owner preflight, RAW8, JPEG and MJPEG enabled built
+successfully; `git diff --check` **PASS**. CSI camera hardware was **NOT RUN**.
+For a later physical check, run the protected product camera preflight/capture
+flow on the Tab5 and preserve its UART log plus the existing application
+backup/restore verification. If `dma_stop_requested=1`, require the final
+`CH_DISABLED` bit and clear `dma_chen0_after_stop`/`dma_abort_after_stop`; if it
+is zero, require a pre-request terminal status (`DMA_DONE` without errors or
+already-set `CH_DISABLED`) and idle state. The separate RAM
+M2M runner does not exercise this camera path. This does not validate active
+CSI transfer drain, camera buffer extent, bridge drain, runtime ownership or
+coexistence with LCD, and does not close UQ-016 or UQ-031.
+
+The ordering contract is from ESP32-P4 TRM v1.0 §43.7.2 (p.2607) and the
+`CH_DISABLED_INTSTAT` semantics from §7.5.7 (pp.789–790), cited above. The
+bounded software poll is not a measured wall-clock or WCET guarantee.
+
 ## Parked CSI Bridge reset field probe design 2026-12-14
 
 **HOST-TESTED; HARDWARE ATTEMPTED (ABORTED BEFORE RESET WRITE).** The opt-in

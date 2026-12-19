@@ -231,16 +231,20 @@ PHY/bridge shutdown. UQ-015 remains open.
   remaining port from the working reference. Active teardown remains open.
   [Hardware evidence](EVIDENCE.md#native-parked-csi-access-with-lcd-refresh--2026-12-12).
 
-  **Current diagnostic source trace (2026-12-19):** the RAW8 probe currently
-  stops the ISP before disabling the bridge and requesting GDMA disable; its
-  bounded poll accepts `DMA_DONE` without error bits plus clear CHEN state for
-  natural single-block completion; error/abort paths require `DMA_DISABLED`.
-  The shared status predicate is HOST-TESTED and the P4 image builds, but this
-  does not establish the separate TRM `CH_DISABLED` acknowledgement for an
-  active stop or issue a CSI-host reset in that per-capture cleanup. The outer
-  diagnostic owner quarantines its MIPI claim after any capture attempt. This
-  is not a hardware result and does not close the live-stop gate. See the
-  [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
+  **Current diagnostic source trace (2026-12-19):** after sensor stream-off,
+  the RAW8 probe accepts a pre-existing terminal state (`DMA_DONE` without
+  errors or `CH_DISABLED`) only with idle channel/ABORT state before a new
+  disable request. If it requests disable, its bounded poll requires
+  `CH_DISABLED` plus idle channel/ABORT
+  state; a later `DMA_DONE` alone is not accepted. On timeout it returns before
+  bridge disable or ISP stop/reset; after the terminal DMA condition it disables
+  the bridge, then stops/resets the ISP. The shared gate is HOST-TESTED and the
+  P4 product diagnostic builds, but this ordering has not been exercised with
+  CSI camera traffic. It does not issue a CSI-host reset, establish active CSI
+  drain, or close UQ-016/UQ-031. The outer diagnostic owner quarantines its MIPI
+  claim after any capture attempt. See the
+  [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19)
+  and [host/hardware evidence](EVIDENCE.md#2026-12-19-bounded-camera-gdma-stop-gate-before-isp-teardown).
 
   **Limited active-stop hardware result (2026-12-19):** a separate owned-SRAM
   M2M test on camera-assigned DW-GDMA channel1 observed its active enable bit,

@@ -41,6 +41,19 @@ received `CH_DISABLED=0x40000000` after three polls; a stable partial prefix of
 This is not CSI/ISP traffic or camera teardown. UQ-015/UQ-016/UQ-031 remain open.
 See [audit and sanitized capture](audits/native-vdma-camera-channel-stop.md).
 
+## Camera GDMA teardown gate — 2026-12-19
+
+The test-only RAW8 path now waits for the camera-assigned GDMA stop condition
+before disabling the CSI bridge or stopping/resetting ISP. A pre-existing
+clean `DMA_DONE` or `CH_DISABLED` with idle channel/ABORT is terminal; after a
+disable request, only `CH_DISABLED` with idle channel/ABORT passes. Timeout
+returns before downstream shutdown, preserving quarantine. Host gate test and
+P4 RAW8/JPEG/MJPEG diagnostic build pass; CSI/ISP hardware validation was NOT
+RUN. The CSI-host reset sequence and UQ-016/UQ-031 remain open.
+See [status](plans/STATUS.md#stop-gdma-antes-do-teardown-ispbridge--2026-12-19),
+[source audit](audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19),
+and [evidence](hardware/EVIDENCE.md#2026-12-19-bounded-camera-gdma-stop-gate-before-isp-teardown).
+
 ## Read next
 
 1. [Current status](plans/STATUS.md).

@@ -9,6 +9,20 @@
 static uint8_t test_buffer[TEST_FRAME_BYTES];
 
 static void test_dma_destination_stability_gate(void) {
+    assert(camera_dma_natural_completion(CAMERA_DMA_DONE, 0));
+    assert(!camera_dma_natural_completion(CAMERA_DMA_DONE, 1));
+    assert(!camera_dma_natural_completion(CAMERA_DMA_DONE |
+                                              CAMERA_DMA_ERRORS,
+                                          0));
+    assert(!camera_dma_natural_completion(CAMERA_DMA_DISABLED, 0));
+    assert(camera_dma_stop_acknowledged(CAMERA_DMA_DISABLED, 0));
+    assert(camera_dma_stop_acknowledged(CAMERA_DMA_DISABLED |
+                                            CAMERA_DMA_ERRORS,
+                                        0));
+    assert(!camera_dma_stop_acknowledged(CAMERA_DMA_DISABLED, 1));
+    assert(!camera_dma_stop_acknowledged(CAMERA_DMA_DONE, 0));
+    assert(!camera_dma_stop_acknowledged(CAMERA_DMA_ERRORS, 0));
+
     assert(camera_dma_destination_stable(CAMERA_DMA_DONE, 0));
     assert(camera_dma_destination_stable(CAMERA_DMA_DISABLED, 0));
     assert(camera_dma_destination_stable(CAMERA_DMA_DISABLED |

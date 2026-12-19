@@ -42,7 +42,7 @@
 #define CAMERA_DMA_CHANNEL_BASE (MAIA_ESP32P4_GDMA_BASE + 0x200U)
 #define CAMERA_DMA_CFG0 (MAIA_ESP32P4_GDMA_BASE + 0x10U)
 #define CAMERA_DMA_CHEN0 (MAIA_ESP32P4_GDMA_BASE + 0x18U)
-#define CAMERA_DMA_CHEN1 (MAIA_ESP32P4_GDMA_BASE + 0x1CU)
+#define CAMERA_DMA_ABORT (MAIA_ESP32P4_GDMA_BASE + 0x1CU)
 #define CAMERA_DMA_GLOBAL_INTSTATUS0 (MAIA_ESP32P4_GDMA_BASE + 0x30U)
 #define CAMERA_DMA_COMPLETED_ITEMS (CAMERA_DMA_CHANNEL_BASE + 0x30U)
 #define CAMERA_DMA_FIFO (CAMERA_DMA_CHANNEL_BASE + 0x34U)
@@ -155,7 +155,7 @@ typedef struct {
     uint32_t completed_items;
     uint32_t fifo;
     uint32_t chen0;
-    uint32_t chen1;
+    uint32_t abort;
     uint32_t bridge_flow;
 } camera_dma_snapshot_t;
 #endif
@@ -243,7 +243,7 @@ static void camera_dma_snapshot(camera_dma_snapshot_t *snapshot) {
     snapshot->fifo =
         camera_read(CAMERA_DMA_FIFO) & CAMERA_DMA_FIFO_REMAINING_MASK;
     snapshot->chen0 = camera_read(CAMERA_DMA_CHEN0);
-    snapshot->chen1 = camera_read(CAMERA_DMA_CHEN1);
+    snapshot->abort = camera_read(CAMERA_DMA_ABORT);
     snapshot->bridge_flow = camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
 }
 
@@ -255,7 +255,7 @@ static void camera_log_dma_snapshot(const char *phase,
                          snapshot->completed_items);
     camera_log_phase_hex(phase, "fifo_remaining", snapshot->fifo);
     camera_log_phase_hex(phase, "chen0", snapshot->chen0);
-    camera_log_phase_hex(phase, "chen1", snapshot->chen1);
+    camera_log_phase_hex(phase, "abort", snapshot->abort);
     camera_log_phase_hex(phase, "bridge_flow", snapshot->bridge_flow);
 }
 
@@ -1098,6 +1098,11 @@ static void camera_log_row(uint32_t row, uint32_t crc, uint32_t samples,
 }
 #endif
 
+static int camera_channel_state_active(uint32_t chen0, uint32_t abort) {
+    return (chen0 & CAMERA_DMA_CHANNEL_STATE_MASK) != 0U ||
+           (abort & CAMERA_DMA_CHANNEL_BIT) != 0U;
+}
+
 static int camera_channel_idle(uint32_t saved_config[11],
                                uint32_t *saved_status_enable,
                                uint32_t *saved_signal,
@@ -1109,7 +1114,7 @@ static int camera_channel_idle(uint32_t saved_config[11],
     *saved_signal = camera_read(CAMERA_DMA_SIGNAL);
     if ((*global_cfg & 0x3U) != 0x3U ||
         (*chen0 & CAMERA_DMA_CHANNEL_STATE_MASK) != 0U ||
-        (camera_read(CAMERA_DMA_CHEN1) & CAMERA_DMA_CHANNEL_BIT) != 0U ||
+        (camera_read(CAMERA_DMA_ABORT) & CAMERA_DMA_CHANNEL_BIT) != 0U ||
         (camera_read(CAMERA_DMA_GLOBAL_INTSTATUS0) &
          CAMERA_DMA_CHANNEL_BIT) != 0U ||
         camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0) != 0U ||
@@ -1138,7 +1143,7 @@ static int camera_restore_channel(const uint32_t saved_config[11],
          CAMERA_DMA_CHANNEL_BIT) != 0U ||
         camera_read(CAMERA_DMA_CHANNEL_INTSTATUS1) != 0U ||
         (camera_read(CAMERA_DMA_CHEN0) & CAMERA_DMA_CHANNEL_STATE_MASK) != 0U ||
-        (camera_read(CAMERA_DMA_CHEN1) & CAMERA_DMA_CHANNEL_BIT) != 0U ||
+        (camera_read(CAMERA_DMA_ABORT) & CAMERA_DMA_CHANNEL_BIT) != 0U ||
         (camera_read(CAMERA_DMA_FIFO) &
          CAMERA_DMA_FIFO_REMAINING_MASK) != 0U) {
         return 0;
@@ -1659,45 +1664,74 @@ int maia_camera_raw8_capture_probe(
 #endif
     uint32_t bridge_flow_after_stream_off =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
-    uint32_t isp_int_raw = 0U;
-    int isp_parked = camera_isp_stop(&isp_saved, &isp_int_raw);
-#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
-    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
-#endif
-    uint32_t bridge_flow_after_isp_stop =
-        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     uint32_t dma_block_ts = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x10U);
     uint32_t dma_ctl0 = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x18U);
     uint32_t dma_ctl1 = camera_read(CAMERA_DMA_CHANNEL_BASE + 0x1CU);
+    uint32_t status_before_dma_stop =
+        camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
+    uint32_t chen0_before_dma_stop = camera_read(CAMERA_DMA_CHEN0);
+    uint32_t abort_before_dma_stop = camera_read(CAMERA_DMA_ABORT);
+    uint32_t chen0_after_dma_stop = chen0_before_dma_stop;
+    uint32_t abort_after_dma_stop = abort_before_dma_stop;
+    int channel_active_before_dma_stop =
+        camera_channel_state_active(chen0_before_dma_stop,
+                                    abort_before_dma_stop);
+    /* A clean DONE is accepted only if it predates the stop request. */
+    int drained = camera_dma_destination_stable(
+        status_before_dma_stop, channel_active_before_dma_stop);
+    int dma_stop_requested = 0;
+    status = status_before_dma_stop;
+    if (!drained) {
+        camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_DISABLE);
+        dma_stop_requested = 1;
+        for (unsigned tick = 0U; tick < CAMERA_DMA_DRAIN_TICKS; ++tick) {
+            status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
+            chen0_after_dma_stop = camera_read(CAMERA_DMA_CHEN0);
+            abort_after_dma_stop = camera_read(CAMERA_DMA_ABORT);
+            int channel_active = camera_channel_state_active(
+                chen0_after_dma_stop, abort_after_dma_stop);
+            if (camera_dma_stop_acknowledged(status, channel_active)) {
+                drained = 1;
+                break;
+            }
+            maia_task_delay_ticks(1U);
+        }
+    }
+#ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
+    camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
+    *dma_intstatus_out = status;
+    uint32_t bridge_flow_after_dma_stop =
+        camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
+    if (!drained) {
+        camera_log_hex("isp_started", (uint32_t)isp_started);
+        camera_log_hex("stream_on", (uint32_t)stream_on);
+        camera_log_hex("sensor_stream", (uint32_t)stream_value);
+        camera_log_hex("stream_off_status", (uint32_t)stream_off);
+        camera_log_hex("dma_stop_requested", (uint32_t)dma_stop_requested);
+        camera_log_hex("dma_status_before_stop", status_before_dma_stop);
+        camera_log_hex("dma_status_final", status);
+        camera_log_hex("dma_chen0_after_stop", chen0_after_dma_stop);
+        camera_log_hex("dma_abort_after_stop", abort_after_dma_stop);
+        camera_log_hex("dma_drained", 0U);
+        camera_log_hex("brg_buf_flow_ctl_after_dma_stop",
+                       bridge_flow_after_dma_stop);
+        *stage_out = CAMERA_CAPTURE_STAGE_DMA_STOP_UNVERIFIED;
+        return 0;
+    }
+
     camera_write(CSI_BRIDGE_ENABLE, 0U);
 #ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
     camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
 #endif
     uint32_t bridge_flow_after_bridge_disable =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
-    camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_DISABLE);
-    int drained = 0;
-    for (unsigned tick = 0U; tick < CAMERA_DMA_DRAIN_TICKS; ++tick) {
-        status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
-        /* A completed single-block transfer self-disables; no DISABLED bit. */
-        if ((status & (CAMERA_DMA_DISABLED | CAMERA_DMA_DONE)) != 0U) {
-            uint32_t chen0 = camera_read(CAMERA_DMA_CHEN0);
-            uint32_t chen1 = camera_read(CAMERA_DMA_CHEN1);
-            int channel_active =
-                (chen0 & CAMERA_DMA_CHANNEL_STATE_MASK) != 0U ||
-                (chen1 & CAMERA_DMA_CHANNEL_BIT) != 0U;
-            if (camera_dma_destination_stable(status, channel_active)) {
-                drained = 1;
-                break;
-            }
-        }
-        maia_task_delay_ticks(1U);
-    }
+    uint32_t isp_int_raw = 0U;
+    int isp_parked = camera_isp_stop(&isp_saved, &isp_int_raw);
 #ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
     camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
 #endif
-    *dma_intstatus_out = status;
-    uint32_t bridge_flow_after_dma_drain =
+    uint32_t bridge_flow_after_isp_stop =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
     camera_log_hex("isp_started", (uint32_t)isp_started);
     camera_log_hex("stream_on", (uint32_t)stream_on);
@@ -1730,7 +1764,11 @@ int maia_camera_raw8_capture_probe(
     camera_log_hex("brg_buf_flow_ctl_after_bridge_disable",
                    bridge_flow_after_bridge_disable);
     camera_log_hex("brg_buf_flow_ctl_after_dma_drain",
-                   bridge_flow_after_dma_drain);
+                   bridge_flow_after_dma_stop);
+    camera_log_hex("dma_stop_requested", (uint32_t)dma_stop_requested);
+    camera_log_hex("dma_status_before_stop", status_before_dma_stop);
+    camera_log_hex("dma_chen0_after_stop", chen0_after_dma_stop);
+    camera_log_hex("dma_abort_after_stop", abort_after_dma_stop);
     if (!isp_parked) {
         *stage_out = CAMERA_CAPTURE_STAGE_ISP_RESTORE_FAILED;
         return 0;
@@ -1743,10 +1781,7 @@ int maia_camera_raw8_capture_probe(
                     dma_fifo_remaining == 0U;
     camera_log_hex("dma_status_final", status);
     camera_log_hex("dma_drained", (uint32_t)drained);
-    if (!drained) {
-        *stage_out = CAMERA_CAPTURE_STAGE_DMA_STOP_UNVERIFIED;
-        return 0;
-    }
+    camera_log_hex("stream_off_status", (uint32_t)stream_off);
     if (!camera_restore_channel(saved_config, saved_status_enable,
                                 saved_signal, global_cfg, chen0)) {
         return 0;
@@ -1778,7 +1813,7 @@ int maia_camera_raw8_capture_probe(
     camera_log_hex("tail_pattern_seed", tail_pattern_seed);
     camera_log_hex("tail_pattern_bytes", CAMERA_DMA_TAIL_PATTERN_BYTES);
     static const char *const tail_snapshot_phases[] = {
-        "wait_exit", "stream_off", "isp_stop", "bridge_disable", "dma_drain",
+        "wait_exit", "stream_off", "dma_drain", "bridge_disable", "isp_stop",
     };
     for (unsigned i = 0U; i < tail_snapshot_count; ++i) {
         camera_log_dma_snapshot(tail_snapshot_phases[i], &tail_snapshots[i]);
