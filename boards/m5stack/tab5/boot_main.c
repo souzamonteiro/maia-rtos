@@ -63,7 +63,8 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
 #define MAIA_LOW_HEAP_BYTES 69376
 #endif
 #else
-#define MAIA_LOW_HEAP_BYTES 71680
+/* 71680 overflowed SRAM_LOW by 176 bytes after later static growth. */
+#define MAIA_LOW_HEAP_BYTES 71424
 #endif
 #define MAIA_SHELL_STACK_BYTES 32768
 #else

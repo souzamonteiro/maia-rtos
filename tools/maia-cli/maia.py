@@ -89,9 +89,9 @@ class MaiaSerialClient:
             self.ser.port = port
             self.ser.baudrate = baudrate
             self.ser.timeout = timeout
-            # Keep opening the USB port from asserting the ESP32 reset lines.
-            self.ser.dtr = False
-            self.ser.rts = False
+            # Keep pyserial's default DTR/RTS levels. Presetting DTR=0 makes
+            # open() drive DTR low while RTS is still high, which resets the
+            # ESP32-P4 USB-Serial-JTAG (measured on Tab5, 2026-12-19).
             self.ser.open()
         except Exception as e:
             print(f"Error opening serial port '{port}': {e}", file=sys.stderr)

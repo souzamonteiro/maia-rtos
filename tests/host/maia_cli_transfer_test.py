@@ -107,13 +107,14 @@ def make_client(fake_serial):
 
 
 class MaiaCliTransferTests(unittest.TestCase):
-    def test_client_opens_port_without_asserting_reset_lines(self):
+    def test_client_opens_port_without_dtr_low_reset_sequence(self):
         fake = OpenTrackingSerial()
         serial_module = SimpleNamespace(Serial=lambda: fake)
         with patch.object(MAIA_CLI, "serial", serial_module):
             MAIA_CLI.MaiaSerialClient("/dev/tty-test", 115200, 0.1)
 
-        self.assertEqual(fake.line_states_at_open, (False, False))
+        # DTR low with RTS still high during open() resets the P4 USB-JTAG.
+        self.assertEqual(fake.line_states_at_open, (True, True))
 
     def test_push_and_pull_binary_file_with_readback(self):
         payload = bytes(range(256)) + b"\x00MaiaKV\xff"
