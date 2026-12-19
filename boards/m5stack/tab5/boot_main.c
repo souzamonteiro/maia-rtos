@@ -1071,6 +1071,14 @@ void maia_boot_main(void) {
             print_u32((uint32_t)(-(int32_t)sdmmc_result));
             maia_console_puts(", stage=");
             print_u32((uint32_t)sdmmc_report.completed);
+            maia_console_puts(" cold=");
+            print_u32(sdmmc_report.cold_acquired);
+            maia_console_puts(" ctrl=");
+            print_hex32(sdmmc_report.raw_status);
+            maia_console_puts(" status=");
+            print_hex32(sdmmc_report.host_status);
+            maia_console_puts(" detail=");
+            print_hex32(sdmmc_report.response);
             maia_console_puts("); boot continues\n");
         }
     }

@@ -41,6 +41,8 @@ typedef enum maia_sdmmc_boot_stage {
 
 typedef struct maia_sdmmc_boot_report {
     maia_sdmmc_boot_stage_t completed;
+    /* 1 when VO4 and the host clocks were acquired from their reset state. */
+    uint32_t cold_acquired;
     uint32_t last_command;
     uint32_t cmd0_raw_status;
     uint32_t raw_status;

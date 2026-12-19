@@ -44,6 +44,7 @@
 #define DIVIDER (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x38U)
 #define RESET UINT32_C(0x5011104C)
 #define VO4 (MAIA_ESP32P4_PMU_BASE + 0x1D8U)
+#define VO4_ANA (MAIA_ESP32P4_PMU_BASE + 0x1DCU)
 #define CD_INPUT (MAIA_ESP32P4_GPIO_BASE + 0x350U)
 #define INT_INPUT (MAIA_ESP32P4_GPIO_BASE + 0x358U)
 #define CMD_START (UINT32_C(1) << 31)
@@ -182,6 +183,7 @@ static void reset_mock(void) {
     add(DIVIDER, 0x38862600U);
     add(RESET, 0U);
     add(VO4, 0x40204180U);
+    add(VO4_ANA, 0xA4000000U);
     add(CTRL, 0U);
     add(CLKDIV, 0U);
     add(CLKSRC, 0U);
@@ -596,7 +598,9 @@ void maia_tab5_sdmmc_test_write(uintptr_t address, uint32_t value) {
           address == MAIA_ESP32P4_IO_MUX_GPIO_REG(44U) ||
           address == MAIA_ESP32P4_HP_CLKRST_SOC_CLK_CTRL2_REG ||
           address == MAIA_ESP32P4_HP_CLKRST_PERI_CLK_CTRL21_REG ||
-          address == MAIA_ESP32P4_SYSTIMER_CONF_REG);
+          address == MAIA_ESP32P4_SYSTIMER_CONF_REG ||
+          address == VO4 || address == VO4_ANA || address == SYS ||
+          address == SOURCE || address == RESET);
     if (address != dropped_write) reg(address)->value = value;
 }
 
@@ -658,6 +662,26 @@ int main(void) {
     context_ok = 0U;
     CHECK(maia_tab5_sdmmc_boot_cmd8(&report) == MAIA_SDMMC_BOOT_CONTEXT && !reads && !writes);
     CHECK(report.completed == MAIA_SDMMC_BOOT_NONE);
+
+    /* Cold reset values observed on Tab5 after power-on (2026-12-19). */
+    reset_mock();
+    reg(VO4)->value = 0x40200000U; reg(VO4_ANA)->value = 0xA0000000U;
+    reg(SYS)->value &= ~(1U << 14); reg(SOURCE)->value = 0x00000401U;
+    reg(DIVIDER)->value = 0U;
+    CHECK(maia_tab5_sdmmc_boot_cmd8(&report) == MAIA_SDMMC_BOOT_OK);
+    CHECK(reg(DIVIDER)->value == 0x38929200U);
+    CHECK(report.cold_acquired == 1U && report.completed == MAIA_SDMMC_BOOT_CMD8);
+    CHECK(reg(VO4)->value == 0x40204180U && reg(VO4_ANA)->value == 0xA4000000U);
+    CHECK((reg(SYS)->value & (1U << 14)) && reg(SOURCE)->value == 0x01000401U);
+    CHECK(!(reg(RESET)->value & (1U << 28)));
+    reset_mock();
+    CHECK(maia_tab5_sdmmc_boot_cmd8(&report) == MAIA_SDMMC_BOOT_OK && report.cold_acquired == 0U);
+    /* Mixed cold/warm state is never acquired. */
+    reset_mock(); reg(VO4)->value = 0x40200000U;
+    CHECK(maia_tab5_sdmmc_boot_cmd8(&report) == MAIA_SDMMC_BOOT_POWER && !writes);
+    reset_mock(); reg(VO4)->value = 0x40200000U; reg(SYS)->value &= ~(1U << 14);
+    reg(SOURCE)->value = 0x00000401U; reg(RESET)->value |= 1U << 28;
+    CHECK(maia_tab5_sdmmc_boot_cmd8(&report) == MAIA_SDMMC_BOOT_POWER && !writes);
 
     const uint32_t power_bits[] = {1U << 7, 1U << 8, 1U << 9, 1U << 10, 1U << 11, 1U << 14};
     for (unsigned i = 0; i < sizeof power_bits / sizeof power_bits[0]; ++i) {

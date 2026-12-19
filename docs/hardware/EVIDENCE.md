@@ -11194,3 +11194,52 @@ behavior was not independently checked in this run. No flash/SD write occurred.
 UQ-015/UQ-016/UQ-031 remain open. See the
 [audit](../audits/native-vdma-camera-channel-stop.md) and
 [sanitized capture](../audits/native-vdma-camera-channel-stop-hardware.txt).
+
+## Native SDMMC cold-reset power and clock acquisition — 2026-12-19
+
+Status: HOST-TESTED + HARDWARE-TESTED with emulated cold SD state; real
+power-cycle boot NOT RUN yet.
+
+Observed cold state (power-cycled Tab5 rev v1.3, `peek` from native shell,
+`maia-rtos-recovery/native-full-install-20261219/cold-regs.txt`):
+PMU `ext_ldo[4]` (VO4) control `0x501151D8=0x40200000`, analog
+`0x501151DC=0xA0000000`; `HP_SYS_CLKRST+0x18=0x7C7F001F` (SDMMC sys clock
+bit14 clear); `+0x34=0x00000401` (sdio_ls clock disabled); `+0x38=0`;
+LP_AON `0x5011104C=0`. The warm state left by the FreeRTOS product had
+VO4 `0x40204180`, `+0x34=0x01000401`, `+0x38=0x38929200`, so the native SD
+guards (`MAIA_SDMMC_BOOT_POWER`) only passed after a warm reset.
+
+Ported sequence (`boards/m5stack/tab5/sdmmc_boot.c:cold_acquire`), ESP-IDF
+f5c3654a (v5.4.2):
+1. `components/esp_hw_support/ldo/esp_ldo_regulator.c` + `hal/esp32p4/include/hal/ldo_ll.h`
+   for VO4 at 3300 mV (`components/sdmmc/sd_pwr_ctrl/sd_pwr_ctrl_by_on_chip_ldo.c`,
+   BSP `m5stack_tab5.c:575-640`): `ldo_ll_enable_ripple_suppression`
+   (analog `en_vdet` bit26), `ldo_ll_set_owner` software (`force_tieh_sel`
+   bit7=1, `tieh_sel` bits9-11=0), `tieh` bit14=1 (3.3 V rail bypass, so
+   dref/mul are not reprogrammed), `xpd` bit8=1. Unit-to-index map
+   `{0,3,1,4}` gives VO4 = `ext_ldo[4]` at PMU+0x1D8/0x1DC (`pmu_struct.h`).
+2. `esp_driver_sdmmc/src/sdmmc_host.c:sdmmc_host_init` +
+   `hal/esp32p4/include/hal/sdmmc_ll.h`: `sdmmc_ll_enable_bus_clock`
+   (`soc_clk_ctrl1.reg_sdmmc_sys_clk_en`, +0x18 bit14),
+   `sdmmc_ll_reset_register` (LP_AON `rst_en_sdmmc` bit28 pulse),
+   `sdmmc_ll_select_clk_source` PLL160M + `reg_sdio_ls_clk_en`
+   (+0x34 bits22-24 = `1<<24`), then `sdmmc_host_set_clk_div` before
+   `sdmmc_host_reset`: the existing native `peri_clk_ctrl02` divider
+   (`0x38929200`: edge l=9/h=4/n=9, drive edge 1, slf/drv/sam enables).
+
+The acquisition runs only when VO4 and all host clock fields are exactly
+in reset state; mixed state still fails the original guards (host test).
+
+Negative finding: pulsing the reset and enabling the source with
+`peri_clk_ctrl02=0` left the DW-MSHC CTRL reset bits set forever
+(`error=-7, stage=3`); IDF ordering (divider before `sdmmc_host_reset`)
+fixed it.
+
+Hardware procedure (emulated cold SD only): boot native image, `poke`
+`0x500E6034=0x401`, `0x500E6038=0`, `0x500E6018=0x7C7F001F`,
+`0x501151D8=0x40200000`, RTS reset (preserves PMU/HP clock registers).
+Result: `[F2] Native SDMMC block service ready`, `FatFs mounted`,
+`ls /sd/apps` lists files, C6 `SDIO init=0` (C6 shares the host clock).
+Display still fails `Native DSI CSI preparation` in cold state (separate
+task). Commands: host `tab5_sdmmc_boot_test` and
+`tab5_sdmmc_cmd8_fault_test` PASS.

@@ -53,6 +53,16 @@
 #define CLOCK_DIVIDER (MAIA_ESP32P4_HP_SYS_CLKRST_BASE + 0x38U)
 #define HOST_RESET UINT32_C(0x5011104C)
 #define VO4_CONTROL (MAIA_ESP32P4_PMU_BASE + 0x1D8U)
+#define VO4_ANALOG (MAIA_ESP32P4_PMU_BASE + 0x1DCU)
+#define VO4_FIELDS UINT32_C(0x4F80)
+#define VO4_ACQUIRED UINT32_C(0x4180)
+#define VO4_OWNED_RAIL UINT32_C(0x4080)
+#define VO4_XPD (UINT32_C(1) << 8)
+#define VO4_EN_VDET (UINT32_C(1) << 26)
+#define SDMMC_SYS_CLK (UINT32_C(1) << 14)
+#define SDMMC_RESET (UINT32_C(1) << 28)
+#define SDIO_LS_FIELDS (UINT32_C(7) << 22)
+#define SDIO_LS_PLL160_ENABLED (UINT32_C(1) << 24)
 #define CARD_DETECT_INPUT (MAIA_ESP32P4_GPIO_BASE + 0x350U)
 #define CARD_INT_INPUT (MAIA_ESP32P4_GPIO_BASE + 0x358U)
 
@@ -521,13 +531,57 @@ static void report_clear(maia_sdmmc_boot_report_t *report) {
     for (size_t i = 0U; i < sizeof(*report); ++i) bytes[i] = 0U;
 }
 
+/* peri_clk_ctrl02: edge_l=9, edge_h=4, edge_n=9 (PLL160M / 10), drive edge
+ * select 1 and slf/drv/sam clock enables, then an edge-config update pulse. */
+static int program_divider(void) {
+    const uint32_t divider_mask = (15U << 9) | (15U << 13) | (15U << 17) |
+                                  (3U << 21) | (3U << 23) | (3U << 25) | (7U << 27);
+    const uint32_t divider_value = (9U << 9) | (4U << 13) | (9U << 17) | (1U << 23) | (7U << 27);
+    if (!modify(CLOCK_DIVIDER, divider_mask, divider_value)) return 0;
+    uint32_t divider = read32(CLOCK_DIVIDER);
+    write32(CLOCK_DIVIDER, divider | (1U << 8));
+    write32(CLOCK_DIVIDER, divider & ~(1U << 8));
+    return 1;
+}
+
+/* Cold-reset acquisition, adapted from esp_ldo_acquire_channel(VO4, 3300 mV),
+ * sd_pwr_ctrl_new_on_chip_ldo and sdmmc_host_init: rail bypass, software
+ * owner, ripple suppression, enable; then bus clock, reset pulse and PLL160M
+ * low-speed source and card-clock divider (IDF sets the divider before
+ * sdmmc_host_reset; the CTRL reset bits never clear without it). Runs only when VO4 and the host clocks are both exactly
+ * in their reset state; any partial state is left for the guards to reject.
+ * dref/mul are not reprogrammed because tieh=1 selects the 3.3 V rail. */
+static maia_sdmmc_boot_result_t cold_acquire(maia_sdmmc_boot_report_t *report) {
+    uint32_t vo4 = read32(VO4_CONTROL);
+    uint32_t sys = read32(CLOCK_SYS);
+    uint32_t source = read32(CLOCK_SOURCE);
+    if ((vo4 & VO4_FIELDS) != 0U || (sys & SDMMC_SYS_CLK) ||
+        (source & SDIO_LS_FIELDS) != 0U || (read32(HOST_RESET) & SDMMC_RESET))
+        return MAIA_SDMMC_BOOT_OK;
+    state = FAULTED;
+    if (!modify(VO4_ANALOG, VO4_EN_VDET, VO4_EN_VDET) ||
+        !modify(VO4_CONTROL, VO4_FIELDS, VO4_OWNED_RAIL) ||
+        !modify(VO4_CONTROL, VO4_XPD, VO4_XPD) ||
+        !modify(CLOCK_SYS, SDMMC_SYS_CLK, SDMMC_SYS_CLK) ||
+        !modify(HOST_RESET, SDMMC_RESET, SDMMC_RESET) ||
+        !modify(HOST_RESET, SDMMC_RESET, 0U) ||
+        !modify(CLOCK_SOURCE, SDIO_LS_FIELDS, SDIO_LS_PLL160_ENABLED) ||
+        !program_divider())
+        return MAIA_SDMMC_BOOT_VERIFY;
+    state = UNCLAIMED;
+    report->cold_acquired = 1U;
+    return MAIA_SDMMC_BOOT_OK;
+}
+
 static maia_sdmmc_boot_result_t boot_initialize(maia_sdmmc_boot_report_t *report) {
     if (report == NULL) return MAIA_SDMMC_BOOT_INVALID;
     report_clear(report);
     if (!boot_context()) return MAIA_SDMMC_BOOT_CONTEXT;
     if (state == OWNED) return MAIA_SDMMC_BOOT_BUSY;
     if (state == FAULTED) return MAIA_SDMMC_BOOT_FAILED;
-    if ((read32(VO4_CONTROL) & 0x4F80U) != 0x4180U) return MAIA_SDMMC_BOOT_POWER;
+    maia_sdmmc_boot_result_t cold = cold_acquire(report);
+    if (cold != MAIA_SDMMC_BOOT_OK) return cold;
+    if ((read32(VO4_CONTROL) & VO4_FIELDS) != VO4_ACQUIRED) return MAIA_SDMMC_BOOT_POWER;
     if (!(read32(CLOCK_SYS) & (1U << 14)) ||
         (read32(HOST_RESET) & (1U << 28)) ||
         (read32(CLOCK_SOURCE) & (7U << 22)) != (1U << 24)) return MAIA_SDMMC_BOOT_HOST_STATE;
@@ -535,7 +589,13 @@ static maia_sdmmc_boot_result_t boot_initialize(maia_sdmmc_boot_report_t *report
         (read32(HOST_BMOD) & 0x83U) || (read32(HOST_CLKENA) & 3U) ||
         (read32(HOST_CMD) & CMD_START) ||
         (read32(HOST_STATUS) & ((0x1FFFU << 17) | 0x6F0U)) ||
-        !(read32(HOST_STATUS) & 4U) || !pins_available()) return MAIA_SDMMC_BOOT_BUSY;
+        !(read32(HOST_STATUS) & 4U) || !pins_available()) {
+        report->raw_status = read32(HOST_CTRL);
+        report->host_status = read32(HOST_STATUS);
+        report->response = (read32(HOST_BMOD) & 0xFFU) | ((read32(HOST_CLKENA) & 0xFFU) << 8) |
+                           (read32(HOST_CMD) & CMD_START) | (pins_available() ? 0U : 1U << 16);
+        return MAIA_SDMMC_BOOT_BUSY;
+    }
     report->completed = MAIA_SDMMC_BOOT_GUARDED;
     state = FAULTED;
     if (!timer_prepare() || !delay_us(10U)) return MAIA_SDMMC_BOOT_TIMEOUT;
@@ -556,13 +616,7 @@ static maia_sdmmc_boot_result_t boot_initialize(maia_sdmmc_boot_report_t *report
 
     maia_sdmmc_boot_result_t result = update_clock(report);
     if (result != MAIA_SDMMC_BOOT_OK) return result;
-    const uint32_t divider_mask = (15U << 9) | (15U << 13) | (15U << 17) |
-                                  (3U << 21) | (3U << 23) | (3U << 25) | (7U << 27);
-    const uint32_t divider_value = (9U << 9) | (4U << 13) | (9U << 17) | (1U << 23) | (7U << 27);
-    if (!modify(CLOCK_DIVIDER, divider_mask, divider_value)) return MAIA_SDMMC_BOOT_VERIFY;
-    uint32_t divider = read32(CLOCK_DIVIDER);
-    write32(CLOCK_DIVIDER, divider | (1U << 8));
-    write32(CLOCK_DIVIDER, divider & ~(1U << 8));
+    if (!program_divider()) return MAIA_SDMMC_BOOT_VERIFY;
     if (!delay_us(10U)) return MAIA_SDMMC_BOOT_TIMEOUT;
     if (!modify(HOST_CLKSRC, 3U, 0U) || !modify(HOST_CLKDIV, 0xFFU, 20U))
         return MAIA_SDMMC_BOOT_VERIFY;
