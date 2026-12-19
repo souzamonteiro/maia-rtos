@@ -25,11 +25,19 @@ preservação completa antes da próxima reutilização. Se a janela PSRAM já e
 faulted, o abort falha fechado, o serviço retém os recursos e não permite
 reutilização. Nenhuma sequência MMIO foi alterada.
 
-**Validação:** `lcd_output_test`, `dsi_dpi_test` e `psram_window_test`: **3/3
-PASS**. O link P4 RAW8 falha em `SRAM_LOW` por 112 bytes; o build do commit
-baseline `b8555e0` com as mesmas opções falha pelo mesmo valor, portanto esta
-unidade não acrescenta o incremento de 128 bytes da primeira implementação.
-Hardware: **NOT RUN**. UQ-016 e UQ-031 seguem abertas.
+**Testes da unidade de lease anterior:** `lcd_output_test`, `dsi_dpi_test` e
+`psram_window_test`: **3/3 PASS**.
+
+**Follow-up do linker:** no perfil P4 com owner preflight, RAW8, JPEG e MJPEG,
+a reprodução do link original falhou por 208 bytes em `SRAM_LOW`, tanto no
+estado atual quanto no baseline `b8555e0`. O scratch VFS de 1 KiB foi movido
+para `.maia_high_bss` após confirmar que o SDMMC copia do buffer DMA dedicado
+para o destino VFS. Agora `cmake --build build-p4-reset-probe --target
+maia_m0.elf -j4` passa: `__stack_top=0x4ff27cd0` (limite `0x4ff28000`) e o
+heap alto de `0x18800` termina em `0x4ff80000`. A folga alta anterior de 1 KiB
+foi consumida; stack e limites do linker não mudaram. A anotação anterior de
+112 bytes não foi reproduzida neste perfil e sua origem permanece sem
+confirmação. Captura física: **NOT RUN**. UQ-016 e UQ-031 seguem abertas.
 [Rastreio e limites](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
 
 ## Modelo host-only de handoff CSI contínuo — 2026-12-18

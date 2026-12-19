@@ -92,12 +92,23 @@ the service enters its terminal error path and retains the resources rather
 than clearing sticky fault state. This repairs the stranded-lease edge but is
 not a per-buffer camera lifecycle or a reusable MIPI owner.
 
-The focused host tests pass (3/3). The P4 RAW8 firmware link remains blocked by
-a 112-byte `SRAM_LOW` overflow; the pre-change baseline `b8555e0`, built with
-the same diagnostic options, has the identical overflow. The first abort
-implementation added 128 bytes to the low-SRAM image; this version reuses the
-existing PSRAM handoff and returns to the baseline footprint. No linker limits
-or stack sizes were changed. Hardware test for this trace: **NOT RUN**.
+The prior handoff recorded a 112-byte overflow, but its originating build
+configuration was not preserved. Replaying the exact profile below produced a
+208-byte `SRAM_LOW` overflow both before this placement change and at baseline
+`b8555e0`. The 1 KiB `g_camera_sd_buffer` is a VFS readback scratch buffer, not
+a DMA destination: the SDMMC block transfer uses its dedicated low-SRAM DMA
+storage and copies bytes to `read_destination`. It now resides in
+`.maia_high_bss`, which is available in this diagnostic profile.
+
+**Validation:** `cmake --build build-p4-reset-probe --target maia_m0.elf -j4`
+passes with owner preflight, RAW8, JPEG and MJPEG enabled; SD-frame export is
+off, with high SRAM, SMP and 360 MHz enabled. The map places `__stack_top` at
+`0x4ff27cd0`, 0x330 bytes below the `SRAM_LOW` limit `0x4ff28000`. High BSS
+ends at `0x4ff67800`; the 0x18800 high heap still ends at `0x4ff80000`, exactly
+at the region limit. This consumes the former 1 KiB high-SRAM margin; no stack
+size or linker limit changed. The previous 112-byte measurement remains
+unreconciled, and is not claimed to represent this exact profile. No host test
+was added for this placement-only change. Hardware test: **NOT RUN**.
 
 **Disposition:** no MMIO sequence was changed. UQ-016's required ordered
 disable/drain/acknowledgement and reset contract remains unresolved for this

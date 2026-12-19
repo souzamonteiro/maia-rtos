@@ -21,6 +21,7 @@
 #if defined(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_JPEG)
 #include <maia/services/fatfs.h>
+#include <maia/soc/esp32p4_sram.h>
 #include <maia/services/vfs.h>
 #endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_JPEG
@@ -346,7 +347,7 @@ static maia_vfs_result_t camera_sd_retry_close(maia_vfs_fd_t fd) {
     return result;
 }
 
-static uint8_t g_camera_sd_buffer[1024];
+static uint8_t g_camera_sd_buffer[1024] MAIA_SRAM_HIGH_BSS;
 
 static uint32_t camera_crc32_update(uint32_t crc, const uint8_t *bytes,
                                     uint32_t length) {

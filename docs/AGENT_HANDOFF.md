@@ -4653,7 +4653,37 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Known risks:** this only prevents a healthy LCD lease from being stranded;
   a PSRAM ownership fault remains reset-only. Camera teardown/bridge drain and
   frame geometry remain unqualified.
-- **Next small task:** resolve the existing 112-byte P4 low-SRAM link overflow
-  in its owning image/memory configuration, then resume source-grounded
-  UQ-016 teardown verification; do not reduce stacks or alter the linker
-  window without evidence.
+- **Next small task at that checkpoint:** resolve the reported P4 low-SRAM
+  link overflow, then resume source-grounded UQ-016 teardown verification.
+  The follow-up below records the exact-profile replay and resolution; do not
+  reduce stacks or alter the linker window without evidence.
+
+## P4 RAW8 diagnostic scratch placement — 2026-12-19
+
+- **Task:** resolve the reproducible `SRAM_LOW` link overflow without reducing
+  stacks or changing linker limits.
+- **Implemented:** placed the 1 KiB VFS/SD readback scratch
+  `g_camera_sd_buffer` in `.maia_high_bss`. Source inspection confirms SDMMC
+  DMA uses its dedicated low-SRAM storage and copies into the caller's buffer;
+  this scratch is not passed directly to DMA.
+- **Not implemented:** no CSI/ISP/GDMA capture sequence, accepted frame,
+  teardown proof or hardware validation. UQ-016/UQ-029/UQ-031 remain open.
+- **Files changed:** RAW8 diagnostic probe, CSI/ISP audit, STATUS, checklist
+  and this handoff.
+- **Test results:** the original profile reproduced a 208-byte low-SRAM
+  overflow in both the current pre-change image and baseline `b8555e0`.
+  `cmake --build build-p4-reset-probe --target maia_m0.elf -j4` then passed
+  after relocation. The map reports `__stack_top=0x4ff27cd0`, leaving 0x330
+  bytes below the low-SRAM limit; high BSS ends at `0x4ff67800`, and the
+  unchanged 0x18800 heap ends at `0x4ff80000`. The earlier 112-byte note was
+  not reproduced and its source configuration is unknown. `git diff --check`
+  passed. CMake Tools had no active configure preset, so this build used the
+  existing configured P4 build directory.
+- **Hardware evidence:** NOT RUN; no capture or hardware result is claimed.
+- **Known risks:** relocation consumes the prior 1 KiB high-SRAM margin;
+  stack/linker limits remain unchanged. The high heap still has its configured
+  0x18800 capacity. Runtime camera ownership, CSI teardown and frame geometry
+  are unqualified.
+- **Next small task:** continue source-grounded UQ-016/UQ-031 work; do not
+  attempt a capture until CSI/DMA stop and frame-extent gates are resolved.
+  See [the audit](./audits/native-camera-csi-isp-boundary.md).
