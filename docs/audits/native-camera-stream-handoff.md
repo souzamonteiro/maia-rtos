@@ -8,10 +8,17 @@ boundary. It does not configure or rearm a camera DMA channel.
 
 [`stream_handoff_model.h`](../../drivers/camera/stream_handoff_model.h) and
 [`stream_handoff_model.c`](../../drivers/camera/stream_handoff_model.c) use a
-caller-provided fixed descriptor array. The caller supplies each capacity and
-the expected transfer size; the model has no default frame geometry and no
-buffer address. Configuration requires at least one consumer buffer and
-exactly one designated backup/drop buffer.
+caller-provided fixed descriptor array. Each descriptor supplies a synthetic
+address, capacity and backup/drop role; the caller separately supplies the
+expected transfer size. The model has no default frame geometry. Configuration
+requires at least one consumer buffer and exactly one designated backup/drop
+buffer.
+
+Initialization leases each full caller-provided capacity interval from the
+same range table that may already contain display claims. Overlap, including a
+partial overlap with a pre-existing display range, rejects initialization and
+rolls back earlier claims from that attempt. This is a host-model composition,
+not a claim that the LCD or camera runtime uses this table.
 
 - Initialization builds an intrusive FIFO of free consumer buffers.
 - On a valid normal-buffer completion, the model publishes that buffer to a
@@ -26,23 +33,32 @@ exactly one designated backup/drop buffer.
   caller-reported safe frame boundary. Publishing a normal buffer additionally
   requires caller-reported cache synchronization. Failed transfer, short
   extent, unsafe boundary, missing cache handoff, or failed rearm preparation
-  fails closed and quarantines the affected buffer.
+  fails closed and quarantines the affected buffer range.
 - A stop request produces a `STOP` decision at the next valid safe completion
   and returns no next buffer. This is a queue-policy decision only; it does not
   stop the sensor, DMA, CSI/ISP, bridge or prove `CH_DISABLED`.
+- Range claims remain held after `STOP`. Release requires the queue to be
+  stopped, all published buffers drained from consumers, and a separate
+  caller-reported hardware-quiescent flag. That flag is an input assertion,
+  not hardware evidence; a faulted/quarantined queue cannot release its claims.
+- Consumer generations remain monotonic across a clean teardown/reinitialize
+  cycle so an old copied token cannot release a buffer from the new cycle.
 
 The free and ready FIFOs make runtime state transitions O(1); initialization
 scans the caller's finite descriptor count. The model performs no allocation,
-locking, address-range lease, memory access, cache operation, waiting, IRQ
-handling, sensor control or hardware-state validation. The caller must serialize
-it and must independently maintain non-overlapping buffer-range leases.
+locking, camera-payload access, cache operation, waiting, IRQ handling, sensor
+control or hardware-state validation. The caller must serialize it. Synthetic
+address leases detect policy conflicts only; they do not prove that memory is
+mapped, DMA-visible, cache-coherent, aligned, or safe to reuse.
 
 ## Validation
 
-The test uses synthetic 64-byte frame extents and three logical buffers. It
-covers consumer-held buffers, switching to the backup under pressure, repeated
-drop/reuse, stale consumer tokens, stop-at-boundary policy, invalid frame/cache/
-boundary input, failed DMA preparation, and counter exhaustion.
+The tests use synthetic 64-byte frame extents and addresses. They cover
+consumer-held buffers, backup/drop under pressure, stale tokens, stop-at-
+boundary policy, LCD-range overlap with rollback of earlier stream claims,
+retention of display claims, release blocked until consumers drain and
+caller-reported teardown, stale-token rejection across reinitialization,
+quarantine, invalid frame/cache/boundary input, and counter exhaustion.
 
 Environment: macOS host, existing `maia-host` CMake preset; warnings treated as
 errors.
@@ -63,8 +79,9 @@ Result: all four targets built **PASS**; CTest **4/4 PASS**. Hardware test:
 ## Remaining work
 
 UQ-031 still blocks choosing or accepting camera transfer extent/stride, and
-UQ-016 still governs safe hardware teardown. The model is not connected to the
-one-shot capture service, MaiaRTOS task scheduling, the shared DW-GDMA IRQ, the
-PSRAM range-lease table, or MJPEG. It does not demonstrate one uninterrupted
-sensor-stream interval, bounded hardware backpressure, or safe channel reuse.
-Do not treat its `STOP`/`REARM_*` decisions as register-level proof.
+UQ-016 still governs safe hardware teardown. This model is not connected to the
+one-shot capture service, actual LCD/camera owners, MaiaRTOS task scheduling,
+the shared DW-GDMA IRQ, real PSRAM ranges, or MJPEG. It does not demonstrate one
+uninterrupted sensor-stream interval, bounded hardware backpressure, or safe
+channel reuse. Do not treat its `STOP`/`REARM_*` decisions or caller-supplied
+teardown flag as hardware proof.

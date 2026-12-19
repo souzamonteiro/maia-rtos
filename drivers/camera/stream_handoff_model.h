@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "buffer_range_lease.h"
+
 #define MAIA_CAMERA_STREAM_NO_INDEX SIZE_MAX
 
 typedef enum {
@@ -17,7 +19,9 @@ typedef enum {
     MAIA_CAMERA_STREAM_HANDOFF_VERIFY = -6,
     MAIA_CAMERA_STREAM_HANDOFF_QUARANTINED = -7,
     MAIA_CAMERA_STREAM_HANDOFF_EXHAUSTED = -8,
-    MAIA_CAMERA_STREAM_HANDOFF_NO_BUFFER = -9
+    MAIA_CAMERA_STREAM_HANDOFF_NO_BUFFER = -9,
+    MAIA_CAMERA_STREAM_HANDOFF_RANGE_CAPACITY = -10,
+    MAIA_CAMERA_STREAM_HANDOFF_TEARDOWN_REQUIRED = -11
 } maia_camera_stream_handoff_result_t;
 
 typedef enum {
@@ -50,15 +54,19 @@ typedef enum {
 } maia_camera_stream_action_t;
 
 typedef struct {
+    uintptr_t begin;
     size_t capacity;
     bool backup;
     maia_camera_stream_buffer_state_t state;
     size_t next_index;
     uint64_t generation;
+    maia_camera_buffer_range_lease_t range_lease;
 } maia_camera_stream_buffer_t;
 
 typedef struct {
     maia_camera_stream_buffer_t *buffers;
+    maia_camera_buffer_range_table_t *range_table;
+    uint32_t owner_id;
     size_t buffer_count;
     size_t frame_bytes;
     maia_camera_stream_queue_phase_t phase;
@@ -88,14 +96,17 @@ typedef struct {
 } maia_camera_stream_handoff_t;
 
 /*
- * Private host-test policy model. Zero-initialize the queue and frame tokens;
- * buffer capacity/backup fields are input configuration, and do not modify
- * runtime fields after init. Serialize calls. No allocation, memory-range
- * validation, DMA/cache operation, IRQ handling, sensor control, or hardware
- * state verification is performed.
+ * Private host-test policy model. Zero-initialize the queue, buffer lease
+ * tokens and frame tokens; buffer begin/capacity/backup fields are input
+ * configuration. Init leases each full capacity range; serialize calls and
+ * do not modify runtime fields after init. STOP does not release ranges:
+ * release requires STOPPED, drained consumers and caller-reported hardware
+ * quiescence. No allocation, DMA/cache operation, IRQ handling, sensor
+ * control, or hardware-state verification is performed.
  */
 maia_camera_stream_handoff_result_t maia_camera_stream_queue_init(
     maia_camera_stream_queue_t *queue,
+    maia_camera_buffer_range_table_t *range_table, uint32_t owner_id,
     maia_camera_stream_buffer_t *buffers, size_t buffer_count,
     size_t frame_bytes);
 maia_camera_stream_handoff_result_t maia_camera_stream_start(
@@ -115,5 +126,7 @@ maia_camera_stream_handoff_result_t maia_camera_stream_dequeue(
 maia_camera_stream_handoff_result_t maia_camera_stream_release(
     maia_camera_stream_queue_t *queue,
     maia_camera_stream_frame_token_t *token);
+maia_camera_stream_handoff_result_t maia_camera_stream_release_ranges(
+    maia_camera_stream_queue_t *queue, bool hardware_quiescent);
 
 #endif

@@ -4563,3 +4563,29 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** connect this policy to real buffer leases and the native
   camera owner only after validating boundary/teardown conditions; then plan
   the hardware capture procedure for one continuous stream.
+
+## Host-only camera stream/range lease composition — 2026-12-18
+
+- **Task:** compose stream buffer descriptors with half-open address-range
+  leases without selecting camera geometry or introducing hardware/runtime
+  behavior.
+- **Implemented:** queue initialization leases each caller-provided capacity
+  range and rolls back earlier claims if a later range conflicts or cannot be
+  claimed. Tests preload a synthetic display lease and verify overlap rollback.
+  `STOP` retains every range; release is denied until the queue is stopped,
+  consumers are drained and the caller separately reports hardware quiescence.
+  Failed buffers quarantine their ranges. Consumer generations survive clean
+  teardown/reinitialization so copied stale tokens cannot release new frames.
+- **Validation:** `cmake --preset maia-host`; warnings-as-errors build of
+  `camera_stream_handoff_model_test`, `camera_buffer_range_lease_test`,
+  `camera_resource_lease_test` and `camera_capture_session_test`; related
+  CTest **4/4 PASS**. Frames and addresses are synthetic.
+- **Limitations:** HOST-TESTED model only. No runtime owner integration,
+  allocator, real LCD/camera addresses, cache/DMA/IRQ/task operation or
+  hardware test. Caller-reported quiescence is not hardware evidence. UQ-031
+  and UQ-016 remain open; UQ-032 physical acceptance is incomplete.
+- **Files:** stream handoff model/header/test, CMake, stream/range/CSI-ISP
+  audits, OPEN_QUESTIONS, STATUS and checklist.
+- **Next small task:** trace the existing native camera owner’s buffer and
+  teardown boundary against UQ-031/UQ-016; do not bind runtime ranges or assert
+  safe reuse until those contracts are verified.

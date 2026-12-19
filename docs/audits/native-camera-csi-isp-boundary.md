@@ -23,14 +23,12 @@ RAW8-input/RGB565-output transfer sizing. Neither candidate has been qualified
 by native camera capture; see
 [source reconciliation](#pinned-csiisp-geometry-and-handshake-reconciliation--2026-12-12).
 
-A private host-only interval-lease model now rejects overlapping buffer ranges,
-but it is not connected to the LCD or camera runtime and does not resolve
-UQ-031/UQ-032. See the [PSRAM buffer-ownership audit](native-psram-buffer-ownership.md).
-
-The subsequent host-only stream-handoff policy models queue pressure, backup
-drops, consumer tokens and boundary-stop decisions; it likewise does not touch
-DMA/IRQ or establish continuous capture. See the
-[stream handoff audit](native-camera-stream-handoff.md).
+A private host-only interval-lease model rejects overlapping ranges. A
+host-only stream-handoff model now composes those leases with synthetic buffer
+descriptors, including rollback on conflicts and teardown-gated release. These
+models are not connected to the LCD or camera runtime and do not resolve
+UQ-031/UQ-032. See the [PSRAM buffer-ownership audit](native-psram-buffer-ownership.md)
+and [stream handoff audit](native-camera-stream-handoff.md).
 
 ## Host-tested source groundwork — not frame capture
 

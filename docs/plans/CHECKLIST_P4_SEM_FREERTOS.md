@@ -444,6 +444,7 @@ boot frio e recuperação segura de falhas continuam pendentes.
 - [x] Modelo host-only de ownership por intervalos de buffers PSRAM: rejeita overlap, overflow e reutilização de token obsoleto; quarantine retém a faixa (**HOST-TESTED**, endereços sintéticos; sem allocator ou integração runtime). [Auditoria](../audits/native-psram-buffer-ownership.md).
 - [ ] Implementar stream CSI contínuo no MaiaRTOS: fila/rearmamento nativos, buffers com ownership/cache explícitos e backpressure/drop seguro; validar 30 transferências em um único stream no Tab5. UQ-031 permanece separada. [UQ-032](../hardware/OPEN_QUESTIONS.md#uq-032)
   - [x] Modelo host-only da política de handoff: buffers livres/prontos/em consumo, backup/drop sob pressão, tokens contra release obsoleto e decisão de stop no próximo boundary seguro. **HOST-TESTED**, frames sintéticos de 64 bytes; sem integração DMA/IRQ/task, cache real ou teste físico. [Auditoria](../audits/native-camera-stream-handoff.md).
+  - [x] Compor o modelo com leases de intervalos: overlap com display rejeitado sem claims parciais; `STOP`/consumidores ativos não liberam memória; release exige quiescência reportada e preserva tokens antigos como stale. **HOST-TESTED**, endereços sintéticos; não integrado aos donos runtime nem aceito em hardware. [Auditoria](../audits/native-camera-stream-handoff.md).
 - [ ] Depois de validar o stream contínuo, adicionar preview no LCD durante a gravação.
 
 ## Pendências conhecidas (para o final)

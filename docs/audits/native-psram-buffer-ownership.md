@@ -69,6 +69,7 @@ Result: all three targets built **PASS**; CTest **3/3 PASS**. Hardware test:
 
 UQ-031 remains the gate for accepted camera transfer extent, stride and bridge
 drain. Until that is closed, no camera buffer size or count is selected here.
-The next stream unit must connect buffer leases to the real LCD/camera owners,
-cache ownership and bounded DMA rearm/backpressure; this host model alone does
-not permit CSI activation or production preview.
+The host-only stream model now composes these leases with synthetic buffer
+descriptors and tests overlap rejection/rollback and teardown-gated release.
+It is not connected to the real LCD/camera owners, cache ownership or DMA
+rearm/backpressure, and does not permit CSI activation or production preview.

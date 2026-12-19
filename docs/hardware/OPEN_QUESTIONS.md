@@ -1308,10 +1308,13 @@ pipeline. Keep the entry guards unchanged.
   selecting camera extent/count. See the
   [ownership audit](../audits/native-psram-buffer-ownership.md).
 
-  A second HOST-TESTED policy model represents the ready/processing/DMA states,
-  selects a backup/drop buffer under consumer pressure, and emits a stop
-  decision only at a caller-reported safe boundary. It uses synthetic
-  64-byte frames; its booleans are test inputs, not hardware observations.
-  It is not integrated with the camera service, DW-GDMA IRQ, PSRAM leases or
-  sensor stream. UQ-031/UQ-016 and the physical UQ-032 acceptance remain open.
-  See the [handoff audit](../audits/native-camera-stream-handoff.md).
+  A HOST-TESTED stream policy now composes buffer states with synthetic
+  half-open range leases. It rejects overlap with a pre-existing display claim,
+  rolls back earlier claims when initialization fails, and keeps claims through
+  `STOP` until consumers drain and a separate caller-reported quiescence input
+  permits release. Faulted ranges remain quarantined. Tests use synthetic
+  64-byte frames/addresses; the teardown input is not a hardware observation.
+  It is not integrated with the camera service, actual LCD/camera owners,
+  DW-GDMA IRQ, cache, or sensor stream. UQ-031/UQ-016 and physical UQ-032
+  acceptance remain open. See the
+  [handoff audit](../audits/native-camera-stream-handoff.md).

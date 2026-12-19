@@ -7,21 +7,25 @@ Progress checklist (owner-facing, Portuguese):
 
 ## Modelo host-only de handoff CSI contínuo — 2026-12-18
 
-Criada política de fila com descritores de capacidade fornecidos pelo chamador,
-um buffer de descarte, tokens de geração e decisões de rearmamento/drop. As
-transições de evento são O(1); a inicialização percorre a tabela finita. Os
-testes usam apenas frames sintéticos de 64 bytes.
+Criada política de fila com descritores de endereço/capacidade fornecidos pelo
+chamador, leases de intervalos, um buffer de descarte, tokens de geração e
+decisões de rearmamento/drop. A inicialização rejeita sobreposição com leases
+preexistentes e desfaz claims anteriores em caso de falha. As transições de
+evento são O(1); a inicialização percorre a tabela finita. Os testes usam
+somente endereços e frames sintéticos de 64 bytes.
 
 Build com warnings-as-errors dos modelos de stream, intervalos PSRAM, leases
 lógicos e sessão one-shot: **PASS**; CTest relacionado **4/4 PASS**. O modelo
 exige byte count exato e boundary seguro; só publica buffer normal após cache
 sync reportado. Falha de transferência, extent curto, cache/boundary inseguro
-ou preparação DMA recusada deixam a faixa afetada em quarantine. O evento
-`STOP` apenas decide não fornecer próximo buffer; não para hardware.
+ou preparação DMA recusada deixam a faixa afetada em quarantine. `STOP` não
+libera leases. A liberação só ocorre após fila parada, consumidores drenados e
+entrada separada do chamador afirmando quiescência; essa entrada não é prova de
+teardown físico. Tokens antigos continuam inválidos após reinit.
 
-**Não implementado:** integração com sensor, CSI/ISP, DW-GDMA/IRQ, cache,
-MaiaRTOS task, PSRAM range lease ou MJPEG; nenhum teste físico. UQ-031 e UQ-016
-continuam gates; UQ-032 não está concluída.
+**Não implementado:** integração com sensor, CSI/ISP, donos runtime do LCD e
+câmera, DW-GDMA/IRQ, cache, MaiaRTOS task ou MJPEG; nenhum teste físico.
+UQ-031 e UQ-016 continuam gates; UQ-032 não está concluída.
 [Auditoria](../audits/native-camera-stream-handoff.md).
 
 ## Ownership de intervalos de buffers PSRAM — HOST-TESTED, não integrado — 2026-12-18

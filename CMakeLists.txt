@@ -2698,7 +2698,8 @@ else()
       COMMAND camera_buffer_range_lease_test)
     add_executable(camera_stream_handoff_model_test
       tests/host/camera_stream_handoff_model_test.c
-      drivers/camera/stream_handoff_model.c)
+      drivers/camera/stream_handoff_model.c
+      drivers/camera/buffer_range_lease.c)
     target_include_directories(camera_stream_handoff_model_test PRIVATE
       drivers/camera)
     target_compile_options(camera_stream_handoff_model_test PRIVATE
