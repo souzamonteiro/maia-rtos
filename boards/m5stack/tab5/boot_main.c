@@ -18,7 +18,8 @@
 #ifdef MAIA_PRODUCT_FATFS
 #include <maia/services/fatfs.h>
 #endif
-#if defined(MAIA_DIAGNOSTIC_FATFS_RW) || defined(MAIA_DIAGNOSTIC_VFS_STRESS)
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_DIAGNOSTIC_FATFS_RW) || \
+    defined(MAIA_DIAGNOSTIC_VFS_STRESS)
 #include <maia/services/vfs.h>
 #endif
 #include <maia/soc/esp32p4_board_io.h>
@@ -830,6 +831,30 @@ cleanup:
 }
 #endif
 
+
+#if defined(MAIA_PRODUCT_FATFS) && !defined(MAIA_DIAGNOSTIC_VFS_SHELL) && !defined(MAIA_DIAGNOSTIC_VFS_STRESS)
+/* As the legacy Tab5 firmware (bf044d3 app_main.cpp:3873,3894-3903): work
+ * in /sd and run /sd/.shrc, else /sd/init.sh, once after boot. */
+static void run_startup_script(void) {
+    static const char *const scripts[] = { "/sd/.shrc", "/sd/init.sh" };
+    if (!maia_fatfs_is_mounted()) return;
+    (void)maia_shell_engine_eval_line("cd /sd");
+    for (size_t i = 0U; i < sizeof(scripts) / sizeof(scripts[0]); ++i) {
+        maia_vfs_info_t info;
+        if (maia_vfs_stat(scripts[i], &info) != MAIA_VFS_OK) continue;
+        maia_console_puts("[INIT] Running ");
+        maia_console_puts(scripts[i]);
+        maia_console_puts("\n");
+        char line[24] = ". ";
+        size_t n = 2U;
+        for (const char *c = scripts[i]; *c != '\0' && n + 1U < sizeof(line); ++c) line[n++] = *c;
+        line[n] = '\0';
+        (void)maia_shell_engine_eval_line(line);
+        return;
+    }
+}
+#endif
+
 static void task_shell_entry(void *arg) {
     (void)arg;
     maia_sd_block_device_t *sd_device = maia_tab5_sdmmc_service_device();
@@ -890,6 +915,9 @@ static void task_shell_entry(void *arg) {
     } else {
         maia_console_puts("[F2] MAIA_VFS_SHELL_UNAVAILABLE; shell remains usable\n");
     }
+#endif
+#if defined(MAIA_PRODUCT_FATFS) && !defined(MAIA_DIAGNOSTIC_VFS_SHELL) && !defined(MAIA_DIAGNOSTIC_VFS_STRESS)
+    run_startup_script();
 #endif
     maia_shell_engine_print_prompt();
 
