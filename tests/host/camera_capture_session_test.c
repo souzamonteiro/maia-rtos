@@ -2,10 +2,25 @@
 #include <stdint.h>
 
 #include "capture_session.h"
+#include "../hardware/native_camera_dma_stop_gate.h"
 
 #define TEST_FRAME_BYTES 64U
 
 static uint8_t test_buffer[TEST_FRAME_BYTES];
+
+static void test_dma_destination_stability_gate(void) {
+    assert(camera_dma_destination_stable(CAMERA_DMA_DONE, 0));
+    assert(camera_dma_destination_stable(CAMERA_DMA_DISABLED, 0));
+    assert(camera_dma_destination_stable(CAMERA_DMA_DISABLED |
+                                              CAMERA_DMA_ERRORS,
+                                          0));
+    assert(!camera_dma_destination_stable(CAMERA_DMA_DISABLED, 1));
+    assert(!camera_dma_destination_stable(CAMERA_DMA_DONE |
+                                              CAMERA_DMA_ERRORS,
+                                          0));
+    assert(!camera_dma_destination_stable(CAMERA_DMA_DONE, 1));
+    assert(!camera_dma_destination_stable(CAMERA_DMA_ERRORS, 0));
+}
 
 static maia_camera_capture_preflight_t valid_preflight(void) {
     return (maia_camera_capture_preflight_t){
@@ -279,6 +294,7 @@ static void test_failure_before_dma_and_illegal_order(void) {
 }
 
 int main(void) {
+    test_dma_destination_stability_gate();
     test_preflight_rejections();
     test_successful_frame();
     test_short_frame_and_io_failure();

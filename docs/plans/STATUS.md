@@ -40,6 +40,19 @@ foi consumida; stack e limites do linker não mudaram. A anotação anterior de
 confirmação. Captura física: **NOT RUN**. UQ-016 e UQ-031 seguem abertas.
 [Rastreio e limites](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
 
+## Gate de estabilidade do destino DMA da câmera — 2026-12-19
+
+O probe agora compartilha com o teste host um predicado de estabilidade do
+destino DMA: canal ainda ativo rejeita; `DMA_DISABLED` com canal inativo passa;
+`DMA_DONE` natural só passa sem bits de erro. Um `DONE` sujo não libera o
+destino sem a confirmação de disabled. Isto não transforma `DMA_DONE` em ACK
+`CH_DISABLED` de parada ativa nem resolve reset/teardown CSI.
+
+**Validação:** `camera_capture_session_test`: **1/1 PASS**, incluindo casos
+negativos para `DONE` com erro e canal ativo. Build P4 RAW8+JPEG+MJPEG:
+`cmake --build build-p4-reset-probe --target maia_m0.elf -j4`: **PASS**.
+Hardware: **NOT RUN**. UQ-016/UQ-029/UQ-031 permanecem abertas.
+
 ## Modelo host-only de handoff CSI contínuo — 2026-12-18
 
 Criada política de fila com descritores de endereço/capacidade fornecidos pelo

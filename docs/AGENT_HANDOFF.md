@@ -4687,3 +4687,30 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Next small task:** continue source-grounded UQ-016/UQ-031 work; do not
   attempt a capture until CSI/DMA stop and frame-extent gates are resolved.
   See [the audit](./audits/native-camera-csi-isp-boundary.md).
+
+## Error-aware camera DMA destination gate — 2026-12-19
+
+- **Task:** prevent a DMA completion carrying error bits from being treated
+  as a stable destination by the RAW8 diagnostic.
+- **Implemented:** the probe and host regression share a private predicate.
+  Clean natural single-block `DMA_DONE` is accepted only with no DMA errors
+  and clear channel state; `DMA_DISABLED` is accepted only with the channel
+  inactive. An active channel or `DONE` plus errors is rejected.
+- **Not implemented:** no active-stop `CH_DISABLED` measurement, CSI-host
+  reset, frame acceptance or hardware capture. UQ-016/UQ-029/UQ-031 remain
+  open.
+- **Files changed:** RAW8 probe, private DMA stop-gate header, capture-session
+  host test, CSI/ISP audit, OPEN_QUESTIONS, STATUS, checklist and this handoff.
+- **Test results:** `cmake --build build --target camera_capture_session_test
+  -j4` and `ctest --test-dir build -R '^camera_capture_session_test$'
+  --output-on-failure`: **1/1 PASS**. P4 image build
+  `cmake --build build-p4-reset-probe --target maia_m0.elf -j4`: **PASS**.
+- **Hardware evidence:** NOT RUN. The predicate is host-tested only; no
+  physical DMA stop or frame is claimed.
+- **Known risks:** this only tightens error handling on the existing
+  diagnostic path. Natural completion remains distinct from an active-stop
+  acknowledgement; MIPI ownership is still quarantined after every attempt.
+- **Next small task:** implement a bounded channel-1 active-stop diagnostic
+  that observes `CH_DISABLED` without resetting CSI-host or accepting a frame;
+  run it only with a protected restore path and keep UQ-016 open until the
+  physical acknowledgement is captured.

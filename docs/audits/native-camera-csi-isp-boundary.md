@@ -69,11 +69,14 @@ does not use a camera completion ISR or the host stream-handoff queue. After
 the transfer attempt, the cleanup order in the probe is sensor stream-off,
 ISP stop/reset, CSI bridge disable, then GDMA disable and bounded polling
 ([teardown sequence](../../tests/hardware/native_camera_raw8_capture.c#L1652)).
-The poll accepts either `DMA_DISABLED` or ordinary `DMA_DONE`, together with
-clear CHEN state ([poll predicate](../../tests/hardware/native_camera_raw8_capture.c#L1678)).
-It does not require the separate `CH_DISABLED` stop acknowledgement described
-by UQ-016; nor does this capture routine issue a CSI-host reset. Its success
-path checks PHY STOPSTATE only after publishing the LCD edit buffer
+The poll accepts either `DMA_DISABLED` or a clean natural single-block
+`DMA_DONE` (no error bits), together with clear CHEN state
+([poll predicate](../../tests/hardware/native_camera_raw8_capture.c#L1680)).
+The shared gate is host-tested for dirty completion and active-channel
+rejection. The clean `DMA_DONE` case describes natural one-block completion,
+not the separate `CH_DISABLED` acknowledgement required for an active stop by
+UQ-016. Nor does this capture routine issue a CSI-host reset. Its success path
+checks PHY STOPSTATE only after publishing the LCD edit buffer
 ([publish/STOPSTATE](../../tests/hardware/native_camera_raw8_capture.c#L1866)).
 
 After any capture attempt, the outer diagnostic owner quarantines the camera

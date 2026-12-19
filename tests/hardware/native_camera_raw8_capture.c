@@ -18,6 +18,7 @@
 #include "raw8_frame_plan.h"
 #include "psram_dma_owner.h"
 #include "mipi_owner_runtime_internal.h"
+#include "native_camera_dma_stop_gate.h"
 #if defined(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_JPEG)
 #include <maia/services/fatfs.h>
@@ -50,9 +51,6 @@
 #define CAMERA_DMA_CHANNEL_INTSTATUS1 (CAMERA_DMA_CHANNEL_BASE + 0x8CU)
 #define CAMERA_DMA_SIGNAL (CAMERA_DMA_CHANNEL_BASE + 0x90U)
 #define CAMERA_DMA_CLEAR (CAMERA_DMA_CHANNEL_BASE + 0x98U)
-#define CAMERA_DMA_DONE (1U << 1U)
-#define CAMERA_DMA_DISABLED (1U << 30U)
-#define CAMERA_DMA_ERRORS 0x00003FE0U
 #define CAMERA_DMA_OBSERVED (CAMERA_DMA_DONE | CAMERA_DMA_DISABLED | CAMERA_DMA_ERRORS)
 #define CAMERA_DMA_CLEARABLE (0x4000001BU | CAMERA_DMA_ERRORS)
 #define CAMERA_DMA_COMPLETED_ITEMS_MASK 0x003FFFFFU
@@ -1682,12 +1680,16 @@ int maia_camera_raw8_capture_probe(
     for (unsigned tick = 0U; tick < CAMERA_DMA_DRAIN_TICKS; ++tick) {
         status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
         /* A completed single-block transfer self-disables; no DISABLED bit. */
-        if ((status & (CAMERA_DMA_DISABLED | CAMERA_DMA_DONE)) != 0U &&
-            (camera_read(CAMERA_DMA_CHEN0) &
-             CAMERA_DMA_CHANNEL_STATE_MASK) == 0U &&
-            (camera_read(CAMERA_DMA_CHEN1) & CAMERA_DMA_CHANNEL_BIT) == 0U) {
-            drained = 1;
-            break;
+        if ((status & (CAMERA_DMA_DISABLED | CAMERA_DMA_DONE)) != 0U) {
+            uint32_t chen0 = camera_read(CAMERA_DMA_CHEN0);
+            uint32_t chen1 = camera_read(CAMERA_DMA_CHEN1);
+            int channel_active =
+                (chen0 & CAMERA_DMA_CHANNEL_STATE_MASK) != 0U ||
+                (chen1 & CAMERA_DMA_CHANNEL_BIT) != 0U;
+            if (camera_dma_destination_stable(status, channel_active)) {
+                drained = 1;
+                break;
+            }
         }
         maia_task_delay_ticks(1U);
     }

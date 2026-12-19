@@ -221,12 +221,14 @@ DSI/CSI PHY/bridge stop, peripheral handshakes and clock/power gating remain ope
 
   **Current diagnostic source trace (2026-12-19):** the RAW8 probe currently
   stops the ISP before disabling the bridge and requesting GDMA disable; its
-  bounded poll accepts `DMA_DONE` plus clear CHEN state as an alternative to
-  `DMA_DISABLED`. It does not establish the separate TRM `CH_DISABLED`
-  acknowledgement or issue a CSI-host reset in that per-capture cleanup.
-  The outer diagnostic owner quarantines its MIPI claim after any capture
-  attempt. This trace is not a hardware result and does not close the live-stop
-  gate. See the [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
+  bounded poll accepts `DMA_DONE` without error bits plus clear CHEN state for
+  natural single-block completion; error/abort paths require `DMA_DISABLED`.
+  The shared status predicate is HOST-TESTED and the P4 image builds, but this
+  does not establish the separate TRM `CH_DISABLED` acknowledgement for an
+  active stop or issue a CSI-host reset in that per-capture cleanup. The outer
+  diagnostic owner quarantines its MIPI claim after any capture attempt. This
+  is not a hardware result and does not close the live-stop gate. See the
+  [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
 
   **VDMA design selection:** CSI-specific §39.7.3 p2155 calls for linked-list
   mode; generic contiguous single-block mode is a separate procedure
