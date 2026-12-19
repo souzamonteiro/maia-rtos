@@ -40,6 +40,10 @@
 #if defined(MAIA_PRODUCT_CORE1) && !defined(ESP_PLATFORM)
 #include <maia/soc/esp32p4_core1.h>
 #endif
+#if defined(__riscv) && !defined(ESP_PLATFORM)
+#define MAIA_SHELL_BOOTLOG 1
+#include <maia/console.h>
+#endif
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
 #include <maia/boards/tab5_usb_storage.h>
 #endif
@@ -1344,6 +1348,9 @@ public:
         else if (strcmp(cmd, "test") == 0 || strcmp(cmd, "[") == 0) ret = cmd_test(argc, argv);
         else if (strcmp(cmd, "expr") == 0)     ret = cmd_expr(argc, argv);
         else if (strcmp(cmd, "backlight") == 0) ret = cmd_backlight(argc, argv);
+#if defined(MAIA_SHELL_BOOTLOG)
+        else if (strcmp(cmd, "bootlog") == 0)  ret = cmd_bootlog();
+#endif
         else if (strcmp(cmd, "peek") == 0)     ret = cmd_peek(argc, argv);
         else if (strcmp(cmd, "poke") == 0)     ret = cmd_poke(argc, argv);
         else if (strcmp(cmd, "reboot") == 0)   ret = cmd_reboot(argc, argv);
@@ -2136,6 +2143,9 @@ private:
         println("  env / echo / pwd  - Environment and path utilities");
         println("  basename/dirname  - Path manipulation utilities");
         println("  backlight <0-100> - Set LCD backlight brightness percentage");
+#if defined(MAIA_SHELL_BOOTLOG)
+        println("  bootlog           - Console output captured since reset (8 KiB)");
+#endif
         println("  peek/poke <addr>  - Direct 32-bit hardware register access");
         println("  clear / cls       - Clear terminal output area");
         println("  reset             - Full screen reset and repaint header");
@@ -5977,6 +5987,27 @@ private:
         println(buf);
         return 0;
     }
+
+#if defined(MAIA_SHELL_BOOTLOG)
+    int cmd_bootlog() {
+        size_t length = 0U;
+        const char *log = maia_console_boot_log(&length);
+        char chunk[129];
+        size_t used = 0U;
+        for (size_t i = 0U; i < length; ++i) {
+            if (log[i] == '\r') continue;
+            chunk[used++] = log[i];
+            if (used == sizeof(chunk) - 1U) {
+                chunk[used] = '\0';
+                print(chunk);
+                used = 0U;
+            }
+        }
+        chunk[used] = '\0';
+        println(chunk);
+        return 0;
+    }
+#endif
 
     int cmd_peek(int argc, char **argv) {
         if (argc < 2) {

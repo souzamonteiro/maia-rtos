@@ -21,6 +21,9 @@ MEMORY
      *   and is probed at boot before being handed to the allocator. */
     SRAM_RECLAIM (rwx) : ORIGIN = 0x4FF28000, LENGTH = 0x12FC0
     SRAM_HIGH  (rwx) : ORIGIN = 0x4FF40000, LENGTH = 0x40000
+    /* LP SRAM boot-log window: clear of ESP-IDF f5c3654 RTC retain data at
+     * 0x50108000 and LP ROM data at 0x5010FA80 (memory.ld.in:31-102). */
+    LP_BOOTLOG (rw)  : ORIGIN = 0x50109000, LENGTH = 0x2000
 }
 
 __maia_psram_window_start = 0x4B800000;
@@ -188,6 +191,12 @@ SECTIONS
         . = ALIGN(16);
         __maia_high_bss_end = ABSOLUTE(.);
     } > SRAM_HIGH :NONE
+
+    /* Not zeroed: the console tracks the valid length in .maia_high_bss. */
+    .maia_lp_bootlog (NOLOAD) : ALIGN(16)
+    {
+        *(.maia_lp_bootlog .maia_lp_bootlog.*)
+    } > LP_BOOTLOG :NONE
 
     /* Brings the total heap to ~256 KiB after reserving low-SRAM audio DMA
      * and the USB host buffers/stack in .maia_high_bss. */

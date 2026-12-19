@@ -28,6 +28,10 @@ void maia_console_init(void);
  * Managed TX suppresses display mirroring as well. */
 void maia_console_putc(char c);
 
+/** First console bytes captured since reset (up to 8 KiB, write-once).
+ * Stores the captured length in `*length`; any context, read-only. */
+const char *maia_console_boot_log(size_t *length);
+
 /** Write `len` bytes from `buf` to the console and flush. */
 void maia_console_write(const char *buf, size_t len);
 
