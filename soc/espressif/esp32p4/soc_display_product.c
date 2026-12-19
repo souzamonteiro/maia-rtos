@@ -236,8 +236,8 @@ static void report_step(const char *step, uint32_t result, uint32_t stage) {
 }
 
 static const char *const banner[PROMPT_ROW_START] = {
-    " === MaiaRTOS (M5Stack Tab5 1280x720) - native LCD service, sem FreeRTOS ===",
-    " Display: ST7121 MIPI-DSI | PSRAM framebuffer via servico LCD aprovado",
+    " === MaiaRTOS (M5Stack Tab5 1280x720) - native LCD service, no FreeRTOS ===",
+    " Display: ST7121 MIPI-DSI | PSRAM framebuffer via native LCD service",
     " Status: MaiaShell Ready. Type on physical keyboard or USB-Serial.",
     "--------------------------------------------------------------------------------",
 };
