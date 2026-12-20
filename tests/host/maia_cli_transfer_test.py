@@ -107,6 +107,23 @@ def make_client(fake_serial):
 
 
 class MaiaCliTransferTests(unittest.TestCase):
+    def test_debug_stream_handles_split_prompt(self):
+        fake = FakeSerial()
+        chunks = iter([b"test\r\n", b"", b"[Alarm] fired\r\nm", b"sh> "])
+        fake.read = lambda size: next(chunks)
+        out = io.TextIOWrapper(io.BytesIO())
+        args = SimpleNamespace(port="test", baud=115200, module="/sd/apps/alarm.mobj")
+        with patch.object(MAIA_CLI, "MaiaSerialClient", return_value=make_client(fake)), \
+                contextlib.redirect_stdout(out):
+            MAIA_CLI.cmd_debug(args)
+        self.assertEqual(fake.commands, ["run /sd/apps/alarm.mobj --debug-usb"])
+        self.assertIn(b"[Alarm] fired", out.buffer.getvalue())
+        self.assertFalse(fake.is_open)
+        for path in ("/sd/bad;cmd", "/sd/" + "x" * 112):
+            args.module = path
+            with self.assertRaises(ValueError):
+                MAIA_CLI.cmd_debug(args)
+
     def test_client_opens_port_without_dtr_low_reset_sequence(self):
         fake = OpenTrackingSerial()
         serial_module = SimpleNamespace(Serial=lambda: fake)

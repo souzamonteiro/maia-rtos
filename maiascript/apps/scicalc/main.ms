@@ -8,6 +8,8 @@ import maia.app;
 import maia.ui;
 import maia.math;
 
+extern i32 host_has_arg(string arg);
+extern i32 printf(string fmt, ...);
 extern void play_beep(i32 freq, i32 ms);
 
 string g_expr_buf = 0;
@@ -525,6 +527,7 @@ void opEquals() {
     g_clear_on_next = 1;
     play_beep(2200, 50);
     updateDisplay();
+    if (host_has_arg("--debug-usb")) { printf("[SciCalc] %s %s\n", g_expr_buf, g_res_buf); }
 }
 
 /**

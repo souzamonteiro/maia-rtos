@@ -8,6 +8,7 @@ import maia.app;
 import maia.ui;
 import maia.sys;
 
+extern i32 host_has_arg(string arg);
 extern void play_beep(i32 freq, i32 ms);
 extern void host_bind_tick(i32 cb);
 
@@ -148,6 +149,7 @@ void scheduleAlarm(i32 add_s, string msg) {
         g_target_uptime_s = cur_s + add_s;
         g_alarm_duration_s = add_s;
     }
+    if (host_has_arg("--debug-usb")) { printf("[Alarm] armed for %d s\n", add_s); }
     g_alarm_armed = 1;
     g_alarm_fired = 0;
     g_state_msg = msg;
@@ -186,6 +188,7 @@ void onTogglePause() {
 }
 
 void onCancelReset() {
+    if (host_has_arg("--debug-usb")) { printf("[Alarm] cancelled\n"); }
     g_alarm_armed = 0;
     g_alarm_fired = 0;
     g_target_uptime_s = 0;
@@ -204,6 +207,7 @@ void onAlarmTick() {
         g_alarm_fired = 1;
         g_state_msg = "ALARM FIRED! TAP RESET";
         renderClockDashboard();
+        if (host_has_arg("--debug-usb")) { printf("[Alarm] fired\n"); }
         playAlarmMelody();
         return;
     }

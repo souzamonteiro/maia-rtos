@@ -201,6 +201,7 @@ cold boot and safe failure recovery remain pending.
 - [x] [Verify wallpaper pixels before opening an app on three boots with USB storage](STATUS.md#first-wallpaper-draw-during-usb-mount--2026-12-20) (20/12).
 - [x] Owner confirmed the wallpaper sweep disappeared. Initial SD load remains visible (20/12).
 - [x] [Measure Calculate, timer start and expiry with the USB reader closed](STATUS.md#scicalc-and-alarm-with-the-usb-port-closed--2026-12-20) (20/12).
+- [x] [Opt in to USB event logs for one MaiaScript launch](STATUS.md#optional-usb-event-logging--2026-12-20) (20/12).
 - [ ] Confirm Calculate and Alarm from the desktop by touch with no CLI reader 👀
 - [ ] Validate full app functionality: Alarm, Notes, Term, Editor, Clock, Sysinfo and Banner (Banner had only opening/return confirmed); Files file operations also remain unvalidated 👀
   - [x] Files: folder navigation, ↑/↓ arrows and closing via X confirmed; file operations still need validation.

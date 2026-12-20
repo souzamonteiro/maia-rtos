@@ -21,9 +21,8 @@ for name, marker, x, y, box in [
     ('alarm', b'Acoustic Synthesizer', 320, 415, (306, 405, 668, 176)),
 ]:
     data = (ROOT / f'examples/modules/{name}/{name}.mobj').read_bytes()
-    # With no USB reader, synchronous console diagnostics can stall a callback.
-    for message in (b'[SciCalc]', b'[Alarm]'):
-        assert message not in data, f'{name}: blocking callback log {message!r}'
+    assert b'host_has_arg\0' in data and b'--debug-usb\0' in data
+    assert (b'[SciCalc]' if name == 'scicalc' else b'[Alarm]') in data
     offset = data.index(marker)
     text = data[offset:data.index(b'\0', offset)].decode('ascii')
     assert '\n' in text, f'{name}: expected multiline panel'

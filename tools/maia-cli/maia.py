@@ -10,6 +10,7 @@ Usage:
   maia ls [remote_dir]
   maia cat <remote_path>
   maia exec <command>
+  maia debug /sd/apps/scicalc.mobj
   maia info
 """
 
@@ -360,6 +361,32 @@ def cmd_push_module(args):
         client.close()
 
 
+def cmd_debug(args):
+    """Stream module diagnostics until the shell prompt returns."""
+    path = _validate_remote_path(args.module)
+    command = f"run {path} --debug-usb"
+    if len(command) > MAX_SHELL_SEGMENT_CHARS:
+        raise ValueError("Debug command exceeds the shell segment limit")
+    client = MaiaSerialClient(args.port, args.baud, timeout=0.05)
+    try:
+        client.ser.write((command + "\n").encode("ascii"))
+        tail = b""
+        while True:
+            chunk = client.ser.read(256)
+            if not chunk:
+                continue
+            sys.stdout.buffer.write(chunk)
+            sys.stdout.buffer.flush()
+            tail = (tail + chunk)[-6:]
+            if tail == b"\nmsh> ":
+                print()
+                return
+    except KeyboardInterrupt:
+        print("\nUSB reader stopped. Close the app on the device to end debug mode.")
+    finally:
+        client.close()
+
+
 def cmd_exec(args):
     client = MaiaSerialClient(args.port, args.baud)
     try:
@@ -443,6 +470,10 @@ def main():
     p_cat = sub.add_parser("cat", help="Display remote file content")
     p_cat.add_argument("path", help="File path on device")
     p_cat.set_defaults(func=cmd_cat)
+
+    p_debug = sub.add_parser("debug", help="Run a module with --debug-usb and stream its output")
+    p_debug.add_argument("module", help="Absolute module path on the device")
+    p_debug.set_defaults(func=cmd_debug)
 
     # exec
     p_exec = sub.add_parser("exec", help="Execute arbitrary command on device")

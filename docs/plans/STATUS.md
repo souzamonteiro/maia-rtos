@@ -4,6 +4,28 @@ Date: 2026-12-20
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Optional USB event logging — 2026-12-20
+
+The native loader exposes `host_has_arg` to query exact module arguments
+after argv[0]. The active context is restored after nested launches.
+SciCalc and Alarm opt in per invocation with `--debug-usb`. Use the
+[CLI debug command](../../tools/maia-cli/README.md) to keep a reader
+attached. Normal icon launches leave these diagnostics disabled.
+This is synchronous logging. Disconnecting during a debug session can
+still stall writes. These modules require firmware with the new import.
+
+- Tab5 with a temporary compiled MaiaScript probe printed the expected
+  formatted values through `maia.py debug` and an explicit argument.
+  No flag, a partial flag and the next ordinary launch were silent.
+- All 34 MaiaScript RV32 emulator cases passed, including actual SciCalc
+  and Alarm callbacks in both modes. Host CTest passed 170/170, CLI tests
+  15/15 and the standalone panel bounds test passed. Physical GUI logging
+  sessions were not exercised.
+- Backed up the installed firmware sectors and both apps. Verified the
+  flashed native image and read back both updated SD modules. The
+  embedded headers match the deployed binaries. Firmware SHA-256
+  `06828c63dc55f43e729317fdc87d6fe91cbfd8c6ff9a48032b767359252b1f25`.
+
 ## First wallpaper draw during USB mount — 2026-12-20
 
 A temporary diagnostic build showed that the USB storage task (task 7)

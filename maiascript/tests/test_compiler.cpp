@@ -48,7 +48,8 @@ int main() {
         {"30_hardware_i2c", 42},
         {"31_scientific_math", 42},
         {"32_scicalc_input", 42},
-        {"33_maia_kv", 42}
+        {"33_maia_kv", 42},
+        {"34_alarm_input", 42}
     };
 
     std::string basePath = "/Volumes/External_SSD/Documentos/Projects/maia-rtos/maiascript/tests/pairs/";
@@ -75,13 +76,15 @@ int main() {
             continue;
         }
 
-        if (name == "32_scicalc_input") {
+        const bool calculator = name == "32_scicalc_input";
+        const bool alarm = name == "34_alarm_input";
+        if (calculator || alarm) {
             // Exercise the real application's handlers without launching its GUI.
-            auto app = maiascript::Parser::parseFile(basePath + "../../apps/scicalc/main.ms", parseErr);
+            auto app = maiascript::Parser::parseFile(basePath + "../../apps/" + (calculator ? "scicalc" : "alarm") + "/main.ms", parseErr);
             if (!app) { std::cout << "FAIL (App parse: " << parseErr << ")\n"; continue; }
             for (auto& declaration : app->decls) {
                 auto function = maiascript::ast_cast<maiascript::FunctionDecl>(declaration);
-                if (function && function->name == "main") function->name = "scicalc_ui_main";
+                if (function && function->name == "main") function->name = "app_ui_main";
             }
             prog->decls.insert(prog->decls.begin(), app->decls.begin(), app->decls.end());
             prog->namespaces.insert(app->namespaces.begin(), app->namespaces.end());
@@ -133,7 +136,7 @@ int main() {
             return (int32_t)e.getCycleCount();
         });
         static uint32_t s_test_heap = 0x4000;
-        if (name == "32_scicalc_input") s_test_heap = 0xc000; // above this app's larger code image
+        if (calculator || alarm) s_test_heap = 0xc000; // above this app's larger code image
         emu.registerHostFunction("malloc", [](maiascript::EmulatorRV32& e) -> int32_t {
             uint32_t sz = e.regs[10];
             sz = (sz + 7) & ~7;
@@ -273,23 +276,22 @@ int main() {
         for (const char* symbol : {"print", "println", "print_int", "play_beep"}) {
             emu.registerHostFunction(symbol, [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
         }
-        if (name == "32_scicalc_input") {
-            emu.registerHostFunction("print", [](maiascript::EmulatorRV32& e) -> int32_t {
-                uint32_t address = e.regs[10];
-                for (unsigned i = 0; i < 200 && address + i < e.memory.size() && e.memory[address+i]; ++i)
-                    std::cout << (char)e.memory[address+i];
-                return 0;
-            });
-            emu.registerHostFunction("println", [](maiascript::EmulatorRV32& e) -> int32_t {
-                uint32_t address = e.regs[10];
-                for (unsigned i = 0; i < 200 && address + i < e.memory.size() && e.memory[address+i]; ++i)
-                    std::cout << (char)e.memory[address+i];
-                std::cout << "\n";
-                return 0;
-            });
-        }
-
-        emu.registerHostFunction("printf", [](maiascript::EmulatorRV32& e) -> int32_t {
+        bool debug = false;
+        unsigned logs = 0;
+        bool unexpected_log = false;
+        emu.registerHostFunction("millis", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
+        emu.registerHostFunction("test_enable_debug", [&](maiascript::EmulatorRV32&) -> int32_t {
+            debug = true;
+            return 0;
+        });
+        emu.registerHostFunction("host_has_arg", [&](maiascript::EmulatorRV32& e) -> int32_t {
+            return debug && read_emu_string(e, e.regs[10]) == "--debug-usb";
+        });
+        emu.registerHostFunction("printf", [&](maiascript::EmulatorRV32& e) -> int32_t {
+            if (calculator || alarm) {
+                ++logs;
+                if (!debug) unexpected_log = true;
+            }
             uint32_t fmt_ptr = e.regs[10];
             int argIdx = 11;
             int fArgIdx = 0;
@@ -334,6 +336,10 @@ int main() {
         }
 
         // 6. Verify result
+        if (unexpected_log || (calculator && logs != 1) || (alarm && logs != 3)) {
+            std::cout << "FAIL (unexpected USB logging, calls = " << logs << ")\n";
+            continue;
+        }
         if (actualA0 == expectedA0) {
             std::cout << "PASS (return a0 = " << actualA0
                       << ", " << emu.instructionCount << " instructions, "

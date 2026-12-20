@@ -1,3 +1,5 @@
+extern void test_enable_debug();
+
 i32 main() {
     onCalcKey(50);
     if (g_clear_on_next != 0) { return 10; }
@@ -24,5 +26,10 @@ i32 main() {
     g_clear_on_next = 0;
     opEquals();
     if (g_parse_err != 2 || g_res_buf[2] != 69) { return 3; }
+    test_enable_debug();
+    opClear();
+    appendStr("6*7");
+    opEquals();
+    if (g_last_val != 42.0) { return 4; }
     return 42;
 }

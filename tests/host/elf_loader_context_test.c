@@ -200,6 +200,7 @@ static void check_invalid_load_preserves_host(const maia_host_api_v1 *expected) 
 
 static int inner_entry(const maia_module_context_t *ctx) {
     assert(s_active_host == ctx->host && ctx->host == &inner_host);
+    assert(!maia_host_has_arg("--debug-usb"));
     assert(maia_host_millis() == 222U);
     maia_host_delay_ms(7U);
     check_invalid_load_preserves_host(&inner_host);
@@ -212,6 +213,8 @@ static int outer_entry(const maia_module_context_t *ctx) {
     check_invalid_load_preserves_host(&outer_host);
     const maia_module_context_t inner = {.host = &inner_host};
     assert(mnm_invoke_entry(inner_entry, &inner, 0) == 17);
+    assert(maia_host_has_arg("--debug-usb"));
+    assert(!maia_host_has_arg("--debug") && !maia_host_has_arg("app.mobj"));
     assert(s_active_host == &outer_host);
     assert(maia_host_millis() == 111U);
     maia_host_delay_ms(11U);
@@ -261,9 +264,11 @@ int main(void) {
     check_display_forwarding();
     check_streaming_loader();
     check_invalid_load_preserves_host(NULL);
-    const maia_module_context_t outer = {.host = &outer_host};
+    const char *args[] = {"app.mobj", "--debug-usb"};
+    const maia_module_context_t outer = {.host = &outer_host, .argc = 2, .argv = args};
     assert(mnm_invoke_entry(outer_entry, &outer, 0) == 42);
     assert(s_active_host == NULL);
+    assert(!maia_host_has_arg("--debug-usb"));
     assert(outer_delays == 1U && inner_delays == 1U);
 
 #if defined(MAIA_ENABLE_COMPILER_TLS) && MAIA_ENABLE_COMPILER_TLS

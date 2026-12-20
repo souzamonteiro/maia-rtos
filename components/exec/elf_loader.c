@@ -65,8 +65,10 @@ int mnm_get_registered_symbols(const char **names, uintptr_t *addrs, int max) {
 }
 
 #if defined(MAIA_ENABLE_COMPILER_TLS) && MAIA_ENABLE_COMPILER_TLS && !defined(ESP_PLATFORM)
+static _Thread_local const maia_module_context_t *s_active_module;
 static _Thread_local const maia_host_api_v1 *s_active_host = NULL;
 #else
+static const maia_module_context_t *s_active_module;
 static const maia_host_api_v1 *s_active_host = NULL;
 #endif
 
@@ -89,9 +91,12 @@ static int mnm_invoke_entry(maia_module_entry_fn entry,
                             const maia_module_context_t *ctx,
                             int needs_legacy_scope) {
     const maia_host_api_v1 *previous_host = s_active_host;
+    const maia_module_context_t *previous_module = s_active_module;
+    s_active_module = ctx;
     s_active_host = ctx->host;
 #if defined(MAIA_NATIVE_LCD_DISPLAY)
     if (maia_native_display_scope_begin() != 0) {
+        s_active_module = previous_module;
         s_active_host = previous_host;
         return -1;
     }
@@ -105,8 +110,18 @@ static int mnm_invoke_entry(maia_module_entry_fn entry,
 #if defined(MAIA_NATIVE_LCD_DISPLAY)
     if (maia_native_display_scope_end() != 0 && result == 0) result = -1;
 #endif
+    s_active_module = previous_module;
     s_active_host = previous_host;
     return result;
+}
+
+static int32_t maia_host_has_arg(const char *arg) {
+    const maia_module_context_t *ctx = s_active_module;
+    if (!ctx || !ctx->argv || !arg || !*arg) return 0;
+    for (uint32_t i = 1; i < ctx->argc; ++i) {
+        if (ctx->argv[i] && strcmp(ctx->argv[i], arg) == 0) return 1;
+    }
+    return 0;
 }
 
 static void maia_host_print(const char *s) {
@@ -658,6 +673,7 @@ int mnm_load_and_run_reader(const elf_reader_t *reader,
                             else if (strcmp(symbol_name, "strcmp") == 0) sym_val = (uintptr_t)strcmp;
                             else if (strcmp(symbol_name, "strncmp") == 0) sym_val = (uintptr_t)strncmp;
                             else if (strcmp(symbol_name, "strncpy") == 0) sym_val = (uintptr_t)strncpy;
+                            else if (strcmp(symbol_name, "host_has_arg") == 0) sym_val = (uintptr_t)maia_host_has_arg;
                             else if (strcmp(symbol_name, "print") == 0) sym_val = (uintptr_t)maia_host_print;
                             else if (strcmp(symbol_name, "println") == 0) sym_val = (uintptr_t)maia_host_println;
                             else if (strcmp(symbol_name, "print_int") == 0) sym_val = (uintptr_t)maia_host_print_int;
