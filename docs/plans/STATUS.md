@@ -5,6 +5,37 @@ Date: 2026-12-19
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Serial CLI during desktop startup — 2026-12-19
+
+**HARDWARE-TESTED on Tab5.** Before the change, a blank line sent via
+MaiaSerialClient received no prompt within three seconds. The foreground
+desktop suspended the startup script before the normal shell input loop.
+Modules now service up to 128 serial bytes or one line per keyboard poll.
+The physical keyboard still goes to the module. A second shell context
+on the same task isolates the script and terminal callbacks. Its first
+serial input allocates about 8.4 KiB for the session until reset.
+Commands execute synchronously. Long commands can delay drawing and a
+module that stops polling keys can still delay the CLI. This is cooperative
+service, with no new task or external runtime.
+
+On macOS, `cmake --build build --target native_shell_display_test` and
+`ctest --test-dir build -j6` passed 170/170 with loopback enabled. The host
+test covers fragmented serial input, multiple queued lines, independent
+keyboard input, callback restoration and continuation of the outer command.
+`cmake --build build-p4-product --target maia_m0_image` and flash verification
+passed. Installed image SHA-256
+`5567c49a10aad4fee38af4764895bb3a90c699cc93a8ae2a673d1950416903c2`.
+The prior app and boot logs are in
+`../maia-rtos-recovery/desktop-cli-20261219`.
+
+Three boots ran the unchanged `/sd/.shrc` and entered the desktop. With
+the desktop open, `maia.py info`, `cat /sd/.shrc` and `ls /sd/apps` passed.
+On each boot MaiaSerialClient pushed and pulled a 515-byte binary with
+identical readback, verified cleanup and passed 30 consecutive echo requests.
+C6 SDIO initialization returned -4 on the first two boots. On the third
+boot the link became ready using polling after IRQ enable returned -4.
+No Wi-Fi association test was performed.
+
 ## Native desktop applications — 2026-12-19
 
 **HARDWARE-TESTED, limited.** The Tab5 SD card already held both SciCalc and

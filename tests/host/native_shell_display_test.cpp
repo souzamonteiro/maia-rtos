@@ -10,6 +10,12 @@
 #include <maia_shell/maia_shell.hpp>
 #include <maia_shell/shell_engine.h>
 
+static const char *serial_input = "";
+extern "C" int maia_serial_rx_read(const void *owner) {
+    assert(!owner);
+    return *serial_input ? (unsigned char)*serial_input++ : -1;
+}
+
 static unsigned module_calls;
 static unsigned exclusive_calls;
 static char console_output[4096];
@@ -82,6 +88,19 @@ extern "C" int mnm_load_and_run(const void *elf, size_t elf_size,
     int32_t x = 0, y = 0, pressed = 0;
     assert(host->input->get_touch(&x, &y, &pressed) == 0);
     assert(x == 10 && y == 20 && pressed == 1);
+    if (module_calls == 3U) {
+        auto *outer = MaiaShell::get_active_instance();
+        auto sink = MaiaShell::get_global_out_cb();
+        serial_input = "echo ser";
+        assert(host->input->read_key() == -1 && !*serial_input);
+        serial_input = "ial-ok\npwd\n";
+        assert(host->input->read_key() == -1 && *serial_input == 'p');
+        assert(strstr(console_output, "\nserial-ok\nmsh> "));
+        assert(host->input->read_key() == -1 && !*serial_input);
+        assert(strstr(console_output, "pwd\n/\nmsh> "));
+        assert(MaiaShell::get_active_instance() == outer);
+        assert(MaiaShell::get_global_out_cb() == sink);
+    }
     ++module_calls;
     *exit_code = 0;
     return MNM_LOAD_OK;
@@ -125,5 +144,12 @@ int main() {
                        sizeof(ordinary_escape) / sizeof(ordinary_escape[0]));
     assert(maia_shell_engine_eval_line("runelf") == 0);
     assert(module_calls == 3U && exclusive_calls == 0U);
+    expect_module_keys(ordinary_key, 1U);
+    set_keyboard_input(ordinary_key, 1U);
+    serial_input = "echo first\n";
+    assert(maia_shell_engine_eval_line("runelf; echo resumed") == 0);
+    assert(module_calls == 4U);
+    assert(strstr(console_output, "\nfirst\nmsh> "));
+    assert(strstr(console_output, "\nresumed\n"));
     return 0;
 }

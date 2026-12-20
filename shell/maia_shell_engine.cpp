@@ -1,4 +1,6 @@
 #include <maia/console.h>
+#include <maia/drivers/serial_rx.h>
+#include <new>
 #include <maia/kernel.h>
 #include <maia/version.h>
 #include <maia/soc/esp32p4_board_io.h>
@@ -11,7 +13,10 @@
 static int32_t s_pending_module_keys[2];
 static size_t s_pending_module_key_count;
 
+static void poll_module_console();
+
 static int32_t shell_module_read_key(void) {
+    poll_module_console();
     if (s_pending_module_key_count > 0U) {
         int32_t key = s_pending_module_keys[0];
         if (s_pending_module_key_count > 1U) {
@@ -133,8 +138,11 @@ char *strrchr(const char *s, int c) {
 }
 
 static MaiaShell s_shell;
-static char s_line_buf[MSH_LINE_LEN];
-static size_t s_line_len = 0;
+struct ShellLine {
+    char buf[MSH_LINE_LEN];
+    size_t len;
+};
+static ShellLine s_line;
 
 static void shell_console_out(const char *str) {
     maia_console_puts(str);
@@ -151,8 +159,7 @@ void maia_shell_engine_init(void) {
     MaiaShell::set_display_driver(nullptr);
     maia_console_puts("[DISPLAY] Native module graphics unavailable (framebuffer ownership not integrated)\n");
 #endif
-    s_line_len = 0;
-    s_line_buf[0] = '\0';
+    s_line = {};
 }
 
 void maia_shell_engine_print_banner(void) {
@@ -175,35 +182,117 @@ int maia_shell_engine_eval_line(const char *line) {
     return s_shell.execute(line);
 }
 
-int maia_shell_engine_feed_char(char ch) {
+static int feed_line(MaiaShell &shell, ShellLine &line, char ch) {
     if (ch == '\r' || ch == '\n') {
         maia_console_puts("\n");
-        s_line_buf[s_line_len] = '\0';
+        line.buf[line.len] = '\0';
         int rc = 0;
-        if (s_line_len > 0) {
-            rc = s_shell.execute(s_line_buf);
+        if (line.len > 0) {
+            rc = shell.execute(line.buf);
         }
-        s_line_len = 0;
-        s_line_buf[0] = '\0';
+        line.len = 0;
+        line.buf[0] = '\0';
         maia_shell_engine_print_prompt();
         return rc;
     }
     if (ch == '\b' || (unsigned char)ch == 0x7FU) {
-        if (s_line_len > 0) {
-            s_line_len--;
-            s_line_buf[s_line_len] = '\0';
+        if (line.len > 0) {
+            line.len--;
+            line.buf[line.len] = '\0';
             maia_console_puts("\b \b");
         }
         return 0;
     }
     if ((unsigned char)ch >= 0x20U && (unsigned char)ch < 0x7FU) {
-        if (s_line_len + 1 < sizeof(s_line_buf)) {
-            s_line_buf[s_line_len++] = ch;
-            s_line_buf[s_line_len] = '\0';
+        if (line.len + 1 < sizeof(line.buf)) {
+            line.buf[line.len++] = ch;
+            line.buf[line.len] = '\0';
             maia_console_putc(ch);
         }
     }
     return 0;
 }
 
+int maia_shell_engine_feed_char(char ch) {
+    return feed_line(s_shell, s_line, ch);
+}
+
 } // extern "C"
+
+// A foreground module suspends the normal shell loop. Service serial input
+// on that same task, keeping the physical keyboard exclusively for the GUI.
+// Never re-enter the parser or overwrite the suspended script's segments.
+struct ModuleConsole {
+    MaiaShell shell;
+    ShellLine line;
+    bool busy;
+};
+
+static void poll_module_console() {
+    static ModuleConsole *session;
+    if (session && session->busy) return;
+    int byte = maia_serial_rx_read(nullptr);
+    if (byte < 0) return;
+
+    // Never execute a suffix of a command if the session allocation failed.
+    static bool discarding;
+    if (!session && !discarding) {
+        void *storage = malloc(sizeof(ModuleConsole));
+        if (storage) {
+            session = new (storage) ModuleConsole{};
+            session->shell = s_shell;
+            auto *outer = MaiaShell::get_active_instance();
+            auto sink = MaiaShell::get_global_out_cb();
+            session->shell.init(shell_console_out);
+            MaiaShell::get_active_instance() = outer;
+            MaiaShell::get_global_out_cb() = sink;
+        } else {
+            discarding = true;
+        }
+    }
+    if (discarding) {
+        for (unsigned n = 0; n < 128; ++n) {
+            if (n) byte = maia_serial_rx_read(nullptr);
+            if (byte < 0) break;
+            if (byte == '\n' || byte == '\r') {
+                discarding = false;
+                maia_console_puts("msh: no memory for module console\n");
+                maia_shell_engine_print_prompt();
+                break;
+            }
+        }
+        return;
+    }
+
+    // Shell pipelines, redirects and the desktop terminal share callback
+    // slots. Preserve them even when a serial command reports an error.
+    auto *active = MaiaShell::get_active_instance();
+    auto *divert = MaiaShell::get_active_divert();
+    auto output = MaiaShell::get_global_out_cb();
+    auto console = MaiaShell::get_global_console_cb();
+    auto pipe = MaiaShell::get_global_pipe_in();
+    auto redir = MaiaShell::get_global_redir_stage();
+    auto *file = MaiaShell::get_global_redir_fp();
+    MaiaShell::get_active_divert() = nullptr;
+    MaiaShell::get_global_pipe_in() = {};
+    MaiaShell::get_global_redir_stage() = {};
+    MaiaShell::get_global_redir_fp() = nullptr;
+    session->busy = true;
+    MaiaShell::get_active_instance() = &session->shell;
+    MaiaShell::get_global_out_cb() = shell_console_out;
+    MaiaShell::get_global_console_cb() = shell_console_out;
+    for (unsigned n = 0; n < 128; ++n) {
+        if (n) byte = maia_serial_rx_read(nullptr);
+        if (byte < 0) break;
+        feed_line(session->shell, session->line, (char)byte);
+        if (byte == '\n' || byte == '\r') break;
+    }
+    session->busy = false;
+    MaiaShell::get_global_redir_fp() = file;
+    MaiaShell::get_global_redir_stage() = redir;
+    MaiaShell::get_global_pipe_in() = pipe;
+    MaiaShell::get_global_console_cb() = console;
+    MaiaShell::get_global_out_cb() = output;
+    MaiaShell::get_active_divert() = divert;
+    MaiaShell::get_active_instance() = active;
+}

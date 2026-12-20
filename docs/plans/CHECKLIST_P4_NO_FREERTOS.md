@@ -190,6 +190,7 @@ cold boot and safe failure recovery remain pending.
       - [x] Visually confirm the colored frame and its preservation after the partial update; user confirmation on the repetition with 8 s frames (24/11).
       - [x] Confirm native SciCalc with controls, touch, keyboard and normal exit (24/11).
       - [x] Visually confirm the native desktop for 60 s, with visible and stable elements, without fatal; user confirmation and restore verified (25/11).
+- [x] Serial CLI during desktop autostart from `/sd/.shrc` (19/12). Three boots, 90 echo replies and three verified binary transfers. [Scope and limitations](STATUS.md#serial-cli-during-desktop-startup--2026-12-19)
 - [x] Native desktop — visual opening confirmed 👀
 - [x] Native desktop — touch, opening and return of the Banner app confirmed by the user (120 s USB probe, 25/11)
 - [x] Files — direct execution, navigation, ↑/↓ arrows without closing the app and closing via X confirmed on Tab5; the user confirmed normal response time and working arrows. The MNM API normalizes the keyboard's ANSI sequences; host tests passed. The direct VFS listing path measured `/sd` (74 entries) at 130–137 ms and `/sd/DCIM` (2 entries) at 59 ms, versus ~4,35 s in the previous `/sd` measurement. The loader recorded 16,75 s to load `files.mobj`; `/sd/apps` was not timed again.
