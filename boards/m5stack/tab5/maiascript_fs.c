@@ -41,11 +41,36 @@ static char *host_fs_read_text(const char *path) {
     return text;
 }
 
-static int32_t host_fs_write_text(const char *path, const char *content) {
+int32_t maia_tab5_read_text(const char *path, char *buffer, uint32_t capacity) {
+    if (!path || !buffer || capacity == 0 || capacity > INT32_MAX) return MAIA_VFS_INVALID;
+    buffer[0] = 0;
     maia_vfs_fd_t fd;
-    if (path == NULL) return MAIA_VFS_INVALID;
+    maia_vfs_result_t result = maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd);
+    if (result == MAIA_VFS_NOT_FOUND) return 0;
+    if (result != MAIA_VFS_OK) return result;
+    uint32_t used = 0;
+    while (used < capacity - 1) {
+        uint32_t got = 0;
+        result = maia_vfs_read(fd, buffer + used, capacity - 1 - used, &got);
+        if (result != MAIA_VFS_OK || !got) break;
+        used += got;
+    }
+    maia_vfs_result_t closed = maia_vfs_close(fd);
+    if (result != MAIA_VFS_OK) return result;
+    if (closed != MAIA_VFS_OK) return closed;
+    buffer[used] = 0;
+    return (int32_t)used;
+}
+
+static int32_t host_fs_write_text(const char *path, const char *content) {
     size_t length = content != NULL ? strlen(content) : 0U;
     if (length > INT32_MAX) return MAIA_VFS_INVALID;
+    return maia_tab5_write_text(path, content, (uint32_t)length);
+}
+
+int32_t maia_tab5_write_text(const char *path, const char *content, uint32_t length) {
+    maia_vfs_fd_t fd;
+    if (!path || (!content && length) || length > INT32_MAX) return MAIA_VFS_INVALID;
     maia_vfs_result_t result = maia_vfs_open(
         path, MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE | MAIA_VFS_OPEN_TRUNCATE, &fd);
     if (result != MAIA_VFS_OK) return result;
@@ -112,6 +137,7 @@ int maia_tab5_fs_register_maiascript_symbols(void) {
         const char *name;
         uintptr_t address;
     } symbols[] = {
+        { "host_fs_read_into", (uintptr_t)maia_tab5_read_text },
         { "host_fs_exists", (uintptr_t)host_fs_exists },
         { "host_fs_read_text", (uintptr_t)host_fs_read_text },
         { "host_fs_write_text", (uintptr_t)host_fs_write_text },

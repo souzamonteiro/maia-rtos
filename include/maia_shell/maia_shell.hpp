@@ -36,6 +36,10 @@
 #endif
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
 #include <maia/services/vfs.h>
+#include <maia/boards/tab5_maiascript_fs.h>
+#if defined(MAIA_NATIVE_LCD_DISPLAY)
+#include <maia/services/native_display.h>
+#endif
 #endif
 #if defined(MAIA_PRODUCT_CORE1) && !defined(ESP_PLATFORM)
 #include <maia/soc/esp32p4_core1.h>
@@ -2821,6 +2825,8 @@ private:
         host_api.apply_wallpaper = [](const char *path) -> int32_t {
 #if defined(ESP_PLATFORM)
             return host_apply_wallpaper(path);
+#elif defined(MAIA_PRODUCT_FATFS) && defined(MAIA_NATIVE_LCD_DISPLAY)
+            return maia_native_display_wallpaper(path);
 #else
             (void)path;
             return -1;
@@ -3022,20 +3028,27 @@ private:
         };
         host_api.read_text_file = [](const char *path, char *buf, uint32_t max_len) -> int32_t {
             if (!path || !buf || max_len == 0) return -1;
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+            return maia_tab5_read_text(path, buf, max_len);
+#else
             FILE *f = fopen(path, "r");
             if (!f) return -2;
             size_t rd = fread(buf, 1, max_len - 1, f);
             buf[rd] = '\0';
             fclose(f);
             return (int32_t)rd;
+#endif
         };
         host_api.write_text_file = [](const char *path, const char *buf, uint32_t len) -> int32_t {
             if (!path || !buf) return -1;
+#if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
+            return maia_tab5_write_text(path, buf, len);
+#else
             FILE *f = fopen(path, "w");
             if (!f) return -2;
             size_t wr = fwrite(buf, 1, len, f);
-            fclose(f);
-            return (int32_t)wr;
+            return fclose(f) == 0 && wr == len ? (int32_t)wr : -1;
+#endif
         };
         host_api.play_beep = host_play_beep;
         host_api.play_wav = host_play_wav;

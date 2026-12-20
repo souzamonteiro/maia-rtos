@@ -1,0 +1,78 @@
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Exercise the actual module callbacks with a small allocation budget. */
+#define maia_module_main desktop_entry
+#include "../../examples/modules/desktop/desktop.c"
+#undef maia_module_main
+#define maia_module_main editor_entry
+#include "../../examples/modules/editor/editor.c"
+#undef maia_module_main
+#define maia_module_main wifi_entry
+#include "../../examples/modules/wifi/wifi.c"
+#undef maia_module_main
+
+static int short_write, writes, fail_read;
+static char lines[ED_MAX_LINES][ED_LINE_LEN];
+
+static void *limited_alloc(uint32_t size, uint32_t flags) {
+    (void)flags;
+    return size <= 4096 ? malloc(size) : NULL;
+}
+
+static int32_t read_text(const char *path, char *buf, uint32_t size) {
+    if (fail_read) return -1;
+    const char *data = strcmp(path, "/sd/notes.txt") == 0 ? "one\ntwo" : "{}";
+    assert(strlen(data) < size);
+    strcpy(buf, data);
+    return (int32_t)strlen(data);
+}
+
+static int32_t write_text(const char *path, const char *buf, uint32_t len) {
+    assert(strcmp(path, "/sd/notes.txt") == 0);
+    assert(len == 8 && strcmp(buf, "one\ntwo\n") == 0);
+    ++writes;
+    return (int32_t)len - short_write;
+}
+
+static int32_t wifi_report(char *buf, uint32_t size) {
+    const char report[] = "C6 link: ready; Wi-Fi RPC: initialized; STA: associated; "
+                          "SSID: test; IPv4 192.0.2.1 mask 255.255.255.0 gw 192.0.2.2";
+    if (sizeof report > size) return -1;
+    memcpy(buf, report, sizeof report);
+    return 0;
+}
+
+int main(void) {
+    const maia_host_api_v1 host = {
+        .alloc = limited_alloc, .dealloc = free, .read_text_file = read_text,
+        .write_text_file = write_text, .wifi_status = wifi_report
+    };
+    const maia_module_context_t ctx = {.host = &host};
+    gui_init(&ctx);
+    for (int failure = 0; failure <= 1; ++failure) {
+        fail_read = failure;
+        scan_manifests();
+        assert(g_app_count == 13);
+        assert(strcmp(g_apps[11].exec_path, "/sd/apps/scicalc.mobj") == 0);
+        assert(strcmp(g_apps[12].exec_path, "/sd/apps/alarm.mobj") == 0);
+        assert(g_apps[11].hotkey == 'g' && g_apps[12].hotkey == 'l');
+    }
+    g_ed_buf = lines;
+    fail_read = 0;
+    ed_load_file(g_ed_filepath);
+    assert(g_ed_line_count == 2);
+    ed_save_file(g_ed_filepath);
+    assert(writes == 1 && g_ed_status_col == COLOR_GREEN);
+    short_write = 1;
+    ed_save_file(g_ed_filepath);
+    assert(writes == 2 && g_ed_status_col == COLOR_RED);
+    fail_read = 1;
+    ed_load_file(g_ed_filepath);
+    ed_save_file(g_ed_filepath);
+    assert(writes == 2 && g_ed_status_col == COLOR_RED);
+    refresh_status(&ctx);
+    assert(strstr(g_wifi_status_msg, "IPv4 192.0.2.1"));
+    return 0;
+}

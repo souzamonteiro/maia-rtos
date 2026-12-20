@@ -34,8 +34,8 @@ were confirmed. The single-buffer continuous-refresh candidate was
 stable when idle, but flickered on every keypress. On the double-buffering candidate,
 the owner confirmed no flicker when typing. After fixing the fill
 of the bottom margin, the owner also confirmed the absence of the dirty band (19/11).
-The full desktop has not yet
-been integrated. The current validation uses the warm PSRAM state;
+The desktop now launches from the SD startup script (see F4).
+The original display validation used the warm PSRAM state;
 cold boot and safe failure recovery remain pending.
 
 - [x] Native image in the ESP-IDF app format, started by the 2nd-stage bootloader (probe, 17/11)
@@ -194,6 +194,7 @@ cold boot and safe failure recovery remain pending.
 - [x] Native desktop — touch, opening and return of the Banner app confirmed by the user (120 s USB probe, 25/11)
 - [x] Files — direct execution, navigation, ↑/↓ arrows without closing the app and closing via X confirmed on Tab5; the user confirmed normal response time and working arrows. The MNM API normalizes the keyboard's ANSI sequences; host tests passed. The direct VFS listing path measured `/sd` (74 entries) at 130–137 ms and `/sd/DCIM` (2 entries) at 59 ms, versus ~4,35 s in the previous `/sd` measurement. The loader recorded 16,75 s to load `files.mobj`; `/sd/apps` was not timed again.
 - [x] Files — opening from the native desktop icon revalidated over USB with the P4 image without diagnostics (26/11). The user confirmed almost instant entry into `/sd/apps`, navigation with ↑/↓ and immediate return to the desktop via X. Opening took ~15 s; original firmware restored and verified.
+- [x] Read SciCalc and Alarm manifests, apply the physical RGB565 wallpaper, query Wi-Fi status and round-trip text through the native module API on Tab5 (19/12, diagnostic shell). [Desktop test record](STATUS.md#native-desktop-applications--2026-12-19)
 - [ ] Validate opening/return of the other applications from the desktop
 - [ ] Validate full app functionality: Alarm, Notes, Term, Editor, Clock, Sysinfo and Banner (Banner had only opening/return confirmed); Files file operations also remain unvalidated 👀
   - [x] Files: folder navigation, ↑/↓ arrows and closing via X confirmed; file operations still need validation.

@@ -4,6 +4,9 @@
 #include <maia/soc/esp32p4_display.h>
 
 #include <limits.h>
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+#include <maia/services/vfs.h>
+#endif
 
 #define NATIVE_DISPLAY_WIDTH 1280
 #define NATIVE_DISPLAY_HEIGHT 720
@@ -45,6 +48,34 @@ static int32_t ensure_lease(void) {
     graphics_error = MAIA_OK;
     return 0;
 }
+
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+int maia_native_display_wallpaper(const char *path) {
+    const uint32_t bytes = NATIVE_DISPLAY_PHYSICAL_WIDTH *
+                           NATIVE_DISPLAY_PHYSICAL_HEIGHT * sizeof(uint16_t);
+    maia_vfs_info_t info;
+    maia_vfs_fd_t fd;
+    if (!path || !*path) path = "/usb/wallpaper.raw";
+    if (maia_vfs_stat(path, &info) != MAIA_VFS_OK || info.is_directory ||
+        info.size != bytes || maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd) != MAIA_VFS_OK)
+        return -1;
+
+    uint32_t used = 0;
+    if (ensure_lease() == 0) {
+        mark_dirty(0, 0, NATIVE_DISPLAY_PHYSICAL_WIDTH, NATIVE_DISPLAY_PHYSICAL_HEIGHT);
+        while (used < bytes) {
+            uint32_t count = bytes - used;
+            if (count > 32768U) count = 32768U;
+            uint32_t got = 0;
+            if (maia_vfs_read(fd, (uint8_t *)leased_pixels + used, count, &got) != MAIA_VFS_OK ||
+                !got) break;
+            used += got;
+        }
+    }
+    if (maia_vfs_close(fd) != MAIA_VFS_OK || used != bytes) return -1;
+    return 0;
+}
+#endif
 
 static int32_t put_pixel(int32_t x, int32_t y, uint16_t color) {
     if (x < 0 || x >= NATIVE_DISPLAY_WIDTH || y < 0 || y >= NATIVE_DISPLAY_HEIGHT) return -1;

@@ -3,11 +3,41 @@
 #include <string.h>
 
 #include <maia/services/lcd_output.h>
+#include <maia/services/vfs.h>
 #include <maia/services/native_display.h>
 
 void maia_native_display_test_reset(void);
 
 static uint16_t frame[720U * 1280U];
+static uint32_t file_size, remaining;
+static int file_open, short_read;
+
+maia_vfs_result_t maia_vfs_stat(const char *path, maia_vfs_info_t *info) {
+    assert(strcmp(path, "/sd/wallpaper.raw") == 0);
+    *info = (maia_vfs_info_t){file_size, 0};
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_open(const char *path, uint32_t flags, maia_vfs_fd_t *fd) {
+    assert(!file_open && path && flags == MAIA_VFS_OPEN_READ);
+    file_open = 1;
+    remaining = file_size;
+    *fd = 9;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_read(maia_vfs_fd_t fd, void *buf, uint32_t n, uint32_t *got) {
+    assert(file_open && fd == 9 && n <= remaining && n <= 32768);
+    if (short_read && remaining < file_size) n = 0;
+    memset(buf, 0x55, n);
+    remaining -= n;
+    *got = n;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_close(maia_vfs_fd_t fd) {
+    assert(file_open && fd == 9);
+    file_open = 0;
+    return MAIA_VFS_OK;
+}
+
 static unsigned lease_active,lease_begins,lease_publishes,exclusive_calls;
 static int exclusive_value,begin_fails,publish_fails;
 static char console_log[128];
@@ -58,6 +88,22 @@ int main(void){
     assert(maia_native_display_scope_end()==0&&exclusive_value==1);
     assert(api->release_exclusive()==0&&exclusive_value==0);
     assert(maia_native_display_scope_end()==0);
+    const char *path = "/sd/wallpaper.raw";
+    file_size = sizeof(frame);
+    assert(maia_native_display_wallpaper(path) < 0 && !file_open);
+    assert(api->acquire_exclusive() == 0);
+    file_size--;
+    assert(maia_native_display_wallpaper(path) < 0 && !lease_active);
+    file_size++;
+    short_read = 1;
+    assert(maia_native_display_wallpaper(path) < 0 && !file_open);
+    short_read = 0;
+    assert(maia_native_display_wallpaper(path) == 0 && !remaining && !file_open);
+    assert(frame[0] == 0x5555 && frame[720 * 1280 - 1] == 0x5555);
+    api->sync();
+    assert(box[0] == 0 && box[1] == 0 && box[2] == 720 && box[3] == 1280);
+    assert(api->release_exclusive() == 0);
+    memset(frame, 0, sizeof frame);
     lease_active=lease_begins=lease_publishes=exclusive_calls=0;
     exclusive_value=begin_fails=publish_fails=0;
     console_log[0]='\0';

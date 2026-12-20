@@ -317,7 +317,7 @@ static void render_term_content(void) {
     gui_reset_clip();
 }
 
-/* Manifest Scanner: loads modular apps from /sd/apps/*.mnm.json */
+/* Load module manifests from /sd/apps. */
 static void scan_manifests(void) {
     g_app_count = 0;
 
@@ -356,14 +356,15 @@ static void scan_manifests(void) {
             json_get_string(g_manifest_json, "name", app->name, sizeof(app->name));
             json_get_string(g_manifest_json, "title", app->title, sizeof(app->title));
             json_get_string(g_manifest_json, "icon", app->icon, sizeof(app->icon));
-            char col_str[16];
+            char col_str[16] = {0};
             json_get_string(g_manifest_json, "color", col_str, sizeof(col_str));
             app->color = parse_hex_color(col_str);
-            char hk[4];
+            char hk[4] = {0};
             json_get_string(g_manifest_json, "hotkey", hk, sizeof(hk));
             app->hotkey = hk[0];
             json_get_string(g_manifest_json, "exec", app->exec_path, sizeof(app->exec_path));
-        } else {
+        }
+        if (!app->name[0] || !app->title[0] || !app->icon[0] || !app->exec_path[0]) {
             /* Defaults */
             if (i == 0) { str_copy(app->name, "files", 24); str_copy(app->title, "Files", 24); str_copy(app->icon, "files", 16); app->color = COLOR_GOLD; app->hotkey = 'f'; str_copy(app->exec_path, "/sd/apps/files.mobj", 80); }
             else if (i == 1) { str_copy(app->name, "editor", 24); str_copy(app->title, "Editor", 24); str_copy(app->icon, "editor", 16); app->color = COLOR_CYAN; app->hotkey = 'e'; str_copy(app->exec_path, "/sd/apps/editor.mobj", 80); }
@@ -376,6 +377,9 @@ static void scan_manifests(void) {
             else if (i == 8) { str_copy(app->name, "wifi", 24); str_copy(app->title, "Wi-Fi", 24); str_copy(app->icon, "wifi", 16); app->color = COLOR_CYAN; app->hotkey = 'w'; str_copy(app->exec_path, "/sd/apps/wifi.mobj", 80); }
             else if (i == 9) { str_copy(app->name, "maiascript", 24); str_copy(app->title, "MaiaScript", 24); str_copy(app->icon, "maia", 16); app->color = COLOR_CYAN; app->hotkey = 'm'; str_copy(app->exec_path, "/sd/t_gui.mobj", 80); }
             else if (i == 10) { str_copy(app->name, "notes", 24); str_copy(app->title, "Notes MS", 24); str_copy(app->icon, "edit", 16); app->color = COLOR_GREEN; app->hotkey = 'n'; str_copy(app->exec_path, "/sd/notes.mobj", 80); }
+            else if (i == 11) { str_copy(app->name, "scicalc", 24); str_copy(app->title, "SciCalc", 24); str_copy(app->icon, "fx", 16); app->color = 0x35ff; app->hotkey = 'g'; str_copy(app->exec_path, "/sd/apps/scicalc.mobj", 80); }
+            else if (i == 12) { str_copy(app->name, "alarm", 24); str_copy(app->title, "Alarm", 24); str_copy(app->icon, "alarm", 16); app->color = COLOR_ORANGE; app->hotkey = 'l'; str_copy(app->exec_path, "/sd/apps/alarm.mobj", 80); }
+            else continue;
         }
 
         if (str_eq(app->name, "term") || str_eq(app->icon, "term")) {

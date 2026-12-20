@@ -1,5 +1,6 @@
 #include <maia/services/fatfs.h>
 #include <maia/services/vfs.h>
+#include <maia/boards/tab5_maiascript_fs.h>
 #include <maia/kernel.h>
 
 #include "diskio.h"
@@ -471,7 +472,7 @@ static uintptr_t registered(const char *name) {
     return 0U;
 }
 
-int maia_tab5_fs_register_maiascript_symbols(void);
+
 
 static void test_maiascript_fs_imports(void) {
     typedef int32_t (*path_fn)(const char *);
@@ -479,7 +480,7 @@ static void test_maiascript_fs_imports(void) {
     typedef int32_t (*write_fn)(const char *, const char *);
     typedef const char *(*name_fn)(const char *, int32_t);
     typedef int32_t (*is_dir_fn)(const char *, int32_t);
-    assert(maia_tab5_fs_register_maiascript_symbols() == 0 && registered_count == 7U);
+    assert(maia_tab5_fs_register_maiascript_symbols() == 0 && registered_count == 8U);
     path_fn exists = (path_fn)registered("host_fs_exists");
     read_fn read_text = (read_fn)registered("host_fs_read_text");
     write_fn write_text = (write_fn)registered("host_fs_write_text");
@@ -495,7 +496,14 @@ static void test_maiascript_fs_imports(void) {
     char *text = read_text("/sd/msfs/notes.txt");
     assert(strcmp(text, "MaiaScript\nnotes") == 0);
     free(text);
-    assert(write_text("/sd/msfs/notes.txt", "x") == 1);
+    char sample[6];
+    assert(registered("host_fs_read_into") == (uintptr_t)maia_tab5_read_text);
+    assert(maia_tab5_read_text("/sd/msfs/notes.txt", sample, sizeof sample) == 5);
+    assert(strcmp(sample, "MaiaS") == 0);
+    assert(maia_tab5_read_text("/sd/msfs/notes.txt", sample, 0) < 0);
+    assert(maia_tab5_read_text("/sd/msfs/absent", sample, sizeof sample) == 0 && !sample[0]);
+    assert(maia_tab5_write_text("/sd/msfs/notes.txt", NULL, 1) < 0);
+    assert(maia_tab5_write_text("/sd/msfs/notes.txt", "xyz", 1) == 1);
     text = read_text("/sd/msfs/notes.txt");
     assert(strcmp(text, "x") == 0);
     free(text);

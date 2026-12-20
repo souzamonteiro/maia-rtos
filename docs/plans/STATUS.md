@@ -5,6 +5,54 @@ Date: 2026-12-19
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## Native desktop applications — 2026-12-19
+
+**HARDWARE-TESTED, limited.** The Tab5 SD card already held both SciCalc and
+Alarm manifests and modules, a 1,843,200-byte wallpaper, and an empty
+`/sd/notes.txt`. The launcher now uses native VFS reads and supplies defaults
+for missing or incomplete manifests. Editor uses a small initial read and an
+exact-size save buffer, checks short writes and blocks saving incomplete
+loads. The native display callback reads physical-order RGB565 directly into
+the display lease. Wi-Fi handles the longer C6 report and shows station/IP
+status. Connection requests alone do not prove DHCP success.
+
+Notes uses the same path as Editor. It accepts printable ASCII, Enter,
+Backspace and left/right arrows with a 2,048-byte limit. It requires the new
+`host_fs_read_into` import. The first build exposed incorrect RV32 code for
+postfix updates of global integers. Explicit assignments in Notes passed
+an emulator key sequence. The compiler issue remains open.
+
+On macOS, `cmake --build build` and `ctest --test-dir build -j6` passed
+170/170 with loopback sockets enabled. Build the product with
+`cmake --build build-p4-product --target maia_m0_image`. Its image structure
+and hash passed. The unrelated all-target P4 build still fails linker
+assertions in echo_test and maia_f0_kernel_psram_probe. Rebuild desktop,
+editor and wifi with their module Makefiles. From maiascript, run
+`./maiasc apps/notes/main.ms -I lib -c -o ../include/maia/exec/notes.mobj`.
+
+The original factory partition and five replaced SD modules were backed up
+under `../maia-rtos-recovery/desktop-native-20261219`. The Maia CLI verified
+the replacement desktop, editor, Wi-Fi and both Notes modules by readback.
+With MAIA_DIAGNOSTIC_VFS_SHELL enabled, two temporary modules returned 42.
+The first checked both manifest lengths, Wi-Fi status, wallpaper load and
+sync, and text write/read. The second called the Notes handler with A, C,
+Left, B, Backspace, Right, Enter and q, then saved, cleared and reloaded.
+USB confirmed bytes 41 43 0A 71. The temporary directory was removed.
+Both probe sources are in the recovery directory.
+
+The product image was reinstalled and verified after the probe. SHA-256
+`552f80ffed5976812d5e0738160863baf716c52a4e0bed5fc62794b85c09d35e`.
+The loader entered the 27,900-byte desktop module from the SD startup script.
+C6 IRQ routing succeeded on the first boot. On the final boot SDIO IRQ enable
+returned -4 and the C6 link reached ready using polling. Association and DHCP
+were not tested.
+
+Physical acceptance remains open. Check the wallpaper, launch SciCalc and
+Alarm by touch, type and save in Notes, reopen in Editor and save an edit,
+then refresh Wi-Fi status. Camera snapshot, preview and recording callbacks
+are still unavailable in the product. F8 diagnostic captures use a separate
+path with unresolved display buffer ownership and teardown.
+
 ## LCD abort regression coverage — 2026-12-19
 
 HOST-TESTED on macOS. The stream fixture now inspects private driver state

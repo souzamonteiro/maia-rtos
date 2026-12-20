@@ -19,6 +19,24 @@ static void set_wifi_msg(const char *msg, uint16_t col) {
     g_wifi_status_col = col;
 }
 
+static void refresh_status(const maia_module_context_t *ctx) {
+    char report[384] = {0};
+    if (!ctx->host->wifi_status ||
+        ctx->host->wifi_status(report, sizeof(report)) != 0 || !report[0]) {
+        set_wifi_msg("Wi-Fi status unavailable.", COLOR_YELLOW);
+        return;
+    }
+    /* Keep the station and IP fields visible in the two-line status box. */
+    const char *start = report;
+    for (const char *p = report; *p; ++p) {
+        if (p[0] == 'S' && p[1] == 'T' && p[2] == 'A' && p[3] == ':') {
+            start = p;
+            break;
+        }
+    }
+    set_wifi_msg(start, COLOR_WHITE);
+}
+
 static void render_wifi_chrome(int wx, int wy, int ww, int wh) {
     gui_draw_window_frame(wx, wy, ww, wh, "Network & Wi-Fi Configuration", COLOR_CYAN);
 
@@ -137,12 +155,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
 
     int wx = 280, wy = 80, ww = 720, wh = 400;
 
-    /* Query initial status */
-    char st_buf[96] = {0};
-    if (ctx->host->wifi_status && ctx->host->wifi_status(st_buf, sizeof(st_buf)) == 0 && st_buf[0]) {
-        set_wifi_msg(st_buf, COLOR_GREEN);
-    }
-
+    refresh_status(ctx);
     render_wifi_chrome(wx, wy, ww, wh);
     render_wifi_fields(wx, wy, ww);
     render_wifi_status(wx, wy, ww);
@@ -169,8 +182,8 @@ int maia_module_main(const maia_module_context_t *ctx) {
                         render_wifi_status(wx, wy, ww);
                         gui_sync();
                         int ret = ctx->host->wifi_connect(g_wifi_ssid, g_wifi_pass);
-                        if (ret == 0) set_wifi_msg("[OK] Connected! IP acquired successfully.", COLOR_GREEN);
-                        else set_wifi_msg("[ERROR] Authentication failed with AP.", COLOR_RED);
+                        if (ret == 0) refresh_status(ctx);
+                        else set_wifi_msg("[ERROR] Wi-Fi connection request failed.", COLOR_RED);
                         render_wifi_status(wx, wy, ww);
                         gui_sync();
                     }
@@ -235,8 +248,8 @@ int maia_module_main(const maia_module_context_t *ctx) {
                             render_wifi_status(wx, wy, ww);
                             gui_sync();
                             int ret = ctx->host->wifi_connect(g_wifi_ssid, g_wifi_pass);
-                            if (ret == 0) set_wifi_msg("[OK] Connected! IP acquired successfully.", COLOR_GREEN);
-                            else set_wifi_msg("[ERROR] Authentication failed with AP.", COLOR_RED);
+                            if (ret == 0) refresh_status(ctx);
+                            else set_wifi_msg("[ERROR] Wi-Fi connection request failed.", COLOR_RED);
                             render_wifi_status(wx, wy, ww);
                             gui_sync();
                         }
@@ -252,12 +265,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                     }
                     /* REFRESH IP */
                     else if (tx >= b3 && tx <= b3 + bw && ty >= by && ty <= by + bh) {
-                        char st[96] = {0};
-                        if (ctx->host->wifi_status && ctx->host->wifi_status(st, sizeof(st)) == 0 && st[0]) {
-                            set_wifi_msg(st, COLOR_GREEN);
-                        } else {
-                            set_wifi_msg("Wi-Fi interface idle or no IP assigned.", COLOR_YELLOW);
-                        }
+                        refresh_status(ctx);
                         render_wifi_status(wx, wy, ww);
                         gui_sync();
                     }

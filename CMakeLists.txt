@@ -2957,6 +2957,10 @@ else()
     endif()
     add_test(NAME native_shell_display_test COMMAND native_shell_display_test)
 
+    add_executable(desktop_apps_test tests/host/desktop_apps_test.c)
+    target_include_directories(desktop_apps_test PRIVATE include examples/modules/common)
+    add_test(NAME desktop_apps_test COMMAND desktop_apps_test)
+
     add_executable(native_display_api_test
       tests/host/native_display_api_test.c shell/native_display.c)
     target_include_directories(native_display_api_test PRIVATE include)

@@ -3,7 +3,9 @@
 #define ED_MAX_LINES       512
 #define ED_LINE_LEN        128
 #define ED_VISIBLE_LINES    16
-#define ED_LOAD_BUF_SIZE  65536
+#define ED_LOAD_BUF_SIZE  (ED_MAX_LINES * ED_LINE_LEN + 2)
+
+static bool g_load_failed;
 
 static char (*g_ed_buf)[ED_LINE_LEN] = NULL;
 static int g_ed_line_count = 1;
@@ -39,20 +41,35 @@ static void set_ed_status(const char *msg, uint16_t col) {
 
 static void ed_load_file(const char *path) {
     if (!g_gui_ctx || !g_gui_ctx->host || !g_gui_ctx->host->read_text_file || !g_ed_buf) return;
-    char *load_buf = NULL;
-    if (g_gui_ctx->host->alloc) {
-        load_buf = (char *)g_gui_ctx->host->alloc(ED_LOAD_BUF_SIZE, 1);
+    g_load_failed = true;
+    if (!g_gui_ctx->host->alloc || !g_gui_ctx->host->dealloc) return;
+    char *load_buf;
+    int rd;
+    for (int size = 4096; ; size = ED_LOAD_BUF_SIZE) {
+        load_buf = (char *)g_gui_ctx->host->alloc(size, 1);
+        if (!load_buf) {
+            set_ed_status("[ERROR] Not enough memory to load file.", COLOR_RED);
+            return;
+        }
+        rd = g_gui_ctx->host->read_text_file(path, load_buf, size);
+        if (rd < size - 1) break;
+        g_gui_ctx->host->dealloc(load_buf);
+        if (size == ED_LOAD_BUF_SIZE) {
+            set_ed_status("[ERROR] File too large.", COLOR_RED);
+            return;
+        }
     }
-    if (!load_buf) return;
-
-    int rd = g_gui_ctx->host->read_text_file(path, load_buf, ED_LOAD_BUF_SIZE - 1);
-    if (rd > 0) {
+    g_load_failed = rd < 0;
+    if (g_load_failed) {
+        set_ed_status("[ERROR] Cannot read file. Save disabled.", COLOR_RED);
+    } else if (rd > 0) {
         load_buf[rd] = '\0';
         for (int l = 0; l < ED_MAX_LINES; ++l) g_ed_buf[l][0] = '\0';
         g_ed_line_count = 0;
         int line_idx = 0;
         int col_idx = 0;
-        for (int i = 0; i < rd && line_idx < ED_MAX_LINES; ++i) {
+        for (int i = 0; i < rd; ++i) {
+            if (line_idx >= ED_MAX_LINES) { g_load_failed = true; break; }
             char c = load_buf[i];
             if (c == '\r') continue;
             if (c == '\n') {
@@ -61,7 +78,7 @@ static void ed_load_file(const char *path) {
                 col_idx = 0;
             } else if (col_idx < ED_LINE_LEN - 1) {
                 g_ed_buf[line_idx][col_idx++] = c;
-            }
+            } else { g_load_failed = true; }
         }
         if (col_idx > 0 && line_idx < ED_MAX_LINES) {
             g_ed_buf[line_idx][col_idx] = '\0';
@@ -71,7 +88,8 @@ static void ed_load_file(const char *path) {
         g_ed_cur_line = 0;
         g_ed_cur_col = 0;
         g_ed_scroll_top = 0;
-        set_ed_status("[OK] File loaded successfully.", COLOR_GREEN);
+        if (g_load_failed) set_ed_status("[ERROR] File exceeds editor limits. Read only.", COLOR_RED);
+        else set_ed_status("[OK] File loaded successfully.", COLOR_GREEN);
     } else {
         g_ed_line_count = 1;
         g_ed_buf[0][0] = '\0';
@@ -88,9 +106,15 @@ static void ed_load_file(const char *path) {
 
 static void ed_save_file(const char *path) {
     if (!g_gui_ctx || !g_gui_ctx->host || !g_gui_ctx->host->write_text_file || !g_ed_buf) return;
+    if (g_load_failed) {
+        set_ed_status("[ERROR] Incomplete load. Save disabled.", COLOR_RED);
+        return;
+    }
+    int capacity = 1;
+    for (int l = 0; l < g_ed_line_count; ++l) capacity += ed_strlen(g_ed_buf[l]) + 1;
     char *save_buf = NULL;
     if (g_gui_ctx->host->alloc) {
-        save_buf = (char *)g_gui_ctx->host->alloc(ED_LOAD_BUF_SIZE, 1);
+        save_buf = (char *)g_gui_ctx->host->alloc(capacity, 1);
     }
     if (!save_buf) {
         set_ed_status("[ERROR] Out of memory.", COLOR_RED);
@@ -100,14 +124,14 @@ static void ed_save_file(const char *path) {
     int pos = 0;
     for (int l = 0; l < g_ed_line_count; ++l) {
         int c = 0;
-        while (g_ed_buf[l][c] && pos < ED_LOAD_BUF_SIZE - 2) {
+        while (g_ed_buf[l][c]) {
             save_buf[pos++] = g_ed_buf[l][c++];
         }
         save_buf[pos++] = '\n';
     }
     save_buf[pos] = '\0';
     int wr = g_gui_ctx->host->write_text_file(path, save_buf, (uint32_t)pos);
-    if (wr >= 0) {
+    if (wr == pos) {
         set_ed_status("[SUCCESS] File saved to SD Card!", COLOR_GREEN);
     } else {
         set_ed_status("[ERROR] Failed to save file to SD.", COLOR_RED);
