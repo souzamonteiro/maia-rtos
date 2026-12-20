@@ -4,6 +4,29 @@ Date: 2026-12-20
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## First wallpaper draw during USB mount — 2026-12-20
+
+A temporary diagnostic build showed that the USB storage task (task 7)
+held the shared filesystem lock during startup. After reading 131072
+bytes, the SD wallpaper loader received MAIA_VFS_BUSY. Even a 2000-tick
+retry expired. The lock became available after about 2900 ticks.
+The fallback gradient remained until another app triggered a redraw.
+
+The loader now retries only MAIA_VFS_BUSY at the interrupted operation,
+with 5000 one-tick waits shared across stat, open and reads. Cleanup
+gets a separate budget. A longer stall can still trigger fallback.
+The first frame can take several seconds as mounting and reading the
+image both take time. Warm restores use the same PSRAM cache as before.
+
+A temporary read-only module compared 1652 pixels outside the icon and
+taskbar areas in each LCD buffer against the wallpaper cache after
+`/sd/.shrc` started the desktop. Before the fix the best match was 1.
+On three subsequent Tab5 boots with the flash drive connected, one
+buffer matched all 1652 samples before opening a GUI app. All three
+boots reached C6 link ready. Physical panel confirmation remains open.
+The probe and temporary instrumentation were removed. The host display
+test covers transient and persistent contention, cleanup and cache reuse.
+
 ## SciCalc and Alarm with the USB port closed — 2026-12-20
 
 The owner confirmed the wallpaper sweep disappeared and reported pauses

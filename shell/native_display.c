@@ -62,15 +62,34 @@ extern uint32_t __maia_wallpaper_cache[WALLPAPER_WORDS];
 #endif
 static unsigned char wallpaper_valid;
 
-static int load_wallpaper(const char *path) {
+/* The nonblocking VFS lock is shared by SD and USB, including while
+ * mounting a drive (about 2900 ticks on Tab5). Share one retry budget
+ * across the entire image. */
+enum { WALLPAPER_BUSY_TICKS = 5000 };
+static int wallpaper_retry(maia_vfs_result_t result, unsigned *budget) {
+    if (result != MAIA_VFS_BUSY || !*budget) return 0;
+    --*budget;
+    maia_task_delay_ticks(1U);
+    return 1;
+}
+
+static maia_vfs_result_t load_wallpaper(const char *path) {
     const uint32_t bytes = sizeof wallpaper_cache;
     const int cacheable = strcmp(path, "/sd/wallpaper.raw") == 0;
-    if (cacheable && wallpaper_valid) return 0;
+    if (cacheable && wallpaper_valid) return MAIA_VFS_OK;
     maia_vfs_info_t info;
     maia_vfs_fd_t fd;
-    if (maia_vfs_stat(path, &info) != MAIA_VFS_OK || info.is_directory ||
-        info.size != bytes || maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd) != MAIA_VFS_OK)
-        return -1;
+    unsigned budget = WALLPAPER_BUSY_TICKS;
+    maia_vfs_result_t result;
+    do {
+        result = maia_vfs_stat(path, &info);
+    } while (wallpaper_retry(result, &budget));
+    if (result != MAIA_VFS_OK) return result;
+    if (info.is_directory || info.size != bytes) return MAIA_VFS_INVALID;
+    do {
+        result = maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd);
+    } while (wallpaper_retry(result, &budget));
+    if (result != MAIA_VFS_OK) return result;
 
     wallpaper_valid = 0;
     uint32_t used = 0;
@@ -79,8 +98,10 @@ static int load_wallpaper(const char *path) {
         uint32_t count = bytes - used;
         if (count > 32768U) count = 32768U;
         uint32_t got = 0;
-        if (maia_vfs_read(fd, (uint8_t *)wallpaper_cache + used, count, &got) != MAIA_VFS_OK ||
-            !got) break;
+        do {
+            result = maia_vfs_read(fd, (uint8_t *)wallpaper_cache + used, count, &got);
+        } while (wallpaper_retry(result, &budget));
+        if (result != MAIA_VFS_OK || !got) break;
         used += got;
         /* The C6 shares the SD host and retries ownership once per tick.
          * Leave a complete tick between bursts during the cold load. */
@@ -89,9 +110,17 @@ static int load_wallpaper(const char *path) {
             chunks = 0;
         }
     }
-    if (maia_vfs_close(fd) != MAIA_VFS_OK || used != bytes) return -1;
+    /* Cleanup has its own budget even if the read timed out. */
+    budget = WALLPAPER_BUSY_TICKS;
+    maia_vfs_result_t closed;
+    do {
+        closed = maia_vfs_close(fd);
+    } while (wallpaper_retry(closed, &budget));
+    if (closed != MAIA_VFS_OK) return closed;
+    if (result != MAIA_VFS_OK) return result;
+    if (used != bytes) return MAIA_VFS_INVALID;
     wallpaper_valid = cacheable;
-    return 0;
+    return MAIA_VFS_OK;
 }
 
 static int32_t publish_lease(void);
@@ -101,7 +130,7 @@ int maia_native_display_wallpaper(const char *path) {
     if (!path || !*path) path = "/usb/wallpaper.raw";
     if (leased_pixels && publish_lease() != 0) return -1;
     /* Never hold the LCD edit lease across slow filesystem operations. */
-    if (load_wallpaper(path) != 0) return -1;
+    if (load_wallpaper(path) != MAIA_VFS_OK) return -1;
     uint16_t *back = NULL;
     if (maia_lcd_output_replace_begin(&back) != MAIA_OK) return -1;
     /* Both surfaces are word-aligned. Compose icons and chrome on this

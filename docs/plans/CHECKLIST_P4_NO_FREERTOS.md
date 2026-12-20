@@ -198,6 +198,7 @@ cold boot and safe failure recovery remain pending.
 - [x] Read SciCalc and Alarm manifests, apply the physical RGB565 wallpaper, query Wi-Fi status and round-trip text through the native module API on Tab5 (19/12, diagnostic shell). [Desktop test record](STATUS.md#native-desktop-applications--2026-12-19)
 - [x] Owner tested the desktop applications and reported working windows and controls, with camera capture still pending (20/12).
 - [x] [Time cached wallpaper restore and SciCalc callbacks on Tab5](STATUS.md#desktop-redraw-and-scicalc-latency--2026-12-20) (20/12).
+- [x] [Verify wallpaper pixels before opening an app on three boots with USB storage](STATUS.md#first-wallpaper-draw-during-usb-mount--2026-12-20) (20/12).
 - [x] Owner confirmed the wallpaper sweep disappeared. Initial SD load remains visible (20/12).
 - [x] [Measure Calculate, timer start and expiry with the USB reader closed](STATUS.md#scicalc-and-alarm-with-the-usb-port-closed--2026-12-20) (20/12).
 - [ ] Confirm Calculate and Alarm from the desktop by touch with no CLI reader 👀

@@ -11,15 +11,17 @@ void maia_native_display_test_reset(void);
 
 static uint16_t frame[720U * 1280U];
 static uint32_t file_size, remaining;
-static int file_open, short_read, opens;
+static int file_open, short_read, opens, failures, retries, stat_busy, open_busy, close_busy;
 
 maia_vfs_result_t maia_vfs_stat(const char *path, maia_vfs_info_t *info) {
     assert(strcmp(path, "/sd/wallpaper.raw") == 0);
+    if (stat_busy) { --stat_busy; return MAIA_VFS_BUSY; }
     *info = (maia_vfs_info_t){file_size, 0};
     return MAIA_VFS_OK;
 }
 maia_vfs_result_t maia_vfs_open(const char *path, uint32_t flags, maia_vfs_fd_t *fd) {
     assert(!file_open && path && flags == MAIA_VFS_OPEN_READ);
+    if (open_busy) { --open_busy; return MAIA_VFS_BUSY; }
     ++opens;
     file_open = 1;
     remaining = file_size;
@@ -28,6 +30,10 @@ maia_vfs_result_t maia_vfs_open(const char *path, uint32_t flags, maia_vfs_fd_t 
 }
 maia_vfs_result_t maia_vfs_read(maia_vfs_fd_t fd, void *buf, uint32_t n, uint32_t *got) {
     assert(file_open && fd == 9 && n <= remaining && n <= 32768);
+    if (failures && remaining < file_size) {
+        --failures;
+        return MAIA_VFS_BUSY;
+    }
     if (short_read && remaining < file_size) n = 0;
     memset(buf, 0x55, n);
     remaining -= n;
@@ -36,6 +42,7 @@ maia_vfs_result_t maia_vfs_read(maia_vfs_fd_t fd, void *buf, uint32_t n, uint32_
 }
 maia_vfs_result_t maia_vfs_close(maia_vfs_fd_t fd) {
     assert(file_open && fd == 9);
+    if (close_busy) { --close_busy; return MAIA_VFS_BUSY; }
     file_open = 0;
     return MAIA_VFS_OK;
 }
@@ -54,6 +61,11 @@ maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels){
 static uint16_t back[720U * 1280U];
 static unsigned swaps, replacements, pauses;
 void maia_task_delay_ticks(uint32_t ticks) {
+    if (ticks == 1) {
+        assert(!lease_active);
+        ++retries;
+        return;
+    }
     assert(file_open && !lease_active && ticks == 2);
     ++pauses;
 }
@@ -122,8 +134,16 @@ int main(void){
     short_read = 1;
     assert(maia_native_display_wallpaper(path) < 0 && !file_open);
     short_read = 0;
+    assert(!retries);
+    failures = 5001;
+    assert(maia_native_display_wallpaper(path) < 0 && retries == 5000 && !file_open);
+    assert(!lease_active && !swaps && !replacements);
+    retries = 0;
+    stat_busy = 3000;
+    failures = 1;
+    open_busy = close_busy = 1;
     assert(maia_native_display_wallpaper(path) == 0 && !remaining && !file_open);
-    assert(pauses == 14 && replacements == 1 && opens == 2 && !swaps);
+    assert(pauses == 14 && replacements == 1 && opens == 3 && retries == 3003 && !swaps);
     assert(back[0] == 0x5555 && back[720 * 1280 - 1] == 0x5555);
     assert(frame[0] != 0x5555);
     assert(api->put_pixel(1279, 0, 0x1234) == 0);
@@ -131,13 +151,13 @@ int main(void){
     assert(swaps == 1 && frame[0] == 0x1234 && frame[1] == 0x5555);
     assert(maia_native_display_scope_begin() == 0);
     assert(maia_native_display_scope_end() == 0);
-    assert(maia_native_display_wallpaper(path) == 0 && opens == 2);
+    assert(maia_native_display_wallpaper(path) == 0 && opens == 3 && retries == 3003);
     api->sync();
     assert(pauses == 14 && swaps == 2 && frame[0] == 0x5555);
     assert(api->release_exclusive() == 0);
     assert(maia_native_display_scope_end() == 0);
     assert(api->acquire_exclusive() == 0);
-    assert(maia_native_display_wallpaper(path) == 0 && opens == 3);
+    assert(maia_native_display_wallpaper(path) == 0 && opens == 4);
     assert(api->release_exclusive() == 0);
     memset(frame, 0, sizeof frame);
     lease_active=lease_begins=lease_publishes=exclusive_calls=0;
