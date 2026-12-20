@@ -372,6 +372,9 @@ cold boot and safe failure recovery remain pending.
 
 ## F8 — Camera and video
 
+- [x] Connect [Camera Studio](STATUS.md#desktop-camera-studio--2026-12-20) to the native capture service. Standby and playback passed on Tab5. Generated frames passed preview, JPEG and AVI storage tests on Tab5.
+- [ ] Validate repeated real-scene preview, photo, recording and playback through the desktop, including return to the wallpaper and shell.
+
 - [x] Native SCCB transport: read with a 16-bit register address and repeated START, plus byte write; serialized I2C service. HOST-TESTED.
 - [x] Read-only identification API SC2356/SC202CS (`0x36`, PID `0xEB52`), host tests and P4 structural build (initial delivery on 08/12; the physical test and shell were completed later, see below). [Evidence](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
 - [x] Research of the Tab5 `espp` component (MIT, commit `0f465387`): software reference for active-low CAM_RST and 10 ms/20 ms timing; does not confirm assembly nor electrical specification and starts CSI/ISP. No code ported. [Evidence](../hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08).
@@ -465,6 +468,13 @@ cold boot and safe failure recovery remain pending.
 
 Items that do not block the port. They are recorded to be handled before
 or during F10, after the drivers are integrated.
+
+**Application work after Camera Studio (owner priorities, 2026-12-20)**
+- [ ] Define a portable MaiaScript execution target and test the same programs on macOS, Linux and Windows.
+- [ ] Inventory and expose all LVGL widgets, controls and events to MaiaScript.
+- [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
+- [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
+- [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.
 
 **Camera (F8)**
 - [ ] After the first POC with the full desktop, resume the remaining investigation of [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031): `STATUS0` semantics, extent/stride against the reference and general frame acceptance. This does not block the diagnostic JPEG nor replace the reuse validation required for MJPEG.

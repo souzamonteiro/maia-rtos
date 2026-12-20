@@ -1,0 +1,118 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <maia/services/vfs.h>
+#include <maia/services/lcd_output.h>
+#include "camera_media.h"
+
+static uint16_t frame[1280*720], lcd[1280*720];
+static uint8_t file[1024*1024];
+static unsigned pos, size, opened, shown, grabbed, fail_write, busy;
+static uint64_t now;
+
+uint64_t maia_time_us(void) { return now; }
+void maia_task_delay_ticks(uint32_t n) { now += 1000ULL*n; }
+
+static const uint16_t *grab(void) {
+    ++grabbed;
+    now += 800000;
+    return frame;
+}
+static const uint16_t *fail(void) { return NULL; }
+maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels) {
+    *pixels = lcd;
+    return MAIA_OK;
+}
+maia_status_t maia_lcd_output_direct_flush(uint32_t l, uint32_t t, uint32_t r, uint32_t b) {
+    assert(l == 120 && r == 480 && t == 320 && b == 960);
+    ++shown;
+    return MAIA_OK;
+}
+maia_status_t maia_lcd_output_direct_end(void) { return MAIA_OK; }
+maia_vfs_result_t maia_vfs_stat(const char *path, maia_vfs_info_t *info) {
+    assert(path);
+    *info = (maia_vfs_info_t){size,0};
+    return size ? MAIA_VFS_OK : MAIA_VFS_NOT_FOUND;
+}
+maia_vfs_result_t maia_vfs_mkdir(const char *path) {
+    assert(!strcmp(path,"/sd/DCIM"));
+    return MAIA_VFS_EXISTS;
+}
+maia_vfs_result_t maia_vfs_open(const char *path,uint32_t flags,maia_vfs_fd_t *fd) {
+    assert(path && !opened);
+    if (flags != MAIA_VFS_OPEN_READ) {
+        assert(flags == (MAIA_VFS_OPEN_WRITE | MAIA_VFS_OPEN_CREATE_NEW));
+        if (size) return MAIA_VFS_EXISTS;
+    }
+    opened = *fd = 1;
+    pos = 0;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_read(maia_vfs_fd_t fd,void *p,uint32_t n,uint32_t *done) {
+    assert(fd && opened && pos <= size);
+    if (n > size-pos) n = size-pos;
+    if (n > 100) n = 100;
+    memcpy(p,file+pos,n);
+    pos += n;
+    *done = n;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_write(maia_vfs_fd_t fd,const void *p,uint32_t n,uint32_t *done) {
+    assert(fd && opened && pos+n <= sizeof(file));
+    if (busy) { --busy; return MAIA_VFS_BUSY; }
+    if (fail_write) return MAIA_VFS_IO_ERROR;
+    if (n > 123) n = 123;
+    memcpy(file+pos,p,n);
+    pos += n;
+    if (size < pos) size = pos;
+    *done = n;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_seek(maia_vfs_fd_t fd,uint32_t at) {
+    assert(fd && opened && at <= size);
+    pos = at;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_close(maia_vfs_fd_t fd) {
+    assert(fd && opened);
+    opened = 0;
+    return MAIA_VFS_OK;
+}
+maia_vfs_result_t maia_vfs_unlink(const char *path) {
+    assert(!opened && path);
+    size = 0;
+    return MAIA_VFS_OK;
+}
+static void save(const char *path) {
+    FILE *f = fopen(path,"wb");
+    assert(f && fwrite(file,1,size,f)==size && !fclose(f));
+}
+int main(int argc,char **argv) {
+    const char *photo = "/sd/DCIM/photo.jpg", *clip = "/sd/DCIM/video.avi";
+    for (unsigned i=0;i<1280*720;++i) frame[i] = i%1280<640 ? 0xf800 : 0x001f;
+    assert(camera_media_capture(clip,0,0,grab)<0 && !grabbed);
+    assert(camera_media_capture(clip,31,0,grab)<0 && !grabbed);
+    assert(camera_media_capture(photo,0,0,fail)<0 && !opened && !size);
+    fail_write = 1;
+    assert(camera_media_capture(photo,0,0,grab)<0 && !opened && !size);
+    fail_write = 0;
+    busy = 2;
+    assert(camera_media_capture(photo,0,0,grab)==0 && !opened && !busy);
+    assert(size>4 && file[0]==255 && file[1]==216 && file[size-1]==217);
+    if (argc==3) save(argv[1]);
+    assert(camera_media_capture(photo,0,0,grab)==-17 && size);
+    size = 0;
+    assert(camera_media_capture(NULL,1,0,grab)==2 && shown==2);
+    assert(camera_media_capture(clip,5,0,grab)==7 && !opened);
+    if (argc==3) save(argv[2]);
+    assert(camera_media_play(clip,0,frame)==7 && shown==9 && !opened);
+    assert((frame[0] & 0xf800) > (frame[639] & 0xf800));
+    file[228]=file[229]=file[230]=file[231]=255;
+    assert(camera_media_play(clip,0,frame)<0 && !opened && shown==9);
+    --size;
+    assert(camera_media_play(clip,0,frame)<0 && !opened);
+    return 0;
+}

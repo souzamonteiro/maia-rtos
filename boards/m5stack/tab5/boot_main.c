@@ -1,4 +1,7 @@
 #include <maia/console.h>
+#ifdef MAIA_TAB5_CAMERA_APP
+#include <maia/boards/tab5_camera_service.h>
+#endif
 #include <maia/arch/irq.h>
 #include <maia/boards/tab5_sdmmc_service.h>
 #ifdef MAIA_PRODUCT_FATFS
@@ -58,14 +61,19 @@ extern void maia_soc_systimer_init(uint32_t tick_hz);
 /* Reserve the diagnostic stack and camera path's additional low-SRAM state. */
 #if defined(MAIA_DIAGNOSTIC_CAMERA_SD_FRAME) || \
     defined(MAIA_DIAGNOSTIC_CAMERA_JPEG)
-/* SD/JPEG export: +6 KiB probe stack and a 1 KiB readback buffer. */
+/* SD/JPEG export: +6 KiB probe stack and a 512-byte high-SRAM readback buffer. */
 #define MAIA_LOW_HEAP_BYTES 62208
 #else
 #define MAIA_LOW_HEAP_BYTES 69376
 #endif
 #else
 /* 71680 overflowed SRAM_LOW by 176 bytes after later static growth. */
+#ifdef MAIA_TAB5_CAMERA_APP
+/* 8 KiB core 0 capture task plus session and semaphore storage. */
+#define MAIA_LOW_HEAP_BYTES 62208
+#else
 #define MAIA_LOW_HEAP_BYTES 71424
+#endif
 #endif
 #define MAIA_SHELL_STACK_BYTES 32768
 #else
@@ -1189,6 +1197,9 @@ void maia_boot_main(void) {
                            g_stack_telem, sizeof(g_stack_telem), &tid_telem);
     (void)maia_task_create("maia_shell", task_shell_entry, NULL, MAIA_PRIO_NORMAL,
                            g_stack_shell, sizeof(g_stack_shell), &tid_shell);
+#ifdef MAIA_TAB5_CAMERA_APP
+    if (tab5_camera_service_start() != 0) maia_console_puts("[F8] Camera worker unavailable\n");
+#endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT
     maia_status_t camera_preflight_task_status = maia_task_create(
         "camera_owner_preflight", maia_camera_owner_preflight_task, NULL,

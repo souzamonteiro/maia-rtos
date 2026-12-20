@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 #include "capture_session.h"
-#include "../hardware/native_camera_dma_stop_gate.h"
+#include "../../drivers/camera/native_camera_dma_stop_gate.h"
 
 #define TEST_FRAME_BYTES 64U
 

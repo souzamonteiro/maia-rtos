@@ -4,6 +4,36 @@ Date: 2026-12-20
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Desktop Camera Studio — 2026-12-20
+
+**HARDWARE-TESTED in part.** The owner confirmed a fast power-on with wallpaper.
+Camera Studio now uses the native shell and module callbacks. The diagnostic
+RAW8 code moved to `drivers/camera/raw8_capture.c` and shares the CSI, ISP
+and DMA stop logic with the product. The Tab5 service serializes requests
+through a core 0 worker. Capture borrows the LCD backbuffer, copies RGB565
+to a CPU-only PSRAM range at +6 MiB and returns the buffer without presenting
+raw pixels. Abort now masks interrupts for the core/context check and restores
+the caller's interrupt state before cache maintenance.
+
+The service retains the MIPI reservation until reset. Sensor or DMA faults
+quarantine the camera. Check `camera status` before resetting. UQ-016 and
+UQ-031 remain open. For a drained transfer with completion and no error flags,
+the product accepts the expected count or one item less. In the latter case
+it duplicates the last valid pixel over the final four pixels. This is a
+provisional display policy. Full frame integrity remains unqualified.
+
+**Physical acceptance pending** — point the Tab5 at a suitable moving scene.
+Open Camera and select Preview (V), Photo (P), Film 5s (R), then Play (L).
+Check motion, orientation, color and the last line. Repeat without resetting,
+close with Esc or X, verify the desktop and inspect `/sd/DCIM/IMGnnn.JPG`
+and `VIDnnn.AVI`. Existing names are protected. The initial Play selection
+uses the highest numbered clip among the first 128 directory entries.
+Preview and recording are separate timed operations with a 64-frame cap.
+Playback supports the camera's MJPEG AVI format. Continuous streaming,
+concurrent preview during recording and general AVI support remain pending.
+
+[Device results and reproduction](../hardware/EVIDENCE.md#desktop-camera-studio--2026-12-20)
+
 ## Optional USB event logging — 2026-12-20
 
 The native loader exposes `host_has_arg` to query exact module arguments

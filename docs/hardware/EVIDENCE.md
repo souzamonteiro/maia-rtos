@@ -1,5 +1,36 @@
 # Hardware evidence register
 
+## Desktop Camera Studio — 2026-12-20
+
+Tab5, native P4 flash product, SD and USB shell. The pre-update partition
+and module are in `../maia-rtos-recovery/camera-app-20261220/`. Existing
+[CSI/ISP provenance and open issues](../audits/native-camera-csi-isp-boundary.md)
+apply. No new register definitions. Playback links the repository copy of
+ChaN's TJpgDec R0.03 (2021), Git blob `7152adf175114b215c677f7a88993d68eb8cde9c`,
+under its retained source notice. There is no LVGL scheduler dependency.
+
+- macOS host build and `ctest --test-dir build --output-on-failure -j6`
+  passed 172/172 including camera UI, media errors and LCD abort context.
+  `make -C examples/modules/camera` and
+  `cmake --build build-p4-product --target maia_m0_image -j6` passed.
+- Temporary test firmware linked with `--wrap=tab5_capture_frame` substituted
+  moving red/blue bars for sensor DMA. The first test failed at buffer return
+  and stopped LCD service. After the interrupt fix, `camera snap /sd/DCIM/SYN20.JPG`,
+  `camera view 2`, `vidrec /sd/DCIM/SYN20.AVI 3 2` and
+  `vidplay /sd/DCIM/SYN20.AVI` passed. Five preview frames and seven AVI
+  frames were reported. The files pulled over USB decoded with FFmpeg,
+  JPEG 1280×720 and MJPEG AVI 640×360. Test files were removed from SD.
+- A scripted Camera Play action also played a seven-frame host fixture on
+  the device. The installed sensor build SHA-256 is
+  `bf39ef2761d2a588bdf9cbebceb5310f5bcfc5eb37af36d4bf19283bc916070e`.
+  Flash verification passed. `vidplay /sd/ctest20.avi 10` played seven frames,
+  `camera init` succeeded and `camera status` returned ready. The CLI verified
+  the 11052-byte camera.mobj by readback. After the final reset the desktop
+  and USB shell started, the camera was idle and L2 reported 160268 bytes free.
+- **NOT RUN** on this product build — capture of a real scene and physical
+  touch acceptance. Follow the [procedure](../plans/STATUS.md#desktop-camera-studio--2026-12-20).
+  Standby and generated media do not qualify sensor DMA or repeated exposure.
+
 ## Native read-only SCCB and SC2356 probe (2026-12-08)
 
 ### Primary references and provenance

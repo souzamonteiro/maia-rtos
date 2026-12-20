@@ -134,12 +134,16 @@ static inline int32_t host_wifi_status(char *buf, size_t max_len) { if (buf && m
 static inline int32_t host_sntp_sync(const char *server) { (void)server; return -1; }
 static inline int32_t host_get_datetime(char *buf, size_t max_len) { (void)buf; (void)max_len; return -1; }
 #endif
+#ifdef MAIA_TAB5_CAMERA_APP
+#include <maia/boards/tab5_camera_service.h>
+#else
 static inline int32_t host_camera_init(void) { return -1; }
 static inline int32_t host_camera_status(char *buf, size_t max_len) { if (buf && max_len) snprintf(buf, max_len, "Camera not supported\n"); return -1; }
 static inline int32_t host_camera_snap(const char *path) { (void)path; return -1; }
 static inline int32_t host_camera_view(uint32_t duration_sec) { (void)duration_sec; return -1; }
 static inline int32_t host_video_record(const char *path, uint32_t duration_sec, uint32_t fps) { (void)path; (void)duration_sec; (void)fps; return -1; }
 static inline int32_t host_video_play(const char *path, uint32_t fps_override) { (void)path; (void)fps_override; return -1; }
+#endif
 static inline int32_t host_webserver_start(uint16_t port) { (void)port; return -1; }
 static inline int32_t host_webserver_stop(void) { return -1; }
 static inline int32_t host_webserver_status(char *buf, size_t max_len) { if (buf && max_len) snprintf(buf, max_len, "Web server not supported\n"); return -1; }
@@ -2122,9 +2126,15 @@ private:
         println("  camera mclk on|off - Opt-in GPIO36 LEDC clock control (sensor route unverified)");
         println("  camera mode raw8-720p - Manual register table (24 MHz XCLK required; no CSI)");
 #endif
+#ifdef MAIA_TAB5_CAMERA_APP
+        println("  camera [status|init|snap <file.jpg>|view [s]] - Native camera");
+        println("  vidrec <file.avi> [s] [max_fps] - Record 640x360 MJPEG");
+        println("  vidplay <file.avi> [fps] - Play a Camera Studio clip");
+#else
         println("  camera [init|snap|view] - MIPI CSI camera control, photo capture and live preview");
         println("  vidrec <file> [s] - Record camera video to .mvid file with hardware PPA");
         println("  vidplay <file>    - Playback video stream on display with hardware PPA");
+#endif
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
         println("  httpd [status|start [port]|stop] - Read-only HTTP /sd file server");
 #else
@@ -5396,7 +5406,7 @@ private:
             println("Initializing MIPI CSI camera sensor (SC202CS)...");
             int rc = host_camera_init();
             if (rc == 0) {
-                println("Camera initialized successfully: 1280x720 RGB565 /dev/video0");
+                println("Camera initialized for 1280x720 RGB565 capture");
                 return 0;
             }
             char err[64];
@@ -5407,7 +5417,11 @@ private:
 
         if (strcmp(argv[1], "snap") == 0) {
             if (argc < 3) {
+#ifdef MAIA_TAB5_CAMERA_APP
+                println("Usage: camera snap <file.jpg>");
+#else
                 println("Usage: camera snap <file.bmp|file.jpg|file.raw>");
+#endif
                 return 1;
             }
             char target[128];
@@ -5428,12 +5442,13 @@ private:
 
         if (strcmp(argv[1], "view") == 0) {
             uint32_t duration = (argc >= 3) ? (uint32_t)strtoul(argv[2], NULL, 10) : 10;
-            println("Starting live camera view (press any key to exit)...");
+            println("Starting timed camera preview...");
             int frames = host_camera_view(duration);
             char msg[80];
-            snprintf(msg, sizeof(msg), "Camera view finished (%d frames displayed)", frames);
+            if (frames < 0) snprintf(msg, sizeof(msg), "camera: preview failed (rc=%d)", frames);
+            else snprintf(msg, sizeof(msg), "Camera view finished (%d frames displayed)", frames);
             println(msg);
-            return 0;
+            return frames > 0 ? 0 : 1;
         }
 
 #if defined(MAIA_PRODUCT_FATFS) && !defined(ESP_PLATFORM)
@@ -5446,7 +5461,11 @@ private:
 
     int cmd_vidrec(int argc, char **argv) {
         if (argc < 2) {
+#ifdef MAIA_TAB5_CAMERA_APP
+            println("Usage: vidrec <file.avi> [seconds 1-30] [max_fps]");
+#else
             println("Usage: vidrec <file.mvid> [duration_sec] [fps]");
+#endif
             return 1;
         }
         char target[128];
@@ -5464,13 +5483,18 @@ private:
             println(msg);
             return 0;
         }
-        println("vidrec: failed to record video");
+        snprintf(msg, sizeof(msg), "vidrec: recording failed (rc=%d)", frames);
+        println(msg);
         return 1;
     }
 
     int cmd_vidplay(int argc, char **argv) {
         if (argc < 2) {
+#ifdef MAIA_TAB5_CAMERA_APP
+            println("Usage: vidplay <file.avi> [fps]");
+#else
             println("Usage: vidplay <file.mvid> [fps]");
+#endif
             return 1;
         }
         char target[128];
@@ -5487,7 +5511,8 @@ private:
             println(msg);
             return 0;
         }
-        println("vidplay: failed to open or play video");
+        snprintf(msg, sizeof(msg), "vidplay: playback failed (rc=%d)", frames);
+        println(msg);
         return 1;
     }
 

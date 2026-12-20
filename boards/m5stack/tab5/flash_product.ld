@@ -33,6 +33,12 @@ __maia_psram_window_start = 0x4B800000;
 __maia_psram_window_end = 0x4C000000;
 __maia_wallpaper_cache = __maia_psram_window_start + 0x400000;
 
+/* CPU copy only. CSI DMA remains confined to the leased LCD backbuffer. */
+__maia_camera_frame = __maia_psram_window_start + 0x600000;
+ASSERT(__maia_wallpaper_cache + 1843200 <= __maia_camera_frame &&
+       __maia_camera_frame + 1843200 <= __maia_psram_window_end,
+       "Camera copy must fit above wallpaper")
+
 PHDRS
 {
     flash_text PT_LOAD FLAGS(5);

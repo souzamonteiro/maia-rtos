@@ -87,7 +87,7 @@ static int camera_task_context(void) {
 }
 
 static uint32_t camera_capture_inherited_isp(void) {
-#ifdef MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
+#if defined(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME) || defined(MAIA_TAB5_CAMERA_APP)
     /* USB-reset snapshot; equals the ESP-IDF PLL160 ISP clock target. The
      * capture diagnostic releases ISP reset only for its frame and re-parks it. */
     return 0x02800000U;

@@ -104,7 +104,12 @@ static unsigned error_when_ready;
 static const unsigned table_index[14]={34,35,36,37,38,39,40,41,42,43,44,45,30,31};
 static const uint32_t masks[14]={1,0xFFFF,0x03FF03FF,0x03FF03FF,0x39,0xFFFFFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0xFFFF,0x7FFF,0xFF00,3};
 static const uint32_t values[14]={1,0x0C07,0x00320068,0x002E0080,0x19,0,0,0,0,0,0,6000,0x3F00,0};
+#ifdef MAIA_DSI_LCD_STREAM
+static int require_masked_irq;
+int maia_dsi_access_test_context(void) { return context && (!require_masked_irq || !fake_irq_state); }
+#else
 int maia_dsi_access_test_context(void) { return (int)context; }
+#endif
 uint32_t maia_dsi_access_test_read(uintptr_t address) {
  ++reads;
  if(spatial_mode && address>=SPATIAL_TEST_ALIAS&&address<SPATIAL_TEST_ALIAS+320U)return spatial_list[(address-SPATIAL_TEST_ALIAS)/4U];
@@ -766,7 +771,11 @@ int main(void) {
  assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK);
  maia_lcd_async_report(&ar);assert(ar.frames==14U&&ar.presented==1U);
  assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_SOURCE&&fb_lease==2);
+ require_masked_irq=1;context=0;
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_CONTEXT&&fb_lease==2&&fake_irq_state==8U);
+ context=1;
  assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!maia_lcd_test_editing());
+ assert(fake_irq_state==8U);require_masked_irq=0;
  maia_lcd_async_box_t async_stale=maia_lcd_test_stale();
  assert(async_stale.x0==0U&&async_stale.y0==0U&&async_stale.x1==720U&&async_stale.y1==1280U);
  assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_SOURCE&&fb_lease==2);

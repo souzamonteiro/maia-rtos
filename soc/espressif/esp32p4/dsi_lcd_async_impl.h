@@ -173,8 +173,8 @@ static maia_dsi_access_result_t async_edit_publish(const maia_lcd_async_box_t *b
 maia_dsi_access_result_t maia_lcd_async_edit_publish(void){return async_edit_publish(0,0);}
 maia_dsi_access_result_t maia_lcd_async_edit_publish_box(const maia_lcd_async_box_t *box){return async_edit_publish(box,1);}
 maia_dsi_access_result_t maia_lcd_async_edit_abort(void){
-    if(!dsi_context())return MAIA_DSI_ACCESS_CONTEXT;
     uintptr_t irq=maia_arch_irq_save();
+    if(!dsi_context()){maia_arch_irq_restore(irq);return MAIA_DSI_ACCESS_CONTEXT;}
     if(!async_editing||(async_phase!=ASYNC_READY&&async_phase!=ASYNC_ACTIVE)){
         maia_arch_irq_restore(irq);return MAIA_DSI_ACCESS_BUSY;
     }

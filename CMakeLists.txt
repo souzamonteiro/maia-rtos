@@ -578,6 +578,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       drivers/input/st712x.c
       )
       target_compile_definitions(maia_m0.elf PRIVATE MAIA_NATIVE_LCD_DISPLAY=1)
+    if(MAIA_PRODUCT_HIGH_SRAM AND NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT)
+      target_sources(maia_m0.elf PRIVATE
+        drivers/camera/raw8_capture.c drivers/camera/raw8_frame_plan.c
+        boards/m5stack/tab5/camera_service.c services/camera_media.c
+        services/jpeg_encoder.c services/image_awb.c services/avi_mjpeg.c
+        platforms/tab5/dependencies/lvgl/src/libs/tjpgd/tjpgd.c)
+      target_include_directories(maia_m0.elf PRIVATE drivers/camera
+        soc/espressif/esp32p4 platforms/tab5/dependencies/lvgl/src/libs/tjpgd)
+      target_compile_definitions(maia_m0.elf PRIVATE
+        MAIA_TAB5_CAMERA_APP=1 LV_CONF_SKIP=1 LV_USE_TJPGD=1)
+    endif()
     if(MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE=1)
@@ -606,7 +617,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     endif()
     if(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME)
       target_sources(maia_m0.elf PRIVATE
-        tests/hardware/native_camera_raw8_capture.c
+        drivers/camera/raw8_capture.c
         drivers/camera/raw8_frame_plan.c)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=1)
@@ -2659,6 +2670,17 @@ else()
       -Wall -Wextra -Wpedantic -Werror
       -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/esp32p4_camera_clock_mmio.h)
     add_test(NAME tab5_camera_clock_test COMMAND tab5_camera_clock_test)
+    add_executable(camera_app_test tests/host/camera_app_test.c)
+    target_include_directories(camera_app_test PRIVATE include examples/modules/common)
+    add_test(NAME camera_app_test COMMAND camera_app_test)
+    add_executable(camera_media_test tests/host/camera_media_test.c
+      services/camera_media.c services/jpeg_encoder.c services/avi_mjpeg.c
+      services/image_awb.c platforms/tab5/dependencies/lvgl/src/libs/tjpgd/tjpgd.c)
+    target_include_directories(camera_media_test PRIVATE include drivers/camera
+      platforms/tab5/dependencies/lvgl/src/libs/tjpgd)
+    target_compile_definitions(camera_media_test PRIVATE LV_CONF_SKIP=1 LV_USE_TJPGD=1)
+    add_test(NAME camera_media_test COMMAND camera_media_test)
+
     add_executable(camera_capture_session_test
       tests/host/camera_capture_session_test.c
       drivers/camera/capture_session.c)
