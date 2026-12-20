@@ -5,6 +5,14 @@ Date: 2026-12-19
 Progress checklist (owner-facing, Portuguese):
 [CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
 
+## LCD abort regression coverage — 2026-12-19
+
+HOST-TESTED on macOS. The stream fixture now inspects private driver state
+through test-only accessors. After a failed edit abort, the quarantined
+framebuffer invalidates the DMA ownership guard. Cancel and stop both return
+VERIFY and the lease stays quarantined. No production driver behavior changed.
+The rebuilt host suite passed 169/169 with loopback sockets enabled.
+
 ## Parada ativa no canal da câmera com M2M — 2026-12-19
 
 O probe isolado executou M2M SRAM no Maia channel 1 / DW-GDMA CH2, observou

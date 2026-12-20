@@ -61,6 +61,9 @@ int maia_psram_window_dma_release(void){assert(!frame_cfg&&!frame_channels);if(f
 #endif
 #ifdef MAIA_DSI_LCD_STREAM
 #include "lcd_async.h"
+int maia_lcd_test_editing(void);
+int maia_lcd_test_failed(void);
+maia_lcd_async_box_t maia_lcd_test_stale(void);
 #include "dw_dma_irq.h"
 static uintptr_t fake_irq_state=8U;
 uintptr_t maia_arch_irq_save(void){uintptr_t saved=fake_irq_state;fake_irq_state=0;return saved;}
@@ -763,10 +766,11 @@ int main(void) {
  assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK);
  maia_lcd_async_report(&ar);assert(ar.frames==14U&&ar.presented==1U);
  assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_SOURCE&&fb_lease==2);
- assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!async_editing);
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!maia_lcd_test_editing());
+ maia_lcd_async_box_t async_stale=maia_lcd_test_stale();
  assert(async_stale.x0==0U&&async_stale.y0==0U&&async_stale.x1==720U&&async_stale.y1==1280U);
  assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_SOURCE&&fb_lease==2);
- assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!async_editing);
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!maia_lcd_test_editing());
  assert(maia_lcd_async_direct_begin()==(uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE);
  assert(!maia_lcd_async_direct_begin()&&!maia_lcd_async_edit_begin()&&maia_lcd_async_request_pause()==MAIA_DSI_ACCESS_BUSY);
  maia_lcd_async_box_t direct={2U,3U,6U,5U},outside={0U,0U,721U,1U},empty={4U,4U,4U,9U};
@@ -852,8 +856,9 @@ int main(void) {
  assert(maia_lcd_async_prepare(stream_wake,&stream_posts)==MAIA_DSI_ACCESS_OK);
  assert(maia_lcd_async_start()==MAIA_DSI_ACCESS_OK);
  assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE&&fb_lease==2);
- assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_FAILED&&async_phase==ASYNC_ERROR&&!async_editing&&fb_lease==3);
- assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_OK);
+ assert(maia_lcd_async_edit_abort()==MAIA_DSI_ACCESS_FAILED&&maia_lcd_test_failed()&&!maia_lcd_test_editing()&&fb_lease==3);
+ /* The quarantined lease fails frame_roots before cleanup can touch DMA. */
+ assert(maia_lcd_async_cancel()==MAIA_DSI_ACCESS_VERIFY&&fb_lease==3&&frame_cfg==3U);
  assert(maia_lcd_async_stop()==MAIA_DSI_ACCESS_VERIFY&&fb_lease==3);
 #endif
  puts("PASS: actual native DPI staging, exact80MHz route/RGB565/timing,20 dropped stores, drift/errors and sticky guarded refusal");

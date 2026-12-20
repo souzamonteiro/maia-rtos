@@ -81,6 +81,11 @@ static void lcd_irq(void *unused){
 #define ASYNC_FB_HEIGHT 1280U
 /* Region where the two framebuffers may differ; full until a boxed publish. */
 static maia_lcd_async_box_t async_stale={0U,0U,ASYNC_FB_WIDTH,ASYNC_FB_HEIGHT};
+#ifdef MAIA_DSI_ACCESS_TEST
+int maia_lcd_test_editing(void) { return async_editing != 0; }
+int maia_lcd_test_failed(void) { return async_phase == ASYNC_ERROR; }
+maia_lcd_async_box_t maia_lcd_test_stale(void) { return async_stale; }
+#endif
 static void async_set_stale(const maia_lcd_async_box_t *b){
     if(!b||b->x1>ASYNC_FB_WIDTH||b->y1>ASYNC_FB_HEIGHT||b->x0>b->x1||b->y0>b->y1){
         async_stale.x0=async_stale.y0=0U;async_stale.x1=ASYNC_FB_WIDTH;async_stale.y1=ASYNC_FB_HEIGHT;
