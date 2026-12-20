@@ -7,10 +7,10 @@ power-loss provenance, native supply/device initialization or usable-memory proo
 ## Failed first attempt and transport correction
 
 Operator observed the green LED blinking, repeated the button action and said
-"Pronto". The original `before=no_reset` connection received no serial data;
+"Pronto" [Ready]. The original `before=no_reset` connection received no serial data;
 [original failure](native-psram-boot-no-sync.txt) retained. No RAM image was sent,
 no runner reset executed. USB remained303A:1001/MAC E8:F6:0A:E2:FD:4C on1301;
-no competing serial owner. Operator then reported "Desktop visível". This does
+no competing serial owner. Operator then reported "Desktop visível" [Desktop visible]. This does
 not establish uninterrupted power-off-to-ROM entry; visible pixels alone do not
 prove the CPU's present state or that no application code previously executed.
 

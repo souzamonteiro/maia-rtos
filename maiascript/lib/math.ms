@@ -1,6 +1,6 @@
 /**
  * @file math.ms
- * @brief Biblioteca Matemática com Funções Científicas, Aritméticas e Trigonométricas para MaiaScript Native.
+ * @brief Math Library with Scientific, Arithmetic and Trigonometric Functions for MaiaScript Native.
  * @author Roberto & MaiaOS Team
  */
 
@@ -14,9 +14,9 @@ namespace math {
     }
 
     /**
-     * @brief Retorna o valor absoluto de um inteiro.
-     * @param {i32} v - Valor de entrada.
-     * @return {i32} Valor positivo correspondente.
+     * @brief Returns the absolute value of an integer.
+     * @param {i32} v - Input value.
+     * @return {i32} Corresponding positive value.
      */
     i32 abs(i32 v) {
         if (v < 0) {
@@ -26,9 +26,9 @@ namespace math {
     }
 
     /**
-     * @brief Retorna o valor absoluto de um número em ponto flutuante.
-     * @param {f32} v - Valor de entrada.
-     * @return {f32} Valor positivo correspondente.
+     * @brief Returns the absolute value of a floating-point number.
+     * @param {f32} v - Input value.
+     * @return {f32} Corresponding positive value.
      */
     f32 fabs(f32 v) {
         if (v < 0.0) {
@@ -38,10 +38,10 @@ namespace math {
     }
 
     /**
-     * @brief Retorna o menor entre dois números inteiros.
-     * @param {i32} a - Primeiro valor.
-     * @param {i32} b - Segundo valor.
-     * @return {i32} O menor valor.
+     * @brief Returns the smaller of two integers.
+     * @param {i32} a - First value.
+     * @param {i32} b - Second value.
+     * @return {i32} The smaller value.
      */
     i32 min(i32 a, i32 b) {
         if (a < b) {
@@ -51,10 +51,10 @@ namespace math {
     }
 
     /**
-     * @brief Retorna o maior entre dois números inteiros.
-     * @param {i32} a - Primeiro valor.
-     * @param {i32} b - Segundo valor.
-     * @return {i32} O maior valor.
+     * @brief Returns the larger of two integers.
+     * @param {i32} a - First value.
+     * @param {i32} b - Second value.
+     * @return {i32} The larger value.
      */
     i32 max(i32 a, i32 b) {
         if (a > b) {
@@ -64,11 +64,11 @@ namespace math {
     }
 
     /**
-     * @brief Restringe um valor inteiro dentro de um intervalo delimitado [lo, hi].
-     * @param {i32} v - Valor de entrada.
-     * @param {i32} lo - Limite inferior.
-     * @param {i32} hi - Limite superior.
-     * @return {i32} Valor restringido ao intervalo.
+     * @brief Clamps an integer value to a bounded range [lo, hi].
+     * @param {i32} v - Input value.
+     * @param {i32} lo - Lower bound.
+     * @param {i32} hi - Upper bound.
+     * @return {i32} Value clamped to the range.
      */
     i32 clamp(i32 v, i32 lo, i32 hi) {
         if (v < lo) {
@@ -81,11 +81,11 @@ namespace math {
     }
 
     /**
-     * @brief Restringe um valor em ponto flutuante dentro do intervalo [lo, hi].
-     * @param {f32} v - Valor de entrada.
-     * @param {f32} lo - Limite inferior.
-     * @param {f32} hi - Limite superior.
-     * @return {f32} Valor restringido ao intervalo.
+     * @brief Clamps a floating-point value to the range [lo, hi].
+     * @param {f32} v - Input value.
+     * @param {f32} lo - Lower bound.
+     * @param {f32} hi - Upper bound.
+     * @return {f32} Value clamped to the range.
      */
     f32 fclamp(f32 v, f32 lo, f32 hi) {
         if (v < lo) {
@@ -98,9 +98,9 @@ namespace math {
     }
 
     /**
-     * @brief Calcula a raiz quadrada aproximada de um número em ponto flutuante pelo método de Newton-Raphson.
-     * @param {f32} x - Valor de entrada (deve ser >= 0.0).
-     * @return {f32} Raiz quadrada de x.
+     * @brief Computes the approximate square root of a floating-point number using the Newton-Raphson method.
+     * @param {f32} x - Input value (must be >= 0.0).
+     * @return {f32} Square root of x.
      */
     f32 sqrt(f32 x) {
         if (x <= 0.0) {
@@ -114,10 +114,10 @@ namespace math {
     }
 
     /**
-     * @brief Eleva uma base inteira a uma potência inteira não-negativa.
-     * @param {i32} base - Base inteira.
-     * @param {i32} exp - Expoente.
-     * @return {i32} Resultado de base^exp.
+     * @brief Raises an integer base to a non-negative integer power.
+     * @param {i32} base - Integer base.
+     * @param {i32} exp - Exponent.
+     * @return {i32} Result of base^exp.
      */
     i32 pow(i32 base, i32 exp) {
         i32 res = 1;
@@ -128,10 +128,10 @@ namespace math {
     }
 
     /**
-     * @brief Eleva uma base em ponto flutuante a um expoente inteiro.
-     * @param {f32} base - Base em ponto flutuante.
-     * @param {i32} exp - Expoente inteiro.
-     * @return {f32} Resultado de base^exp.
+     * @brief Raises a floating-point base to an integer exponent.
+     * @param {f32} base - Floating-point base.
+     * @param {i32} exp - Integer exponent.
+     * @return {f32} Result of base^exp.
      */
     f32 fpow(f32 base, i32 exp) {
         f32 res = 1.0;
@@ -149,25 +149,25 @@ namespace math {
     }
 
     /**
-     * @brief Retorna o valor da constante matemática Pi (3.14159265).
-     * @return {f32} Valor de Pi em precisão simples.
+     * @brief Returns the value of the mathematical constant Pi (3.14159265).
+     * @return {f32} Value of Pi in single precision.
      */
     f32 pi() {
         return 3.14159265;
     }
 
     /**
-     * @brief Retorna o valor da constante de Euler (2.71828182).
-     * @return {f32} Valor de E em precisão simples.
+     * @brief Returns the value of Euler's constant (2.71828182).
+     * @return {f32} Value of E in single precision.
      */
     f32 e() {
         return 2.71828182;
     }
 
     /**
-     * @brief Reduz um ângulo em radianos para o intervalo [-PI, PI].
-     * @param {f32} rad - Ângulo em radianos.
-     * @return {f32} Ângulo reduzido.
+     * @brief Reduces an angle in radians to the range [-PI, PI].
+     * @param {f32} rad - Angle in radians.
+     * @return {f32} Reduced angle.
      */
     f32 wrapAngle(f32 rad) {
         f32 two_pi = 6.2831853;
@@ -181,9 +181,9 @@ namespace math {
     }
 
     /**
-     * @brief Calcula o seno de um ângulo em radianos por expansão em Série de Taylor.
-     * @param {f32} rad - Ângulo em radianos.
-     * @return {f32} Seno do ângulo.
+     * @brief Computes the sine of an angle in radians by Taylor Series expansion.
+     * @param {f32} rad - Angle in radians.
+     * @return {f32} Sine of the angle.
      */
     f32 sin(f32 rad) {
         f32 x = wrapAngle(rad);
@@ -197,9 +197,9 @@ namespace math {
     }
 
     /**
-     * @brief Calcula o cosseno de um ângulo em radianos por expansão em Série de Taylor.
-     * @param {f32} rad - Ângulo em radianos.
-     * @return {f32} Cosseno do ângulo.
+     * @brief Computes the cosine of an angle in radians by Taylor Series expansion.
+     * @param {f32} rad - Angle in radians.
+     * @return {f32} Cosine of the angle.
      */
     f32 cos(f32 rad) {
         f32 x = wrapAngle(rad);
@@ -212,9 +212,9 @@ namespace math {
     }
 
     /**
-     * @brief Calcula a tangente de um ângulo em radianos (sin/cos).
-     * @param {f32} rad - Ângulo em radianos.
-     * @return {f32} Tangente do ângulo.
+     * @brief Computes the tangent of an angle in radians (sin/cos).
+     * @param {f32} rad - Angle in radians.
+     * @return {f32} Tangent of the angle.
      */
     f32 tan(f32 rad) {
         f32 c = cos(rad);
@@ -225,9 +225,9 @@ namespace math {
     }
 
     /**
-     * @brief Calcula a função exponencial e^x por expansão em Série de Taylor.
-     * @param {f32} x - Expoente.
-     * @return {f32} Valor de e^x.
+     * @brief Computes the exponential function e^x by Taylor Series expansion.
+     * @param {f32} x - Exponent.
+     * @return {f32} Value of e^x.
      */
     f32 exp(f32 x) {
         if (x > 15.0) {
@@ -246,9 +246,9 @@ namespace math {
     }
 
     /**
-     * @brief Calcula o logaritmo natural ln(x) para x > 0.
-     * @param {f32} x - Valor positivo.
-     * @return {f32} Logaritmo natural de x.
+     * @brief Computes the natural logarithm ln(x) for x > 0.
+     * @param {f32} x - Positive value.
+     * @return {f32} Natural logarithm of x.
      */
     f32 ln(f32 x) {
         if (x <= 0.0) {
@@ -277,8 +277,8 @@ namespace math {
     }
 
     /**
-     * @brief Calcula o logaritmo na base 10 de x.
-     * @param {f32} x - Valor positivo.
+     * @brief Computes the base-10 logarithm of x.
+     * @param {f32} x - Positive value.
      * @return {f32} log10(x).
      */
     f32 log10(f32 x) {

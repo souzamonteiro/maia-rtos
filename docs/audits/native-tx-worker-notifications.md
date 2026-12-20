@@ -1,80 +1,80 @@
-# Worker TX guiado por notificação — 2026-11-11
+# Notification-driven TX worker — 2026-11-11
 
-Estado: **HARDWARE-TESTED, LIMITED**, USB-Serial/JTAG no ESP32-P4 rev v1.3.
-Integra a [saída serial nativa](native-serial-output.md) às
-[notificações do kernel](native-task-notifications.md). Serviço opcional e
-worker de referência no diagnóstico RAM; não ativa uma tarefa oculta nem migra
-automaticamente o desktop completo, que continua no firmware FreeRTOS preservado.
+Status: **HARDWARE-TESTED, LIMITED**, USB-Serial/JTAG on the ESP32-P4 rev v1.3.
+Integrates the [native serial output](native-serial-output.md) with the
+[kernel notifications](native-task-notifications.md). Optional service and
+reference worker in the RAM diagnostic; it does not activate a hidden task nor
+automatically migrate the complete desktop, which remains in the preserved FreeRTOS firmware.
 
-## Mudança de produção e contrato
+## Production change and contract
 
-- `maia_serial_output_write` publica registro e estatísticas antes de notificar
-  o dono, na mesma seção de exclusão local. FULL/INVALID não notificam. Mantém
-  o contrato de aceitação do registro inteiro e a vida útil permanente do dono;
-  notify não pode falhar para esse dono vivo. Dono que termina/reutiliza o slot
-  viola o contrato, sem promessa de recuperação dessa violação.
-- Nova `maia_serial_output_wait()` é exclusiva do dono em thread com IRQs
-  habilitadas. Retorna INVALID antes do init e PERM no contexto errado. Se há
-  registro na fila **ou bytes ativos pendentes**, retorna OK imediatamente.
-  Caso contrário entra na espera FOREVER do kernel, sem polling ou delay interno.
-- Escrita entre a checagem de vazio e o ECALL deixa uma notificação persistente;
-  escrita após o bloqueio acorda a tarefa. O bit não é apagado pelo serviço.
-  Uma notificação antiga/coalescida pode retornar OK sem dados: o dono sempre
-  volta a fazer poll e conferir seu predicado, sem interpretar o evento como
-  contagem de registros ou confirmação de entrega.
-- O dono reserva sua caixa de notificação para TX, ou coordena explicitamente
-  outros usos. Init ainda não cria tarefa nem escolhe política de escalonamento.
-  `poll` e os layouts de fila/estatísticas permanecem compatíveis.
-- **FIFO ocupado não é fila vazia.** `wait()` retorna imediatamente com bytes
-  pendentes; usá-la como espera de prontidão do periférico causaria polling.
-  Não há IRQ TX ligada a um wakeup neste incremento. O worker de referência usa
-  `maia_task_wait_notification(1)` após BUSY: acorda por novo registro ou timeout
-  de um tick e tenta novamente, preservando offset. Não dorme para sempre com
-  dados pendentes sem uma fonte de despertar.
+- `maia_serial_output_write` publishes the record and statistics before notifying
+  the owner, in the same local exclusion section. FULL/INVALID do not notify. It keeps
+  the whole-record acceptance contract and the owner's permanent lifetime;
+  notify cannot fail for that live owner. An owner that terminates/reuses the slot
+  violates the contract, with no promise of recovery from that violation.
+- New `maia_serial_output_wait()` is exclusive to the owner in a thread with IRQs
+  enabled. Returns INVALID before init and PERM in the wrong context. If there is
+  a record in the queue **or pending active bytes**, it returns OK immediately.
+  Otherwise it enters the kernel's FOREVER wait, without polling or internal delay.
+- A write between the empty check and the ECALL leaves a persistent notification;
+  a write after blocking wakes the task. The bit is not cleared by the service.
+  An old/coalesced notification may return OK without data: the owner always
+  polls again and checks its predicate, without interpreting the event as a
+  record count or delivery confirmation.
+- The owner reserves its notification box for TX, or explicitly coordinates
+  other uses. Init still does not create a task nor choose a scheduling policy.
+  `poll` and the queue/statistics layouts remain compatible.
+- **A busy FIFO is not an empty queue.** `wait()` returns immediately with pending
+  bytes; using it as a peripheral readiness wait would cause polling.
+  There is no TX IRQ tied to a wakeup in this increment. The reference worker uses
+  `maia_task_wait_notification(1)` after BUSY: it wakes on a new record or a
+  one-tick timeout and retries, preserving the offset. It does not sleep forever with
+  pending data without a wakeup source.
 
-Padrão do dono (fluxo resumido; erros reais devem ser tratados pelo chamador):
+Owner pattern (summarized flow; real errors must be handled by the caller):
 
 ```c
 for (;;) {
     maia_status_t result = maia_serial_output_poll();
     if (result == MAIA_ERR_EMPTY) {
-        /* OK apenas sinaliza que é hora de conferir a fila outra vez. */
+        /* OK only signals that it is time to check the queue again. */
         maia_serial_output_wait();
     } else if (result == MAIA_ERR_BUSY) {
-        maia_task_wait_notification(1U); /* Sem IRQ TX, retry finito. */
+        maia_task_wait_notification(1U); /* No TX IRQ, finite retry. */
     } else if (result != MAIA_OK) {
-        /* Tratar erro de contexto/serviço; não repetir cegamente. */
+        /* Handle context/service error; do not retry blindly. */
         break;
     }
 }
 ```
 
-Não há mudança no kernel/trap, MMIO, configuração de display, ABI de módulos,
-parser/lexer/EBNF ou backend funcional ESP-IDF. Código próprio, sem importação
-de fonte/header/runtime FreeRTOS. Exclusão local continua sendo single-core,
-sem barreira de cache/DMA ou sincronização SMP.
+There is no change to the kernel/trap, MMIO, display configuration, module ABI,
+parser/lexer/EBNF or functional ESP-IDF backend. Own code, with no import
+of FreeRTOS source/header/runtime. Local exclusion remains single-core,
+without cache/DMA barrier or SMP synchronization.
 
-## Testes locais e negativos
+## Local and negative tests
 
-Suite raiz **18/18 PASS**, ASan/UBSan TX + notificações inteira/FP **3/3 PASS**,
-header público C++98 estrito PASS. A fixture TX mantém seu modelo de registrador
-realizando chamadas ao código de driver/fila/serviço; para integração com notify,
-modela a API de tarefa e observa que o registro/contadores já estão publicados
-quando o sinal chega. Não executa suspensão real no host.
+Root suite **18/18 PASS**, ASan/UBSan TX + integer/FP notifications **3/3 PASS**,
+public header strict C++98 PASS. The TX fixture keeps its register model
+making calls to the driver/queue/service code; for the notify integration,
+it models the task API and observes that the record/counters are already published
+when the signal arrives. It does not execute real suspension on the host.
 
-Casos novos: sem sinal em FULL/INVALID; máscara preservada na notificação de ISR;
-recusa de wait no contexto errado; trabalho enfileirado e registro ativo sozinho
-não entram em espera; sinal antigo seguido de espera sem sinal; injeção de escrita
-após checagem de vazio e antes do consumo da notificação, sem perder o evento.
-O modelo registra o ponto onde bloquearia; quem prova bloqueio é o alvo nativo.
+New cases: no signal on FULL/INVALID; mask preserved on ISR notification;
+refusal of wait in the wrong context; enqueued work and an active record alone
+do not enter a wait; old signal followed by a wait without signal; write injection
+after the empty check and before consuming the notification, without losing the event.
+The model records the point where it would block; the native target is what proves blocking.
 
-Cinco mutantes isolados são compilados e rejeitados: retirar sinalização;
-sinalizar antes da publicação; ignorar registro ativo; nunca esperar quando
-vazio; usar espera periódica de um tick em vez de FOREVER na fila vazia. Nenhum
-mutante foi enviado ao device. Decoder rejeita falta dos períodos quietos,
-retry finito, IRQ writer ou registro disparador, além das verificações de
-integridade/ordem do perfil TX anterior. Perfis incompatíveis são rejeitados
-antes de acesso serial/CMake build.
+Five isolated mutants are compiled and rejected: removing signaling;
+signaling before publication; ignoring the active record; never waiting when
+empty; using a periodic one-tick wait instead of FOREVER on the empty queue. No
+mutant was sent to the device. The decoder rejects missing quiet periods,
+finite retry, IRQ writer or trigger record, in addition to the
+integrity/order checks of the previous TX profile. Incompatible profiles are rejected
+before serial access/CMake build.
 
 ```sh
 cmake -S . -B /tmp/maia-host-contracts-20261110
@@ -85,23 +85,23 @@ cmake --build /tmp/maia-host-contracts-sanitized-20261110 --target serial_output
 ctest --test-dir /tmp/maia-host-contracts-sanitized-20261110 -R '^(serial_output_test|notification_integer_test|notification_fp32_test)$' --output-on-failure
 ```
 
-## Evidência no Tab5
+## Evidence on the Tab5
 
-GCC esp-14.2.0_20241119, RV32IMAC/ILP32, esptool4.12, RAM apenas. Novo perfil
-`MAIA_NATIVE_PROBE_SERIAL_TX_EVENT=ON`, com duas tarefas produtoras e dono de TX.
-Antes do primeiro envio, todas bloqueiam; durante 20 observações de IRQ de timer,
-owner fica BLOCKED com `polls` e `run_ticks` inalterados. Timer apenas acorda os
-produtores; quem acorda o dono é a publicação pelo serviço.
+GCC esp-14.2.0_20241119, RV32IMAC/ILP32, esptool4.12, RAM only. New profile
+`MAIA_NATIVE_PROBE_SERIAL_TX_EVENT=ON`, with two producer tasks and a TX owner.
+Before the first send, all block; during 20 timer IRQ observations,
+the owner stays BLOCKED with `polls` and `run_ticks` unchanged. The timer only wakes the
+producers; what wakes the owner is the publication by the service.
 
-As duas tarefas publicam os mesmos 80 registros de 48 bytes do ensaio anterior;
-FULL e BUSY continuam exercitados e o host verifica todos os bytes/ordem por
-fonte. Ao terminar, ambos os produtores retornam/EXITED e o dono bloqueia de novo
-na fila vazia. Outras 21 observações confirmam `polls` e `run_ticks` estáveis.
-O callback então publica **um registro real via write em contexto IRQ**, sem
-notificar o dono diretamente; o dono acorda e transmite `TX_EVENT_TRIGGER`.
-O callback só existe no diagnóstico, não substitui IRQ de prontidão do USB.
+The two tasks publish the same 80 records of 48 bytes from the previous trial;
+FULL and BUSY are still exercised and the host checks all bytes/order per
+source. When finished, both producers return/EXITED and the owner blocks again
+on the empty queue. Another 21 observations confirm stable `polls` and `run_ticks`.
+The callback then publishes **one real record via write in IRQ context**, without
+notifying the owner directly; the owner wakes and transmits `TX_EVENT_TRIGGER`.
+The callback exists only in the diagnostic; it does not replace a USB readiness IRQ.
 
-Captura real em `native-probe-logs/tx-event-final.log`:
+Actual capture in `native-probe-logs/tx-event-final.log`:
 
 ```text
 TX_EVENT_TRIGGER
@@ -112,20 +112,20 @@ TX_WAIT empty=2 retry=313 timeout=240 irq_write=1
 MAIA_NATIVE_PREEMPT_PASS
 ```
 
-Sumário de payload exclui o disparador de 17 bytes e os cinco registros finais
-de relatório, todos publicados pelo serviço. Antes do relatório, contadores
-nativos verificam 81 registros aceitos/completos e 3857 bytes. Os 240 timeouts
-são retries de FIFO ocupado; a fila vazia usa espera indefinida. Não há tick
-sintético nem polling do dono nos períodos quietos. A janela exata antes do
-ECALL é exercitada no modelo local; o alvo verifica o despertar depois de
-bloquear e a integração real serviço/kernel, sem alegar reprodução exaustiva de
-interleavings. Idle ticks não são medição de potência ou percentual de CPU livre.
+The payload summary excludes the 17-byte trigger and the five final report
+records, all published by the service. Before the report, native
+counters verify 81 accepted/completed records and 3857 bytes. The 240 timeouts
+are busy-FIFO retries; the empty queue uses an indefinite wait. There is no synthetic
+tick nor owner polling in the quiet periods. The exact window before the
+ECALL is exercised in the local model; the target verifies the wakeup after
+blocking and the real service/kernel integration, without claiming exhaustive reproduction of
+interleavings. Idle ticks are not a power measurement or free-CPU percentage.
 
-Regressão do perfil TX anterior, sem usar wait(): PASS, 80 registros/3840 bytes,
-260 IRQs, FULL=344, BUSY=239, errors=0. O novo sinal não interrompe o delay antigo;
-a pendência pode coalescer sem mudar o protocolo de transmissão. Gates pós-link
-passam nos dois perfis: projeto + libgcc, sem símbolos estrangeiros/não resolvidos.
-Avisos antigos de LOAD RWX e segmentos vazios removidos no ELF RAM permanecem.
+Regression of the previous TX profile, without using wait(): PASS, 80 records/3840 bytes,
+260 IRQs, FULL=344, BUSY=239, errors=0. The new signal does not interrupt the old delay;
+the pending event may coalesce without changing the transmission protocol. Post-link gates
+pass in both profiles: project + libgcc, no foreign/unresolved symbols.
+Old warnings about LOAD RWX and empty segments removed in the RAM ELF remain.
 
 ```sh
 cmake -S . -B /tmp/maia-native-tx-event-20261111 -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake -DMAIA_NATIVE_PROBE_SERIAL_TX_EVENT=ON
@@ -134,24 +134,24 @@ cmake --build /tmp/maia-native-tx-event-20261111 --target maia_sched_probe_ram -
 /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_native_scheduler_probe.py --image /tmp/maia-native-tx-event-20261111/maia_sched_probe_ram.bin --log /tmp/maia-tx-event-hardware.log --serial-output-event
 ```
 
-Runner confina imagem à janela SRAM existente e reseta em finally. Flash/SD
-não são escritos. Após o último reset, maia.py confirma shell, SciCalc
-`2+3*4=14`, saída do módulo e desktop ativo. Logs junto ao relatório; ELFs/bins/
-mapas/cache/fontes/scripts e SHA256 no diretório irmão
+The runner confines the image to the existing SRAM window and resets in finally. Flash/SD
+are not written. After the last reset, maia.py confirms shell, SciCalc
+`2+3*4=14`, module output and active desktop. Logs alongside the report; ELFs/bins/
+maps/cache/sources/scripts and SHA256 in the sibling directory
 `../maia-rtos-recovery/native-tx-worker-notifications-20261111/`.
-Referências primárias já registradas em [EVIDENCE](../hardware/EVIDENCE.md),
-seções de timer/trap/notificação e TX; nenhum fato novo de registrador/pinout.
+Primary references already recorded in [EVIDENCE](../hardware/EVIDENCE.md),
+timer/trap/notification and TX sections; no new register/pinout fact.
 
-## Limites e próximo passo
+## Limits and next step
 
-Sem IRQ de prontidão TX, espera de produtores por espaço, teardown/rebind,
-SMP, tratamento de reconexão física, UART físico revalidado ou ACK de entrega
-no host. Buffers e dono permanecem estáticos até reset; erro de vida útil não
-é recuperado. API de polling continua disponível para chamadores existentes.
+No TX readiness IRQ, producer wait for space, teardown/rebind,
+SMP, physical reconnection handling, revalidated physical UART or delivery ACK
+on the host. Buffers and owner remain static until reset; a lifetime error is not
+recovered. The polling API remains available for existing callers.
 
-Arquivos: serviço/header TX, CMake, fixture local, novo diagnóstico RAM, runner,
-checks de captura e evidência/status/handoff. Nenhuma configuração do painel
-foi alterada. Próximo trabalho: auditar e preservar a sequência de inicialização
-do display funcional, comparando fontes/artefatos e dependências, antes de portar
-seu driver. PSRAM/cache/DMA, reset/alimentação e variantes de painel continuam
-riscos próprios; sucesso no USB não valida o display. POSIX permanece DESIGN.
+Files: TX service/header, CMake, local fixture, new RAM diagnostic, runner,
+capture checks and evidence/status/handoff. No panel configuration
+was changed. Next work: audit and preserve the initialization sequence
+of the functional display, comparing sources/artifacts and dependencies, before porting
+its driver. PSRAM/cache/DMA, reset/power and panel variants remain
+risks of their own; USB success does not validate the display. POSIX remains DESIGN.

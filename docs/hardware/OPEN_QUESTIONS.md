@@ -890,82 +890,82 @@ pipeline. Keep the entry guards unchanged.
   analyzer. Keep the default 100 ms fallback until its separate removal is
   evaluated. See [gate fix and hardware evidence](EVIDENCE.md#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06).
 
-- [ ] **UQ-024 (qualificação da semente SAR portada do bootloader):** O porte
-  nativo de `bootloader_random_enable/disable` (ESP-IDF v5.4.2) ativa a rota,
-  coleta 64 bytes e restaura exatamente os 10 registradores capturados no Tab5
-  v1.3 (2 cargas RAM, 4 coletas; ver
-  [evidência](EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06)).
-  Continuam abertos: significado elétrico e segurança de `ENT_VDD_GRP1`/
-  `DTEST_VDD_GRP1` no v1.3 (ausentes no TRM); min-entropia por byte e
-  contribuição do LP timer; avaliação estatística NIST SP 800-90B; boot a frio,
-  temperatura e tensão; coexistência com outros usuários do SAR ADC. Até lá,
-  use a saída só como semente de um DRBG padronizado, com o rótulo
-  `VENDOR_PROCEDURE_UNQUALIFIED`; não alegue entropia certificada.
-  Atualização 2026-12-06: o produto agora semeia o CTR_DRBG do Mbed TLS com
-  256 bytes SAR no boot ([evidência](EVIDENCE.md#drbg-de-entropia-mbed-tls-semeado-pelo-sar-no-produto--2026-12-06));
-  as checagens de fonte travada/repetida não estimam min-entropia e não
-  fecham esta questão. Também aberto: fonte de reseed em runtime que não
-  conflite com SAR/REGI2C/PSRAM MPLL.
+- [ ] **UQ-024 (qualification of the SAR seed ported from the bootloader):** The native
+  port of `bootloader_random_enable/disable` (ESP-IDF v5.4.2) enables the route,
+  collects 64 bytes and exactly restores the 10 registers captured on Tab5
+  v1.3 (2 RAM loads, 4 collections; see
+  [evidence](EVIDENCE.md#fonte-de-entropia-sar-adc-portada-do-bootloader-esp-idf--2026-12-06)).
+  Still open: electrical meaning and safety of `ENT_VDD_GRP1`/
+  `DTEST_VDD_GRP1` on v1.3 (absent from the TRM); min-entropy per byte and
+  LP timer contribution; NIST SP 800-90B statistical assessment; cold boot,
+  temperature and voltage; coexistence with other SAR ADC users. Until then,
+  use the output only as a seed for a standardized DRBG, with the label
+  `VENDOR_PROCEDURE_UNQUALIFIED`; do not claim certified entropy.
+  Update 2026-12-06: the product now seeds the Mbed TLS CTR_DRBG with
+  256 SAR bytes at boot ([evidence](EVIDENCE.md#drbg-de-entropia-mbed-tls-semeado-pelo-sar-no-produto--2026-12-06));
+  the stuck/repeated source checks do not estimate min-entropy and do not
+  close this question. Also open: a runtime reseed source that does not
+  conflict with SAR/REGI2C/PSRAM MPLL.
 
-- [ ] **UQ-025 (causa da falha de rearm da IRQ SDIO do C6):** uma captura
-  anterior registrou `SDIO IRQ route lost` durante a primeira chamada SNTP
-  para uma fixture local, sem registrar qual verificação de
-  `maia_esp32p4_sdio_irq_rearm()` falhou. As recusas possíveis são estado de
-  rota não possuído, mapa de fonte divergente, configuração CLIC divergente
-  ou bit IE que não permanece habilitado após a escrita. O trace opt-in, com
-  polling padrão mantido, foi exercitado no Tab5 por 300 s com associação,
-  SNTP e HTTPS: 2 callbacks e `rearm_err=0`; a falha não se reproduziu. Em
-  2026-12-08 a fixture local exata (UDP 18123, quatro pedidos, resposta só ao
-  quarto) foi repetida com a imagem trace: `controlled_pass=true`, sem
-  `rearm-failure` nem `SDIO IRQ route lost`. A falha segue não reproduzida e
-  sem causa identificada. Se voltar a ocorrer, comparar snapshots
-  `armed`/`rearm-failure` de mapa e controle CLIC; se não houver diferença
-  visível, instrumentar o motivo específico no HAL. Manter o fallback padrão
-  até haver captura da falha ou evidência suficiente para removê-lo.
-  [Evidência](EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
+- [ ] **UQ-025 (cause of the C6 SDIO IRQ rearm failure):** an earlier
+  capture recorded `SDIO IRQ route lost` during the first SNTP call
+  to a local fixture, without recording which check of
+  `maia_esp32p4_sdio_irq_rearm()` failed. The possible refusals are a route state
+  not owned, a divergent source map, a divergent CLIC configuration
+  or an IE bit that does not stay enabled after the write. The opt-in trace, with
+  default polling kept, was exercised on Tab5 for 300 s with association,
+  SNTP and HTTPS: 2 callbacks and `rearm_err=0`; the failure did not reproduce. On
+  2026-12-08 the exact local fixture (UDP 18123, four requests, reply only to the
+  fourth) was repeated with the trace image: `controlled_pass=true`, without
+  `rearm-failure` or `SDIO IRQ route lost`. The failure remains unreproduced and
+  without an identified cause. If it occurs again, compare the map and CLIC control
+  `armed`/`rearm-failure` snapshots; if there is no visible
+  difference, instrument the specific reason in the HAL. Keep the default fallback
+  until the failure is captured or there is sufficient evidence to remove it.
+  [Evidence](EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08).
 
-- [ ] **UQ-026 (origem dos erros RX do C6 observados durante HTTP keep-alive):**
-  na aceitação de 2026-12-08, `wifi status` mostrou `frames rx 86 err 0` antes
-  dos GETs e `frames rx 523 err 32` depois da desconexão. As duas respostas
-  HTTP passaram e nenhum `SDIO IRQ route lost` foi observado, mas não houve
-  amostra entre as requisições; não é possível localizar quando os erros
-  ocorreram nem atribuí-los a HTTP ou à rota IRQ. A instrumentação host e o
-  build P4 passaram, mas dois ensaios protegidos posteriores não chegaram a
-  abrir HTTP: o Tab5 obteve DHCP, porém ping e TCP ao host fixture expiraram
-  tanto na porta 18080 como na 8080 (três ensaios). Os únicos snapshots finais
-  foram 379/0, 366/0 e 382/0 (frames/erros); não são amostras staged válidas.
-  A aplicação original foi restaurada em todos. Um quarto ensaio, com o Mac
-  pingando o Tab5 durante a execução, obteve as amostras staged: 2 erros RX
-  surgiram entre DHCP bound e o primeiro ping, antes de HTTP; GETs keep-alive
-  e desconexão não adicionaram erros. Pendências: (a) identificar o tipo de
-  quadro rejeitado nos erros pós-associação/DHCP, correlacionando com logs de
-  transporte/IRQ; (b) verificar por que o Tab5 não alcançou o host sem tráfego
-  iniciado pelo Mac (hipótese: resolução ARP de saída), com captura ARP no host.
-  [Tentativas](EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08);
-  [amostras](EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
-  Atualização (b): com `wifi ps none` confirmado no C6, o Tab5 ainda não
-  alcançou o Mac sem tráfego iniciado por ele; a captura no Mac não viu nenhum
-  quadro do Tab5, nem o broadcast DHCP que o roteador recebeu, nem ARP broadcast
-  de outros dispositivos. Modem-sleep descartado como causa; suspeita passou a
-  ser entrega de broadcast AP→Mac (não distinguido entre AP e Mac; requer modo
-  monitor ou outro cliente).
-  [Power save e alcance](EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
-  Atualização 2: o travamento do shell em `ping` era fome da thread tcpip
-  (PRIO LOW sob escalonamento estrito), corrigido com `TCPIP_THREAD_PRIO 3`.
-  Depois disso o Tab5 pinga o gateway sem ajuda e pinga o Mac 3/3 assim que o
-  Mac faz ARP/ping primeiro; sem isso os echos não chegam ao Mac. O ponto
-  aberto de (b) reduziu-se à entrega do ARP broadcast do Tab5 ao Mac.
-  [Evidência](EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
-  Atualização 3: após essa correção, o teste HTTP keep-alive passou no Tab5
-  com o ping do Mac pós-DHCP como workaround; o Tab5 pingou o fixture, e `/ka1`
-  e `/ka2` retornaram 200 sobre a mesma conexão, sem novos erros RX. O
-  broadcast ARP entre clientes segue sem causa determinada.
-  [Evidência](EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).
-  Atualização 4: sem ping prévio do Mac, o segundo roteador `.2` respondeu
-  5/6, o controle `.1` 3/3 e o Mac `.31` 0/3. A investigação foi adiada pelo
-  dono para implementar servidor HTTP e depois câmera; Mac vs. AP não
-  distinguido.
-  [Evidência](EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
+- [ ] **UQ-026 (origin of the C6 RX errors observed during HTTP keep-alive):**
+  in the 2026-12-08 acceptance, `wifi status` showed `frames rx 86 err 0` before
+  the GETs and `frames rx 523 err 32` after the disconnect. Both HTTP
+  responses passed and no `SDIO IRQ route lost` was observed, but there was no
+  sample between the requests; it is not possible to locate when the errors
+  occurred nor attribute them to HTTP or to the IRQ route. The host instrumentation and the
+  P4 build passed, but two later protected trials did not get to
+  open HTTP: Tab5 obtained DHCP, but ping and TCP to the fixture host expired
+  on both port 18080 and 8080 (three trials). The only final snapshots
+  were 379/0, 366/0 and 382/0 (frames/errors); they are not valid staged samples.
+  The original application was restored in all of them. A fourth trial, with the Mac
+  pinging Tab5 during the run, obtained the staged samples: 2 RX errors
+  appeared between DHCP bound and the first ping, before HTTP; keep-alive GETs
+  and the disconnect did not add errors. Pending: (a) identify the type of
+  frame rejected in the post-association/DHCP errors, correlating with
+  transport/IRQ logs; (b) verify why Tab5 did not reach the host without traffic
+  initiated by the Mac (hypothesis: outbound ARP resolution), with an ARP capture on the host.
+  [Attempts](EVIDENCE.md#uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08);
+  [samples](EVIDENCE.md#uq-026--amostragem-staged-obtida--2026-12-08).
+  Update (b): with `wifi ps none` confirmed on the C6, Tab5 still did not
+  reach the Mac without traffic initiated by it; the capture on the Mac saw no
+  frame from Tab5, neither the DHCP broadcast the router received, nor ARP broadcasts
+  from other devices. Modem-sleep ruled out as the cause; the suspicion became
+  AP→Mac broadcast delivery (not distinguished between AP and Mac; requires monitor
+  mode or another client).
+  [Power save and reach](EVIDENCE.md#uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08).
+  Update 2: the shell hang on `ping` was starvation of the tcpip thread
+  (PRIO LOW under strict scheduling), fixed with `TCPIP_THREAD_PRIO 3`.
+  After that Tab5 pings the gateway without help and pings the Mac 3/3 as soon as the
+  Mac does ARP/ping first; without that the echoes do not reach the Mac. The open
+  point of (b) was reduced to the delivery of Tab5's ARP broadcast to the Mac.
+  [Evidence](EVIDENCE.md#uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08).
+  Update 3: after that fix, the HTTP keep-alive test passed on Tab5
+  with the post-DHCP Mac ping as a workaround; Tab5 pinged the fixture, and `/ka1`
+  and `/ka2` returned 200 over the same connection, without new RX errors. The
+  inter-client ARP broadcast remains without a determined cause.
+  [Evidence](EVIDENCE.md#http-keep-alive-after-tcpip-priority-fix--2026-12-08).
+  Update 4: without a prior ping from the Mac, the second router `.2` replied
+  5/6, the `.1` control 3/3 and the Mac `.31` 0/3. The investigation was postponed by the
+  owner to implement the HTTP server and then the camera; Mac vs. AP not
+  distinguished.
+  [Evidence](EVIDENCE.md#tab5-ping-to-second-router--2026-12-08).
 
 - [ ] **UQ-027 (SC2356 electrical preconditions; identification and no-GPIO36 reference path verified):**
   Historical context: before 2026-12-09 the read-only probe had not been

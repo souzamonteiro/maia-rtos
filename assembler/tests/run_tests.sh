@@ -11,13 +11,13 @@ echo "=========================================================="
 echo "   MaiaASM vs GNU RISC-V Assembler Differential Suite     "
 echo "=========================================================="
 
-# 1. Executa suite interna do Disassembler e Roundtrip
+# 1. Run the internal Disassembler and Roundtrip suite
 echo ""
 echo "[1/2] Running Unit Disassembler & Roundtrip Tests..."
 "$ROOT/test_disasm"
 "$ROOT/test_roundtrip"
 
-# 2. Executa suite diferencial contra o GNU as
+# 2. Run the differential suite against GNU as
 echo ""
 echo "[2/2] Running Differential Binary Verification against GNU as..."
 TESTS=("01_basic.s" "02_labels.s" "05_expression.s" "06_fpu_atomic.s")

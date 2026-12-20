@@ -34,6 +34,14 @@ static void test_dma_destination_stability_gate(void) {
                                           0));
     assert(!camera_dma_destination_stable(CAMERA_DMA_DONE, 1));
     assert(!camera_dma_destination_stable(CAMERA_DMA_ERRORS, 0));
+
+    assert(camera_dma_active_partial_transfer(0U, 1, 1U, 8U));
+    assert(!camera_dma_active_partial_transfer(0U, 0, 1U, 8U));
+    assert(!camera_dma_active_partial_transfer(0U, 1, 0U, 8U));
+    assert(!camera_dma_active_partial_transfer(0U, 1, 8U, 8U));
+    assert(!camera_dma_active_partial_transfer(0U, 1, 1U, 0U));
+    assert(!camera_dma_active_partial_transfer(CAMERA_DMA_DONE, 1, 1U, 8U));
+    assert(!camera_dma_active_partial_transfer(CAMERA_DMA_ERRORS, 1, 1U, 8U));
 }
 
 static maia_camera_capture_preflight_t valid_preflight(void) {

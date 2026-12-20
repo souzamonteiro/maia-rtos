@@ -1,17 +1,17 @@
 [
   {
     "source": "${NAME%.*}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar"
+      "archive.tar"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME%.*}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar"
+      "archive.tar"
     ],
     "masks": [
       "11111111111"
@@ -20,17 +20,17 @@
   },
   {
     "source": "${NAME%%.*}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo"
+      "archive"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME%%.*}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo"
+      "archive"
     ],
     "masks": [
       "1111111"
@@ -39,17 +39,17 @@
   },
   {
     "source": "${NAME%.zip}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME%.zip}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "masks": [
       "11111111111111"
@@ -58,17 +58,17 @@
   },
   {
     "source": "${NAME%}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME%}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "masks": [
       "11111111111111"
@@ -77,17 +77,17 @@
   },
   {
     "source": "${NAME%*}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME%*}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "masks": [
       "11111111111111"
@@ -302,18 +302,18 @@
   },
   {
     "source": "${NAME%.x}",
-    "value": "um dois.x",
+    "value": "one two.x",
     "fields": [
-      "um",
-      "dois"
+      "one",
+      "two"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME%.x}\"",
-    "value": "um dois.x",
+    "value": "one two.x",
     "fields": [
-      "um dois"
+      "one two"
     ],
     "masks": [
       "1111111"
@@ -322,10 +322,10 @@
   },
   {
     "source": "pre${NAME%.x}post",
-    "value": "um dois.x",
+    "value": "one two.x",
     "fields": [
-      "preum",
-      "doispost"
+      "preone",
+      "twopost"
     ],
     "oracle": "/bin/bash"
   },

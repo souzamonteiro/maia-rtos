@@ -341,7 +341,9 @@
     "last_polls": 1091,
     "last_recovery_polls": 2,
     "visible": "user: Sim, vermelho est\u00e1vel",
+    "visible_en": "user: Yes, stable red",
     "readiness": "user: Pode iniciar agora; uploaded after answer",
+    "readiness_en": "user: You can start now; uploaded after answer",
     "desktop": "shell responsive; SciCalc 14; desktop active"
   },
   "limits": [

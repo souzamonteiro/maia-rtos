@@ -1,0 +1,93 @@
+@@@ 7183 7198
+**Interpretation of the `example.com` control (host, 2026-12-07):** OpenSSL
+3.6.2 verified the endpoint with TLS 1.2, SNI and hostname:
+
+```sh
+openssl s_client -tls1_2 -servername example.com \
+  -verify_hostname example.com -verify_return_error -showcerts \
+  -connect example.com:443 </dev/null
+```
+
+The host returned `Verification: OK`. The chain sent was leaf
+`example.com` → Cloudflare TLS Issuing ECC CA 3 → SSL.com TLS Transit ECC CA
+R2 → SSL.com TLS ECC Root CA 2022, with the last certificate issued by
+AAA Certificate Services. This confirms verification in the host trust store,
+not on the Tab5 nor which local trust anchor was selected. The Tab5 still
+embeds only ISRG Root X1; therefore, the refusal of `example.com` remains
+an expected negative control, not a reason to broaden the trust store.
+@@@ 7180 7180
+  --wifi-ssid "<test SSID>" --capture-seconds 540
+@@@ 7100 7171
+<a id="variabilidade-do-handshake-tls-no-tab5--2026-12-07"></a>
+### TLS handshake variability on Tab5 — 2026-12-07
+
+**Scope:** opt-in instrumentation `MAIA_DIAGNOSTIC_HTTPS_TIMING`, off
+by default and restricted to the flash-XIP product linker. It measures the total
+wall time of the handshake, the wall time inside the
+`mbedtls_ssl_handshake()` calls and the explicit socket waits. The
+`mbedtls_us` portion includes time spent in socket callbacks called by Mbed TLS;
+it is not CPU time. The window does not include DNS, TCP connection nor preparation of the
+TLS context. No trust policy was changed.
+
+**Host/P4:** on macOS arm64, `https_client_test` and `f0_flash_runner_test`
+passed (2/2). The runner requires the requested number of valid handshakes and
+GETs 200/69, in addition to rejecting the negative control `example.com`; the regression
+covers CRLF serial lines. `maia_m0_image` was structurally validated with
+ESP RISC-V GCC `esp-14.2.0_20241119` and esptool 4.12.0. The normal image
+(1.236.176 bytes, SHA-256
+`51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`)
+does not contain `[TLS_TIMING]`. The diagnostic image (1.235.776 bytes, SHA-256
+`e8199088a88045119fc7541f5c9b843a8a350567cd2905c146b5942c2eb8ffd2`)
+contains the instrumentation.
+
+**Tab5:** diagnostic image, valid SNTP, five independent GET connections
+to `https://www.maiaplatform.org/robots.txt`, followed by the control
+`https://example.com/`. DNS pointed the five samples to the same
+recorded address (`server_addr=16c862c8`). All five handshakes returned
+success and each GET received HTTP 200/69 bytes. The control was rejected by
+certificate verification (`result=-12`). The wall-time measurement was:
+
+| GET | Total handshake (ms) | Inside Mbed TLS (ms) | Explicit socket wait (ms) |
+|---:|---:|---:|---:|
+| 1 | 28.053 | 27.711 | 0.343 |
+| 2 | 33.807 | 29.176 | 4.631 |
+| 3 | 28.104 | 27.741 | 0.362 |
+| 4 | 28.644 | 28.285 | 0.359 |
+| 5 | 28.213 | 27.801 | 0.412 |
+
+Summary of the five samples for this address: minimum 28,053 ms, median
+28,213 ms, maximum 33,807 ms and range 5,754 ms. The second sample had
+4,631 ms of explicit socket wait; the others were between 0,343 and
+0,412 ms. Five measurements from a single run do not characterize the worst case,
+do not establish a timing bound and do not justify a claim of a real-time
+guarantee.
+
+The first `report.json` marked `probe_pass=false` because the original
+regular expression did not accept `\r\n` from the Tab5 serialization; the five
+`[TLS_TIMING]` lines were in the raw log. I fixed the parser to accept CRLF,
+added a host regression and re-analysed the log without changing the original capture
+or the original report. The re-analysis validated five samples, five positive
+responses, the certificate refusal, the restore and the shell. The
+reference app was restored with SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`;
+`msh>` was observed.
+
+Protected capture in `../../../maia-rtos-recovery/tab5-https-timing-repeat-20261207/`:
+
+- `probe-boot-1.log`, SHA-256
+  `fce1e58ac98af22ad78e4c1238b2bb602dfe40b489fd120bb6b8e8f4c06826cc`.
+- original `report.json` (preserves the parser false negative), SHA-256
+  `0648f107001e417de2465a9f5e069cd1888e81fb7933d0a4a7aed247953de1c7`.
+- `timing-reanalysis.json`, with the hashes of the source data and re-extracted
+  samples, SHA-256
+  `97193e19f502fa96a649fcafe04af2707e840737af2219a36b592f5bd488fad8`.
+
+Focused regression after the parser fix:
+
+```sh
+ctest --preset maia-host --output-on-failure \
+  -R '^(https_client_test|f0_flash_runner_test)$'
+```
+
+Result: 2/2. Repeating the measurement requires the diagnostic image, a new output
+directory, a credential provided via private prompt and five samples:

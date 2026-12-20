@@ -1,77 +1,77 @@
-# Filas nativas para a migração dos drivers — 2026-11-11
+# Native queues for the driver migration — 2026-11-11
 
-Estado: **HARDWARE-TESTED, LIMITED**. Este incremento corrige a fila nativa para
-concorrência local entre tarefas e IRQ. É um pré-requisito da comunicação dos
-workers dos drivers; não substitui os drivers ESP-IDF nem torna o desktop atual
-independente do FreeRTOS. O firmware funcional continua preservado na flash.
+Status: **HARDWARE-TESTED, LIMITED**. This increment fixes the native queue for
+local concurrency between tasks and IRQ. It is a prerequisite for communication
+between driver workers; it does not replace the ESP-IDF drivers nor make the current
+desktop independent of FreeRTOS. The working firmware remains preserved in flash.
 
-## Levantamento e escolha do incremento
+## Survey and choice of increment
 
-Referências de contexto: [auditoria do runtime](freertos-dependencies-2026-11-10.md),
-[proteção de pilhas](native-stack-protection.md) e
-[atomicidade do escalonador](native-scheduler-atomicity.md).
+Context references: [runtime audit](freertos-dependencies-2026-11-10.md),
+[stack protection](native-stack-protection.md) and
+[scheduler atomicity](native-scheduler-atomicity.md).
 
-| Fronteira examinada | Situação e decisão |
+| Boundary examined | Situation and decision |
 |---|---|
-| Tarefas, preempção, idle e pilhas | Fundações nativas já têm testes específicos no alvo; não alterar o frame/contexto neste incremento |
-| `kernel/ksync.c`, filas | Copiava payload e alterava head/tail/count sem exclusão. Corrigir antes de compartilhar eventos de drivers |
-| `../maia-rtos-temp/kernel/ksync.c` | Mesmo núcleo de fila sem exclusão; recv_timeout usa repetição de delay e não é uma espera atômica. Não transplantar como solução |
-| Mutexes e semáforos nativos | Continuam fora desta correção; não anunciar suas operações como seguras por causa das filas |
-| Console nativo | USB/UART/teclado e display estão acoplados; contador de saída USB e consumidores não têm contrato de múltiplos donos. Precisa de fronteira/serviço próprio |
-| Timer/display | Callback de manutenção DMA é chamado pelo trap e também por polling do console. Propriedade e execução dessa manutenção requerem auditoria separada antes de integrar display |
-| Firmware completo | Continua com as dependências diretas/indiretas registradas na auditoria; nenhuma remoção nesse ELF é reivindicada aqui |
+| Tasks, preemption, idle and stacks | Native foundations already have specific target tests; do not change the frame/context in this increment |
+| `kernel/ksync.c`, queues | Copied payload and changed head/tail/count without exclusion. Fix before sharing driver events |
+| `../maia-rtos-temp/kernel/ksync.c` | Same queue core without exclusion; recv_timeout uses repeated delay and is not an atomic wait. Do not transplant as a solution |
+| Native mutexes and semaphores | Remain outside this fix; do not advertise their operations as safe because of the queues |
+| Native console | USB/UART/keyboard and display are coupled; the USB output counter and consumers have no multiple-owner contract. Needs its own boundary/service |
+| Timer/display | DMA maintenance callback is called by the trap and also by console polling. Ownership and execution of this maintenance require a separate audit before integrating display |
+| Complete firmware | Keeps the direct/indirect dependencies recorded in the audit; no removal in that ELF is claimed here |
 
-Leitura de referência, sem cópia/importação: o `queue.c` disponibilizado pelo
-proprietário em `/Users/roberto/esp-idf/FreeRTOS/FreeRTOS/Source/queue.c` protege
-a operação de cópia/contagem nos caminhos de tarefa e ISR. A correção Maia usa
-sua própria fila e a primitiva local de IRQ já validada; não implementa os mesmos
-serviços de bloqueio, listas de espera ou herança de prioridade do FreeRTOS.
+Reference reading, without copying/importing: the `queue.c` provided by the
+owner at `/Users/roberto/esp-idf/FreeRTOS/FreeRTOS/Source/queue.c` protects
+the copy/count operation in the task and ISR paths. The Maia fix uses
+its own queue and the already validated local IRQ primitive; it does not implement the same
+blocking services, wait lists or priority inheritance as FreeRTOS.
 
-## Contrato e mudanças
+## Contract and changes
 
-- `maia_queue_send`, `recv` e `count` preservam o estado anterior de MIE;
-  checagem de capacidade, cópia completa e atualização dos índices/contagem
-  pertencem à mesma seção crítica. Chamada aninhada com IRQ já desabilitada não
-  reabilita interrupções. Isso serializa o acesso apenas no mesmo núcleo.
-- Sem espera, heap, bloqueio ou transferência de propriedade do payload.
-  A inicialização/reinicialização exige objeto sem usuários concorrentes.
-  Objeto e armazenamento devem continuar válidos; acessar campos/armazenamento
-  diretamente durante uso concorrente viola o contrato. Buffers de entrada/saída
-  não podem sobrepor o objeto ou seu armazenamento e devem ser estáveis na chamada.
-- Novo limite explícito: **256 bytes por item**, para limitar a quantidade copiada
-  com IRQs desabilitadas. Use descritores com vida útil definida para dados maiores.
-  Este limite não é uma medição de latência máxima. A API e o layout da struct
-  são preservados; quem antes inicializava itens maiores receberá INVALID.
-- `init` também rejeita multiplicação capacidade*tamanho e fim de endereço com
-  overflow; falha deixa o objeto intacto. FULL/EMPTY não mudam fila ou payload.
-  Todos os consumidores encontrados fora de dependências da plataforma usam
-  itens de 4 bytes (`boot_main`, shell MVP/completa e fixture do kernel).
-- Não há proteção contra outro núcleo, DMA ou código que corrompa os campos.
-  Não adicionar estas filas a um caminho SMP sem sincronização entre núcleos.
+- `maia_queue_send`, `recv` and `count` preserve the previous MIE state;
+  capacity check, complete copy and update of the indices/count
+  belong to the same critical section. A nested call with IRQ already disabled does not
+  re-enable interrupts. This serializes access only on the same core.
+- No waiting, heap, blocking or transfer of payload ownership.
+  Initialization/reinitialization requires an object without concurrent users.
+  Object and storage must remain valid; accessing fields/storage
+  directly during concurrent use violates the contract. Input/output buffers
+  must not overlap the object or its storage and must be stable during the call.
+- New explicit limit: **256 bytes per item**, to bound the amount copied
+  with IRQs disabled. Use descriptors with a defined lifetime for larger data.
+  This limit is not a maximum-latency measurement. The API and the struct layout
+  are preserved; anyone who previously initialized larger items will receive INVALID.
+- `init` also rejects capacity*size multiplication and address-end
+  overflow; failure leaves the object intact. FULL/EMPTY do not change queue or payload.
+  All consumers found outside platform dependencies use
+  4-byte items (`boot_main`, MVP/complete shell and kernel fixture).
+- There is no protection against another core, DMA or code that corrupts the fields.
+  Do not add these queues to an SMP path without inter-core synchronization.
 
-Nenhum endereço MMIO novo. A base de exclusão é a CSR MIE/CSRRC[I]/CSRRS[I]
-já documentada em [EVIDENCE](../hardware/EVIDENCE.md), seção de exclusão local do
-escalonador. Não há nova afirmação sobre protocolos de periféricos.
+No new MMIO address. The exclusion basis is the MIE/CSRRC[I]/CSRRS[I] CSR
+already documented in [EVIDENCE](../hardware/EVIDENCE.md), scheduler local-exclusion
+section. There is no new claim about peripheral protocols.
 
-## Verificação local
+## Local verification
 
-macOS arm64, C11 com warnings-as-errors. Build/CTest raiz: **14/14 PASS**.
-ASan/UBSan: fila e fixtures integer/FP do kernel, **3/3 PASS**. Header público
-passa C++98 estrito. A fixture cobre:
+macOS arm64, C11 with warnings-as-errors. Root Build/CTest: **14/14 PASS**.
+ASan/UBSan: queue and kernel integer/FP fixtures, **3/3 PASS**. Public header
+passes strict C++98. The fixture covers:
 
-- 1.000 ciclos FIFO/wrap com capacidade 3 e itens de 256 bytes;
-- cópia inteira com IRQ desabilitada, snapshot protegido e máscaras aninhadas;
-- produtor de IRQ modelado somente na restauração da máscara;
-- FULL/EMPTY, saída intacta, guardas externos ao armazenamento e argumentos nulos;
-- limite de item, multiplicação/fim de endereço com overflow e init sem mutação
-  em erro. Ponteiro artificial de overflow nunca é dereferenciado.
+- 1,000 FIFO/wrap cycles with capacity 3 and 256-byte items;
+- whole copy with IRQ disabled, protected snapshot and nested masks;
+- IRQ producer modeled only at mask restoration;
+- FULL/EMPTY, intact output, guards outside the storage and null arguments;
+- item limit, multiplication/address-end overflow and init without mutation
+  on error. The artificial overflow pointer is never dereferenced.
 
-Mutantes locais, nunca enviados ao device, são rejeitados: retirar a máscara
-local, retirar só a proteção do envio, retirar o limite de item ou as checagens
-de overflow. Estes testes de algoritmo não simulam execução simultânea do host
-nem substituem a prova de preempção no alvo.
+Local mutants, never sent to the device, are rejected: removing the local
+mask, removing only the send protection, removing the item limit or the overflow
+checks. These algorithm tests do not simulate simultaneous host execution
+nor replace the preemption proof on the target.
 
-Comandos (a partir da raiz):
+Commands (from the root):
 
 ```sh
 cmake -S . -B /tmp/maia-host-contracts-20261110
@@ -83,21 +83,21 @@ ctest --test-dir /tmp/maia-host-contracts-sanitized-20261110 -R '^(queue_atomic_
 c++ -std=c++98 -Wall -Wextra -Wpedantic -Werror -I include -x c++ -fsyntax-only include/maia/kernel.h
 ```
 
-## Evidência no Tab5 e recuperação
+## Tab5 evidence and recovery
 
 ESP32-P4 rev v1.3, GCC esp-14.2.0_20241119, RV32IMAC/ILP32, esptool 4.12.
-Perfil opt-in `MAIA_NATIVE_PROBE_QUEUE=ON`, sem misturar outros workloads. Usa
-uma fila de 7 slots e pacotes de 256 bytes: fonte, sequência e 62 palavras de
-padrão verificadas. Dois produtores em tarefas fazem rajadas de 3 tentativas e
-dormem por 3/4 ticks; um produtor em IRQ usa o timer real. Consumidor drena e
-verifica ordem por fonte, integridade e contagens antes de encerrar.
+Opt-in profile `MAIA_NATIVE_PROBE_QUEUE=ON`, without mixing other workloads. Uses
+a 7-slot queue and 256-byte packets: source, sequence and 62 pattern words
+verified. Two task producers make bursts of 3 attempts and
+sleep for 3/4 ticks; one IRQ producer uses the real timer. The consumer drains and
+verifies per-source order, integrity and counts before finishing.
 
-A substituição do callback de display existe **apenas no diagnóstico** para
-exercitar o contexto ISR real, conferir SP dentro da pilha IRQ e testar MIE
-preservado. Não usa o driver de display nem afirma que ele foi migrado. Nenhum
-tick sintético é injetado; o serviço de produção ainda precisará de integração.
+The display-callback substitution exists **only in the diagnostic** to
+exercise the real ISR context, check SP inside the IRQ stack and test that MIE is
+preserved. It does not use the display driver nor claim that it was migrated. No
+synthetic tick is injected; the production service will still need integration.
 
-Resultado final, captura real em `native-probe-logs/queue-final.log`:
+Final result, actual capture in `native-probe-logs/queue-final.log`:
 
 ```text
 QUEUE irq=253 switches=276 errors=0 done=2
@@ -107,14 +107,14 @@ SOURCE id=2 sent=189 received=189 full=0
 MAIA_NATIVE_PREEMPT_PASS
 ```
 
-O total é 688 pacotes. O perfil final não provocou FULL no hardware; esgotamento
-é coberto pela fixture local. A primeira carga, com produtores continuamente
-prontos, terminou sem erro de integridade, mas falhou no piso arbitrário de 20
-envios por fonte (84/499/7 aceitos). Isso não era uma garantia de justiça da fila.
-A carga foi ajustada para rajadas periódicas; esse FAIL é preservado em
-`native-probe-logs/queue-initial-workload.log`, sem apresentá-lo como PASS ou
-como reprodução de corrupção. O ELF daquela primeira carga não foi preservado;
-os artefatos de recuperação correspondem à carga final.
+The total is 688 packets. The final profile did not provoke FULL on hardware; exhaustion
+is covered by the local fixture. The first workload, with producers continuously
+ready, finished without an integrity error, but failed the arbitrary floor of 20
+sends per source (84/499/7 accepted). That was not a queue fairness guarantee.
+The workload was adjusted to periodic bursts; that FAIL is preserved in
+`native-probe-logs/queue-initial-workload.log`, without presenting it as PASS or
+as a reproduction of corruption. The ELF of that first workload was not preserved;
+the recovery artifacts correspond to the final workload.
 
 ```sh
 cmake -S . -B /tmp/maia-native-queue-20261111 -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake -DMAIA_NATIVE_PROBE_QUEUE=ON
@@ -123,29 +123,29 @@ cmake --build /tmp/maia-native-queue-20261111 --target maia_sched_probe_ram -j4
 /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_native_scheduler_probe.py --image /tmp/maia-native-queue-20261111/maia_sched_probe_ram.bin --log /tmp/maia-queue-hardware-final.log
 ```
 
-O gate pós-link passa: objetos do projeto + libgcc, sem símbolos estrangeiros
-ou não resolvidos. Permanecem avisos conhecidos de LOAD RWX e segmentos vazios
-retirados no ELF RAM. O runner confina a imagem à janela SRAM já validada e
-reseta em finally; nenhum comando escreve flash ou SD.
+The post-link gate passes: project objects + libgcc, with no foreign
+or unresolved symbols. Known warnings remain about LOAD RWX and empty segments
+removed in the RAM ELF. The runner confines the image to the already validated SRAM
+window and resets in finally; no command writes flash or SD.
 
-Após o reset, a interface `maia.py` confirmou shell responsivo, SciCalc
-`2+3*4=14`, saída do módulo e desktop ativo. Captura:
-`native-probe-logs/queue-desktop-restored.log`. ELF/bin/map/cache e fontes do
-incremento, logs, comandos e SHA256 ficam preservados no diretório irmão
+After the reset, the `maia.py` interface confirmed a responsive shell, SciCalc
+`2+3*4=14`, module output and active desktop. Capture:
+`native-probe-logs/queue-desktop-restored.log`. ELF/bin/map/cache and increment
+sources, logs, commands and SHA256 are preserved in the sibling directory
 `../maia-rtos-recovery/native-driver-queues-20261111/`.
 
-## Limites e próxima tarefa
+## Limits and next task
 
-Não implementados: esperas bloqueantes/timeout atômico, wakeup/reschedule por
-fila, sincronização SMP, herança de prioridade e port dos drivers completos.
-Mutexes/semafóros existentes ainda exigem revisão própria; os waits da árvore
-temporária não são uma solução validada. Não há latência máxima medida nem
-alegação de conformidade POSIX. Nenhum parser/EBNF, ABI de módulos, fonte do
-SDK, firmware funcional ou configuração da plataforma Tab5 foi alterado.
+Not implemented: blocking waits/atomic timeout, wakeup/reschedule by
+queue, SMP synchronization, priority inheritance and port of the complete drivers.
+Existing mutexes/semaphores still require their own review; the waits from the
+temporary tree are not a validated solution. There is no measured maximum latency nor
+claim of POSIX conformance. No parser/EBNF, module ABI, SDK
+source, working firmware or Tab5 platform configuration was changed.
 
-Arquivos desta unidade: `kernel/ksync.c`, contrato em `include/maia/kernel.h`,
-CMake, fixture local, diagnóstico RAM e registros de evidência/status/handoff.
-Próxima tarefa pequena: definir a fronteira e o dono do I/O serial nativo,
-separando o acesso USB/UART de teclado/display, e validar a passagem de entrada
-entre serviço e tarefa usando a fila agora protegida. Display/PSRAM/DMA,
-armazenamento e demais drivers permanecem em incrementos separados.
+Files of this unit: `kernel/ksync.c`, contract in `include/maia/kernel.h`,
+CMake, local fixture, RAM diagnostic and evidence/status/handoff records.
+Next small task: define the boundary and owner of native serial I/O,
+separating USB/UART access from keyboard/display, and validate input passing
+between service and task using the now-protected queue. Display/PSRAM/DMA,
+storage and the other drivers remain in separate increments.

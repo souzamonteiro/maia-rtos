@@ -2931,8 +2931,8 @@ static esp_err_t http_index_handler(httpd_req_t *req)
             char row[512];
             snprintf(row, sizeof(row),
                      "<tr><td><span class='tag %s'>%s</span> <strong>%s</strong></td><td>/sd</td><td>%lu KB</td>"
-                     "<td><a href='/download?file=/sd/%s' class='btn' style='padding:3px 8px;font-size:11px;'>Baixar</a> "
-                     "<a href='/delete?file=/sd/%s' onclick=\"return confirm('Excluir %s?')\" class='btn btn-danger' style='padding:3px 8px;font-size:11px;'>Excluir</a></td></tr>",
+                     "<td><a href='/download?file=/sd/%s' class='btn' style='padding:3px 8px;font-size:11px;'>Download</a> "
+                     "<a href='/delete?file=/sd/%s' onclick=\"return confirm('Delete %s?')\" class='btn btn-danger' style='padding:3px 8px;font-size:11px;'>Delete</a></td></tr>",
                      tag_cls, tag_txt, de->d_name, (unsigned long)((sz + 1023) / 1024), de->d_name, de->d_name, de->d_name);
             httpd_resp_send_chunk(req, row, strlen(row));
             count++;
@@ -2957,7 +2957,7 @@ static esp_err_t http_index_handler(httpd_req_t *req)
                 char row[512];
                 snprintf(row, sizeof(row),
                          "<tr><td><span class='tag tag-doc'>USB</span> <strong>%s</strong></td><td>/usb</td><td>%lu KB</td>"
-                         "<td><a href='/download?file=/usb/%s' class='btn' style='padding:3px 8px;font-size:11px;'>Baixar</a></td></tr>",
+                         "<td><a href='/download?file=/usb/%s' class='btn' style='padding:3px 8px;font-size:11px;'>Download</a></td></tr>",
                          de->d_name, (unsigned long)((sz + 1023) / 1024), de->d_name);
                 httpd_resp_send_chunk(req, row, strlen(row));
                 count++;

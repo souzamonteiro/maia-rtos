@@ -7,12 +7,12 @@ string currentPath;
 
 void saveFile() {
     fs.writeText(currentPath, editor->text())?;
-    ui.notify("Salvo com sucesso: /sd/notes.txt");
+    ui.notify("Saved successfully: /sd/notes.txt");
 }
 
 void clearFile() {
     editor->setText("");
-    ui.notify("Editor limpo");
+    ui.notify("Editor cleared");
 }
 
 i32 main() {
@@ -34,7 +34,7 @@ i32 main() {
     editor = ui.TextArea(layout, 1);
     editor->setExpand(1);
 
-    string initialText = fs.readText(currentPath).orElse("MaiaScript Native v0.1\nEditor de Texto & MaiaFS no M5Stack Tab5!\nZero GC - RV32IMAF ILP32F.");
+    string initialText = fs.readText(currentPath).orElse("MaiaScript Native v0.1\nText Editor & MaiaFS on M5Stack Tab5!\nZero GC - RV32IMAF ILP32F.");
     editor->setText(initialText);
 
     return app.run();

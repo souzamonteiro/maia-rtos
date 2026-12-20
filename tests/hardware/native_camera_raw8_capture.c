@@ -138,6 +138,9 @@ typedef enum {
     CAMERA_CAPTURE_STAGE_ISP_STARTED,
     CAMERA_CAPTURE_STAGE_ISP_START_FAILED,
     CAMERA_CAPTURE_STAGE_ISP_RESTORE_FAILED,
+    CAMERA_CAPTURE_STAGE_ACTIVE_STOP_VERIFIED,
+    CAMERA_CAPTURE_STAGE_ACTIVE_STOP_NOT_EXERCISED,
+    CAMERA_CAPTURE_STAGE_ACTIVE_STOP_REJECTED,
 } camera_capture_stage_t;
 
 typedef struct {
@@ -1624,12 +1627,33 @@ int maia_camera_raw8_capture_probe(
     uint32_t status = 0U;
     uint32_t phy_rx_seen = 0U;
     uint32_t stopstate_low = 0xFFFFFFFFU;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    uint32_t active_stop_witness_items = 0U;
+    int active_stop_witnessed = 0;
+#endif
     if (stream_started) {
         for (unsigned tick = 0U; tick < CAMERA_DMA_WAIT_TICKS; ++tick) {
             phy_rx_seen |= camera_read(CSI_HOST_BASE + 0x48U);
             stopstate_low &= camera_read(CSI_HOST_PHY_STOPSTATE);
             status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
             if ((status & (CAMERA_DMA_DONE | CAMERA_DMA_ERRORS)) != 0U) break;
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+            uint32_t chen0 = camera_read(CAMERA_DMA_CHEN0);
+            uint32_t abort = camera_read(CAMERA_DMA_ABORT);
+            uint32_t progress_items =
+                camera_read(CAMERA_DMA_COMPLETED_ITEMS) &
+                CAMERA_DMA_COMPLETED_ITEMS_MASK;
+            int transfer_active =
+                camera_channel_state_active(chen0, abort) &&
+                (abort & CAMERA_DMA_CHANNEL_BIT) == 0U;
+            if (camera_dma_active_partial_transfer(
+                    status, transfer_active, progress_items,
+                    CAMERA_DMA_EXPECTED_OUTPUT_ITEMS)) {
+                active_stop_witnessed = 1;
+                active_stop_witness_items = progress_items;
+                break;
+            }
+#endif
             maia_task_delay_ticks(1U);
         }
     }
@@ -1647,8 +1671,10 @@ int maia_camera_raw8_capture_probe(
         camera_read(CSI_BRIDGE_DMABLK_SIZE);
     uint32_t bridge_flow_after_dma_done =
         camera_read(CSI_BRIDGE_BUF_FLOW_CTL);
+#ifndef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
     int stream_value = -1;
     (void)maia_tab5_camera_stream_get(camera_delay_ms, &stream_value);
+#endif
 
     uint32_t status_after_wait = status;
     uint32_t dma_completed_items =
@@ -1659,6 +1685,15 @@ int maia_camera_raw8_capture_probe(
     *bytes_out = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM;
     maia_i2c_result_t stream_off =
         maia_tab5_camera_stream_set(camera_delay_ms, 0);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    uint32_t dma_progress_items_before_stop =
+        camera_read(CAMERA_DMA_COMPLETED_ITEMS) &
+        CAMERA_DMA_COMPLETED_ITEMS_MASK;
+    dma_completed_items = dma_progress_items_before_stop;
+    dma_fifo_remaining =
+        camera_read(CAMERA_DMA_FIFO) & CAMERA_DMA_FIFO_REMAINING_MASK;
+    *bytes_out = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM;
+#endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
     camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
 #endif
@@ -1676,12 +1711,51 @@ int maia_camera_raw8_capture_probe(
     int channel_active_before_dma_stop =
         camera_channel_state_active(chen0_before_dma_stop,
                                     abort_before_dma_stop);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    int active_stop_armed =
+        active_stop_witnessed && stream_off == MAIA_I2C_OK &&
+        (abort_before_dma_stop & CAMERA_DMA_CHANNEL_BIT) == 0U &&
+        camera_dma_active_partial_transfer(
+            status_before_dma_stop,
+            camera_channel_state_active(chen0_before_dma_stop,
+                                        abort_before_dma_stop),
+            dma_progress_items_before_stop,
+            CAMERA_DMA_EXPECTED_OUTPUT_ITEMS);
+#endif
     /* A clean DONE is accepted only if it predates the stop request. */
     int drained = camera_dma_destination_stable(
         status_before_dma_stop, channel_active_before_dma_stop);
     int dma_stop_requested = 0;
     status = status_before_dma_stop;
     if (!drained) {
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+        if (!active_stop_armed) {
+            uint32_t dma_state_before_stop =
+                ((chen0_before_dma_stop & CAMERA_DMA_CHANNEL_STATE_MASK) !=
+                         0U
+                     ? 1U
+                     : 0U) |
+                ((abort_before_dma_stop & CAMERA_DMA_CHANNEL_BIT) != 0U
+                     ? 2U
+                     : 0U);
+            *dma_intstatus_out = status_before_dma_stop;
+            camera_log_hex("dma_state_before_stop", dma_state_before_stop);
+            camera_log_hex("active_stop_witnessed",
+                           (uint32_t)active_stop_witnessed);
+            camera_log_hex("active_stop_witness_items",
+                           active_stop_witness_items);
+            camera_log_hex("dma_progress_items_before_stop",
+                           dma_progress_items_before_stop);
+            camera_log_hex("active_stop_armed", 0U);
+            camera_log_hex("stream_off_status", (uint32_t)stream_off);
+            camera_log_hex("dma_stop_requested", 0U);
+            camera_log_hex("dma_status_before_stop",
+                           status_before_dma_stop);
+            camera_log_hex("dma_drained", 0U);
+            *stage_out = CAMERA_CAPTURE_STAGE_ACTIVE_STOP_NOT_EXERCISED;
+            return 0;
+        }
+#endif
         camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_DISABLE);
         dma_stop_requested = 1;
         for (unsigned tick = 0U; tick < CAMERA_DMA_DRAIN_TICKS; ++tick) {
@@ -1709,10 +1783,22 @@ int maia_camera_raw8_capture_probe(
              : 0U) |
         ((abort_before_dma_stop & CAMERA_DMA_CHANNEL_BIT) != 0U ? 2U : 0U);
     camera_log_hex("dma_state_before_stop", dma_state_before_stop);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    camera_log_hex("active_stop_witnessed",
+                   (uint32_t)active_stop_witnessed);
+    camera_log_hex("active_stop_witness_items", active_stop_witness_items);
+    camera_log_hex("dma_progress_items_before_stop",
+                   dma_progress_items_before_stop);
+    camera_log_hex("active_stop_armed", (uint32_t)active_stop_armed);
+#endif
     if (!drained) {
         camera_log_hex("isp_started", (uint32_t)isp_started);
         camera_log_hex("stream_on", (uint32_t)stream_on);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+        camera_log_hex("sensor_stream_readback_skipped", 1U);
+#else
         camera_log_hex("sensor_stream", (uint32_t)stream_value);
+#endif
         camera_log_hex("stream_off_status", (uint32_t)stream_off);
         camera_log_hex("dma_stop_requested", (uint32_t)dma_stop_requested);
         camera_log_hex("dma_status_before_stop", status_before_dma_stop);
@@ -1722,6 +1808,9 @@ int maia_camera_raw8_capture_probe(
         camera_log_hex("dma_drained", 0U);
         camera_log_hex("brg_buf_flow_ctl_after_dma_stop",
                        bridge_flow_after_dma_stop);
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+        camera_log_hex("active_gdma_stop_pass", 0U);
+#endif
         *stage_out = CAMERA_CAPTURE_STAGE_DMA_STOP_UNVERIFIED;
         return 0;
     }
@@ -1746,7 +1835,11 @@ int maia_camera_raw8_capture_probe(
     for (unsigned i = 0U; i < sizeof(csi_values) / sizeof(csi_values[0]); ++i) {
         camera_log_hex(camera_csi_snapshot[i].label, csi_values[i]);
     }
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    camera_log_hex("sensor_stream_readback_skipped", 1U);
+#else
     camera_log_hex("sensor_stream", (uint32_t)stream_value);
+#endif
     camera_log_hex("dma_intstatus0", status_after_wait);
     camera_log_hex("dma_completed_items", dma_completed_items);
     camera_log_hex("dma_transfer_bytes", *bytes_out);
@@ -1797,6 +1890,35 @@ int maia_camera_raw8_capture_probe(
         return 0;
     }
     *stage_out = CAMERA_CAPTURE_STAGE_REGISTERS_RESTORED;
+
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    maia_status_t edit_abort = maia_lcd_output_edit_abort();
+    int active_gdma_stop_pass =
+        dma_stop_requested && active_stop_armed && active_stop_witnessed &&
+        stream_off == MAIA_I2C_OK &&
+        (status & CAMERA_DMA_DISABLED) != 0U &&
+        (status & (CAMERA_DMA_DONE | CAMERA_DMA_ERRORS)) == 0U &&
+        !camera_channel_state_active(chen0_after_dma_stop,
+                                     abort_after_dma_stop) &&
+        dma_progress_items_before_stop != 0U &&
+        dma_progress_items_before_stop < CAMERA_DMA_EXPECTED_OUTPUT_ITEMS &&
+        edit_abort == MAIA_OK;
+    camera_log_hex("lcd_edit_abort_status", (uint32_t)edit_abort);
+    camera_log_hex("active_gdma_stop_pass",
+                   (uint32_t)active_gdma_stop_pass);
+    if (edit_abort != MAIA_OK) {
+        *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
+        return 0;
+    }
+    if (active_gdma_stop_pass) {
+        *stage_out = CAMERA_CAPTURE_STAGE_ACTIVE_STOP_VERIFIED;
+        return 1;
+    }
+    *stage_out = dma_stop_requested
+                     ? CAMERA_CAPTURE_STAGE_ACTIVE_STOP_REJECTED
+                     : CAMERA_CAPTURE_STAGE_ACTIVE_STOP_NOT_EXERCISED;
+    return 0;
+#endif
 
     if (stream_off != MAIA_I2C_OK ||
         !maia_psram_window_edit_sync_dma_write(

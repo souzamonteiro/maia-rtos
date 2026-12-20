@@ -500,7 +500,7 @@ static int parse_csr_name(const std::string& token) {
     return -1;
 }
 
-/* Avaliador simples de expressões aritméticas com suporte a constantes e símbolos */
+/* Simple arithmetic expression evaluator supporting constants and symbols */
 bool Assembler::parse_expression(const std::string &expr_str, int32_t &result, int line) const {
     std::string s = trim(expr_str);
     if (s.empty()) return false;
@@ -537,14 +537,14 @@ bool Assembler::parse_expression(const std::string &expr_str, int32_t &result, i
         return (endptr && *endptr == '\0');
     }
 
-    /* Binário 0b... */
+    /* Binary 0b... */
     if (s.size() > 2 && s[0] == '0' && (s[1] == 'b' || s[1] == 'B')) {
         char *endptr = NULL;
         result = (int32_t)strtoul(s.c_str() + 2, &endptr, 2);
         return (endptr && *endptr == '\0');
     }
 
-    /* Decimal direto (com sinal opcional) */
+    /* Plain decimal (with optional sign) */
     char *endptr = NULL;
     long val = strtol(s.c_str(), &endptr, 10);
     if (endptr && *endptr == '\0') {
@@ -552,14 +552,14 @@ bool Assembler::parse_expression(const std::string &expr_str, int32_t &result, i
         return true;
     }
 
-    /* Símbolo definido na tabela */
+    /* Symbol defined in the table */
     std::map<std::string, Symbol>::const_iterator it = m_symbols.find(s);
     if (it != m_symbols.end()) {
         result = it->second.is_constant ? it->second.constant_value : (int32_t)it->second.offset;
         return true;
     }
 
-    /* Operação aritmética binária simples (ex: "8 + 7", "64 + 32", "a * 4") */
+    /* Simple binary arithmetic operation (e.g.: "8 + 7", "64 + 32", "a * 4") */
     size_t op_pos = std::string::npos;
     char op = 0;
     const char *ops = "+-*/&|^";
@@ -593,7 +593,7 @@ bool Assembler::parse_expression(const std::string &expr_str, int32_t &result, i
     return false;
 }
 
-/* Parseia operandos de memória: "12(sp)", "0(a0)", "(a2)", "%lo(msg)(a0)" */
+/* Parses memory operands: "12(sp)", "0(a0)", "(a2)", "%lo(msg)(a0)" */
 bool Assembler::parse_mem_operand(const std::string &op, int32_t &imm, int &base_reg, int line) {
     std::string s = trim(op);
     size_t lp = s.find('(');
@@ -615,7 +615,7 @@ bool Assembler::parse_mem_operand(const std::string &op, int32_t &imm, int &base
 }
 
 /* =========================================================================
- * Montagem de Uma Instrução na Seção Ativa
+ * Assembly of One Instruction into the Active Section
  * ========================================================================= */
 
 bool Assembler::assemble_instruction(const std::string &mnemonic,
@@ -625,7 +625,7 @@ bool Assembler::assemble_instruction(const std::string &mnemonic,
     std::string mnem = to_lower(mnemonic);
     size_t argc = operands.size();
 
-    /* ---------------- Pseudo-instruções ---------------- */
+    /* ---------------- Pseudo-instructions ---------------- */
 
     /* nop -> addi x0, x0, 0 */
     if (mnem == "nop" && argc == 0) {
@@ -801,10 +801,10 @@ bool Assembler::assemble_instruction(const std::string &mnemonic,
         }
 
         if (val >= -2048 && val <= 2047) {
-            /* Cabe em 12 bits assinado: addi rd, x0, val */
+            /* Fits in signed 12 bits: addi rd, x0, val */
             active_section().append_word(encode_I(val, 0, 0, rd, 0x13));
         } else {
-            /* 32 bits completo: lui rd, hi20 + addi rd, rd, lo12 */
+            /* Full 32 bits: lui rd, hi20 + addi rd, rd, lo12 */
             int32_t hi20 = ((val + 0x800) >> 12) & 0xfffff;
             int32_t lo12 = val - (hi20 << 12);
             active_section().append_word(encode_U(hi20, rd, 0x37));
@@ -884,7 +884,7 @@ bool Assembler::assemble_instruction(const std::string &mnemonic,
         }
     }
 
-    /* ---------------- Instruções Canônicas do Catálogo ---------------- */
+    /* ---------------- Canonical Catalog Instructions ---------------- */
 
     std::string base_mnem = mnem;
     bool has_aq = false;
@@ -995,7 +995,7 @@ bool Assembler::assemble_instruction(const std::string &mnemonic,
         }
 
         case FMT_I_JALR: {
-            int rd = 1; /* ra por padrão */
+            int rd = 1; /* ra by default */
             int rs1 = -1;
             int32_t imm = 0;
             if (argc == 1) {
@@ -1057,7 +1057,7 @@ bool Assembler::assemble_instruction(const std::string &mnemonic,
         }
 
         case FMT_J: {
-            int rd = 1; /* ra por padrão em jal */
+            int rd = 1; /* ra by default in jal */
             int32_t target = 0;
             if (argc == 1) {
                 if (!parse_expression(operands[0], target, line)) {
@@ -1233,7 +1233,7 @@ bool Assembler::assemble_instruction(const std::string &mnemonic,
 }
 
 /* =========================================================================
- * Pipeline Principal de Montagem (Duas Passagens)
+ * Main Assembly Pipeline (Two Passes)
  * ========================================================================= */
 
 struct ParsedLine {
@@ -1324,7 +1324,7 @@ bool Assembler::assemble_string(const std::string &source) {
     int line_num = 0;
     size_t source_offset = 0U;
 
-    /* ---------------- Passagem 1: Lexing de Linhas e Coleta de Labels ---------------- */
+    /* ---------------- Pass 1: Line Lexing and Label Collection ---------------- */
 
     while (source_offset < source.size()) {
         const size_t line_end = source.find('\n', source_offset);
@@ -1340,7 +1340,7 @@ bool Assembler::assemble_string(const std::string &source) {
         line_num++;
         std::string raw = line_str;
 
-        /* Remove comentários (# e //) */
+        /* Remove comments (# and //) */
         size_t c_pos = raw.find('#');
         if (c_pos != std::string::npos) raw = raw.substr(0, c_pos);
         c_pos = raw.find("//");
@@ -1355,7 +1355,7 @@ bool Assembler::assemble_string(const std::string &source) {
         ParsedLine pl;
         pl.line_num = line_num;
 
-        /* Verifica se há Label ("label:") ignorando colons dentro de aspas */
+        /* Check for a Label ("label:") ignoring colons inside quotes */
         bool in_str = false;
         size_t colon = std::string::npos;
         for (size_t i = 0; i < raw.size(); ++i) {
@@ -1369,7 +1369,7 @@ bool Assembler::assemble_string(const std::string &source) {
             pl.label = trim(raw.substr(0, colon));
             raw = trim(raw.substr(colon + 1));
 
-            /* Registra o símbolo com o offset da seção ativa */
+            /* Register the symbol with the active section offset */
             Symbol sym;
             sym.name = pl.label;
             sym.section = active_section().name;
@@ -1383,13 +1383,13 @@ bool Assembler::assemble_string(const std::string &source) {
             continue;
         }
 
-        /* Verifica se é Diretiva (".text", ".data", ".word", etc.) */
+        /* Check whether it is a Directive (".text", ".data", ".word", etc.) */
         if (raw[0] == '.') {
             size_t sp = raw.find_first_of(" \t");
             pl.directive = (sp == std::string::npos) ? raw : raw.substr(0, sp);
             std::string args_str = (sp == std::string::npos) ? "" : trim(raw.substr(sp + 1));
 
-            /* Separa argumentos por vírgula mantendo strings com aspas */
+            /* Split arguments by comma, keeping quoted strings */
             std::string cur_arg;
             bool in_quotes = false;
             for (size_t i = 0; i < args_str.size(); i++) {
@@ -1404,7 +1404,7 @@ bool Assembler::assemble_string(const std::string &source) {
             }
             if (!cur_arg.empty()) pl.args.push_back(trim(cur_arg));
 
-            /* Trata diretivas estruturais na Passagem 1 para manter o PC correto */
+            /* Handle structural directives in Pass 1 to keep the PC correct */
             std::string d = to_lower(pl.directive);
             if (d == ".text") {
                 set_active_section(".text", SEC_TEXT, 4);
@@ -1424,7 +1424,7 @@ bool Assembler::assemble_string(const std::string &source) {
             } else if (d == ".align" && !pl.args.empty()) {
                 int32_t p = 0;
                 parse_expression(pl.args[0], p, line_num);
-                uint32_t a = (p <= 4) ? (1 << p) : p; /* pot de 2 se pequeno */
+                uint32_t a = (p <= 4) ? (1 << p) : p; /* power of 2 if small */
                 active_section().align_to(a);
             } else if (d == ".word") {
                 for (size_t a = 0; a < pl.args.size(); a++) active_section().append_word(0);
@@ -1483,7 +1483,7 @@ bool Assembler::assemble_string(const std::string &source) {
                 }
             }
         } else {
-            /* Instrução: identifica mnemônico e argumentos */
+            /* Instruction: identify mnemonic and arguments */
             size_t sp = raw.find_first_of(" \t");
             pl.instruction = (sp == std::string::npos) ? raw : raw.substr(0, sp);
             std::string args_str = (sp == std::string::npos) ? "" : trim(raw.substr(sp + 1));
@@ -1500,17 +1500,17 @@ bool Assembler::assemble_string(const std::string &source) {
             }
             if (!cur_arg.empty()) pl.args.push_back(trim(cur_arg));
 
-            /* Reserva espaço no PC da seção (4 bytes por instrução, ou 8 bytes para li 32-bit / la) */
+            /* Reserve space in the section PC (4 bytes per instruction, or 8 bytes for 32-bit li / la) */
             active_section().append_word(0);
             if (to_lower(pl.instruction) == "li" && pl.args.size() == 2) {
                 int32_t val = 0;
                 if (parse_expression(pl.args[1], val, line_num) && (val < -2048 || val > 2047)) {
-                    active_section().append_word(0); /* li 32-bit precisa de 8 bytes */
+                    active_section().append_word(0); /* 32-bit li needs 8 bytes */
                 }
             } else if (to_lower(pl.instruction) == "la" && pl.args.size() == 2) {
-                active_section().append_word(0); /* la precisa de 8 bytes (auipc + addi) */
+                active_section().append_word(0); /* la needs 8 bytes (auipc + addi) */
             } else if (to_lower(pl.instruction) == "call" && pl.args.size() == 1) {
-                active_section().append_word(0); /* call precisa de 8 bytes (auipc + jalr) */
+                active_section().append_word(0); /* call needs 8 bytes (auipc + jalr) */
             }
         }
 
@@ -1518,9 +1518,9 @@ bool Assembler::assemble_string(const std::string &source) {
         source_offset = next_offset;
     }
 
-    /* ---------------- Passagem 2: Emissão Real dos Bytes e Opcodes ---------------- */
+    /* ---------------- Pass 2: Actual Emission of Bytes and Opcodes ---------------- */
 
-    /* Calcula as bases acumuladas de cada seção com seus alinhamentos */
+    /* Compute the cumulative base of each section with its alignment */
     m_section_bases.clear();
     uint32_t cumulative_offset = 0;
     for (size_t s = 0; s < m_sections.size(); s++) {
@@ -1530,7 +1530,7 @@ bool Assembler::assemble_string(const std::string &source) {
         cumulative_offset += (uint32_t)m_sections[s].data.size();
     }
 
-    /* Limpa os dados das seções para reconstruí-los com dados reais */
+    /* Clear section data to rebuild it with real data */
     for (size_t s = 0; s < m_sections.size(); s++) {
         m_sections[s].data.clear();
     }
@@ -1585,7 +1585,7 @@ bool Assembler::assemble_string(const std::string &source) {
                     if (str_val.size() >= 2 && str_val.front() == '\"' && str_val.back() == '\"') {
                         str_val = str_val.substr(1, str_val.size() - 2);
                     }
-                    /* Interpreta escapes comuns \n, \r, \t, \0 */
+                    /* Interpret common escapes \n, \r, \t, \0 */
                     for (size_t c = 0; c < str_val.size(); c++) {
                         if (str_val[c] == '\\' && c + 1 < str_val.size()) {
                             c++;

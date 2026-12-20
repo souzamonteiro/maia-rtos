@@ -36,7 +36,7 @@ i32 main() {
     delete win;
 
     // g_scanned_count = 2, g_found_rssi = -45
-    // Retorna 2 * 21 = 42
+    // Returns 2 * 21 = 42
     if (g_scanned_count == 2) {
         if (g_found_rssi == 0 - 45) {
             return 42;

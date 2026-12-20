@@ -6,7 +6,7 @@ namespace maia {
 namespace riscv {
 
 /* =========================================================================
- * 1. Nomes dos Registradores Inteiros e Flutuantes (ABI e Canônico)
+ * 1. Integer and Floating-Point Register Names (ABI and Canonical)
  * ========================================================================= */
 
 static const char *s_abi_regs[32] = {
@@ -68,7 +68,7 @@ int parse_freg_name(const char *name) {
 }
 
 /* =========================================================================
- * 2. Catálogo de Instruções com Máscaras e Matches
+ * 2. Instruction Catalog with Masks and Matches
  * ========================================================================= */
 
 #define OP_LUI      0x37

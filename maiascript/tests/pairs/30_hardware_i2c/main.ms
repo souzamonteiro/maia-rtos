@@ -15,7 +15,7 @@ i32 main() {
 
     if (g_closed == 1) {
         delete bus;
-        return ver; // Retorna 42
+        return ver; // Returns 42
     }
     delete bus;
     return ver;

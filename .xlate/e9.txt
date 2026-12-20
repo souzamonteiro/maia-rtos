@@ -1,0 +1,125 @@
+@@@ 6928 6928
+  --wifi-ssid "<test SSID>" --capture-seconds 300
+@@@ 6840 6919
+<a id="suporte-a-p-384sha-384-na-cadeia-x509--2026-12-07"></a>
+### P-384/SHA-384 support in the X.509 chain — 2026-12-07
+
+Observation from the Mac (`openssl s_client -tls1_2 -showcerts`, with SNI
+`www.maiaplatform.org` and the product's TLS 1.2 ciphers): the server
+delivered the P-256 leaf, YE1 and Root YE P-384, followed by ISRG Root X2
+P-384 signed by ISRG Root X1. The leaf, YE1 and Root YE use
+ECDSA/SHA-384 signatures. The previous configuration only included P-256 and SHA-256 among
+these curves and digests. It now enables P-384 and SHA-384 in the already vendored Mbed TLS
+3.6.8 copy (`library/sha512.c` is the module that provides SHA-384);
+the embedded anchor, the TLS 1.2 ciphers and the mandatory chain,
+name and validity verification remain intact.
+
+**Host:** offline fixture with a P-256 leaf, P-384 issuer and
+ECDSA/SHA-384 signature, anchored in a test RSA root. Before the change it
+failed with `MAIA_HTTP_GET_ERR_TLS_VERIFY` and no HTTP response; afterwards
+it returned HTTP 200 with the expected body. On macOS arm64, `cmake --build
+--preset maia-host -j8` and `ctest --preset maia-host --output-on-failure -j6`
+passed, 129/129, including the CA/name/clock negatives.
+
+**P4:** `maia_m0_image` with ESP RISC-V GCC `esp-14.2.0_20241119` and
+esptool 4.12.0 passed the 6-segment validation. Image: 1.235.280 bytes
+(+6.000), SHA-256
+`c62b0bf5b15d902f8d757284858ad1d43b9065bf278d72d6f70a2374f88a76fc`.
+
+**Tab5:** isolated profile `--wifi-sta-test --https-test` with the new image
+`/tmp/maia-https-p384-product-20261207/maia_m0.bin`. DHCP and SNTP passed,
+`date` showed `2026-12-07 20:52:27 UTC`, MaiaPlatform returned
+`https-get: timed out`, and `example.com` kept the certificate refusal.
+The timeout does not indicate whether the deadline expired in TCP, TLS or HTTP.
+No fatal, disconnection observed, `probe_pass=false`; restore of the
+factory app verified by hash and `msh>`. Artifacts:
+`../../../maia-rtos-recovery/tab5-https-p384-20261207/`
+(`probe-boot-1.log` SHA-256 `0fbd030ab6dec7499583400804f3cfe3dacc0c516e59ef19bd528312ac1d5b62`;
+`report.json` SHA-256 `eddf32c1df62df4c4918022761e779a294cf08be0f95c7698b5c9a59719011e2`).
+
+<a id="aceitação-do-get-https-verificado-no-tab5--2026-12-07"></a>
+### Acceptance of the verified HTTPS GET on Tab5 — 2026-12-07
+
+**Diagnostic with the original 15 s deadline:** temporary image with SHA-256
+`b48bca506c9dcd74dc30fb76222551aa4805fa74bae4cbc912644dc70c808013`.
+For MaiaPlatform, TCP took 65 ms and TLS returned timeout at 28.391 ms.
+Of these, 28.158 ms elapsed in the calls to `mbedtls_ssl_handshake` and
+223 ms in the explicit socket waits; these are wall-time measurements,
+not CPU. Mbed TLS was still returning `WANT_READ` when the budget was already
+exhausted; the HTTP phase did not start. In the `example.com` control,
+verification returned `X509_CERT_VERIFY_FAILED`, flag `0x08`
+(`MBEDTLS_X509_BADCERT_NOT_TRUSTED`). The diagnostic and the temporary patch
+are in `../../../maia-rtos-recovery/tab5-https-timing-20261207/`
+(`probe-boot-1.log` SHA-256 `d2eff850cbe669741f130810b3eaf7793616ab696b9f5279b8cc63557f0d2cea`).
+
+**Final image:** `https-get` now gives 45 s to TCP+TLS+HTTP after DNS.
+The runner keeps 15 s between ordinary commands and, in the HTTPS profile, waits
+60 s after each GET to accommodate up to 10 s of DNS plus the exchange
+budget. The minimum capture is 300 s. The diagnostic is not present in the
+final image. The I/O budget does not preempt synchronous cryptographic
+operations; it is not a proven bound on the total task time.
+
+**Host/P4:** macOS arm64, focused CTest 4/4 (`https_client_test`,
+`f0_flash_runner_test`, `shell_host_contract`, `native_shell_display_test`),
+including a simulated serial busy for 55 s and rejection of an insufficient window.
+`maia_m0_image` passed the 6-segment validation with ESP RISC-V GCC
+`esp-14.2.0_20241119` and esptool 4.12.0. Image of 1.235.280 bytes, SHA-256
+`2f6f73317f6588125126410ef73172d64f88c23686526a2ea284b8acc457fc98`.
+
+**Tab5, without instrumentation:** in the first attempt, `pool.ntp.org` did not
+respond in time, and both commands refused to proceed without an SNTP
+clock. No GET over TLS was executed in that attempt; the original app
+was restored and verified. On the repetition with the same image, there was
+association, DHCP and SNTP (`2026-12-07 21:07:47 UTC`), valid `date`,
+**HTTP 200/69 bytes for `https://www.maiaplatform.org/robots.txt`** and
+refusal of the `https://example.com/` certificate. The Tab5 disconnected without
+fatal. `probe_pass=true`, `restore_verified=true` and `restore_shell_seen=true`;
+the hash of the restored original app matched the backup `08cee753…`.
+
+- First attempt: `../../../maia-rtos-recovery/tab5-https-deadline-20261207/`.
+- Approved repetition: `../../../maia-rtos-recovery/tab5-https-deadline-retry-20261207/`
+  (`probe-boot-1.log` SHA-256 `86e8eae977d87fdbeeab6b0a852d89b4a6cbe476cb0c5a31578bc82605fd93d8`;
+  `report.json` SHA-256 `db17f3b50c75642f329228d78da34551801c9126f9075a9fa89758f6807500db`).
+
+Protected reproduction, in an interactive terminal with a private prompt and an output
+directory that does not yet exist:
+@@@ 6800 6838
+verified. However, the serial capture produced neither a recorded boot nor
+`probe-boot-1.log`; the runner stayed active for more than 18 minutes without a
+report and was interrupted. The protected restore path flashed the
+backup, verified its hash and observed the `msh>` shell. The final report records
+`boots: []`, `probe_pass: false`, `restore_verified: true` and
+`restore_shell_seen: true`. There is no evidence that Wi-Fi, SNTP or
+HTTPS commands were executed; do not classify as a TLS failure.
+Artifacts: `../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
+
+**Runner and following trials (2026-12-07):** On macOS arm64, pySerial 3.5,
+the runner now limits writes to 2 s and no longer calls the serial drain.
+A host regression verified restore after a write timeout. In the
+first trial with this change, association, DHCP, DNS, ping and plain
+HTTP (200/577 bytes) passed. The capture ended at the echo of
+`http-download`, without establishing the cause nor whether there was a partial write.
+SNTP and HTTPS were not observed. Artifacts:
+`../../../maia-rtos-recovery/tab5-https-bounded-20261207/`.
+
+The dedicated profile `--wifi-sta-test --https-test` does not depend on plain HTTP
+nor on microSD. It requires DHCP, SNTP, `date`, HTTP 200/69 bytes **from MaiaPlatform**
+and disconnection; it reports `example.com` separately. The normal STA sequence and the
+download edge profile remain separate. Focused CTest
+`ctest --preset maia-host --output-on-failure -R '^(f0_flash_runner_test|https_client_test)$'`:
+2/2, including absence of SNTP and a control response that does not mask a
+MaiaPlatform failure.
+
+Tab5, with the same P4 image: association and DHCP passed, SNTP synchronized
+at 20:46:10 UTC, `date` confirmed the clock and both `https-get` returned
+`certificate verification failed (CA, hostname, or validity)`. The specific cause
+cannot be concluded from the message. On the Mac, TLS 1.2 verification of
+MaiaPlatform with only ISRG Root X1 passed (HTTP 200, 69 bytes);
+`example.com` did not chain to that anchor. The Mac result does not replace
+the Tab5's. The Tab5 disconnected without fatal, `probe_pass=false`,
+`https_get=false`, `https_example_result=certificate_rejected`. In both
+subsequent attempts the restored hash matched the backup and the
+`msh>` shell was observed. Sanitized capture and report:
+`../../../maia-rtos-recovery/tab5-https-isolated-20261207/`
+(`probe-boot-1.log` SHA-256 `b69c7a034b86aceff5ee43b2b086a932696f4392b336f6e52196a684442454d9`;
+`report.json` SHA-256 `f5483d08cc1ca30783edf20cb7b99e91d6c6a07556f70dda83167a3ca4968276`).

@@ -1,0 +1,62 @@
+@@@ 8129 8133
+**DESIGN ONLY; no implementation or physical test.** The first proposed slice is
+a single RGB565 1280x720 capture. The calculated nominal size is 1.843.200
+bytes; stride, alignment, DMA destination and cache coherence still need a
+contract and validation. No firmware was flashed and no sensor, MCLK, CSI,
+ISP or DMA was activated in this unit.
+@@@ 8135 8135
+Primary sources consulted:
+@@@ 8138 8140
+  §34.7.5–7, pp.1574–1575 (ISP input/camera/DMA controls), §38.7.2,
+  p.1974 (MIPI reception stop) and DW-GDMA register 5.3, p.349 (global
+  completion).
+@@@ 8150 8156
+  and [`esp_video_isp_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_isp_device.c).
+  They were used only as configuration and lifecycle references; their
+  V4L2/VFS/FreeRTOS dependencies were not imported.
+- Espressif sensor profile 0.7.1,
+  [`esp-video-components` revision `035775e81d911ebb6aee57e55fcb969c97331e54`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c):
+  RAW8, BGGR, 1280x720, one lane, 24 MHz XCLK and 576 MHz MIPI metadata are
+  software profile values, not Tab5 measurements.
+@@@ 8158 8197
+The reference path selects the ISP when `isp_info` exists and uses RGB565
+as default output; this does not prove correct pixels on the device. The reference
+requests LDO channel ID 3/2500 mV, mapped by the pinned LL to VO3; see
+also the [native VO3 evidence](../audits/native-vo3-cycle.md) for the relation
+with `VDD_MIPI_DPHY` and the electrical limits. UQ-014/UQ-016 remain open for
+runtime ownership of VO3/MIPI/ISP/GDMA/IRQ and shutdown; UQ-007 for
+PSRAM buffer/destination/cache. UQ-027 still requires native standby qualification
+in the [profile without GPIO36](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+before streaming; the electrical margins and cold boot remain open.
+The design result and its limits are in
+[native-camera-csi-isp-boundary.md](../audits/native-camera-csi-isp-boundary.md).
+
+The same document defines a proposed contract for the synchronous in-task call,
+caller buffer, leases and `QUARANTINED` state on teardown failure. It is
+**DESIGN**, not an API or interrupt/coherence proof: the cross-core ISR
+notification remains unqualified. The state machine fixture below
+does not prove interrupt/coherence, MMIO or hardware.
+
+<a id="modelo-de-estado-de-captura-da-câmera--2026-12-09"></a>
+## Camera capture state model — 2026-12-09
+
+**HOST-TESTED; NOT A CAMERA DRIVER; hardware NOT RUN.** The private module
+`drivers/camera/capture_session.c` implements only pure transitions and
+state metadata. It is not integrated into a firmware target and does not perform
+MMIO, allocation, tick waits, real leases, ISR, DMA or cache maintenance.
+The precondition flags are inputs provided by the future hardware owner.
+
+Command, macOS environment, host preset:
+
+```sh
+cmake --preset maia-host
+cmake --build --preset maia-host --target camera_capture_session_test sc2356_test sc2356_mode_test tab5_camera_test tab5_camera_clock_test
+ctest --preset maia-host -R '^(camera_capture_session_test|sc2356_test|sc2356_mode_test|tab5_camera_test|tab5_camera_clock_test)$' --output-on-failure
+```
+
+Result on macOS: strict-warning build PASS; five camera-related tests
+5/5 PASS, including `camera_capture_session_test`. Cases include
+rejection without logical lease, valid completion, failed cache-sync, short
+frame/error status, timeout/late event, safe teardown before DMA and
+sticky quarantine. `git diff --check` PASS. Firmware build and hardware NOT
+RUN; UQ-007/UQ-014/UQ-016/UQ-027 remain open.

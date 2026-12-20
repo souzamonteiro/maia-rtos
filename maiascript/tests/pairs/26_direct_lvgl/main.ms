@@ -24,6 +24,6 @@ i32 main() {
     buildAdvancedWidget(root);
 
     delete root;
-    return g_res; // Retorna 42
+    return g_res; // Returns 42
 }
 

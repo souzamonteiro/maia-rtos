@@ -266,6 +266,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: release camera D-PHY and observe STOPSTATE with CSI/ISP/DMA parked" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
     "DIAGNOSTIC ONLY: attempt two sequential SC2356 RAW8-to-RGB565 captures and publish them to the LCD" OFF)
+  option(MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    "DIAGNOSTIC ONLY: stop one partial RAW8 transfer, verify CH_DISABLED, and discard the partial frame" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_VISUAL
     "DIAGNOSTIC ONLY: rotate and show one unaccepted RAW8-to-RGB565 frame for visual inspection" OFF)
   option(MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
@@ -364,6 +366,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       MAIA_DIAGNOSTIC_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_PROBE OR
       MAIA_DIAGNOSTIC_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_PROBE))
     message(FATAL_ERROR "RAW8 frame capture requires exclusive flash-XIP camera preflight")
+  endif()
+  if(MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP AND
+     (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR
+      MAIA_DIAGNOSTIC_CAMERA_VISUAL OR
+      MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP OR
+      MAIA_DIAGNOSTIC_CAMERA_SD_FRAME))
+    message(FATAL_ERROR "Active camera stop requires RAW8 capture and excludes visual, tail-sweep, and SD-frame modes")
   endif()
   if(MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP AND
      (NOT MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME OR
@@ -601,6 +610,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         drivers/camera/raw8_frame_plan.c)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME=1)
+      if(MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP)
+        target_compile_definitions(maia_m0.elf PRIVATE
+          MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP=1)
+      endif()
       if(MAIA_DIAGNOSTIC_CAMERA_VISUAL)
         target_compile_definitions(maia_m0.elf PRIVATE
           MAIA_DIAGNOSTIC_CAMERA_VISUAL=1)

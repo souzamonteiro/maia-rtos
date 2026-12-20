@@ -1,82 +1,82 @@
-# Auditoria de dependências de runtime — 2026-11-10
+# Runtime dependency audit — 2026-11-10
 
-## Resultado e escopo
+## Result and scope
 
-**A versão funcional usa FreeRTOS como runtime efetivo. O kernel nativo do
-MaiaRTOS não faz parte do ELF instalado anteriormente.** Não se trata apenas
-de includes esquecidos. Remover chamadas isoladas não satisfaz R-002 e pode
-interromper funcionalidades que hoje dependem de tarefas e drivers do ESP-IDF.
+**The functional version uses FreeRTOS as its effective runtime. The native MaiaRTOS
+kernel is not part of the previously installed ELF.** This is not just a matter
+of forgotten includes. Removing isolated calls does not satisfy R-002 and may
+break functionality that currently depends on ESP-IDF tasks and drivers.
 
-Esta etapa realizou levantamento, comparação e builds isolados. Nenhum código
-de execução, configuração, módulo, binário da versão funcional ou conteúdo do
-dispositivo foi alterado. Não houve acesso à porta serial, reset ou flash.
-Não foi demonstrada a causa das instabilidades anteriores.
+This stage performed a survey, comparison and isolated builds. No execution
+code, configuration, module, binary of the functional version or device
+content was changed. There was no serial port access, reset or flash.
+The cause of the previous instabilities was not demonstrated.
 
-Base funcional: commit `bf044d37e43c3b8db2011d6cbf81c9df2d2e1649`
-(`Fixed text wrapping in MaiaSCript apps`), árvore inicialmente limpa.
-Referência investigada: `../maia-rtos-temp`, com alterações locais preservadas.
-O último relato do proprietário confirma a aparência dos dois aplicativos.
-Os testes de hardware da etapa anterior estão em
-[maiascript-panel-text.md](maiascript-panel-text.md); não foram repetidos aqui.
+Functional baseline: commit `bf044d37e43c3b8db2011d6cbf81c9df2d2e1649`
+(`Fixed text wrapping in MaiaSCript apps`), tree initially clean.
+Investigated reference: `../maia-rtos-temp`, with local changes preserved.
+The owner's latest report confirms the appearance of the two applications.
+The previous stage's hardware tests are in
+[maiascript-panel-text.md](maiascript-panel-text.md); they were not repeated here.
 
-## Preservação da versão funcional
+## Preservation of the functional version
 
-Foi criada uma cópia independente em:
+An independent copy was created in:
 
 ```text
 /Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/bf044d3-20261110/
 ```
 
-`manifest.json` registra SHA-256 e tamanho do firmware, ELF, mapa, bootloader,
-tabela de partições, parâmetros de flash, configurações e lock de dependências.
-É uma cópia dos artefatos locais conhecidos, não uma leitura integral da flash
-ou backup dos arquivos do cartão SD. Não execute flash como parte da auditoria.
+`manifest.json` records SHA-256 and size of the firmware, ELF, map, bootloader,
+partition table, flash parameters, configurations and dependency lock.
+It is a copy of the known local artifacts, not a full read of the flash
+or a backup of the SD card files. Do not run flash as part of the audit.
 
-| Artefato | SHA-256 |
+| Artifact | SHA-256 |
 |---|---|
 | `m5stack_tab5.bin` | `21bfb79ab701bbab592f8f95e26dd7b47896c1ca483bf7892fdc1d5719fb72dd` |
 | `m5stack_tab5.elf` | `f486955925d7fa85539d4f5b8381ea187a04c9d7bb5df37e175a7260f6f1e45c` |
 | `m5stack_tab5.map` | `5b768d18c5becfbec61f9d98ad7075fff9cc98d912d90dd4b9f8a4fcb466679a` |
 
-O build existente informa ESP-IDF `v5.4.2-dirty`, checkout em
+The existing build reports ESP-IDF `v5.4.2-dirty`, checkout at
 `/Users/roberto/esp-idf`, HEAD `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`.
-As modificações locais do SDK não foram auditadas integralmente nem copiadas.
-Portanto, o commit do projeto sozinho não garante reprodução bit a bit.
+The local SDK modifications were neither fully audited nor copied.
+Therefore, the project commit alone does not guarantee bit-for-bit reproduction.
 
-## Método e limites do inventário
+## Inventory method and limits
 
-Foram cruzados os arquivos versionados, `compile_commands.json`, dependências
-de includes emitidas pelo compilador, `project_description.json`, comando de
-link, tabela de símbolos do ELF e seções retidas/descartadas do mapa.
-Os arquivos e diffs relevantes da árvore temporária também foram inspecionados.
+The versioned files, `compile_commands.json`, include dependencies
+emitted by the compiler, `project_description.json`, link command,
+ELF symbol table and retained/discarded sections of the map were cross-checked.
+The relevant files and diffs of the temporary tree were also inspected.
 
-O [inventário por arquivo](freertos-source-inventory-2026-11-10.tsv) registra
-linhas, includes, identificadores e participação no build. Comentários e strings
-são excluídos das buscas de identificadores. A presença textual dentro de um
-arquivo compilado não prova que aquele ramo passou pelo preprocessador ou link.
-O inventário é uma busca por padrões conhecidos, não prova de ausência de código
-renomeado, implementação copiada ou dependências escondidas em bibliotecas.
+The [per-file inventory](freertos-source-inventory-2026-11-10.tsv) records
+lines, includes, identifiers and participation in the build. Comments and strings
+are excluded from identifier searches. Textual presence within a
+compiled file does not prove that the branch went through the preprocessor or link.
+The inventory is a search for known patterns, not proof of absence of renamed
+code, copied implementation or dependencies hidden in libraries.
 
-Dados da versão funcional:
+Functional version data:
 
-- 1.757 entradas de compilação; 863 unidades de tradução dentro do projeto.
-- 136 componentes nomeados no grafo do build; 66 fontes no componente `main`.
-- 148 arquivos do projeto com referências textuais reconhecidas, incluindo
-  headers e código fora do firmware final; 49 são unidades de tradução do build.
-- 1.748 arquivos de dependências encontrados para os comandos atuais; 497
-  incluem headers do FreeRTOS. Não foram usados depfiles antigos fora da lista
-  atual. Nove comandos não têm o depfile correspondente disponível.
-- 76 símbolos reconhecidos pelo filtro de tarefas/filas/semáforos/timers/port
-  estão definidos no ELF. Incluem funções e dados, e não representam a totalidade
-  do kernel FreeRTOS nem apenas APIs públicas.
-- A tabela de referências cruzadas cita 47 arquivos `.a` consumidores desses
-  símbolos. Somente 41 também têm membros com seções não vazias retidas no mapa;
-  mesmo num membro retido, uma função específica pode ter sido descartada.
-- Nenhuma fonte de `kernel/`, `arch/` ou `boards/` do projeto entra nesse build.
+- 1,757 compilation entries; 863 translation units within the project.
+- 136 named components in the build graph; 66 sources in the `main` component.
+- 148 project files with recognized textual references, including
+  headers and code outside the final firmware; 49 are build translation units.
+- 1,748 dependency files found for the current commands; 497
+  include FreeRTOS headers. No old depfiles outside the current list
+  were used. Nine commands do not have the corresponding depfile available.
+- 76 symbols recognized by the tasks/queues/semaphores/timers/port filter
+  are defined in the ELF. They include functions and data, and represent neither the whole
+  FreeRTOS kernel nor only public APIs.
+- The cross-reference table cites 47 `.a` archives consuming those
+  symbols. Only 41 also have members with non-empty sections retained in the map;
+  even in a retained member, a specific function may have been discarded.
+- No source from the project's `kernel/`, `arch/` or `boards/` enters this build.
 
-O coletor e o JSON completo foram preservados em `audit/` dentro da cópia de
-recuperação, junto do `nm`, comando de link, descrições do build e logs.
-Reprodução, sem compilar ou acessar o dispositivo:
+The collector and the complete JSON were preserved in `audit/` inside the recovery
+copy, along with the `nm`, link command, build descriptions and logs.
+Reproduction, without compiling or accessing the device:
 
 ```sh
 python3 ../maia-rtos-recovery/bf044d3-20261110/audit/collect.py \
@@ -84,211 +84,211 @@ python3 ../maia-rtos-recovery/bf044d3-20261110/audit/collect.py \
   --nm /Users/roberto/.espressif/tools/riscv32-esp-elf/esp-14.2.0_20241119/riscv32-esp-elf/bin/riscv32-esp-elf-nm
 ```
 
-## Achados prioritários
+## Priority findings
 
-**P0 — Inicialização e escalonamento pertencem ao FreeRTOS.**
-`platforms/tab5/CMakeLists.txt:3` inclui `project.cmake` do ESP-IDF. O grafo
-compila 15 fontes do componente FreeRTOS, das quais 11 membros de arquivo têm
-seções retidas no mapa. No SDK local, `components/freertos/app_startup.c`
-cria `main_task`, inicia `vTaskStartScheduler` e chama `app_main` nessa tarefa.
-O ELF contém `esp_startup_start_app`, `vTaskStartScheduler`, `vTaskDelay`,
-`xTaskCreatePinnedToCore`, `pxPortInitialiseStack`, `xPortStartScheduler` e
-`vPortYield`, além das implementações de filas e bloqueios.
+**P0 — Initialization and scheduling belong to FreeRTOS.**
+`platforms/tab5/CMakeLists.txt:3` includes ESP-IDF's `project.cmake`. The graph
+compiles 15 sources of the FreeRTOS component, of which 11 archive members have
+sections retained in the map. In the local SDK, `components/freertos/app_startup.c`
+creates `main_task`, starts `vTaskStartScheduler` and calls `app_main` in that task.
+The ELF contains `esp_startup_start_app`, `vTaskStartScheduler`, `vTaskDelay`,
+`xTaskCreatePinnedToCore`, `pxPortInitialiseStack`, `xPortStartScheduler` and
+`vPortYield`, in addition to the queue and lock implementations.
 
-**P0 — O kernel nativo é outro produto de build, ainda sem equivalência.**
-O CMake raiz seleciona o kernel próprio somente no alvo `Generic`.
-`maia_sched_init`, `maia_task_create` e `_maia_trap_entry` não estão no ELF
-funcional. `CONFIG_FREERTOS_NUMBER_OF_CORES=2`, o `main` configurado no core 0
-e o teclado criado no core 1 explicam o uso atual dos núcleos por esse runtime.
-Não há evidência nesta imagem de dois escalonadores, MaiaRTOS e FreeRTOS,
-concorrendo simultaneamente. Não se deve converter essa hipótese em diagnóstico.
+**P0 — The native kernel is another build product, still without equivalence.**
+The root CMake selects the project's own kernel only in the `Generic` target.
+`maia_sched_init`, `maia_task_create` and `_maia_trap_entry` are not in the functional
+ELF. `CONFIG_FREERTOS_NUMBER_OF_CORES=2`, `main` configured on core 0
+and the keyboard created on core 1 explain the current use of the cores by that runtime.
+There is no evidence in this image of two schedulers, MaiaRTOS and FreeRTOS,
+competing simultaneously. That hypothesis must not be turned into a diagnosis.
 
-**P1 — Há dependências indiretas essenciais.**
-Mesmo substituindo cada chamada visível na aplicação, drivers, libc/C++, rede,
-eventos e armazenamento continuam requisitando serviços do runtime. Os símbolos
+**P1 — There are essential indirect dependencies.**
+Even replacing each visible call in the application, drivers, libc/C++, network,
+events and storage keep requesting runtime services. The symbols
 `esp_timer_get_time`, `esp_ipc_call_blocking`, `esp_crosscore_int_send_yield`,
 `heap_caps_malloc`, `esp_psram_init`, `esp_cache_msync`, `pthread_mutex_lock`,
-`_lock_acquire` e `_lock_acquire_recursive` permanecem no ELF.
+`_lock_acquire` and `_lock_acquire_recursive` remain in the ELF.
 
-**P1 — A cobertura de regressão geral da árvore atual está quebrada.**
-Um build host novo falha nos contratos da shell: testes usam `MSH_O_READ`,
-`MSH_O_WRITE`, `MSH_ERR_AGAIN` e outros nomes ausentes do header atual, que expõe
-`MSH_O_RDONLY`, `MSH_O_WRONLY` etc. O build nativo raiz chega à shell C++ e falha
-em `riscv_asm.hpp` não encontrado. São falhas reproduzidas antes de qualquer
-alteração de runtime nesta etapa. Corrigir só o include não certificará o restante
-da integração freestanding. Não alterar a ABI vigente para fazer testes antigos
-passarem sem reconciliar o contrato e os consumidores.
+**P1 — The general regression coverage of the current tree is broken.**
+A new host build fails in the shell contracts: tests use `MSH_O_READ`,
+`MSH_O_WRITE`, `MSH_ERR_AGAIN` and other names absent from the current header, which exposes
+`MSH_O_RDONLY`, `MSH_O_WRONLY` etc. The root native build reaches the C++ shell and fails
+on `riscv_asm.hpp` not found. These failures were reproduced before any
+runtime change in this stage. Fixing only the include will not certify the rest
+of the freestanding integration. Do not change the current ABI to make old tests
+pass without reconciling the contract and the consumers.
 
-**P2 — Documentação histórica contradiz os artefatos atuais.**
-README, STATUS e ADR-010 descreviam estados diferentes. O ADR aceita um backend
-do fabricante, mas não pode substituir a exigência R-002 de independência.
-Os relatos da árvore temporária descrevem um firmware diferente. O seu texto
-sobre a imagem flash com falha não descreve o dispositivo funcional atual.
+**P2 — Historical documentation contradicts the current artifacts.**
+README, STATUS and ADR-010 described different states. The ADR accepts a vendor
+backend, but cannot replace the R-002 independence requirement.
+The temporary tree's reports describe a different firmware. Its text
+about the failed flash image does not describe the current functional device.
 
-## Mapa por subsistema
+## Map by subsystem
 
-As linhas abaixo identificam código e mecanismos observados; não constituem
-uma revalidação física de cada periférico.
+The rows below identify observed code and mechanisms; they do not constitute
+a physical revalidation of each peripheral.
 
-| Área | Evidência principal | Trabalho necessário para independência |
+| Area | Main evidence | Work needed for independence |
 |---|---|---|
-| Boot, tarefas e núcleos | CMake Tab5; SDK `freertos/app_startup.c`; ELF e `sdkconfig` | Startup, contextos, timer, IRQ, escalonamento e IPI próprios, com testes independentes |
-| Teclado, serial e execução de comandos | `main/app_main.cpp:1014`, `:3886`, `:3906` | Portar I2C/console e definir publicação/consumo dos eventos entre tarefas |
-| Shell e jobs em background | `include/maia_shell/maia_shell.hpp:1635` | Preservar semântica de jobs, conclusão, cancelamento e propriedade dos buffers |
-| Compilação MaiaScript no device | Mesmo header, `:2838` | Preservar a stack grande do worker, sinalização de conclusão e falhas de criação |
-| ABI de módulos e tempo | `components/exec/elf_loader.c:76`; `app_main.cpp:3242` | Implementar sleep/relógio nativos, mantendo exports, convenções de chamada e erros |
-| Memória executável, heap e cache | `elf_loader.c:208`; `heap_caps_*`, `esp_cache_msync` | Manter execução aninhada Desktop → App, alinhamento, permissões/capacidades e coerência |
-| USB e armazenamento removível | `app_main.cpp:1212`, `:3132`; BSP `m5stack_tab5.c:1772` | Substituir filas, workers, callbacks, timeouts e o backend USB/VFS |
-| SD/FAT e arquivos | `bsp_sdcard_init`, `esp_vfs_fat_sdmmc_mount`; mapa de FATFS, SDMMC e VFS | Drivers e sincronização próprios; preservar dados e comandos de transferência da CLI |
-| Áudio e microfone | `app_main.cpp:1349`; codec `esp_codec_dev_os.c`; I2S no mapa | Portar bloqueios, espera de DMA/I/O, buffers e serviços de áudio |
-| Wi-Fi e transporte | `esp_hosted/host/port/src/os_wrapper.c`; `sdio_wrapper.c`; lwIP | Portar tarefas, filas, mutexes, timers, eventos e SDIO; auditar firmware do coprocessador separadamente |
-| HTTP, câmera e vídeo | Mutexes da aplicação; `esp_video.c`, `esp_video_isp_device.c`, `esp_video_isp_pipeline.c` | Proteger sessão/stream, cancelamento, DMA e callbacks de ISR; preservar contratos HTTP |
-| Display e touch | `bsp_display_new_with_handles_to_st7123`, LCD MIPI DSI e ST7123 no ELF | Portar PSRAM/cache/DMA/I2C e sequências verificadas, preservando o framebuffer e a UI |
-| libc, C++ e logs | `newlib/locks.c`, `log_lock.c`, `cxx_guards.cpp`, pthread no mapa | Dar suporte nativo a locks/TLS/reentrância usados pelas bibliotecas ou substituir os backends |
+| Boot, tasks and cores | Tab5 CMake; SDK `freertos/app_startup.c`; ELF and `sdkconfig` | Own startup, contexts, timer, IRQ, scheduling and IPI, with independent tests |
+| Keyboard, serial and command execution | `main/app_main.cpp:1014`, `:3886`, `:3906` | Port I2C/console and define publication/consumption of events between tasks |
+| Shell and background jobs | `include/maia_shell/maia_shell.hpp:1635` | Preserve semantics of jobs, completion, cancellation and buffer ownership |
+| MaiaScript compilation on the device | Same header, `:2838` | Preserve the worker's large stack, completion signaling and creation failures |
+| Module ABI and time | `components/exec/elf_loader.c:76`; `app_main.cpp:3242` | Implement native sleep/clock, keeping exports, calling conventions and errors |
+| Executable memory, heap and cache | `elf_loader.c:208`; `heap_caps_*`, `esp_cache_msync` | Keep nested Desktop → App execution, alignment, permissions/capabilities and coherence |
+| USB and removable storage | `app_main.cpp:1212`, `:3132`; BSP `m5stack_tab5.c:1772` | Replace queues, workers, callbacks, timeouts and the USB/VFS backend |
+| SD/FAT and files | `bsp_sdcard_init`, `esp_vfs_fat_sdmmc_mount`; FATFS, SDMMC and VFS map | Own drivers and synchronization; preserve data and CLI transfer commands |
+| Audio and microphone | `app_main.cpp:1349`; codec `esp_codec_dev_os.c`; I2S in the map | Port locks, DMA/I/O waits, buffers and audio services |
+| Wi-Fi and transport | `esp_hosted/host/port/src/os_wrapper.c`; `sdio_wrapper.c`; lwIP | Port tasks, queues, mutexes, timers, events and SDIO; audit the coprocessor firmware separately |
+| HTTP, camera and video | Application mutexes; `esp_video.c`, `esp_video_isp_device.c`, `esp_video_isp_pipeline.c` | Protect session/stream, cancellation, DMA and ISR callbacks; preserve HTTP contracts |
+| Display and touch | `bsp_display_new_with_handles_to_st7123`, MIPI DSI LCD and ST7123 in the ELF | Port PSRAM/cache/DMA/I2C and verified sequences, preserving the framebuffer and UI |
+| libc, C++ and logs | `newlib/locks.c`, `log_lock.c`, `cxx_guards.cpp`, pthread in the map | Provide native support for locks/TLS/reentrancy used by the libraries or replace the backends |
 
-O ring de teclado (`app_main.cpp:622`) usa índices comuns, e a passagem de
-comandos (`:116`, `:576`, `:3908`) usa flag `volatile` e buffer compartilhado.
-Não foi encontrada sincronização explícita nessas estruturas. É um ponto de
-revisão de concorrência antes de qualquer migração; esta inspeção não prova que
-tenha causado a instabilidade relatada.
+The keyboard ring (`app_main.cpp:622`) uses plain indices, and command
+passing (`:116`, `:576`, `:3908`) uses a `volatile` flag and a shared buffer.
+No explicit synchronization was found in these structures. It is a concurrency
+review point before any migration; this inspection does not prove that it
+caused the reported instability.
 
-## Dependências compiladas, mas fora da imagem final
+## Dependencies compiled but outside the final image
 
-O LVGL local é **9.2.2**, embora o README da plataforma cite 8.4.0.
-`CONFIG_LV_USE_OS=0`; o corpo de `src/osal/lv_freertos.c` é condicional.
-Seu objeto não define símbolos. Não há símbolos `lv_*` ou `lvgl_port_*` no ELF,
-nem seções retidas de `liblvgl.a` ou `liblvgl_port_lib.a` no mapa.
+The local LVGL is **9.2.2**, although the platform README cites 8.4.0.
+`CONFIG_LV_USE_OS=0`; the body of `src/osal/lv_freertos.c` is conditional.
+Its object defines no symbols. There are no `lv_*` or `lvgl_port_*` symbols in the ELF,
+nor retained sections of `liblvgl.a` or `liblvgl_port_lib.a` in the map.
 
-Os fontes de `vendor_app/` e `main/hal/` entram por glob no componente principal,
-mas os únicos membros retidos de `libmain.a` são a aplicação, loader/validator,
-assembler/disassembler, compilador e regex/glob: 11 membros. Os painéis do demo,
-HAL duplicado e seu `TaskController_t` não têm seções retidas nesse ELF.
-O player MP3 `chmorgan__esp-audio-player` também é compilado, mas sua biblioteca
-não tem membros retidos. Isso não elimina a dependência ativa do áudio via codec.
+The sources of `vendor_app/` and `main/hal/` enter the main component by glob,
+but the only retained members of `libmain.a` are the application, loader/validator,
+assembler/disassembler, compiler and regex/glob: 11 members. The demo panels,
+duplicated HAL and its `TaskController_t` have no retained sections in that ELF.
+The `chmorgan__esp-audio-player` MP3 player is also compiled, but its library
+has no retained members. This does not eliminate the active audio dependency via the codec.
 
-Esses itens são candidatos a uma limpeza futura do conjunto de compilação,
-verificada por comparação de símbolos/seções e testes do desktop. Não devem
-ser apresentados como causas ativas apenas porque uma busca textual os encontra.
-Uma futura aplicação pode reativá-los, portanto não se pode certificar o checkout
-inteiro como independente só examinando esta imagem.
+These items are candidates for a future cleanup of the compilation set,
+verified by symbol/section comparison and desktop tests. They must not
+be presented as active causes just because a textual search finds them.
+A future application may reactivate them, so the entire checkout cannot be certified
+as independent just by examining this image.
 
-## Bibliotecas pré-compiladas e bootloader
+## Precompiled libraries and bootloader
 
-O comando de link inclui `libesp_ipa.a`, `libtinyh264.a` e `libopenh264.a`.
-Inspeção de imports dos arquivos completos, incluindo membros possivelmente
-descartados, encontrou:
+The link command includes `libesp_ipa.a`, `libtinyh264.a` and `libopenh264.a`.
+Import inspection of the complete archives, including possibly
+discarded members, found:
 
-- IPA: `esp_timer_get_time` e serviços de log ESP-IDF, além de alocação.
-- TinyH264: `heap_caps_*`, log ESP-IDF e alocação.
-- OpenH264: `pthread_create/join`, mutexes, condições e alocação.
+- IPA: `esp_timer_get_time` and ESP-IDF log services, in addition to allocation.
+- TinyH264: `heap_caps_*`, ESP-IDF log and allocation.
+- OpenH264: `pthread_create/join`, mutexes, conditions and allocation.
 
-Isso exige revisão de proveniência e configuração antes de certificação. Não
-significa que todos esses imports estejam ativos no firmware atual; por exemplo,
-`pthread_create` não está definido no ELF final, mas `pthread_mutex_lock` está.
-Ausência de nomes FreeRTOS não certifica a independência de um arquivo binário.
+This requires provenance and configuration review before certification. It does not
+mean that all those imports are active in the current firmware; for example,
+`pthread_create` is not defined in the final ELF, but `pthread_mutex_lock` is.
+Absence of FreeRTOS names does not certify the independence of a binary archive.
 
-Não foram encontrados símbolos definidos `xTask*`, `vTask*`, `xQueue*`, `vQueue*`
-ou `xSemaphore*` no ELF do bootloader, pelo filtro aplicado. O bootloader existente
-continua sendo um artefato do build ESP-IDF; este resultado limitado não é uma
-auditoria de proveniência nem aprovação do contrato completo de boot independente.
-Não foi alterado. O firmware remoto usado por ESP-Hosted não foi lido nem testado.
+No defined `xTask*`, `vTask*`, `xQueue*`, `vQueue*`
+or `xSemaphore*` symbols were found in the bootloader ELF, with the applied filter. The existing bootloader
+remains an artifact of the ESP-IDF build; this limited result is neither a
+provenance audit nor approval of the complete independent boot contract.
+It was not changed. The remote firmware used by ESP-Hosted was neither read nor tested.
 
-## O que aproveitar de maia-rtos-temp
+## What to reuse from maia-rtos-temp
 
-| Material | Decisão desta auditoria |
+| Material | Decision of this audit |
 |---|---|
-| `docs/AGENT_HANDOFF.md`, auditorias e logs | Aproveitar evidências e limites; pertencem ao console experimental, não à imagem atual |
-| `scripts/check_runtime_contract.py` e testes negativos | Boa base de guardas; ampliar escopo para fontes realmente compiladas, arquivos `.a`, imagem e proveniência |
-| Console nativo e ferramenta ROM/RAM | Úteis num alvo experimental isolado; não substituem shell, desktop, VFS nem execução de módulos |
-| CMake que desabilita a plataforma Tab5 | Não transplantar: impediria reconstruir a versão funcional antes de existir substituta equivalente |
-| Trocas de chamadas em `platforms/tab5/main/app_main.cpp` | Não transplantar: essa aplicação foi excluída do build temporário; as trocas não têm validação integrada |
-| `maia_sched_poll` e tasks periódicas | Revisar isoladamente: callbacks executados no chamador não equivalem a tarefas preemptivas com contexto próprio |
-| Mutexes, filas e waits adicionados | Não usar como substitutos SMP: acesso sem proteção e timeouts contados em iterações não demonstram equivalência |
-| Patches de ESP-Hosted/SDIO | Tratar como mudanças separadas de retry/slots; não removem o runtime e precisam de regressão SD + rede |
+| `docs/AGENT_HANDOFF.md`, audits and logs | Reuse evidence and limits; they belong to the experimental console, not to the current image |
+| `scripts/check_runtime_contract.py` and negative tests | Good guard basis; extend scope to actually compiled sources, `.a` archives, image and provenance |
+| Native console and ROM/RAM tool | Useful in an isolated experimental target; do not replace shell, desktop, VFS or module execution |
+| CMake that disables the Tab5 platform | Do not transplant: it would prevent rebuilding the functional version before an equivalent substitute exists |
+| Call replacements in `platforms/tab5/main/app_main.cpp` | Do not transplant: that application was excluded from the temporary build; the replacements have no integrated validation |
+| `maia_sched_poll` and periodic tasks | Review in isolation: callbacks executed in the caller are not equivalent to preemptive tasks with their own context |
+| Added mutexes, queues and waits | Do not use as SMP substitutes: unprotected access and timeouts counted in iterations do not demonstrate equivalence |
+| ESP-Hosted/SDIO patches | Treat as separate retry/slot changes; they do not remove the runtime and need SD + network regression |
 
-O build temporário nativo usa RV32IMAC/ILP32, enquanto o firmware funcional usa
-RV32IMAFC/ILP32F. O trap nativo inspecionado salva registradores inteiros, sem
-salvar/restaurar registradores FP ou FCSR. Antes de migrar a calculadora e o
-compilador, é necessário fechar ABI e preservação do contexto FP, sem tomar a
-execução de um console inteiro como evidência de suporte a essas aplicações.
+The temporary native build uses RV32IMAC/ILP32, while the functional firmware uses
+RV32IMAFC/ILP32F. The inspected native trap saves integer registers, without
+saving/restoring FP registers or FCSR. Before migrating the calculator and the
+compiler, it is necessary to settle the ABI and FP context preservation, without taking the
+execution of an entire console as evidence of support for those applications.
 
-Os logs temporários registram `timer_irq=0`, display desabilitado após stall
-e core secundário estacionado. Nesta etapa só foram repetidos testes do host
-e builds: as limitações físicas continuam evidência histórica não revalidada.
+The temporary logs record `timer_irq=0`, display disabled after a stall
+and secondary core parked. In this stage only host tests
+and builds were repeated: the physical limitations remain unrevalidated historical evidence.
 
-## Verificações executadas nesta etapa
+## Checks executed in this stage
 
-Todos os builds abaixo usam diretórios novos em `/tmp`, não os builds da versão
-funcional. Ambiente: macOS arm64; compiladores locais; GCC RISC-V 14.2.0.
+All builds below use new directories in `/tmp`, not the builds of the functional
+version. Environment: macOS arm64; local compilers; GCC RISC-V 14.2.0.
 
-| Verificação | Resultado real |
+| Check | Actual result |
 |---|---|
-| Coletor de fontes, manifesto, ELF e mapa | Concluído; inventário e JSON preservados |
-| `python3 tests/host/test_maiascript_text.py` na versão atual | PASS: limites dos painéis, origens das linhas, branco/vazio/null |
-| `./bin/test_compiler` em `maiascript/` atual | PASS: 32/32 |
-| CMake host atual, build completo | FAIL: contrato dos testes da shell incompatível; CTest completo não executado |
-| Alvo `maia_m0.elf` atual em build independente | FAIL: `riscv_asm.hpp` não encontrado |
-| CMake/CTest host temporário | PASS: 8/8, incluindo casos negativos do verificador |
-| Build temporário `maia_ram_elf`, display OFF | PASS; warnings RWX e segmentos vazios do objcopy permanecem |
-| Verificador temporário contra fontes atuais selecionadas | FAIL esperado: 19 diagnósticos, alguns heurísticos, não 19 dependências distintas |
-| Verificador temporário contra o ELF funcional atual | FAIL esperado; confirma incompatibilidade com o contrato de independência |
-| Verificação de hashes e alterações do firmware funcional | Sem alteração |
-| Hardware/serial nesta etapa | NOT RUN; dispositivo preservado |
+| Collector of sources, manifest, ELF and map | Completed; inventory and JSON preserved |
+| `python3 tests/host/test_maiascript_text.py` on the current version | PASS: panel limits, line origins, blank/empty/null |
+| `./bin/test_compiler` in current `maiascript/` | PASS: 32/32 |
+| Current host CMake, full build | FAIL: incompatible shell test contract; full CTest not executed |
+| Current `maia_m0.elf` target in an independent build | FAIL: `riscv_asm.hpp` not found |
+| Temporary host CMake/CTest | PASS: 8/8, including negative cases of the checker |
+| Temporary build `maia_ram_elf`, display OFF | PASS; RWX warnings and objcopy empty segments remain |
+| Temporary checker against selected current sources | Expected FAIL: 19 diagnostics, some heuristic, not 19 distinct dependencies |
+| Temporary checker against the current functional ELF | Expected FAIL; confirms incompatibility with the independence contract |
+| Verification of hashes and changes of the functional firmware | No change |
+| Hardware/serial in this stage | NOT RUN; device preserved |
 
-Comandos usados a partir de cada checkout, com `current` ou `temp` no caminho
-de saída correspondente:
+Commands used from each checkout, with `current` or `temp` in the corresponding
+output path:
 
 ```sh
 cmake -S . -B /tmp/maia-freertos-current-host-20261110 -DMAIA_BUILD_HOST_TESTS=ON
 cmake --build /tmp/maia-freertos-current-host-20261110 -j4
-# O build atual falhou; CTest só foi executado no checkout temporário.
+# The current build failed; CTest was only executed in the temporary checkout.
 ctest --test-dir /tmp/maia-freertos-temp-host-20261110 --output-on-failure
 cmake -S . -B /tmp/maia-freertos-current-native-20261110 \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake
 cmake --build /tmp/maia-freertos-current-native-20261110 --target maia_m0.elf -j4
-# Em maia-rtos-temp:
+# In maia-rtos-temp:
 cmake -S . -B /tmp/maia-freertos-temp-native-20261110 \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake \
   -DMAIA_TAB5_ENABLE_DISPLAY=OFF
 cmake --build /tmp/maia-freertos-temp-native-20261110 --target maia_ram_elf -j4
 ```
 
-Logs `maia-freertos-*.log` estão em `audit/` na cópia de recuperação. Os comandos
-do verificador usam o script da árvore temporária, explicitamente com `--root`
-ou `--elf` da árvore que se deseja inspecionar. Seu escopo original exclui a
-plataforma: passar nesse teste não significa que um desktop completo foi portado.
+`maia-freertos-*.log` logs are in `audit/` in the recovery copy. The checker
+commands use the temporary tree's script, explicitly with `--root`
+or `--elf` of the tree to be inspected. Its original scope excludes the
+platform: passing that test does not mean that a complete desktop was ported.
 
-## Sequência de implementação recomendada
+## Recommended implementation sequence
 
-1. **Restabelecer verificações sem mudar o runtime.** Reconciliar testes com a ABI
-   vigente da shell, preservar parser/semântica e acrescentar relatório de
-   dependências por alvo. Testes de kernel independente devem rejeitar FreeRTOS;
-   a imagem funcional deve ser marcada explicitamente como dependente. Não
-   transformar a conformidade em simples exclusão de diretórios da busca.
-2. **Separar o código portátil das ligações de plataforma.** Extrair uma fronteira
-   mínima para tempo, alocação, I/O e execução de tarefas, preservando exports e
-   comportamento. Não criar um shim FreeRTOS no kernel. Manter o build funcional
-   reproduzível e o build nativo como alvo distinto durante a migração.
-3. **Validar fundações nativas isoladamente.** Timer/IRQ com tarefa que não cede
-   voluntariamente, contextos incluindo FP, memória executável, waits e IPC.
-   Definir propriedade, concorrência, deadlines e erros antes de portar serviços.
-   Não tratar o poll cooperativo temporário como preempção comprovada.
-4. **Restaurar a experiência completa no alvo nativo.** Resolver PSRAM/cache/DMA,
-   display, teclado/touch, armazenamento, shell integral e loader; validar o mesmo
-   desktop, aplicativos e interface `maia.py`, sem trocar a UI por um console.
-   Portar áudio/USB/câmera/rede com testes próprios e nenhuma importação do runtime.
-5. **Validar SMP e a imagem final.** Após a correção single-core, verificar startup
-   secundário, IPI, atomics, ordenação e estresse concorrente com drivers ativos.
-   Auditar bootloader, bibliotecas e firmware remoto conforme o escopo acordado.
-   Promover o firmware somente com equivalência funcional e evidências no Tab5.
+1. **Re-establish checks without changing the runtime.** Reconcile tests with the current
+   shell ABI, preserve parser/semantics and add a per-target dependency
+   report. Independent kernel tests must reject FreeRTOS;
+   the functional image must be explicitly marked as dependent. Do not
+   turn conformance into a simple exclusion of directories from the search.
+2. **Separate portable code from platform bindings.** Extract a minimal
+   boundary for time, allocation, I/O and task execution, preserving exports and
+   behavior. Do not create a FreeRTOS shim in the kernel. Keep the functional build
+   reproducible and the native build as a distinct target during the migration.
+3. **Validate native foundations in isolation.** Timer/IRQ with a task that does not yield
+   voluntarily, contexts including FP, executable memory, waits and IPC.
+   Define ownership, concurrency, deadlines and errors before porting services.
+   Do not treat the temporary cooperative poll as proven preemption.
+4. **Restore the complete experience on the native target.** Resolve PSRAM/cache/DMA,
+   display, keyboard/touch, storage, full shell and loader; validate the same
+   desktop, applications and `maia.py` interface, without replacing the UI with a console.
+   Port audio/USB/camera/network with their own tests and no runtime import.
+5. **Validate SMP and the final image.** After single-core correctness, verify secondary
+   startup, IPI, atomics, ordering and concurrent stress with active drivers.
+   Audit bootloader, libraries and remote firmware according to the agreed scope.
+   Promote the firmware only with functional equivalence and evidence on the Tab5.
 
-Cada etapa deve ser pequena e ter critério próprio de aceitação. Para a imagem
-substituta, a lista mínima inclui boot repetido, CLI, SD/transferência, desktop,
-toque/teclado, compilação e módulos aninhados, `2+3*4=14`, funções FP, timer/alarm,
-áudio, USB, câmera/rede, falhas de recursos e operação concorrente. Uma etapa
-parcial não pode ser apresentada como substituta completa.
+Each stage must be small and have its own acceptance criterion. For the substitute
+image, the minimum list includes repeated boot, CLI, SD/transfer, desktop,
+touch/keyboard, compilation and nested modules, `2+3*4=14`, FP functions, timer/alarm,
+audio, USB, camera/network, resource failures and concurrent operation. A partial
+stage cannot be presented as a complete substitute.
 
-**Próxima alteração pequena:** recuperar os testes do contrato atual da shell e
-definir a verificação por alvo, sem alterar a ABI pública nem o firmware ativo.
-As remoções do runtime ainda não foram implementadas. Esta auditoria não afirma
-garantias de tempo real, preempção nativa, SMP próprio ou independência concluída.
+**Next small change:** recover the current shell contract tests and
+define per-target verification, without changing the public ABI or the active firmware.
+The runtime removals have not yet been implemented. This audit does not claim
+real-time guarantees, native preemption, own SMP or completed independence.

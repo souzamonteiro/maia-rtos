@@ -1,0 +1,105 @@
+@@@ 7316 7322
+`MAIA_WIFI_PASSWORD` was loaded in-process from
+`~/.config/maia-rtos/wifi.env`; the value does not appear in the logs. Artifacts in
+`../../../maia-rtos-recovery/tab5-c6-trace-sntp-fixture-20261208/`:
+
+- `maia_m0.bin` `d1cc632d36a8d5033407995141be7cf4cf7f71d35d645785bafe61c079f684fe`;
+  `sntp_loss_probe.py` (only the expected digest differs from the 2026-12-07 helper)
+@@@ 7276 7302
+<a id="trace-com-a-fixture-sntp-local--2026-12-08"></a>
+#### Trace with the local SNTP fixture — 2026-12-08
+
+**Image:** same trace configuration (`MAIA_DIAGNOSTIC_C6_IRQ_TRACE=ON`,
+flash-XIP, SMP, high SRAM) with `CFLAGS=-DSNTP_PORT=18123` in the initial
+configuration, SHA-256
+`d1cc632d36a8d5033407995141be7cf4cf7f71d35d645785bafe61c079f684fe`;
+`maia_m0_image` passed. The compilation warnings are the pre-existing ones
+(`%x`/`uint32_t` format and unused parameters); no code changed.
+
+**Tab5:** host at `192.168.1.31:18123`, on the same SSID
+`MONTEIRO_GSM BAHIA 2.4G`; Tab5 with DHCP `192.168.1.25`. The fixture received
+four requests: discard at 0,000 s, discard at 29,991 s, discard at
+70,030 s and reply at 100,888 s. The first `sntp` timed out and `date` was
+invalid; the second synchronized. MaiaPlatform returned 200/69 bytes and
+`example.com` was refused at certificate verification.
+`controlled_pass=true`, `probe_pass=true`, no fatal, original app
+restored with hash `08cee753…abc06` and `msh>` observed.
+
+The armed snapshot repeated SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
+`CCCR_INT_ENABLE=0x03`, CLIC line 19, map `0x00000013` and control
+`0x3FC00100`; counters at boot: 2 callbacks, 1 latch, 2 notifications,
+2 wakes, `rearm_err=0`. Throughout the capture there was no `rearm-failure`
+nor `SDIO IRQ route lost`; the final status recorded 1 accumulated RX error.
+
+**Limit:** the condition in which the loss was observed (first `sntp` to the
+local fixture) was reproduced without the failure. A non-reproduction does not identify
+a cause nor prove absence; the 100 ms fallback remains in the default build.
+@@@ 7200 7264
+<a id="diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08"></a>
+### C6 SDIO IRQ route diagnostic — 2026-12-08
+
+**Scope:** the opt-in option `MAIA_DIAGNOSTIC_C6_IRQ_TRACE` was added.
+It reuses the existing C6 counters and snapshots and prints SDHOST,
+CLIC map and CLIC control on the failure path of `maia_esp32p4_sdio_irq_rearm()`.
+The profile keeps the default 100 ms status polling; the option is off
+by default. The C6 firmware was not changed.
+
+**Host/build:** `tab5_sdio_irq_test` and `tab5_c6_irq_diag_test` passed 2/2,
+including host regressions for SDIO map drift and CLIC configuration
+bits. The default and trace images passed `maia_m0_image` with ESP RISC-V GCC
+14.2.0 and esptool.py 4.12.0. `MAIA_DIAGNOSTIC_C6_IRQ_TRACE=OFF` was confirmed
+in the default cache; the string `rearm-failure` does not appear in that image and appears
+in the trace image. The default image has SHA-256
+`51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`; the trace
+has 1.237.680 bytes. The clean build of the trace image also emitted two
+unused parameter/variable warnings in
+`network/lwip_port/https_client.c`; they were not changed in this unit.
+
+**Tab5:** ESP32-P4 rev v1.3; protected 300 s capture with
+`--wifi-sta-test --https-test`, SSID `MONTEIRO_GSM BAHIA 2.4G`. The armed
+snapshot recorded SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
+`CCCR_INT_ENABLE=0x03`, CLIC line 19, map `0x00000013` and control
+`0x3FC00100`. The counters recorded 2 callbacks, 1 latch, 2 notifications,
+2 wakes and `rearm_err=0`. There was no `rearm-failure` line nor
+`SDIO IRQ route lost`; SNTP synchronized, the MaiaPlatform GET succeeded and
+`example.com` was refused by the certificate control. `probe_pass=true`,
+no fatal marker. The runner restored the original app, verified its hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` and observed
+`msh>`.
+
+**Limit:** the previous capture recorded the generic route loss during the
+first SNTP call to the local fixture, but did not report the CLIC state.
+This run did not reproduce the failure. The controlled fixture was not repeated:
+in the post-capture check, the host was not on the Tab5's SSID; no
+network configuration was changed. Therefore, the cause of the previous loss remains
+unknown and the fallback remains necessary. The interpretation of the SDHOST
+bits referred to above is documented with the primary source in
+[SDHOST global IRQ gate](#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06):
+ESP32-P4 Technical Reference Manual, copy consulted on 2026-12-06,
+document revision not identified, §59.13, p. 3428.
+
+Images and commands:
+
+```sh
+ctest --preset maia-host -R '^(tab5_sdio_irq_test|tab5_c6_irq_diag_test)$' \
+  --output-on-failure
+cmake --build /tmp/maia-c6-irq-default-20261206 --target maia_m0_image -j8
+cmake --build /tmp/maia-c6-route-trace-20261208 --target maia_m0_image -j8
+```
+
+Physical run with the Espressif Python (pyserial 3.5); the runner received
+`MAIA_WIFI_PASSWORD` in-process from `~/.config/maia-rtos/wifi.env`,
+without displaying or persisting the value:
+
+```sh
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --image /tmp/maia-c6-route-trace-20261208/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-c6-route-trace-20261208 \
+  --port /dev/cu.usbmodem1301 --wifi-sta-test --https-test \
+  --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300
+```
+
+The capture is in `../../../maia-rtos-recovery/tab5-c6-route-trace-20261208/`:
+@@@ 7266 7266
+- Trace image, SHA-256 `d01955d1a7a5f8b43293f253022a6cb0858476f02e4e4056a95f9cfb4e810598`.

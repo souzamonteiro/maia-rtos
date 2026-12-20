@@ -14,7 +14,7 @@ DisasmResult Disassembler::disassemble(uint32_t word, uint32_t pc) const {
     char buf[128] = {0};
     char op_buf[96] = {0};
 
-    /* 1. Checa Pseudo-instruções canônicas de alta prioridade */
+    /* 1. Check high-priority canonical pseudo-instructions */
 
     /* nop: addi x0, x0, 0 (0x00000013) */
     if (word == 0x00000013) {
@@ -38,7 +38,7 @@ DisasmResult Disassembler::disassemble(uint32_t word, uint32_t pc) const {
         return res;
     }
 
-    /* mv rd, rs: addi rd, rs, 0 (com imm=0, rs!=x0, rd!=x0) */
+    /* mv rd, rs: addi rd, rs, 0 (with imm=0, rs!=x0, rd!=x0) */
     if ((word & 0x0000707f) == 0x00000013 && get_imm_I(word) == 0) {
         unsigned rd = get_rd(word);
         unsigned rs1 = get_rs1(word);
@@ -94,7 +94,7 @@ DisasmResult Disassembler::disassemble(uint32_t word, uint32_t pc) const {
         return res;
     }
 
-    /* 2. Decodificação Canônica com Base no Descritor de Tabela */
+    /* 2. Canonical Decoding Based on the Table Descriptor */
 
     if (!res.desc) {
         res.mnemonic = ".word";
@@ -181,7 +181,7 @@ DisasmResult Disassembler::disassemble(uint32_t word, uint32_t pc) const {
         }
 
         case FMT_SYSTEM:
-            /* ecall, ebreak sem operandos */
+            /* ecall, ebreak without operands */
             op_buf[0] = '\0';
             break;
 

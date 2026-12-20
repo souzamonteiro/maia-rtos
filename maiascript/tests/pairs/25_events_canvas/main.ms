@@ -40,14 +40,14 @@ i32 main() {
 
     win->show();
 
-    // Simula disparos de eventos de teclado e pointer
+    // Simulate keyboard and pointer event dispatches
     win->triggerKey(1, ui.Key.Escape);
     win->triggerPointer(ui.Pointer.Down, 150, 200);
 
     delete win;
     delete canvas;
 
-    // Retorna 20 + 22 = 42
+    // Returns 20 + 22 = 42
     return g_key_handled + g_pointer_handled;
 }
 

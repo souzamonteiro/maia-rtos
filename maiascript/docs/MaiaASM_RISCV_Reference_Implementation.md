@@ -1,16 +1,16 @@
-# MaiaASM — Referência de implementação RISC-V para MaiaRTOS
-**Edição 0.1 · 7 novembro 2026 · Escopo: RV32I + M + A + F + Zicsr + Zifencei, com roteiro C/Zb/Zc e extensões Espressif.**
-> **Limite de cobertura:** esta edição é uma especificação operacional completa do núcleo RV32I/M/A/F e das instruções Zicsr/Zifencei listadas abaixo, mas **não** é ainda o catálogo exaustivo de todas as extensões RISC-V existentes nem dos encodings proprietários XespV/XespLoop. Para C, Zb, Zc e instruções proprietárias, a tabela exata deve ser importada dos arquivos oficiais versionados; nunca gerar opcodes por adivinhação.
-## 1. Perfil do alvo
-ESP32-P4: RV32IMAFC, extensões Zb e Zc (incluindo Zcb, Zcmp, Zcmt conforme revisão), XespV e XespLoop. Não presumir extensão D. Selecionar `-march` conforme revisão real, binário do kernel e ABI efetiva. O assembler deve aceitar `.option arch`, rejeitar instruções de extensões desabilitadas e emitir atributos ELF coerentes. Separar modo usuário de instruções privilegiadas.
-## 2. Fontes normativas
+# MaiaASM — RISC-V implementation reference for MaiaRTOS
+**Edition 0.1 · 7 November 2026 · Scope: RV32I + M + A + F + Zicsr + Zifencei, with a C/Zb/Zc roadmap and Espressif extensions.**
+> **Coverage limit:** this edition is a complete operational specification of the RV32I/M/A/F core and of the Zicsr/Zifencei instructions listed below, but it is **not** yet the exhaustive catalog of all existing RISC-V extensions nor of the proprietary XespV/XespLoop encodings. For C, Zb, Zc and proprietary instructions, the exact table must be imported from the official versioned files; never generate opcodes by guessing.
+## 1. Target profile
+ESP32-P4: RV32IMAFC, Zb and Zc extensions (including Zcb, Zcmp, Zcmt depending on revision), XespV and XespLoop. Do not assume the D extension. Select `-march` according to the actual revision, kernel binary and effective ABI. The assembler must accept `.option arch`, reject instructions from disabled extensions and emit coherent ELF attributes. Separate user mode from privileged instructions.
+## 2. Normative sources
 - https://docs.riscv.org/reference/isa/v20260120/index.html
-- https://github.com/riscv/riscv-opcodes — arquivos `extensions/`, `arg_lut.csv`, `csrs.csv`, `csrs32.csv`, gerador de `instr_dict.json`, máscaras e matches.
+- https://github.com/riscv/riscv-opcodes — files `extensions/`, `arg_lut.csv`, `csrs.csv`, `csrs32.csv`, `instr_dict.json` generator, masks and matches.
 - https://documentation.espressif.com/esp32-p4_datasheet_en.html
 - https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf
-- https://github.com/riscv-non-isa/riscv-elf-psabi-doc — ABI ELF, relocations, convenção de chamada.
-## 3. Formatos de instrução (32 bits)
-Bit numbering é LSB=0; palavras de instrução emitidas em little-endian. Campos:
+- https://github.com/riscv-non-isa/riscv-elf-psabi-doc — ELF ABI, relocations, calling convention.
+## 3. Instruction formats (32 bits)
+Bit numbering is LSB=0; instruction words emitted in little-endian. Fields:
 ```text
 R: funct7[31:25] rs2[24:20] rs1[19:15] funct3[14:12] rd[11:7] opcode[6:0]
 I: imm[11:0][31:20] rs1[19:15] funct3[14:12] rd[11:7] opcode[6:0]
@@ -19,8 +19,8 @@ B: imm[12][31] imm[10:5][30:25] rs2 rs1 funct3 imm[4:1][11:8] imm[11][7] opcode
 U: imm[31:12][31:12] rd[11:7] opcode[6:0]
 J: imm[20][31] imm[10:1][30:21] imm[11][20] imm[19:12][19:12] rd opcode
 ```
-Offsets B/J são relativos ao endereço da instrução, assinados e múltiplos de 2. Não confundir PC relativo com PC+4. A compressão altera a largura e o alcance do deslocamento; desabilitar relaxação inicialmente.
-### 3.1 Construtores de palavra
+B/J offsets are relative to the instruction address, signed and multiples of 2. Do not confuse relative PC with PC+4. Compression changes the width and the reach of the displacement; disable relaxation initially.
+### 3.1 Word constructors
 ```cpp
 uint32_t R(unsigned f7,unsigned rs2,unsigned rs1,unsigned f3,unsigned rd,unsigned op) { return (f7<<25)|(rs2<<20)|(rs1<<15)|(f3<<12)|(rd<<7)|op; }
 uint32_t I(int32_t imm,unsigned rs1,unsigned f3,unsigned rd,unsigned op) { return ((uint32_t(imm)&0xfff)<<20)|(rs1<<15)|(f3<<12)|(rd<<7)|op; }
@@ -29,10 +29,10 @@ uint32_t B(int32_t imm,unsigned rs2,unsigned rs1,unsigned f3,unsigned op) { unsi
 uint32_t U(uint32_t imm20,unsigned rd,unsigned op) { return ((imm20&0xfffff)<<12)|(rd<<7)|op; }
 uint32_t J(int32_t imm,unsigned rd,unsigned op) { unsigned u=uint32_t(imm)&0x1fffff; return (((u>>20)&1)<<31)|(((u>>1)&1023)<<21)|(((u>>11)&1)<<20)|(((u>>12)&255)<<12)|(rd<<7)|op; }
 ```
-Validar limites **antes** de mascarar: I/S 12-bit signed; B signed 13-bit com bit0=0; J signed 21-bit com bit0=0; shifts RV32 0..31; CSR 12-bit unsigned. `lui`/`auipc` recebem campo de 20 bits (convenção do assembler), não um valor arbitrário sem normalização.
-## 4. Catálogo RV32I — opcode principal, funct3, funct7
-`—` indica campo variável ou não aplicável. A coluna `match` é a palavra com operandos zero; para máscaras precisas, consulte a seção 6. `SYSTEM` especiais têm match completo.
-| Mnemônico | Formato | opcode | funct3 | funct7/imm12 | Operandos |
+Validate limits **before** masking: I/S 12-bit signed; B signed 13-bit with bit0=0; J signed 21-bit with bit0=0; RV32 shifts 0..31; CSR 12-bit unsigned. `lui`/`auipc` receive a 20-bit field (assembler convention), not an arbitrary value without normalization.
+## 4. RV32I catalog — main opcode, funct3, funct7
+`—` indicates a variable or non-applicable field. The `match` column is the word with zero operands; for precise masks, see section 6. Special `SYSTEM` instructions have a complete match.
+| Mnemonic | Format | opcode | funct3 | funct7/imm12 | Operands |
 |---|---|---|---|---|---|
 | lui | U | 0x37 | — | — | rd, imm20 |
 | auipc | U | 0x17 | — | — | rd, imm20 |
@@ -74,8 +74,8 @@ Validar limites **antes** de mascarar: I/S 12-bit signed; B signed 13-bit com bi
 | fence | I-special | 0x0f | 0 | fm/pred/succ | pred, succ |
 | ecall | I-fixed | 0x73 | 0 | imm12=0x000 | — |
 | ebreak | I-fixed | 0x73 | 0 | imm12=0x001 | — |
-### 4.1 Extensão M
-| Mnemônico | Formato | opcode | funct3 | funct7 | Operandos |
+### 4.1 M extension
+| Mnemonic | Format | opcode | funct3 | funct7 | Operands |
 |---|---|---|---|---|---|
 | mul | R | 0x33 | 0 | 0x01 | rd, rs1, rs2 |
 | mulh | R | 0x33 | 1 | 0x01 | rd, rs1, rs2 |
@@ -85,9 +85,9 @@ Validar limites **antes** de mascarar: I/S 12-bit signed; B signed 13-bit com bi
 | divu | R | 0x33 | 5 | 0x01 | rd, rs1, rs2 |
 | rem | R | 0x33 | 6 | 0x01 | rd, rs1, rs2 |
 | remu | R | 0x33 | 7 | 0x01 | rd, rs1, rs2 |
-### 4.2 Extensão A (RV32)
-Opcode `0x2f`, funct3=`010`; bits [31:27]=funct5, [26]=aq, [25]=rl. `lr.w` exige rs2=0. `aq`/`rl` são sufixos `.aq`, `.rl`, `.aqrl`.
-| Mnemônico | funct5 | Operandos |
+### 4.2 A extension (RV32)
+Opcode `0x2f`, funct3=`010`; bits [31:27]=funct5, [26]=aq, [25]=rl. `lr.w` requires rs2=0. `aq`/`rl` are the suffixes `.aq`, `.rl`, `.aqrl`.
+| Mnemonic | funct5 | Operands |
 |---|---|---|
 | lr.w | 0x02 | rd, (rs1) |
 | sc.w | 0x03 | rd, rs2, (rs1) |
@@ -100,8 +100,8 @@ Opcode `0x2f`, funct3=`010`; bits [31:27]=funct5, [26]=aq, [25]=rl. `lr.w` exige
 | amomax.w | 0x14 | rd, rs2, (rs1) |
 | amominu.w | 0x18 | rd, rs2, (rs1) |
 | amomaxu.w | 0x1c | rd, rs2, (rs1) |
-### 4.3 Extensão Zicsr e Zifencei
-| Mnemônico | opcode | funct3 | Operandos |
+### 4.3 Zicsr and Zifencei extensions
+| Mnemonic | opcode | funct3 | Operands |
 |---|---|---|---|
 | csrrw | 0x73 | 1 | rd, csr, rs1 |
 | csrrs | 0x73 | 2 | rd, csr, rs1 |
@@ -110,10 +110,10 @@ Opcode `0x2f`, funct3=`010`; bits [31:27]=funct5, [26]=aq, [25]=rl. `lr.w` exige
 | csrrsi | 0x73 | 6 | rd, csr, zimm |
 | csrrci | 0x73 | 7 | rd, csr, zimm |
 | fence.i | 0x0f | 1 | — |
-`fence.i` é necessário para coerência instruções/dados após geração de código, **se** a plataforma implementar Zifencei e conforme protocolo de cache do ESP32-P4; não presumir que uma instrução isolada substitua manutenção de cache específica do SoC.
-### 4.4 Extensão F (single precision)
-Registros `f0..f31`. Instruções com `rm` usam rounding mode [14:12] (000 RNE, 001 RTZ, 010 RDN, 011 RUP, 100 RMM, 111 DYN; 101/110 reservados). `rs2` é campo fixo em operações unárias e conversões; `fmt` nos fused ops é 00 para S.
-| Mnemônico | opcode | funct7 (ou fmt) | rs2 fixo | Operandos |
+`fence.i` is required for instruction/data coherence after code generation, **if** the platform implements Zifencei and according to the ESP32-P4 cache protocol; do not assume that an isolated instruction replaces SoC-specific cache maintenance.
+### 4.4 F extension (single precision)
+Registers `f0..f31`. Instructions with `rm` use the rounding mode [14:12] (000 RNE, 001 RTZ, 010 RDN, 011 RUP, 100 RMM, 111 DYN; 101/110 reserved). `rs2` is a fixed field in unary operations and conversions; `fmt` in the fused ops is 00 for S.
+| Mnemonic | opcode | funct7 (or fmt) | fixed rs2 | Operands |
 |---|---|---|---|---|
 | flw | 0x07 | — | — | fd, imm(rs1); funct3=010 |
 | fsw | 0x27 | — | — | fs2, imm(rs1); funct3=010 |
@@ -141,8 +141,8 @@ Registros `f0..f31`. Instruções com `rm` usam rounding mode [14:12] (000 RNE, 
 | fcvt.s.w | 0x53 | 0x68 | 0 | fd, rs1, rm |
 | fcvt.s.wu | 0x53 | 0x68 | 1 | fd, rs1, rm |
 | fmv.w.x | 0x53 | 0x78 | 0 | fd, rs1; funct3=000 |
-## 5. Pseudo-instruções (não têm opcode próprio)
-| Pseudo | Expansão básica |
+## 5. Pseudo-instructions (they have no opcode of their own)
+| Pseudo | Basic expansion |
 |---|---|
 | `nop` | `addi x0,x0,0` |
 | `mv rd,rs` | `addi rd,rs,0` |
@@ -155,13 +155,13 @@ Registros `f0..f31`. Instruções com `rm` usam rounding mode [14:12] (000 RNE, 
 | `ret` | `jalr x0,0(ra)` |
 | `call sym` | `auipc ra,%pcrel_hi(sym); jalr ra,%pcrel_lo(sym)(ra) [relocation pair]` |
 | `tail sym` | `auipc t1,%pcrel_hi(sym); jalr x0,%pcrel_lo(sym)(t1)` |
-| `li rd,imm` | `addi se 12-bit signed; senão lui + addi (cuidar arredondamento hi20)` |
-| `la rd,sym` | `sequência dependente de PIC/medlow/medany e relocations` |
-## 6. Máscara e match: representação para lexer/parser/emitter
-Para R: `mask = 0xfe00707f`, `match = (funct7<<25)|(funct3<<12)|opcode`. Para I ordinária: `mask = 0x0000707f`; para shift-immediate RV32: `mask = 0xfe00707f`; para load/store/branch: `mask = 0x0000707f`; para U/J: `mask = 0x0000007f`. Para AMO: máscara base `0xf800707f`, mais restrição rs2=0 em LR; aq/rl ficam variáveis. Para F, cada operação tem máscara dependente de campos fixos (rs2, funct3, rm), portanto gerar do catálogo oficial em vez de aplicar máscara genérica. Para ECALL `match=0x00000073`, EBREAK `match=0x00100073`, `mask=0xffffffff`. Para FENCE.I `match=0x0000100f`, `mask=0xffffffff` na forma canônica.
-**Recomendação:** tabela gerada automaticamente com `mnemonic`, `isa_extension`, `length`, `mask`, `match`, `format`, `operands`, `immediate_kind`, `constraints`, `reloc_kind`, `privilege`. O parser identifica formas de operandos; o emitter seleciona descriptor + campos e valida ISA.
-## 7. Lexer e parser para MaiaCC
-Tokens: identificador (`[A-Za-z_.$][A-Za-z0-9_.$]*` com cautela para nomes locais `1f/1b`), registradores inteiros x0..x31 + aliases ABI, registradores flutuantes f0..f31 + aliases, inteiro decimal/hex/binário com sinal unário, string com escapes, diretivas `.text` etc., operadores `+ - * / % << >> & | ^ ~`, vírgula, `:`, `(`, `)`, newline, comentário `#` e `//` se adotado. **Não** tornar mnemônicos palavras reservadas globais: reconhecer na posição inicial de instrução, pois nomes podem aparecer como símbolos.
+| `li rd,imm` | `addi if 12-bit signed; otherwise lui + addi (mind hi20 rounding)` |
+| `la rd,sym` | `sequence dependent on PIC/medlow/medany and relocations` |
+## 6. Mask and match: representation for lexer/parser/emitter
+For R: `mask = 0xfe00707f`, `match = (funct7<<25)|(funct3<<12)|opcode`. For ordinary I: `mask = 0x0000707f`; for RV32 shift-immediate: `mask = 0xfe00707f`; for load/store/branch: `mask = 0x0000707f`; for U/J: `mask = 0x0000007f`. For AMO: base mask `0xf800707f`, plus the rs2=0 restriction on LR; aq/rl remain variable. For F, each operation has a mask dependent on fixed fields (rs2, funct3, rm), so generate it from the official catalog instead of applying a generic mask. For ECALL `match=0x00000073`, EBREAK `match=0x00100073`, `mask=0xffffffff`. For FENCE.I `match=0x0000100f`, `mask=0xffffffff` in the canonical form.
+**Recommendation:** an automatically generated table with `mnemonic`, `isa_extension`, `length`, `mask`, `match`, `format`, `operands`, `immediate_kind`, `constraints`, `reloc_kind`, `privilege`. The parser identifies operand forms; the emitter selects descriptor + fields and validates the ISA.
+## 7. Lexer and parser for MaiaCC
+Tokens: identifier (`[A-Za-z_.$][A-Za-z0-9_.$]*` with care for local names `1f/1b`), integer registers x0..x31 + ABI aliases, floating-point registers f0..f31 + aliases, decimal/hex/binary integer with unary sign, string with escapes, directives `.text` etc., operators `+ - * / % << >> & | ^ ~`, comma, `:`, `(`, `)`, newline, comment `#` and `//` if adopted. Do **not** make mnemonics global reserved words: recognize them in the initial instruction position, since names may appear as symbols.
 ```ebnf
 Source          ::= Line* EOF
 Line            ::= Label* (Directive | Instruction)? LineEnd
@@ -174,16 +174,16 @@ MemoryOperand   ::= Expression? "(" Register ")"
 RelocExpression ::= "%" Symbol "(" Expression ")"
 Expression      ::= ... ; /* precedence-aware AST, no evaluation in lexer */
 ```
-Esta EBNF é **conceitual**; adaptar ao dialeto REx/MaiaCC (`<?TOKENS?>`, prioridades e whitespace) após inspecionar gramáticas compiladas no repositório. Diferenciar `addi a0,a1,4` de `lw a0,4(sp)` no nível sintático/semântico. Linhas são significativas; preservar newline e permitir `;` separador se desejado.
-## 8. Diretivas mínimas
-`.text`, `.data`, `.rodata`, `.bss`, `.section`, `.globl`/`.global`, `.local`, `.weak`, `.type`, `.size`, `.align`, `.p2align`, `.balign`, `.byte`, `.half`, `.word`, `.zero`, `.space`, `.ascii`, `.asciz`, `.string`, `.equ`, `.set`, `.option rvc/norvc`, `.option arch`, `.attribute`, `.file`, `.ident`. Definir explicitamente se `.align` significa potência de dois ou alinhamento em bytes; preferir `.p2align`/`.balign` para evitar ambiguidade. `.org` somente com restrições e sem retrocesso. Não implementar macros/condicionais inicialmente.
-## 9. Símbolos, duas passagens e relaxação
-Passagem 1: tokenização, AST, tabelas de seções, labels, offsets, expressões constantes; emitir placeholders e fixups. Passagem 2: resolver símbolos locais e gerar relocations para símbolos externos/relativos. Uma vez habilitada a compressão C e relaxação de branch/call, tamanhos mudam: preferir inicialmente **sem relaxação** e algoritmo de layout determinístico; implementar relaxação iterativa posteriormente.
-## 10. ELF32 RISC-V e relocations
-ELF little-endian, `e_machine=EM_RISCV (243)`, `ELFCLASS32`, `ET_REL` para `.o`, `ET_EXEC`/`ET_DYN` somente após definir loader. Seções `.text/.data/.rodata/.bss/.symtab/.strtab/.shstrtab/.rela.text` etc. Usar RELA quando aplicável; adicionar `R_RISCV_32`, `R_RISCV_BRANCH`, `R_RISCV_JAL`, `R_RISCV_CALL`, `R_RISCV_CALL_PLT`, `R_RISCV_PCREL_HI20`, `R_RISCV_PCREL_LO12_I`, `R_RISCV_PCREL_LO12_S`, `R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_LO12_S`, `R_RISCV_RVC_BRANCH`, `R_RISCV_RVC_JUMP`, `R_RISCV_RELAX` somente com regras oficiais psABI. `PCREL_LO12` referencia label da instrução `AUIPC`, não diretamente o símbolo alvo; é fonte comum de bugs. Para executáveis em RAM, cuidar da coerência I-cache/D-cache e permissões de execução.
-## 11. ABI do MaiaRTOS
-Convenção RV32 ILP32/ILP32F conforme FPU e compatibilidade do kernel; registradores a0-a7 argumentos/retornos, ra retorno, sp alinhamento ABI (16 bytes em ABI padrão), s0-s11 callee-saved, t0-t6 caller-saved. Verificar atributos ELF `Tag_RISCV_arch`, flags RVC/float ABI. Não invocar APIs nativas por endereços fixos; usar tabela versionada de símbolos/syscalls e resolver no loader. Se usar user mode/PMP, definir permissões e transição de privilégio.
-## 12. Validação diferencial e vetores de teste
+This EBNF is **conceptual**; adapt it to the REx/MaiaCC dialect (`<?TOKENS?>`, priorities and whitespace) after inspecting the grammars compiled in the repository. Differentiate `addi a0,a1,4` from `lw a0,4(sp)` at the syntactic/semantic level. Lines are significant; preserve newline and allow a `;` separator if desired.
+## 8. Minimum directives
+`.text`, `.data`, `.rodata`, `.bss`, `.section`, `.globl`/`.global`, `.local`, `.weak`, `.type`, `.size`, `.align`, `.p2align`, `.balign`, `.byte`, `.half`, `.word`, `.zero`, `.space`, `.ascii`, `.asciz`, `.string`, `.equ`, `.set`, `.option rvc/norvc`, `.option arch`, `.attribute`, `.file`, `.ident`. Explicitly define whether `.align` means a power of two or alignment in bytes; prefer `.p2align`/`.balign` to avoid ambiguity. `.org` only with restrictions and without moving backwards. Do not implement macros/conditionals initially.
+## 9. Symbols, two passes and relaxation
+Pass 1: tokenization, AST, section tables, labels, offsets, constant expressions; emit placeholders and fixups. Pass 2: resolve local symbols and generate relocations for external/relative symbols. Once C compression and branch/call relaxation are enabled, sizes change: initially prefer **no relaxation** and a deterministic layout algorithm; implement iterative relaxation later.
+## 10. RISC-V ELF32 and relocations
+Little-endian ELF, `e_machine=EM_RISCV (243)`, `ELFCLASS32`, `ET_REL` for `.o`, `ET_EXEC`/`ET_DYN` only after defining the loader. Sections `.text/.data/.rodata/.bss/.symtab/.strtab/.shstrtab/.rela.text` etc. Use RELA when applicable; add `R_RISCV_32`, `R_RISCV_BRANCH`, `R_RISCV_JAL`, `R_RISCV_CALL`, `R_RISCV_CALL_PLT`, `R_RISCV_PCREL_HI20`, `R_RISCV_PCREL_LO12_I`, `R_RISCV_PCREL_LO12_S`, `R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_LO12_S`, `R_RISCV_RVC_BRANCH`, `R_RISCV_RVC_JUMP`, `R_RISCV_RELAX` only with official psABI rules. `PCREL_LO12` references the label of the `AUIPC` instruction, not the target symbol directly; this is a common source of bugs. For executables in RAM, take care of I-cache/D-cache coherence and execute permissions.
+## 11. MaiaRTOS ABI
+RV32 ILP32/ILP32F convention according to the FPU and kernel compatibility; registers a0-a7 arguments/returns, ra return, sp ABI alignment (16 bytes in the standard ABI), s0-s11 callee-saved, t0-t6 caller-saved. Check ELF attributes `Tag_RISCV_arch`, RVC/float ABI flags. Do not invoke native APIs through fixed addresses; use a versioned symbol/syscall table and resolve in the loader. If using user mode/PMP, define permissions and privilege transition.
+## 12. Differential validation and test vectors
 ```asm
 .text
 .globl main
@@ -193,22 +193,22 @@ main:
   add a0, a0, a1
   ret
 ```
-Bytes esperados little-endian: `13 05 a0 00` (addi a0,x0,10); `93 05 40 01` (addi a1,x0,20); `33 05 b5 00` (add a0,a0,a1); `67 80 00 00` (ret). Confirmar em GNU `riscv32-unknown-elf-as/objdump` ou LLVM MC. Testar extremos dos imediatos, sinais, alinhamento, branch PC-relative, registradores inválidos, CSR inválido, extensões desligadas, ELF symbol/reloc e round-trip assembler→disassembler. Para extensão C, adicionar testes de 16 bits e endereço PC+2.
-## 13. Extensões que exigem catálogo adicional antes de declarar cobertura completa
-- **C (RVC):** quadrantes 00/01/10, CI/CIW/CL/CS/CA/CB/CJ/CR/CSS; inclui c.addi4spn, c.lw, c.sw, c.addi, c.jal (RV32), c.li, c.addi16sp, c.lui, c.srli, c.srai, c.andi, c.sub, c.xor, c.or, c.and, c.j, c.beqz, c.bnez, c.slli, c.lwsp, c.jr, c.mv, c.ebreak, c.jalr, c.add, c.swsp. Encodings 16-bit exatos devem vir do `riscv-opcodes` oficial.
-- **Zb:** distinguir Zba/Zbb/Zbc/Zbs, e confirmar subconjunto real ESP32-P4; não presumir todas as subextensões.
-- **Zc:** Zcb/Zcmp/Zcmt e interações com C, registradores e stack frames; tabela oficial obrigatória.
-- **XespV/XespLoop:** instruções customizadas Espressif, consultar TRM específico da revisão do chip; não reutilizar opcodes reservados sem confirmação.
-- **Privilegiadas:** `mret`, `wfi`, `sfence.vma` (quando aplicável), `csrs` e controles M-mode; separar suporte de assembler de autorização de execução. Não supor S-mode no ESP32-P4.
-- **D, RV64, V, B extras:** fora do alvo inicial. A arquitetura da tabela deve permitir importação futura, sem contaminar RV32IMAFC.
-## 14. Checklist de aceitação
-- [ ] Geração de `instruction_table.json` a partir de snapshot versionado de riscv-opcodes, com hash/commit.
-- [ ] Tabela completa C/Zb/Zc com máscaras, matches, restrições e teste diferencial.
-- [ ] Parser MaiaCC C++ compilado freestanding ou com runtime mínimo compatível.
-- [ ] Conformidade RV32I/M/A/F/Zicsr/Zifencei com binutils/LLVM.
-- [ ] ELF32 `.o` com símbolos, relocations e ABI validado por `readelf -a` e `objdump -dr`.
-- [ ] Linker/loader do MaiaRTOS com API versionada, cache sync e rollback de falhas.
-- [ ] Teste no dispositivo sem FreeRTOS/Arduino e sem dependência oculta de bibliotecas de runtime.
+Expected little-endian bytes: `13 05 a0 00` (addi a0,x0,10); `93 05 40 01` (addi a1,x0,20); `33 05 b5 00` (add a0,a0,a1); `67 80 00 00` (ret). Confirm with GNU `riscv32-unknown-elf-as/objdump` or LLVM MC. Test immediate extremes, signs, alignment, PC-relative branches, invalid registers, invalid CSR, disabled extensions, ELF symbol/reloc and assembler→disassembler round-trip. For the C extension, add 16-bit tests and the PC+2 address.
+## 13. Extensions that require an additional catalog before declaring complete coverage
+- **C (RVC):** quadrants 00/01/10, CI/CIW/CL/CS/CA/CB/CJ/CR/CSS; includes c.addi4spn, c.lw, c.sw, c.addi, c.jal (RV32), c.li, c.addi16sp, c.lui, c.srli, c.srai, c.andi, c.sub, c.xor, c.or, c.and, c.j, c.beqz, c.bnez, c.slli, c.lwsp, c.jr, c.mv, c.ebreak, c.jalr, c.add, c.swsp. Exact 16-bit encodings must come from the official `riscv-opcodes`.
+- **Zb:** distinguish Zba/Zbb/Zbc/Zbs, and confirm the actual ESP32-P4 subset; do not assume all sub-extensions.
+- **Zc:** Zcb/Zcmp/Zcmt and interactions with C, registers and stack frames; official table mandatory.
+- **XespV/XespLoop:** Espressif custom instructions, consult the TRM specific to the chip revision; do not reuse reserved opcodes without confirmation.
+- **Privileged:** `mret`, `wfi`, `sfence.vma` (when applicable), `csrs` and M-mode controls; separate assembler support from execution authorization. Do not assume S-mode on the ESP32-P4.
+- **D, RV64, V, extra B:** outside the initial target. The table architecture must allow future import, without contaminating RV32IMAFC.
+## 14. Acceptance checklist
+- [ ] Generation of `instruction_table.json` from a versioned riscv-opcodes snapshot, with hash/commit.
+- [ ] Complete C/Zb/Zc table with masks, matches, restrictions and differential test.
+- [ ] MaiaCC C++ parser compiled freestanding or with a compatible minimal runtime.
+- [ ] RV32I/M/A/F/Zicsr/Zifencei conformance with binutils/LLVM.
+- [ ] ELF32 `.o` with symbols, relocations and ABI validated by `readelf -a` and `objdump -dr`.
+- [ ] MaiaRTOS linker/loader with versioned API, cache sync and failure rollback.
+- [ ] Test on the device without FreeRTOS/Arduino and without hidden dependency on runtime libraries.
 
 ---
-**Status:** documento de engenharia e núcleo de encoding verificável; extensões específicas pendentes de importação automatizada da fonte oficial. Nunca tratar esta edição como catálogo exaustivo da ISA inteira.
+**Status:** engineering document and verifiable encoding core; specific extensions pending automated import from the official source. Never treat this edition as an exhaustive catalog of the entire ISA.

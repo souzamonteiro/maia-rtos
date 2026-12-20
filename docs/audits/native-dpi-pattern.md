@@ -9,7 +9,7 @@ This is a host-generated test pattern, not application graphics or a native desk
 
 ## Orientation correction — owner clarification
 
-The owner subsequently clarified: **“As barras estavam horizontais”**. This
+The owner subsequently clarified: **“As barras estavam horizontais”** [The bars were horizontal]. This
 supersedes the visual orientation inferred from the SDK pattern name and the
 leading wording of the earlier questions. Visible stable bars were confirmed;
 their observed orientation was horizontal. VPG_ORIENTATION24=0 remains the actual
@@ -114,7 +114,7 @@ Final RAM image SHA256
   lanes may be moving), FIFO50015, errors0, bridge/output/update/DMA inactive,
   duplicate start and command read BUSY. Lock maintained; stopped lanes are not
   required while transmitting. This is sampled evidence, not continuous monitoring.
-- Owner replied **“Sim, barras estáveis”** to the second visual check. No camera/
+- Owner replied **“Sim, barras estáveis”** [Yes, stable bars] to the second visual check. No camera/
   screenshot capture, colorimetry or electrical frequency measurement is claimed.
 - Stop stage5/mask7/one poll, VIDBF02/MODE1/LPCLK0/PHY15BD/FIFO50015/errors0.
   GPIO22 restored and verified. Four power9C words/stage10/one word/headers3/

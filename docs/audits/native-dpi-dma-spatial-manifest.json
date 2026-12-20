@@ -369,7 +369,9 @@
     "guard_source_tail_preserved": true,
     "recovered": true,
     "visual": "Quatro faixas grandes est\u00e1veis; n\u00e3o identifiquei a faixa estreita",
+    "visual_en": "Four large stable bands; I did not identify the narrow strip",
     "readiness": "Pode iniciar agora; estou olhando",
+    "readiness_en": "You can start now; I am watching",
     "desktop": "shell/SciCalc14/desktop PASS"
   },
   "invocation_note": "capture45 rejected before serial access; one actual RAM upload with capture30, same image",

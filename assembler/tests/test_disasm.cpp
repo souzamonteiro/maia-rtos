@@ -19,36 +19,36 @@ int main() {
     Disassembler disasm;
     disasm.set_show_hex(false);
 
-    /* Vetores do manual de referência (Seção 12) e instruções canônicas */
+    /* Reference manual vectors (Section 12) and canonical instructions */
     TestCase cases[] = {
-        /* Vetor normativo Seção 12: */
+        /* Normative vector, Section 12: */
         { 0x00a00513, 0x0000, "addi", "a0, zero, 10" },
         { 0x01400593, 0x0004, "addi", "a1, zero, 20" },
         { 0x00b50533, 0x0008, "add",  "a0, a0, a1" },
         { 0x00008067, 0x000c, "ret",  "" },
 
-        /* Pseudo-instruções canônicas: */
+        /* Canonical pseudo-instructions: */
         { 0x00000013, 0x0010, "nop",  "" },
         { 0x00058513, 0x0014, "mv",   "a0, a1" },
         { 0x40b00533, 0x0018, "neg",  "a0, a1" },
         { 0xfff5c513, 0x001c, "not",  "a0, a1" },
 
-        /* Carga e Armazenamento (Load/Store): */
+        /* Load and Store: */
         { 0x00c12083, 0x0020, "lw",   "ra, 12(sp)" },
         { 0x00112623, 0x0024, "sw",   "ra, 12(sp)" },
         { 0xff010113, 0x0028, "addi", "sp, sp, -16" },
 
-        /* Saltos e Branches: */
+        /* Jumps and Branches: */
         { 0x0000006f, 0x002c, "j",    "0x2c" },
 
-        /* Extensão M (Multiplicação): */
+        /* M Extension (Multiplication): */
         { 0x02c58533, 0x0030, "mul",  "a0, a1, a2" },
         { 0x02c5c533, 0x0034, "div",  "a0, a1, a2" },
 
-        /* Extensão A (Atômico): */
+        /* A Extension (Atomic): */
         { 0x04b6252f, 0x0038, "amoadd.w.aq", "a0, a1, (a2)" },
 
-        /* Extensão F (Ponto Flutuante SP): */
+        /* F Extension (Single-Precision Floating Point): */
         { 0x00052507, 0x003c, "flw",    "fa0, 0(a0)" },
         { 0x00a52027, 0x0040, "fsw",    "fa0, 0(a0)" },
         { 0x00a575d3, 0x0044, "fadd.s", "fa1, fa0, fa0" },

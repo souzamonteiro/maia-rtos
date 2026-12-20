@@ -112,7 +112,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                         running = false;
                         break;
                     }
-                    /* Check Fechar button */
+                    /* Check Close button */
                     int btn_x = wx + (ww - 200) / 2;
                     int btn_y = wy + wh - 56;
                     if (tx >= btn_x && tx <= btn_x + 200 && ty >= btn_y && ty <= btn_y + 42) {

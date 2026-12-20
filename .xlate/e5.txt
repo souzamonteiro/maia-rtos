@@ -1,0 +1,184 @@
+@@@ 7472 7533
+Other framing combinations and the MaiaBrowser integration remain outside
+this acceptance. Sequential HTTP reuse is recorded below.
+
+<a id="sessão-http11-persistente-no-tab5--2026-12-08"></a>
+## Persistent HTTP/1.1 session on Tab5 — 2026-12-08
+
+**State: HARDWARE-TESTED, LIMITED.** The caller-owned API
+`maia_http_session_*` opens an HTTP/1.1 connection and allows sequential
+requests. The diagnostic/acceptance command `http-seq` requires the first
+response to keep the connection open and verifies two GETs; it does not test TLS nor
+MaiaBrowser integration.
+
+**Host validation:** macOS arm64. `lwip_http_client_test` passed; the build and
+run of `https_client_host_test` via
+`tests/host/https_client_test.py` passed (valid TLS, same-origin redirect,
+RSA and P-384/SHA-384 chains and negative controls); `http_download_vfs_failure_test`
+passed. `tests/host/http_download_fixture_test.py` and
+`tests/host/f0_flash_runner_test.py` passed, including reuse in the
+fixture, the no-ping case and the secret/restore checks. The header
+`include/maia/network/http_client.h` passed C++98 compilation with
+`-Wall -Wextra -Wpedantic -Werror`. The full CTest suite was not run
+in this unit.
+
+**P4 image:** `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8`
+passed; the structural gate accepted the 1.242.688-byte image, SHA-256
+`102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801`.
+Build and flashing tools were used only as tools, without an
+ESP-IDF/FreeRTOS runtime in the firmware.
+
+**Tab5:** one protected run on the ESP32-P4 v1.3 used the fixture host
+`192.168.1.31:18080`; the STA obtained DHCP `192.168.1.25/24`. The diagnostic ping
+to the host answered once. The serial capture showed:
+
+```text
+msh> http-seq 192.168.1.31 /ka1 /ka2 18080
+http-seq: first HTTP status=200 body=27 bytes
+fixture-connection=3 first
+http-seq: connection reused
+http-seq: second HTTP status=200 body=28 bytes
+fixture-connection=3 second
+```
+
+The fixture output also recorded `/ka1` and `/ka2` as HTTP 200 under
+`connection=3`. The report contains `probe_pass=true`, `fatal=false`,
+`first_response_received=true`, `second_response_received=true`,
+`client_reused_connection=true`, `fixture_confirmed_same_connection=true` and
+`disconnected_after_association=true`. After disconnection, `wifi status`
+showed `frames rx 523 err 32`; the cause was not isolated and is not attributed to
+HTTP reuse. The insufficient sampling is recorded in
+`OPEN_QUESTIONS.md` as UQ-026.
+
+The runner read and validated the backup before writing, verified the
+restore hash and observed `msh>` after restoring the factory app. App backup:
+2.093.696 bytes, SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The report records `restore_verified=true` and `restore_shell_seen=true`.
+
+**Limits:** one physical cycle, two sequential requests to a local
+fixture; it does not qualify HTTPS keep-alive, idle timeout, concurrency, other
+servers, MaiaBrowser behaviour nor real-time limits. The
+RX counter with 32 errors remains without an identified cause.
+
+**Artifacts:** `../../../maia-rtos-recovery/tab5-http-keepalive-102f3041/`.
+@@@ 7463 7463
+| File | SHA-256 |
+@@@ 7460 7460
+Run artifacts and the image copy are in
+@@@ 7402 7444
+**HARDWARE-TESTED, LIMITED:** the HTTP/1.1 response with
+`Transfer-Encoding: chunked` was accepted and decoded on the Tab5. The fixture
+at `192.168.1.31:18080` sent two chunks (`chunked-response-` and `final\n`),
+an extension on the first chunk (`fixture=first`) and the trailer
+`X-Fixture-Trailer: accepted`. The server recorded
+`GET /chunked` → 200 from `192.168.1.25`. The serial capture showed
+`http-get: HTTP status=200 body=23 bytes` and `chunked-response-final`;
+the framing markers and the trailer did not appear as body.
+The chunked framing corresponds to [RFC 9112 (June 2022), §7.1,
+Chunked Transfer Coding](https://www.rfc-editor.org/rfc/rfc9112#section-7.1).
+
+**Environment and image:** trial on 07/12 local (UTC−03), after 21:45, with
+macOS 27.0.1 arm64 host, Tab5 on the test Wi-Fi,
+esptool 4.12.0, pyserial 3.5 and the previously validated P4 image
+`maia_m0_image`, SHA-256
+`28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`
+(1.236.640 bytes). The firmware did not change in this unit.
+
+**Result and runner limitation:** STA association, DHCP
+`192.168.1.25/24`, GET 200, decoded body, hiding of framing and
+disconnection passed. The single-packet ICMP ping to the fixture timed out,
+although the subsequent GET reached the server and received 200. Therefore,
+the original `report.json` contains `probe_pass=false` only due to the ping gate.
+The chunked profile now keeps the ping as a diagnostic and does not use it as an
+acceptance criterion when the GET itself completed; the host regression
+confirms this condition. Re-evaluating the original capture with the updated gate
+passed the chunked criteria, without repeating the flash.
+
+**Restore:** the runner verified the backup coverage and validity before
+writing. At the end, `restore_verified=true`, write hash verified by
+esptool and `restore_shell_seen=true`. The saved original app has SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The fixture was shut down and the password does not appear in the logs/reports.
+
+**Host validation:** `python3 -B tests/host/f0_flash_runner_test.py` passed
+(includes fixture response decoded by `http.client`, the runner's final
+response, framing exclusion, no-ping result and negative cases). CMake Tools
+discovery did not list tests and the CTest run via VS Code
+returned a build error without diagnostics; the C++ tests
+3/3 already recorded for the image/decoder were not re-run.
+
+Reproduction with a new directory; provide `MAIA_WIFI_PASSWORD` to the runner via the
+private environment, without putting it in the command or the logs:
+@@@ 7329 7398
+<a id="redirect-http-same-origin-no-tab5--2026-12-08"></a>
+## Same-origin HTTP redirect on Tab5 — 2026-12-08
+
+**HARDWARE-TESTED, LIMITED:** an HTTP GET followed `302 Location: /final`
+on the same origin and delivered only the final body. Trial on 07/12, between
+21:34 and 21:43 UTC−03 (08/12 UTC), on Tab5 ESP32-P4 rev v1.3, macOS 27.0.1
+arm64, esptool 4.12.0 and pyserial 3.5. The host had the Ethernet cable
+disconnected, route via Wi-Fi `en1` and fixture at `192.168.1.31:18080`.
+The native image from commit `77ccb5f`, with no firmware changes for this trial, passed
+the `maia_m0_image` gate and had 1.239.328 bytes, SHA-256
+`d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
+The HTTP/TLS client and download regressions previously passed 3/3;
+the runner/fixture host test passed 1/1, including an invalid final response
+and leakage of the intermediate body.
+
+First attempt: the scan found the test SSID at −80 dBm, but
+association did not complete (`reason=201`, `WIFI_REASON_NO_AP_FOUND` in
+[ESP-IDF v5.4, esp_wifi_types_generic.h, reason enum, line 160](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L160)).
+There was no DHCP, nor any GET from the Tab5 at the fixture; only the local health check.
+The cause of the association failure was not determined.
+
+On the repetition with the same image, SSID and fixture, the Tab5 obtained
+`192.168.1.25/24` via DHCP and received a reply to the fixture ping.
+The server log recorded, in order, `GET /redirect` → 302 and
+`GET /final` → 200, both from `192.168.1.25`. The shell displayed
+`http-get: HTTP status=200 body=23 bytes` and `redirect-final-fixture`,
+without the `intermediate-body-must-not-leak` marker in the capture, and confirmed
+the disconnection. The report recorded `probe_pass=true`, with no fatal marker.
+
+**Restore:** in both attempts, the runner validated the backup before
+flashing, restored the original app and recorded `restore_verified=true`
+(write hash verified by esptool) and `restore_shell_seen=true`.
+The SHA-256 of the saved app was
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The fixture was shut down after each test; the password does not appear in the logs/reports
+of either attempt.
+
+**Reproduction:** with the host on the same Wi-Fi as the Tab5, run the fixture
+and the runner in separate terminals. Set `TEST_SSID` to the network name,
+provide `MAIA_WIFI_PASSWORD` only through the runner's private environment and use
+a new output directory:
+
+```sh
+python3 tests/hardware/http_download_fixture.py \
+  --bind-address 192.168.1.31 --port 18080
+
+"$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+  tests/hardware/run_f0_flash_probe.py \
+  --port /dev/cu.usbmodem1301 \
+  --image ../maia-rtos-recovery/tab5-http-redirect-20261208-02/maia_m0.bin \
+  --out ../maia-rtos-recovery/tab5-http-redirect-repeat \
+  --wifi-http-redirect-test --wifi-ssid "$TEST_SSID" \
+  --http-fixture-host 192.168.1.31 --http-fixture-port 18080 \
+  --capture-seconds 180
+```
+
+**Local artifacts:** `../../../maia-rtos-recovery/tab5-http-redirect-20261208/`
+(no association) and `../../../maia-rtos-recovery/tab5-http-redirect-20261208-02/`
+(PASS), with image, backup, logs and report. SHA-256 of the repetition:
+
+| File | SHA-256 |
+|---|---|
+| `fixture.log` | `302ca8b3b922be3f576e5cf1e6d9bb0cef4cd851213faf5b24ecd6b1af8aef0f` |
+| `probe-boot-1.log` | `613f961becf9c78d82c38a95b30b4f6c0bc5426b05d611e68f138fb7f25dff8c` |
+| `report.json` | `de35f8b8a7c8210163c455fd81e8a6b4a2a16fc1becfa3a4c7ae026f16561981` |
+| `run.log` | `3fcace3ed301f6d23f8e9adf0c2956a2079a68dca41e039261a94d7deb146443` |
+
+**Limits:** only one relative HTTP redirect with 302 exercised on the
+device. HTTPS redirect, invalid destinations, cycles and other codes
+were not exercised on hardware in this unit. The test does not qualify
+Wi-Fi association reliability.

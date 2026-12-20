@@ -1,6 +1,6 @@
 /**
  * @file main.ms
- * @brief Calculadora Científica Maia (FPU RV32IMAF + Parser Descendente Recursivo).
+ * @brief Maia Scientific Calculator (FPU RV32IMAF + Recursive Descent Parser).
  * @author Roberto & MaiaOS Team
  */
 
@@ -23,7 +23,7 @@ i32 g_parse_pos = 0;
 i32 g_parse_err = 0;
 
 /**
- * @brief Garante que os buffers de expressão e resultado estejam alocados.
+ * @brief Ensures the expression and result buffers are allocated.
  */
 void ensureBuffers() {
     if (g_expr_buf == 0) {
@@ -42,11 +42,11 @@ void ensureBuffers() {
 }
 
 /**
- * @brief Formata um valor float IEEE-754 em string ASCII dentro do buffer alvo.
- * @param {f32} v - Valor em ponto flutuante.
- * @param {string} out - Buffer de saída.
- * @param {i32} prefix_eq - Se 1, prefixa com "= ".
- * @return {i32} Comprimento escrito.
+ * @brief Formats an IEEE-754 float value as an ASCII string in the target buffer.
+ * @param {f32} v - Floating-point value.
+ * @param {string} out - Output buffer.
+ * @param {i32} prefix_eq - If 1, prefixes with "= ".
+ * @return {i32} Length written.
  */
 i32 formatFloatToBuf(f32 v, string out, i32 prefix_eq) {
     i32 pos = 0;
@@ -63,7 +63,7 @@ i32 formatFloatToBuf(f32 v, string out, i32 prefix_eq) {
         v = 0.0 - v;
     }
 
-    // Arredondamento na 4a casa decimal
+    // Rounding at the 4th decimal place
     v = v + 0.00005;
 
     i32 int_part = v;
@@ -128,31 +128,31 @@ i32 formatFloatToBuf(f32 v, string out, i32 prefix_eq) {
 }
 
 /**
- * @brief Renderiza o visor LCD gráfico superior com a expressão algébrica e o resultado.
+ * @brief Renders the upper graphical LCD display with the algebraic expression and the result.
  */
 void updateDisplay() {
     ensureBuffers();
 
-    // Visor LCD Gráfico (x=296, y=151, w=688, h=76)
+    // Graphical LCD Display (x=296, y=151, w=688, h=76)
     fill_rect(296, 151, 688, 76, 0x0841);
     draw_rect(296, 151, 688, 76, 0x07ff);
     draw_rect(298, 153, 684, 72, 0x18e3);
 
-    // Linha superior: Expressão algébrica completa (ex: 2+3*4 ou sin(0.5)+2^3)
+    // Upper line: full algebraic expression (e.g.: 2+3*4 or sin(0.5)+2^3)
     draw_text(310, 156, g_expr_buf, 0xffe0, 0x0841);
 
-    // Linha inferior: Resultado avaliado em verde neon
+    // Lower line: evaluated result in neon green
     draw_text(310, 190, g_res_buf, 0x07e0, 0x0841);
     display_sync();
 }
 
 /* =========================================================================
- * Parser Descendente Recursivo com Precedência de Operadores:
- *   1. parseExpr    : Soma (+) e Subtração (-)          [menor precedência]
- *   2. parseTerm    : Multiplicação (*) e Divisão (/)   [média precedência]
- *   3. parsePower   : Potenciação (^)                   [alta precedência, assoc. direita]
- *   4. parseUnary   : Operadores unários (+x, -x)
- *   5. parsePrimary : Parênteses (...), Funções sin/cos/tan/sqrt/ln/exp, pi e Números
+ * Recursive Descent Parser with Operator Precedence:
+ *   1. parseExpr    : Addition (+) and Subtraction (-)  [lowest precedence]
+ *   2. parseTerm    : Multiplication (*), Division (/) [medium precedence]
+ *   3. parsePower   : Exponentiation (^)               [high precedence, right assoc.]
+ *   4. parseUnary   : Unary operators (+x, -x)
+ *   5. parsePrimary : Parentheses (...), sin/cos/tan/sqrt/ln/exp functions, pi and Numbers
  * ========================================================================= */
 
 void parseSkipSpaces() {
@@ -204,7 +204,7 @@ f32 parsePrimary() {
         return 0.0;
     }
 
-    // Sub-expressão entre parênteses: ( expr )
+    // Parenthesized sub-expression: ( expr )
     if (c0 == 40) {
         g_parse_pos = g_parse_pos + 1;
         f32 val = parseExpr();
@@ -215,13 +215,13 @@ f32 parsePrimary() {
         return val;
     }
 
-    // Constante pi: "pi"
+    // Constant pi: "pi"
     if (c0 == 112 && g_expr_buf[g_parse_pos + 1] == 105) {
         g_parse_pos = g_parse_pos + 2;
         return math.pi();
     }
 
-    // Funções científicas: sin(...), sqrt(...)
+    // Scientific functions: sin(...), sqrt(...)
     if (c0 == 115) {
         if (g_expr_buf[g_parse_pos + 1] == 105 && g_expr_buf[g_parse_pos + 2] == 110 && g_expr_buf[g_parse_pos + 3] == 40) {
             g_parse_pos = g_parse_pos + 4;
@@ -355,7 +355,7 @@ f32 parseExpr() {
 }
 
 /* =========================================================================
- * Manipuladores de Entrada da Expressão
+ * Expression Input Handlers
  * ========================================================================= */
 
 void appendChar(i32 ch) {
@@ -507,11 +507,12 @@ void opEquals() {
         g_res_buf[3] = 82; // 'R'
         g_res_buf[4] = 82; // 'R'
         g_res_buf[5] = 79; // 'O'
-        g_res_buf[6] = 32; // ' '
-        g_res_buf[7] = 68; // 'D'
-        g_res_buf[8] = 79; // 'O'
-        g_res_buf[9] = 77; // 'M'
-        g_res_buf[10] = 0;
+        g_res_buf[6] = 82; // 'R'
+        g_res_buf[7] = 32; // ' '
+        g_res_buf[8] = 68; // 'D'
+        g_res_buf[9] = 79; // 'O'
+        g_res_buf[10] = 77; // 'M'
+        g_res_buf[11] = 0;
     } else if (g_parse_err != 0) {
         g_res_buf[0] = 61; // '='
         g_res_buf[1] = 32; // ' '
@@ -519,7 +520,8 @@ void opEquals() {
         g_res_buf[3] = 82; // 'R'
         g_res_buf[4] = 82; // 'R'
         g_res_buf[5] = 79; // 'O'
-        g_res_buf[6] = 0;
+        g_res_buf[6] = 82; // 'R'
+        g_res_buf[7] = 0;
     } else {
         g_last_val = res;
         formatFloatToBuf(res, g_res_buf, 1);
@@ -534,13 +536,13 @@ void opEquals() {
 }
 
 /**
- * @brief Insere função científica: se estiver após operador/início, adiciona "fn(";
- *        se já houver número/expressão digitada sem operador pendente, envolve "fn(expr)" e calcula.
+ * @brief Inserts a scientific function: if after an operator/at start, appends "fn(";
+ *        if a number/expression was already typed with no pending operator, wraps "fn(expr)" and evaluates.
  */
 void pushSciFunc(string fn_prefix) {
     ensureBuffers();
     if (g_clear_on_next != 0) {
-        // Se acabou de limpar e o visor é "0", inicia "fn(" para digitação algébrica
+        // If just cleared and the display shows "0", start "fn(" for algebraic input
         if (g_expr_len == 1 && g_expr_buf[0] == 48 && math.fabs(g_last_val) < 0.000001) {
             g_expr_len = 0;
             g_clear_on_next = 0;
@@ -549,7 +551,7 @@ void pushSciFunc(string fn_prefix) {
             updateDisplay();
             return;
         }
-        // Caso contrário envolve o valor atual e calcula imediatamente
+        // Otherwise wrap the current value and evaluate immediately
         string tmp = malloc(64);
         i32 n = formatFloatToBuf(g_last_val, tmp, 0);
         g_expr_len = 0;
@@ -570,7 +572,7 @@ void pushSciFunc(string fn_prefix) {
         }
     }
 
-    // Se havia apenas um número ou expressão fechada, envolve com fn(...) e avalia
+    // If there was only a number or closed expression, wrap with fn(...) and evaluate
     string old_expr = malloc(64);
     i32 i = 0;
     while (i < g_expr_len) {
@@ -616,8 +618,8 @@ void opSquare() {
 }
 
 /**
- * @brief Suporte ao teclado físico I2C para digitação algébrica direta.
- * @param {i32} k - Código ASCII da tecla.
+ * @brief Physical I2C keyboard support for direct algebraic input.
+ * @param {i32} k - ASCII code of the key.
  */
 void onCalcKey(i32 k) {
     if (k >= 48 && k <= 57) {
@@ -662,21 +664,21 @@ void onCalcKey(i32 k) {
 }
 
 /**
- * @brief Ponto de entrada da Calculadora Científica Maia.
- * @return {i32} Código de saída.
+ * @brief Entry point of the Maia Scientific Calculator.
+ * @return {i32} Exit code.
  */
 i32 main() {
-    ui.Window* win = ui.Window("Calculadora Cientifica Maia", 760, 540);
+    ui.Window* win = ui.Window("Maia Scientific Calculator", 760, 540);
     win->show();
 
     ui.Column* layout = ui.Column(win);
     layout->setPadding(16);
     layout->setGap(8);
 
-    // Reserva espaço para o Painel LCD Gráfico Superior (76px)
+    // Reserve space for the Upper Graphical LCD Panel (76px)
     layout->allocHeight(76);
 
-    // Linha 1: Funções Científicas (6 botões de 104px, gap 12px = 684px)
+    // Row 1: Scientific Functions (6 buttons of 104px, gap 12px = 684px)
     ui.Row* r1 = ui.Row(layout);
     r1->setItemWidth(104);
     r1->setGap(12);
@@ -693,7 +695,7 @@ i32 main() {
     ui.Button* bExp = ui.Button(r1, "exp");
     bExp->onClick(opExp);
 
-    // Linha 2: 7, 8, 9, /, x^y, CLEAR
+    // Row 2: 7, 8, 9, /, x^y, CLEAR
     ui.Row* r2 = ui.Row(layout);
     r2->setItemWidth(104);
     r2->setGap(12);
@@ -710,7 +712,7 @@ i32 main() {
     ui.Button* bClr = ui.Button(r2, "CLEAR");
     bClr->onClick(opClear);
 
-    // Linha 3: 4, 5, 6, *, (, )
+    // Row 3: 4, 5, 6, *, (, )
     ui.Row* r3 = ui.Row(layout);
     r3->setItemWidth(104);
     r3->setGap(12);
@@ -727,7 +729,7 @@ i32 main() {
     ui.Button* bPc = ui.Button(r3, ")");
     bPc->onClick(onParenClose);
 
-    // Linha 4: 1, 2, 3, -, x^2, pi
+    // Row 4: 1, 2, 3, -, x^2, pi
     ui.Row* r4 = ui.Row(layout);
     r4->setItemWidth(104);
     r4->setGap(12);
@@ -744,7 +746,7 @@ i32 main() {
     ui.Button* bPi = ui.Button(r4, "pi");
     bPi->onClick(opPi);
 
-    // Linha 5: 0, ., DEL, +, = (CALCULAR)
+    // Row 5: 0, ., DEL, +, = (COMPUTE)
     ui.Row* r5 = ui.Row(layout);
     r5->setItemWidth(104);
     r5->setGap(12);
@@ -757,13 +759,13 @@ i32 main() {
     ui.Button* bAdd = ui.Button(r5, "+");
     bAdd->onClick(opAdd);
     r5->setItemWidth(220);
-    ui.Button* bEq = ui.Button(r5, "CALCULAR (=)");
+    ui.Button* bEq = ui.Button(r5, "COMPUTE (=)");
     bEq->onClick(opEquals);
 
-    // Painel Informativo Inferior de Atalhos (x=296, y=483, w=688, h=110)
+    // Lower Shortcut Information Panel (x=296, y=483, w=688, h=110)
     fill_rect(296, 483, 688, 110, 0x1082);
     draw_rect(296, 483, 688, 110, 0x4208);
-    draw_text(310, 491, "Parser Descendente Recursivo FPU\nPrecedencia: () fn > ^ > */ > +-\n[S]sin [O]cos [T]tan [R]sqrt [P]pi", 0xffff, 0x1082);
+    draw_text(310, 491, "Recursive Descent Parser FPU\nPrecedence: () fn > ^ > */ > +-\n[S]sin [O]cos [T]tan [R]sqrt [P]pi", 0xffff, 0x1082);
 
     host_bind_key(onCalcKey);
     g_expr_buf = 0;

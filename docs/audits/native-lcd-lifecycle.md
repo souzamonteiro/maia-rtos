@@ -66,7 +66,8 @@ host evaluator PASS. Original installed full firmware is preserved, not replaced
 six correct image publications.12022sessionticks,12023timerIRQs,10862heartbeat
 iterations, no errors/timeouts/spurious IRQ, same source hash/guards/restoration.
 Fresh owner readiness was obtained before running. Owner confirmed:
-“Sim, alternou corretamente e ficou estável”. This supports whole-picture visible
+“Sim, alternou corretamente e ficou estável” [Yes, it alternated correctly and
+stayed stable]. This supports whole-picture visible
 updates in the tested warm configuration, not pixel-perfect/tear-free guarantees.
 
 Final harness correction makes the duplicate-request negative atomic against task

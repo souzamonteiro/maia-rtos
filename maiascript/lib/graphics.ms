@@ -43,7 +43,7 @@ namespace graphics {
         }
 
         void fill() {
-            // Ajusta dimensões baseado no container pai se aplicável
+            // Adjust dimensions based on the parent container if applicable
         }
 
         void onDraw(i32 cb) {

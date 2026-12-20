@@ -88,17 +88,17 @@ static void render_wifi_status(int wx, int wy, int ww) {
     int text_x = wx + 36;
     int text_w = box_w - 24;
 
-    /* Limpa a area de texto dentro da caixa */
+    /* Clear the text area inside the box */
     gui_fill_rect(box_x + 2, ly + 32, box_w - 4, 50, 0x10a2);
 
-    /* Aplica clipping estrito */
+    /* Apply strict clipping */
     gui_set_clip(text_x, ly + 32, text_w, 50);
 
     int msg_len = str_len(g_wifi_status_msg);
     if (msg_len <= 52) {
         gui_draw_str_1_5x(text_x, ly + 42, g_wifi_status_msg, g_wifi_status_col, 0x10a2, true);
     } else {
-        /* Quebra inteligente em duas linhas na escala 1.5x (12x24) */
+        /* Smart wrap into two lines at 1.5x scale (12x24) */
         char line1[64] = {0};
         char line2[64] = {0};
 

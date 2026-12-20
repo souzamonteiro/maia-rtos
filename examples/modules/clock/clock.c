@@ -171,7 +171,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                     }
 
                     int cy = wy + 46;
-                    /* Button: Sincronizar NTP */
+                    /* Button: Sync NTP */
                     if (tx >= wx + ww - 190 && tx <= wx + ww - 30 && ty >= cy + 10 && ty <= cy + 40) {
                         if (ctx->host->sntp_sync) {
                             ctx->host->sntp_sync("pool.ntp.org");
@@ -189,7 +189,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                     int b1_x = wx + 36, b2_x = wx + 190, b3_x = wx + 344;
                     int by = sy + 108;
 
-                    /* INICIAR / PAUSAR */
+                    /* START / PAUSE */
                     if (tx >= b1_x && tx <= b1_x + bw && ty >= by && ty <= by + bh) {
                         if (!g_sw_running) {
                             g_sw_running = true;
@@ -202,7 +202,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                         render_clock_sw(wx, wy, now_us);
                         gui_sync();
                     }
-                    /* ZERAR */
+                    /* RESET */
                     else if (tx >= b2_x && tx <= b2_x + bw && ty >= by && ty <= by + bh) {
                         g_sw_running = false;
                         g_sw_accum_us = 0;
@@ -210,7 +210,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                         render_clock_sw(wx, wy, now_us);
                         gui_sync();
                     }
-                    /* FECHAR */
+                    /* CLOSE */
                     else if (tx >= b3_x && tx <= b3_x + bw && ty >= by && ty <= by + bh) {
                         running = false;
                         break;

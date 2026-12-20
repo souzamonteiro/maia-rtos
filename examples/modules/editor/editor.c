@@ -449,13 +449,13 @@ int maia_module_main(const maia_module_context_t *ctx) {
                 int b3_x = wx + ww - 190;
                 int b4_x = wx + ww - 95;
 
-                /* SALVAR */
+                /* SAVE */
                 if (tx >= b1_x && tx <= b1_x + bw && ty >= ty_tb + 3 && ty <= ty_tb + 3 + bh) {
                     ed_save_file(g_ed_filepath);
                     render_editor_status(wx, wy, ww, wh);
                     gui_sync();
                 }
-                /* LIMPAR */
+                /* CLEAR */
                 else if (tx >= b2_x && tx <= b2_x + bw && ty >= ty_tb + 3 && ty <= ty_tb + 3 + bh) {
                     for (int l = 0; l < ED_MAX_LINES; ++l) g_ed_buf[l][0] = '\0';
                     g_ed_line_count = 1;
@@ -467,7 +467,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                     render_editor_status(wx, wy, ww, wh);
                     gui_sync();
                 }
-                /* SUBIR */
+                /* UP */
                 else if (tx >= b3_x && tx <= b3_x + bw && ty >= ty_tb + 3 && ty <= ty_tb + 3 + bh) {
                     if (g_ed_scroll_top > 0) {
                         g_ed_scroll_top -= 5;
@@ -478,7 +478,7 @@ int maia_module_main(const maia_module_context_t *ctx) {
                         gui_sync();
                     }
                 }
-                /* DESCER */
+                /* DOWN */
                 else if (tx >= b4_x && tx <= b4_x + 76 && ty >= ty_tb + 3 && ty <= ty_tb + 3 + bh) {
                     if (g_ed_scroll_top + ED_VISIBLE_LINES < g_ed_line_count) {
                         g_ed_scroll_top += 5;

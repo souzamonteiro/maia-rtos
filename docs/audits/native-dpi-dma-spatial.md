@@ -112,7 +112,8 @@ python tests/hardware/run_native_scheduler_probe.py --image /tmp/maia-native-dpi
 
 ## Actual target run and limited visual acceptance
 
-Owner confirmed readiness before upload: “Pode iniciar agora; estou olhando”.
+Owner confirmed readiness before upload: “Pode iniciar agora; estou olhando” [You can start
+now; I am watching].
 The first CLI invocation requested45s and was rejected by argument validation
 (limit1..30) before accessing serial. Retried immediately with30s, same image;
 this was one actual RAM upload, not a failed target transaction. The ephemeral
@@ -131,7 +132,8 @@ BUSY; four panel power9C replies still pass. Reset then shell/SciCalc14/desktop
 PASS. Image SHA unchanged from preparation. No flash/SD/parser/timing/rotation
 writes in this native unit.
 
-Owner response: “Quatro faixas grandes estáveis; não identifiquei a faixa estreita”.
+Owner response: “Quatro faixas grandes estáveis; não identifiquei a faixa estreita”
+[Four large stable bands; I did not identify the narrow strip].
 Record stable four-band visible output only. Descriptor proof and prior SRAM byte
 copy validate transfer mechanics; they do not independently confirm every pixel
 of the eight-row strip on glass. Do not count its absence from the observation

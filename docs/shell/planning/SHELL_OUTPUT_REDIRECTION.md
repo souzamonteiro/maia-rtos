@@ -1,7 +1,7 @@
 # Output redirection contract for review
 
 2026-10-22. Third owner-requested slice, after multi-file cat and the four legacy
-C89 diagnostics. Status: approved by the owner on 2026-10-22 ("Pode seguir"), following
+C89 diagnostics. Status: approved by the owner on 2026-10-22 ("Pode seguir" [Go ahead]), following
 explicit review of the public host contract (AGENTS.md 2.8 / 4.6). No new
 version/npm/publication is implied. Pipelines remain the following slice.
 

@@ -114,7 +114,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* Modo Assembler */
+    /* Assembler Mode */
     std::string src = read_file_string(input_file);
     if (src.empty()) {
         fprintf(stderr, "Error: Cannot read assembly source file %s.\n", input_file.c_str());

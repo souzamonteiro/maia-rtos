@@ -1,0 +1,209 @@
+@@@ 7919 7930
+**HARDWARE-TESTED, LIMITED.** On the same native image
+`3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`,
+with DHCP `.25` and no ping initiated by the Mac to the Tab5, the destination `192.168.1.2`
+(another router, identified by the owner) replied 3/3 and then 2/3:
+5/6 replies, 7,282–118,168 ms, one loss. The control `192.168.1.1`
+replied 3/3; the Mac `192.168.1.31` replied 0/3 in the same session. All
+commands returned to the shell. Before the ping to the Mac, `ifconfig` recorded
+247 RX frames, zero RX errors and 19 TX.
+
+This demonstrates reach to another LAN destination without Mac assistance, but
+does not distinguish filtering on the Mac from traffic handling by the AP. UQ-026b
+remains open, deferred by the owner to proceed with the HTTP server and camera.
+The original app was restored: `restore_verified=true`,
+@@@ 7935 7935
+Artifacts in `maia-rtos-recovery/tab5-ping-router2-20261208/`:
+@@@ 7883 7909
+**HARDWARE-TESTED, LIMITED (one run, with ARP workaround).** Native P4
+image `maia_m0.bin`, SHA-256
+`3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`;
+local fixture explicitly bound to `192.168.1.31:18080`. The protected
+runner validated the factory app backup before flashing. After the probe
+booted and the STA obtained DHCP `192.168.1.25/24`, the Mac started a single
+ping to `.25` (1/1, 46,331 ms), resolving the peer's ARP. Then the
+Tab5 pinged the fixture (1/1, 113,136 ms) and executed `http-seq`.
+
+Both GETs returned HTTP 200 on the same connection: `/ka1` returned 27 bytes
+with `fixture-connection=3 first`; the client confirmed `connection reused`;
+`/ka2` returned 28 bytes with `fixture-connection=3 second`. The live output
+of the fixture recorded both paths with HTTP 200 and `connection=3`. The
+report verified `associated`, `ipv4_bound`, `fixture_host_ping_reply`,
+both responses, reuse and the same connection ID, complete RX samples
+and disconnection. RX errors: 0 before GET 1, after GET 1, after GET 2 and after
+disconnection (frames 228, 231, 249 and 331).
+
+**Recovery:** `probe_pass=true`, no fatal; `restore_verified=true` and
+`restore_shell_seen=true`. The restored app has SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+The fixture was shut down after the trial. This run validates the HTTP path
+with the tcpip thread at HIGH, but does not remove the network limitation: the Mac ping
+was needed before the Tab5 traffic; the cause of ARP broadcasts between
+clients remains undistinguished.
+
+Artifacts in `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
+@@@ 7813 7879
+  Result: 7/7 related tests, five HTTP repetitions, ASan/UBSan and
+  C++98 header passed. Negative VFS/client exchange messages on the host
+  come from the injected truncated-read case. Initially the ASan test failed
+  in framing (no memory diagnostic): 431 response cut at 37 B by
+  POSIX close with pending input. Half-close/draining fixed the cause without
+  weakening the complete-response assertion.
+
+  Existing P4 profile: `MAIA_USE_FLASH_PRODUCT_LINKER=ON`,
+  `MAIA_PRODUCT_SMP=ON`, `MAIA_PRODUCT_HIGH_SRAM=ON`; other probes off.
+  ESP RISC-V GCC build passed the structural gate, 1.256.080 B; final image
+  SHA-256 `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f`.
+
+  ### Physical Tab5 and restore
+
+  Port `/dev/cu.usbmodem1301`; Wi-Fi/DHCP `192.168.1.25`, Mac `.31`,
+  server 8080. Original app validated/backed up before each flash.
+  There was no separate priming ping before the first GET `/health`.
+
+  First image (`2c14463e0a8e05fd60ec05d0bc982cdd0138ea7c3011ae875000ab7fe59bef19`)
+  passed ten HTTP and lifecycle cases, before the half-close fix.
+  On the final image, the battery passed **22 cases**: dashboard, health, download,
+  traversal, external root, missing file, POST, DELETE and absent upload/delete
+  routes (ten); oversized header → complete 431 repeated ten times;
+  4 KiB body and duplicate Host → 400. Framing/Content-Length verified.
+  Download of `/sd/hs20261208b/probe.bin`: nine bytes
+  `00017FFF3C260D0A2A`, SHA-256
+  `015d459ae64b9d29c1ee8fab8d7de8620704e3f93ae16020d4a41885b8f6bc65`.
+  A new download after rejections confirmed byte-for-byte preservation.
+
+  **Preserved failures:** before the final successful battery, three
+  dashboard GETs ended at 1.072/2.671 B and generated `[HTTPD] client exchange
+  failed (-1)`. Two curls measured 7,772 s and 9,093 s; another complete GET,
+  2.671 B, took 1,475 s. `ifconfig` then showed RX 658/errors 0/TX 79.
+  The deadline can end an incomplete transfer; the total time also
+  includes teardown. The cause of these three stalls was not determined. Do not
+  attribute it to the Mac/AP/C6 without evidence, nor declare stable delivery.
+
+  Port 0 rejected; start 8081 with 8080 active returned -2. Stop acknowledged
+  and curl received connection refused. Restart 8080 served health; `ps` showed
+  the same task ID 2/priority 2/stack 16.384 before/after. Final state:
+  stopped, requests 31, errors 3. Fixture removed with `rm`/`rmdir`;
+  `hexread` refused to open the file and `ls` confirmed the directory absent.
+  Both sessions restored the original app, `restore_verified=true`,
+  `restore_shell_seen=true`; SHA-256
+  `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+
+  Final artifacts in `maia-rtos-recovery/tab5-http-server-20261208-02/`:
+
+  | File | SHA-256 |
+  |---|---|
+  | `native-http-server.bin` | `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f` |
+  | `live.log` | `57c2a24d51dd90f13846c02f55a82ffd570ee72cd28d17f2c883bb702b437f44` |
+  | `run.log` | `ec4a1637ae12a1f9c6316afd41ce8217094747c608ac08ba88110470c568b9c3` |
+  | `report.json` | `ba0e783aafb0dff3d30dca241e966c8b5c2518c267df64d068a58d7da5ab1376` |
+  | `http-results.json` | `7c9c048ab623b3fa8281077cd6873c3871d16cdcba11c0d2732788db4c2e90dc` |
+
+  First session in `tab5-http-server-20261208-01/`: `live.log`
+  `abff0faff9b146f2ece803ebd41734e9bd09bf2c6d8f40ec8007a4cc062b5579`,
+  `report.json` `577505223f75f194492ff306c42f589f3af7c80628bcbb92db3a8b22fc3e705f`,
+  `http-results.json` `4d76a210a927651b72f4fba6740ba77dd8d13899056436c66112f24b17f9dc6e`.
+
+  Physical reproduction: app backup/validation → flash only the native
+  application → Wi-Fi/DHCP connection → new directory and `hexwrite` of the fixture above
+  → `httpd start 8080` → listed requests (curl or real sockets) → validate
+  hash/preservation → stop/connection refused/restart/`ps` → remove only the
+  controlled fixture → restore/verify app. Credentials kept out of logs.
+  Camera and prolonged stability: **NOT RUN**; next port SCCB/sensor.
+@@@ 7698 7791
+<a id="uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08"></a>
+## UQ-026b — tcpip thread priority and `ping` hang — 2026-12-08
+
+**Symptom (interactive session, image `ca319446…af3`).** `ping 192.168.1.31`
+typed on the Tab5 froze the shell before printing `PING …`; `mem` sent
+afterwards also did not respond. `ps` showed `tcpip_thread` with PRIO 1 (LOW),
+while shell, `c6_link`, `wifi_netif`, touch, telemetry, audio and
+usb_storage are at 2 (NORMAL) and the LCD at 3/4. The MaiaRTOS scheduler
+(`select_next_locked`, `kernel/ksched.c`) strictly picks the highest-priority READY
+task; `lwipopts.h` did not define `TCPIP_THREAD_PRIO`, so the
+lwIP default (1) became `MAIA_PRIO_LOW` in `map_priority` (`sys_arch.c`).
+`maia_tab5_wifi_netif_resolve` uses `tcpip_callback` and waits on the semaphore; with
+the tcpip thread starved the shell blocked. A second automated session
+reproduced the freeze with `ping 192.168.1.31 2` (no later `ps`
+responded).
+
+**Fix.** `#define TCPIP_THREAD_PRIO 3` (→ `MAIA_PRIO_HIGH`, below the
+LCD service at HIGH+1, as ESP-IDF places tcpip above the application
+tasks). Host test `lwip_sys_arch_test` updated to require HIGH;
+`ctest -R "lwip|tab5_c6"` 6/6 PASS. P4 image `maia_m0.bin` 1.243.712 bytes,
+SHA-256 `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`.
+
+**Result on Tab5 (no traffic initiated by the Mac):**
+- `ping 192.168.1.1 3`: 3/3 replies, 4,678–13,135 ms; `ps` showed
+  `tcpip_thread` PRIO 3, BLOCK, 1195 switches. The shell no longer hung.
+- `ping 192.168.1.31 3`: 0/3, but the command returned normally. The
+  Mac ICMP counters (`netstat -s -p icmp`, `echo: 11`) did not change:
+  no echo from the Tab5 reached the Mac.
+- After the Mac ran `ping -c 1 192.168.1.25` (1/1, 172,8 ms), `ping
+  192.168.1.31 3` on the Tab5 got 3/3, 11,6–23,3 ms.
+
+**Interpretation.** The shell hang was CPU starvation of the tcpip thread,
+now fixed. The remaining Tab5→Mac failure is outbound ARP resolution:
+unicast works in both directions as soon as the Tab5 learns the Mac's MAC from
+the Mac's ARP; the Tab5's `who-has .31` broadcast is not answered. Since the Tab5's DHCP
+broadcast reaches the router and the Mac saw no ARP broadcast from other
+clients, the suspicion remains AP→Mac broadcast delivery (not
+distinguished between AP and Mac). The tcpdump capture of this trial was not done
+(sudo prompt cancelled). Factory app restored in all sessions
+(`restore_verified=true`, `restore_shell_seen=true`, app backup
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+
+Artifacts in `maia-rtos-recovery/`:
+- `tab5-manual-ping-20261208/`: `live.log`
+  `fad5c1aa3d7fa877bfe6c5a12eefde0679e99c321a23549bf89ad2c1bc0d677d`,
+  `run.log` `217273dd9276e48f21be0a61a7a5a00a21565fc84e67d3bb2e4ed7859e876fec`,
+  `report.json` `05722f9e1348efc9f2a7e272b716e6483d1c270cbd13be929cd761be2130ee75`.
+- `tab5-tcpip-starvation-20261208/`: `live.log`
+  `1dbaa37d12657e4905e4a14779220916f0eddbc49bb757f376f19880e567a8ea`,
+  `run.log` `ba3ad07044759a3468d0c40a4c21e819e2a40ba9e50c4a196c05010ef0091829`,
+  `report.json` `05722f9e1348efc9f2a7e272b716e6483d1c270cbd13be929cd761be2130ee75`.
+- `tab5-tcpip-prio-20261208/`: `live.log`
+  `512ecb26054b257cce45f91412351aa6993367c3751d9ab2563af2d2fc5efd73`,
+  `run.log` `acdab1d2df1fd1ccb75e7768727a968174382b4f69d9ccd2381e2e09529c9281`,
+  `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
+
+  <a id="servidor-http-nativo-somente-leitura--2026-12-08"></a>
+  ## Native read-only HTTP server — 2026-12-08
+
+  **HARDWARE-TESTED, LIMITED.** The owner approved dashboard/status and listing/download
+  of `/sd`, excluding upload/deletion and leaving the camera for the next unit.
+  The new C11 implementation in `network/lwip_port/http_server.c` uses lwIP
+  sockets, Maia task/mutex/notifications/heap and the public VFS. It does not import the
+  reference ESP-IDF `httpd`, does not add a FreeRTOS/Arduino/ESP-IDF runtime
+  on the P4 and does not modify the C6 firmware. It introduces no MMIO, pinout or other
+  hardware fact; the previous lwIP/SDIO/VFS evidence remains valid.
+
+  ### Interface and limits
+
+  - `httpd [status|start [port]|stop]`; existing aliases `web`/`webcam`.
+    Opt-in, default port 80, IPv4 on all available interfaces.
+  - `GET /`: dashboard with uptime/counter and up to 32 entries of the `/sd` root,
+    limited to an 8 KiB page, with an explicit truncation notice.
+    HTML-escaped names and percent-encoded URLs; directories not navigable.
+  - `GET /health`: `MaiaRTOS HTTP server ready\n`.
+  - `GET /download?file=/sd/...`: nested paths, READ-only open,
+    binary up to 1 MiB. Rejects invalid escapes, traversal and external roots.
+  - GET only; incompatible methods 405, missing routes 404. No upload,
+    deletion, TLS, authentication, snapshot or MJPEG.
+  - One reusable NORMAL task, 16 KiB stack and heap workspace
+    retained after stop; one client at a time. Headers up to 1 KiB; one request
+    per connection, `Content-Length` and `Connection: close`.
+  - Exchange deadline 5 s; half-close followed by draining up to 4 KiB/100 ms.
+    Stop interrupts socket waits and waits for cleanup for up to 2 s; timeout
+    returns an error, not success. Times subject to the scheduler/VFS, not WCET.
+    Handles whose close fails remain under ownership for retry.
+  - No access control: once started, `/sd` files are readable by
+    clients reachable on the LAN. Do not expose to untrusted networks.
+
+  ### Host and build
+
+  macOS arm64, Apple Clang, preset `maia-host`: tests use real loopback TCP,
+  pthread as the kernel adapter and a mock VFS, fragmenting send into up to 37 B and
+  recv into up to 17 B. They cover binary with NUL, complete framing, escaping, paths,
+  invalid methods/headers, limits, storage BUSY, truncated read, close
+  retry, stop with a partial client and restart without creating another task.

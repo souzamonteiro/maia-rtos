@@ -81,7 +81,7 @@ runner resets to preserved installed firmware; verify shell/SciCalc14/desktop.
 
 ## Actual target result and clarified visual report
 
-One RAM upload after “Pode iniciar agora; estou olhando”, unchanged prepared SHA.
+One RAM upload after “Pode iniciar agora; estou olhando” [You can start now; I am watching], unchanged prepared SHA.
 Native buffer layout matches map: start4FF12580/end4FF1DC80/alias8FF12580,
 source4FF12600/list4FF1DA80, sourceB400/listcapacity180/spanB700hex/cacheline40.
 Every source/unused byte verified during preparation, guard/snapshot/inert1.
@@ -98,11 +98,14 @@ panel power reads9C still succeed. Reset then shell/SciCalc `2+3*4 = 14`/desktop
 PASS, preserved original flash/ELF digests unchanged. No flash/SD/parser/panel
 commands/timing/production-rotation changes.
 
-Initial answer selected “A faixa central apareceu com falhas ou outro resultado”.
-Description then was “Pedaços bem pequenos de faixas, uma de dada cor, no centro.”
+Initial answer selected “A faixa central apareceu com falhas ou outro resultado” [The central strip
+appeared with defects or another result].
+Description then was “Pedaços bem pequenos de faixas, uma de dada cor, no centro.” [Very small
+pieces of strips, one of each color, in the center.]
 After explaining that each of the four intended pieces is32x180pixels in native
 coordinates, asked whether the pieces were stable/aligned in one thin central
-strip. Owner confirmed “Sim, estáveis e alinhados no centro”. This accepts the
+strip. Owner confirmed “Sim, estáveis e alinhados no centro” [Yes, stable and aligned in the
+center]. This accepts the
 qualitative central segmented-marker appearance. It was clarification of the SAME
 run, not a repaired defect or second visual test. Initial answer remains preserved.
 Do not infer per-pixel correctness, production rotation/input or tear-free timing.

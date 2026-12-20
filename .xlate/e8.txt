@@ -1,0 +1,132 @@
+@@@ 7082 7082
+Artifacts in
+@@@ 7059 7080
+**SNTP recovery with controlled loss — HARDWARE-TESTED, LIMITED
+(capture 2026-12-07; directory with suffix `20261208`):** reusing the same
+diagnostic image (`ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`),
+the fixture was bound to the host Wi-Fi at `192.168.1.31:18123`; the Tab5
+associated with SSID `MONTEIRO_GSM BAHIA 2.4G` and received `192.168.1.25`.
+The server discarded the first two requests and the first request of the second
+synchronization, answering the fourth. Intervals within each pair:
+30,594 s and 29,984 s (criterion: 29–35 s). The first `sntp` call timed out and
+`date` remained invalid; the second synchronized and `date` showed
+`2026-12-07 22:16:55 UTC`. Next, the verified MaiaPlatform GET returned
+HTTP 200/69 bytes and `example.com` was refused by certificate verification.
+`controlled_pass=true`, four requests, no fixture error; `probe_pass=true`,
+no fatal marker. The reference app was restored, its expected hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` was
+confirmed and `msh>` was observed.
+
+This run demonstrates the limited controlled scenario; it does not identify with
+certainty the cause of the two previous captures with zero requests. The log also
+records `SDIO IRQ route lost; polling fallback active` and one RX error on the
+C6 link; they did not prevent SNTP/HTTPS, but this test does not qualify the SDIO IRQ nor the
+fallback. There was no code change nor rebuild; the existing diagnostic image
+was used and the original app was restored.
+@@@ 7028 7045
+The fixture must record four requests (discards 1 and 2 of the first
+synchronization, discards 1 and answers 2 of the second), with an interval of
+29–35 s between the requests of each synchronization. The first `date` must
+remain invalid; the second must display UTC. Verify the restore.
+
+**Recheck 2026-12-07:** the same diagnostic image was run again.
+The Tab5 associated and received `192.168.1.25`; the host served UDP 18123 at
+`192.168.1.16`. The fixture recorded zero requests; both SNTP commands
+timed out, `date` remained invalid and the GETs did not start TLS.
+`controlled_pass=false`, no server error; restore of the reference
+app and `msh>` verified, with the hash already recorded above. The host
+query after the run showed that its Wi-Fi did not match the SSID
+observed on the Tab5. This may explain the lack of a local path, but does not
+establish the cause; neither the firewall nor the network configuration was changed.
+In that attempt, the controlled recovery remained **NOT RUN on hardware**;
+the accepted trial below supersedes the pending status.
+
+Recheck artifacts in
+@@@ 7024 7025
+  "$F/sntp_loss_probe.py" "<local IPv4>" "<Tab5 IPv4>" "$F/maia_m0.bin" \
+  ../maia-rtos-recovery/tab5-sntp-controlled-recheck "<test SSID>"
+@@@ 6999 7019
+**Tab5, controlled loss:** diagnostic image with `CFLAGS=-DSNTP_PORT=18123`
+in the initial CMake configuration (same product options and toolchain flags
+preserved), SHA-256
+`ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`.
+DHCP passed; both `sntp` calls to the local fixture ended in timeout,
+`date` remained without a valid time and both GETs refused to start TLS for
+lack of a clock. The listener received no requests from the Tab5. In that attempt,
+the controlled recovery remained **NOT RUN on hardware**; the result is
+superseded by the acceptance recorded below. The trial confirms
+the refusal without a clock, but not the number of sends or the cause of the requests
+not reaching the fixture. The reference app was restored, hash and `msh>`
+verified; no fatal in the probe.
+
+Diagnostic image, credential-free script and captures preserved in
+`../../../maia-rtos-recovery/tab5-sntp-controlled-loss-20261207/`.
+`probe-boot-1.log` SHA-256
+`d6c266e7b5cce9a1e0d16bbfd0dd818d3d852201aad78ef03fff0ae5a4c59f3f`;
+`controlled-report.json` SHA-256
+`2dc493c3c4414ab8c38c0dba96c4207e81d99e9bf84b901b69c9eceb61625b03`.
+To repeat, use a local IPv4 reachable by the Tab5 (UDP 18123), the IPv4
+assigned to the Tab5 via DHCP, a new output and private provision of the credential:
+@@@ 6996 6996
+  --wifi-sta-test --https-test --wifi-ssid "<test SSID>" --capture-seconds 300
+@@@ 6931 6989
+**Limits and next step:** the validation covers the observed endpoints and chain,
+not a broad set of CAs nor the MaiaBrowser. SAR entropy
+not yet qualified (UQ-024). Isolate the SNTP intermittency and measure
+the handshake time variation before optimizing or changing the deadline policy.
+
+<a id="janela-de-retransmissão-sntp-no-tab5--2026-12-07"></a>
+### SNTP retransmission window on Tab5 — 2026-12-07
+
+**Identified cause:** the BSP's 8 s wait expired before the first
+retry due to lack of a response. With one server, lwIP waits 15 s for the
+response and another 15 s before retransmitting. The window now adds the two
+timers `SNTP_RECV_TIMEOUT` and `SNTP_RETRY_TIMEOUT` plus 10 s for the second
+response (40 s in the product, plus up to 10 s of DNS). The backoff remains
+lwIP's, without changing the response checks and without a clock fallback
+for TLS. This avoids cutting the retransmission; it does not identify the cause of
+eventual losses or rejections of the first response.
+
+References: [lwIP Espressif 2.2.0d, revision `fa4dffd`, `sntp_try_next_server` and `sntp_send_request`](https://github.com/espressif/esp-lwip/blob/fa4dffdfac52587a26c1f29258376df750cf8474/src/apps/sntp/sntp.c)
+and [RFC 4330, §10](https://www.rfc-editor.org/rfc/rfc4330.html#section-10).
+There are no changes to hardware, C6 nor vendored sources.
+
+**Host:** macOS arm64, Apple Clang 21, CMake 4.4.4. With lwIP's real SNTP
+client and the Tab5 wrapper, the loss regression failed on the
+two-request assertion with the old deadline. With the new deadline, the test
+observed two requests per synchronization, the second emission after at
+least 30 s, the timeout without a valid time when both are discarded and the
+expected UTC time when only the second is answered. The client stopped
+in both cases. The runner test also passed: it waits 55 s after
+`sntp` and 60 s after each `https-get`, without sending commands while the simulated
+shell is busy. Minimum capture: 340 s in the STA profile with microSD,
+300 s for HTTPS, 240 s in the download edge profile (without SNTP).
+
+```sh
+cmake --build --preset maia-host --target lwip_sys_arch_test -j8
+ctest --preset maia-host --output-on-failure \
+  -R '^(lwip_sys_arch_test|f0_flash_runner_test|https_client_test)$'
+```
+
+Result: 3/3; `git diff --check` passed.
+
+**Product image:** `cmake --build /tmp/maia-sntp-retry-20261207
+--target maia_m0_image -j8` passed with ESP RISC-V GCC
+`esp-14.2.0_20241119` and esptool 4.12.0. Six-segment structural gate
+approved. Size 1.235.280 bytes, SHA-256
+`c16cdc9c6cb194ca256e75d5775f7be3c5e40249c32d9c5411496d5816d5a7bc`.
+
+**Tab5, product image:** in the isolated HTTPS profile, there was DHCP,
+synchronization with `pool.ntp.org` (`2026-12-07 21:17:22 UTC`), valid
+`date`, **HTTP 200/69 bytes** from MaiaPlatform, refusal of the
+`example.com` certificate and disconnection. `probe_pass=true`, no fatal. The reference app
+was restored: `restore_verified=true`, hash `08cee753…` and
+`restore_shell_seen=true`. The number of requests in the exchange
+with the public server was not observed.
+
+Artifacts in `../../../maia-rtos-recovery/tab5-sntp-retry-20261207/`:
+`probe-boot-1.log` SHA-256
+`95f80962813ae0b66677a5e89791915c19b3f8fa79bc559003e27a141820c353`;
+`report.json` SHA-256
+`e259e54b553b0f0fe642aa365f3e62df7d7e2d3b8735ec1d8fd1c98d714e8abc`.
+Reproduction with a new output and the credential provided via private prompt:

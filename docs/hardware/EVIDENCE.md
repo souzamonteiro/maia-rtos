@@ -6797,126 +6797,128 @@ MaiaRTOS; o timestamp civil para validade X.509 continua sendo SNTP.
 o backup da aplicação de fábrica foi validado (2.093.696 bytes;
 SHA-256 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
 A imagem MaiaRTOS foi gravada no offset `0x10000` e o hash da gravação foi
-verificado. Porém, a captura serial não produziu um boot registrado nem
-`probe-boot-1.log`; o runner permaneceu ativo por mais de 18 minutos sem
-relatório e foi interrompido. O caminho protegido de restauração gravou o
-backup, verificou seu hash e observou o shell `msh>`. O relatório final registra
-`boots: []`, `probe_pass: false`, `restore_verified: true` e
-`restore_shell_seen: true`. Não há evidência de que comandos Wi-Fi, SNTP ou
-HTTPS tenham sido executados; não classificar como falha de TLS.
-Artefatos: `../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
+verified. However, the serial capture produced neither a recorded boot nor
+`probe-boot-1.log`; the runner stayed active for more than 18 minutes without a
+report and was interrupted. The protected restore path flashed the
+backup, verified its hash and observed the `msh>` shell. The final report records
+`boots: []`, `probe_pass: false`, `restore_verified: true` and
+`restore_shell_seen: true`. There is no evidence that Wi-Fi, SNTP or
+HTTPS commands were executed; do not classify as a TLS failure.
+Artifacts: `../../../maia-rtos-recovery/tab5-https-20261207-1702/`.
 
-**Runner e ensaios seguintes (2026-12-07):** No macOS arm64, pySerial 3.5,
-o runner passou a limitar a escrita a 2 s e não chama mais o dreno serial.
-Uma regressão host verificou restauração após timeout de escrita. No
-primeiro ensaio com essa mudança, associação, DHCP, DNS, ping e HTTP
-simples (200/577 bytes) passaram. A captura terminou no eco de
-`http-download`, sem constatar a causa nem se houve escrita parcial.
-SNTP e HTTPS não foram observados. Artefatos:
+**Runner and following trials (2026-12-07):** On macOS arm64, pySerial 3.5,
+the runner now limits writes to 2 s and no longer calls the serial drain.
+A host regression verified restore after a write timeout. In the
+first trial with this change, association, DHCP, DNS, ping and plain
+HTTP (200/577 bytes) passed. The capture ended at the echo of
+`http-download`, without establishing the cause nor whether there was a partial write.
+SNTP and HTTPS were not observed. Artifacts:
 `../../../maia-rtos-recovery/tab5-https-bounded-20261207/`.
 
-O perfil dedicado `--wifi-sta-test --https-test` não depende de HTTP simples
-nem de microSD. Exige DHCP, SNTP, `date`, HTTP 200/69 bytes **de MaiaPlatform**
-e desconexão; reporta `example.com` separadamente. A sequência STA normal e o
-perfil de borda do download permanecem separados. CTest focado
+The dedicated profile `--wifi-sta-test --https-test` does not depend on plain HTTP
+nor on microSD. It requires DHCP, SNTP, `date`, HTTP 200/69 bytes **from MaiaPlatform**
+and disconnection; it reports `example.com` separately. The normal STA sequence and the
+download edge profile remain separate. Focused CTest
 `ctest --preset maia-host --output-on-failure -R '^(f0_flash_runner_test|https_client_test)$'`:
-2/2, incluindo ausência de SNTP e resposta de controle que não mascara falha
-de MaiaPlatform.
+2/2, including absence of SNTP and a control response that does not mask a
+MaiaPlatform failure.
 
-Tab5, com a mesma imagem P4: associação e DHCP passaram, SNTP sincronizou
-às 20:46:10 UTC, `date` confirmou o relógio e os dois `https-get` retornaram
-`certificate verification failed (CA, hostname, or validity)`. Não se conclui
-a causa específica pela mensagem. No Mac, a verificação TLS 1.2 de
-MaiaPlatform com apenas ISRG Root X1 passou (HTTP 200, 69 bytes);
-`example.com` não encadeou a essa âncora. O resultado do Mac não substitui
-o do Tab5. O Tab5 desconectou sem fatal, `probe_pass=false`,
-`https_get=false`, `https_example_result=certificate_rejected`. Nas duas
-tentativas subsequentes o hash restaurado correspondeu ao backup e o shell
-`msh>` foi observado. Captura sanitizada e relatório:
+Tab5, with the same P4 image: association and DHCP passed, SNTP synchronized
+at 20:46:10 UTC, `date` confirmed the clock and both `https-get` returned
+`certificate verification failed (CA, hostname, or validity)`. The specific cause
+cannot be concluded from the message. On the Mac, TLS 1.2 verification of
+MaiaPlatform with only ISRG Root X1 passed (HTTP 200, 69 bytes);
+`example.com` did not chain to that anchor. The Mac result does not replace
+the Tab5's. The Tab5 disconnected without fatal, `probe_pass=false`,
+`https_get=false`, `https_example_result=certificate_rejected`. In both
+subsequent attempts the restored hash matched the backup and the
+`msh>` shell was observed. Sanitized capture and report:
 `../../../maia-rtos-recovery/tab5-https-isolated-20261207/`
 (`probe-boot-1.log` SHA-256 `b69c7a034b86aceff5ee43b2b086a932696f4392b336f6e52196a684442454d9`;
 `report.json` SHA-256 `f5483d08cc1ca30783edf20cb7b99e91d6c6a07556f70dda83167a3ca4968276`).
 
-### Suporte a P-384/SHA-384 na cadeia X.509 — 2026-12-07
+<a id="suporte-a-p-384sha-384-na-cadeia-x509--2026-12-07"></a>
+### P-384/SHA-384 support in the X.509 chain — 2026-12-07
 
-Observação do Mac (`openssl s_client -tls1_2 -showcerts`, com SNI
-`www.maiaplatform.org` e as cifras TLS 1.2 do produto): o servidor
-entregou a folha P-256, YE1 e Root YE P-384, seguidos por ISRG Root X2
-P-384 assinado por ISRG Root X1. A folha, YE1 e Root YE usam assinaturas
-ECDSA/SHA-384. A configuração anterior só incluía P-256 e SHA-256 entre
-essas curvas e digests. Agora habilita P-384 e SHA-384 na cópia Mbed TLS
-3.6.8 já vendorizada (`library/sha512.c` é o módulo que fornece SHA-384);
-a âncora embarcada, as cifras TLS 1.2 e a verificação obrigatória de
-cadeia, nome e validade permanecem intactas.
+Observation from the Mac (`openssl s_client -tls1_2 -showcerts`, with SNI
+`www.maiaplatform.org` and the product's TLS 1.2 ciphers): the server
+delivered the P-256 leaf, YE1 and Root YE P-384, followed by ISRG Root X2
+P-384 signed by ISRG Root X1. The leaf, YE1 and Root YE use
+ECDSA/SHA-384 signatures. The previous configuration only included P-256 and SHA-256 among
+these curves and digests. It now enables P-384 and SHA-384 in the already vendored Mbed TLS
+3.6.8 copy (`library/sha512.c` is the module that provides SHA-384);
+the embedded anchor, the TLS 1.2 ciphers and the mandatory chain,
+name and validity verification remain intact.
 
-**Host:** fixture offline de folha P-256, emissor P-384 e assinatura
-ECDSA/SHA-384, ancorada em uma raiz RSA de teste. Antes da alteração ela
-falhou com `MAIA_HTTP_GET_ERR_TLS_VERIFY` e sem resposta HTTP; depois
-retornou HTTP 200 com o corpo esperado. No macOS arm64, `cmake --build
---preset maia-host -j8` e `ctest --preset maia-host --output-on-failure -j6`
-passaram, 129/129, inclusive os negativos de CA/nome/relógio.
+**Host:** offline fixture with a P-256 leaf, P-384 issuer and
+ECDSA/SHA-384 signature, anchored in a test RSA root. Before the change it
+failed with `MAIA_HTTP_GET_ERR_TLS_VERIFY` and no HTTP response; afterwards
+it returned HTTP 200 with the expected body. On macOS arm64, `cmake --build
+--preset maia-host -j8` and `ctest --preset maia-host --output-on-failure -j6`
+passed, 129/129, including the CA/name/clock negatives.
 
-**P4:** `maia_m0_image` com ESP RISC-V GCC `esp-14.2.0_20241119` e
-esptool 4.12.0 passou a validação de 6 segmentos. Imagem: 1.235.280 bytes
+**P4:** `maia_m0_image` with ESP RISC-V GCC `esp-14.2.0_20241119` and
+esptool 4.12.0 passed the 6-segment validation. Image: 1.235.280 bytes
 (+6.000), SHA-256
 `c62b0bf5b15d902f8d757284858ad1d43b9065bf278d72d6f70a2374f88a76fc`.
 
-**Tab5:** perfil isolado `--wifi-sta-test --https-test` com a imagem nova
-`/tmp/maia-https-p384-product-20261207/maia_m0.bin`. DHCP e SNTP passaram,
-`date` mostrou `2026-12-07 20:52:27 UTC`, MaiaPlatform retornou
-`https-get: timed out`, e `example.com` manteve a recusa de certificado.
-O timeout não indica se o prazo venceu no TCP, no TLS ou no HTTP.
-Sem fatal, desconexão observada, `probe_pass=false`; restauração do
-app de fábrica verificada pelo hash e `msh>`. Artefatos:
+**Tab5:** isolated profile `--wifi-sta-test --https-test` with the new image
+`/tmp/maia-https-p384-product-20261207/maia_m0.bin`. DHCP and SNTP passed,
+`date` showed `2026-12-07 20:52:27 UTC`, MaiaPlatform returned
+`https-get: timed out`, and `example.com` kept the certificate refusal.
+The timeout does not indicate whether the deadline expired in TCP, TLS or HTTP.
+No fatal, disconnection observed, `probe_pass=false`; restore of the
+factory app verified by hash and `msh>`. Artifacts:
 `../../../maia-rtos-recovery/tab5-https-p384-20261207/`
 (`probe-boot-1.log` SHA-256 `0fbd030ab6dec7499583400804f3cfe3dacc0c516e59ef19bd528312ac1d5b62`;
 `report.json` SHA-256 `eddf32c1df62df4c4918022761e779a294cf08be0f95c7698b5c9a59719011e2`).
 
-### Aceitação do GET HTTPS verificado no Tab5 — 2026-12-07
+<a id="aceitação-do-get-https-verificado-no-tab5--2026-12-07"></a>
+### Acceptance of the verified HTTPS GET on Tab5 — 2026-12-07
 
-**Diagnóstico com o prazo original de 15 s:** imagem temporária de SHA-256
+**Diagnostic with the original 15 s deadline:** temporary image with SHA-256
 `b48bca506c9dcd74dc30fb76222551aa4805fa74bae4cbc912644dc70c808013`.
-Para MaiaPlatform, TCP levou 65 ms e o TLS retornou timeout em 28.391 ms.
-Desses, 28.158 ms transcorreram nas chamadas a `mbedtls_ssl_handshake` e
-223 ms nas esperas explícitas de socket; são medidas de tempo de parede,
-não de CPU. Mbed TLS ainda retornava `WANT_READ` quando o orçamento já
-estava esgotado; a fase HTTP não começou. No controle `example.com`,
-a verificação retornou `X509_CERT_VERIFY_FAILED`, flag `0x08`
-(`MBEDTLS_X509_BADCERT_NOT_TRUSTED`). O diagnóstico e o patch temporário
-estão em `../../../maia-rtos-recovery/tab5-https-timing-20261207/`
+For MaiaPlatform, TCP took 65 ms and TLS returned timeout at 28.391 ms.
+Of these, 28.158 ms elapsed in the calls to `mbedtls_ssl_handshake` and
+223 ms in the explicit socket waits; these are wall-time measurements,
+not CPU. Mbed TLS was still returning `WANT_READ` when the budget was already
+exhausted; the HTTP phase did not start. In the `example.com` control,
+verification returned `X509_CERT_VERIFY_FAILED`, flag `0x08`
+(`MBEDTLS_X509_BADCERT_NOT_TRUSTED`). The diagnostic and the temporary patch
+are in `../../../maia-rtos-recovery/tab5-https-timing-20261207/`
 (`probe-boot-1.log` SHA-256 `d2eff850cbe669741f130810b3eaf7793616ab696b9f5279b8cc63557f0d2cea`).
 
-**Imagem final:** `https-get` passou a dar 45 s ao TCP+TLS+HTTP após DNS.
-O runner mantém 15 s entre os comandos comuns e, no perfil HTTPS, aguarda
-60 s depois de cada GET para acomodar até 10 s de DNS mais o orçamento da
-troca. A captura mínima é de 300 s. O diagnóstico não está presente na
-imagem final. O orçamento de I/O não preempta operações criptográficas
-síncronas; não é um limite comprovado para o tempo total da tarefa.
+**Final image:** `https-get` now gives 45 s to TCP+TLS+HTTP after DNS.
+The runner keeps 15 s between ordinary commands and, in the HTTPS profile, waits
+60 s after each GET to accommodate up to 10 s of DNS plus the exchange
+budget. The minimum capture is 300 s. The diagnostic is not present in the
+final image. The I/O budget does not preempt synchronous cryptographic
+operations; it is not a proven bound on the total task time.
 
-**Host/P4:** macOS arm64, CTest focado 4/4 (`https_client_test`,
+**Host/P4:** macOS arm64, focused CTest 4/4 (`https_client_test`,
 `f0_flash_runner_test`, `shell_host_contract`, `native_shell_display_test`),
-incluindo serial simulada ocupada por 55 s e rejeição de janela insuficiente.
-`maia_m0_image` passou a validação de 6 segmentos com ESP RISC-V GCC
-`esp-14.2.0_20241119` e esptool 4.12.0. Imagem de 1.235.280 bytes, SHA-256
+including a simulated serial busy for 55 s and rejection of an insufficient window.
+`maia_m0_image` passed the 6-segment validation with ESP RISC-V GCC
+`esp-14.2.0_20241119` and esptool 4.12.0. Image of 1.235.280 bytes, SHA-256
 `2f6f73317f6588125126410ef73172d64f88c23686526a2ea284b8acc457fc98`.
 
-**Tab5, sem instrumentação:** na primeira tentativa, `pool.ntp.org` não
-respondeu no prazo, e os dois comandos recusaram prosseguir sem relógio
-SNTP. Nenhum GET sobre TLS foi executado nessa tentativa; o app original
-foi restaurado e verificado. Na repetição com a mesma imagem, houve
-associação, DHCP e SNTP (`2026-12-07 21:07:47 UTC`), `date` válido,
-**HTTP 200/69 bytes para `https://www.maiaplatform.org/robots.txt`** e
-recusa do certificado de `https://example.com/`. O Tab5 desconectou sem
-fatal. `probe_pass=true`, `restore_verified=true` e `restore_shell_seen=true`;
-o hash do app original restaurado correspondeu ao backup `08cee753…`.
+**Tab5, without instrumentation:** in the first attempt, `pool.ntp.org` did not
+respond in time, and both commands refused to proceed without an SNTP
+clock. No GET over TLS was executed in that attempt; the original app
+was restored and verified. On the repetition with the same image, there was
+association, DHCP and SNTP (`2026-12-07 21:07:47 UTC`), valid `date`,
+**HTTP 200/69 bytes for `https://www.maiaplatform.org/robots.txt`** and
+refusal of the `https://example.com/` certificate. The Tab5 disconnected without
+fatal. `probe_pass=true`, `restore_verified=true` and `restore_shell_seen=true`;
+the hash of the restored original app matched the backup `08cee753…`.
 
-- Primeira tentativa: `../../../maia-rtos-recovery/tab5-https-deadline-20261207/`.
-- Repetição aprovada: `../../../maia-rtos-recovery/tab5-https-deadline-retry-20261207/`
+- First attempt: `../../../maia-rtos-recovery/tab5-https-deadline-20261207/`.
+- Approved repetition: `../../../maia-rtos-recovery/tab5-https-deadline-retry-20261207/`
   (`probe-boot-1.log` SHA-256 `86e8eae977d87fdbeeab6b0a852d89b4a6cbe476cb0c5a31578bc82605fd93d8`;
   `report.json` SHA-256 `db17f3b50c75642f329228d78da34551801c9126f9075a9fa89758f6807500db`).
 
-Reprodução protegida, em terminal interativo com prompt privado e diretório
-de saída ainda inexistente:
+Protected reproduction, in an interactive terminal with a private prompt and an output
+directory that does not yet exist:
 
 ```sh
 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
@@ -6925,39 +6927,40 @@ de saída ainda inexistente:
   --image /tmp/maia-https-deadline-product-20261207/maia_m0.bin \
   --out ../maia-rtos-recovery/tab5-https-next \
   --wifi-sta-test --https-test \
-  --wifi-ssid "<SSID de teste>" --capture-seconds 300
+  --wifi-ssid "<test SSID>" --capture-seconds 300
 ```
 
-**Limites e próximo passo:** a validação cobre os endpoints e a cadeia
-observados, não um conjunto amplo de CAs nem o MaiaBrowser. Entropia SAR
-ainda não qualificada (UQ-024). Isolar a intermitência do SNTP e medir
-a variação do tempo de handshake antes de otimizar ou mudar a política de prazo.
+**Limits and next step:** the validation covers the observed endpoints and chain,
+not a broad set of CAs nor the MaiaBrowser. SAR entropy
+not yet qualified (UQ-024). Isolate the SNTP intermittency and measure
+the handshake time variation before optimizing or changing the deadline policy.
 
-### Janela de retransmissão SNTP no Tab5 — 2026-12-07
+<a id="janela-de-retransmissão-sntp-no-tab5--2026-12-07"></a>
+### SNTP retransmission window on Tab5 — 2026-12-07
 
-**Causa identificada:** a espera de 8 s do BSP expirava antes do primeiro
-retry por ausência de resposta. Com um servidor, o lwIP espera 15 s pela
-resposta e mais 15 s antes de retransmitir. A janela agora soma os dois
-timers `SNTP_RECV_TIMEOUT` e `SNTP_RETRY_TIMEOUT` mais 10 s para a segunda
-resposta (40 s no produto, além de até 10 s de DNS). O backoff permanece
-do lwIP, sem alteração dos checks de resposta e sem fallback de relógio
-para TLS. Isso evita cortar a retransmissão; não identifica a causa de
-eventuais perdas ou rejeições da primeira resposta.
+**Identified cause:** the BSP's 8 s wait expired before the first
+retry due to lack of a response. With one server, lwIP waits 15 s for the
+response and another 15 s before retransmitting. The window now adds the two
+timers `SNTP_RECV_TIMEOUT` and `SNTP_RETRY_TIMEOUT` plus 10 s for the second
+response (40 s in the product, plus up to 10 s of DNS). The backoff remains
+lwIP's, without changing the response checks and without a clock fallback
+for TLS. This avoids cutting the retransmission; it does not identify the cause of
+eventual losses or rejections of the first response.
 
-Referências: [lwIP Espressif 2.2.0d, revisão `fa4dffd`, `sntp_try_next_server` e `sntp_send_request`](https://github.com/espressif/esp-lwip/blob/fa4dffdfac52587a26c1f29258376df750cf8474/src/apps/sntp/sntp.c)
-e [RFC 4330, §10](https://www.rfc-editor.org/rfc/rfc4330.html#section-10).
-Não há alterações de hardware, C6 nem fontes vendorizadas.
+References: [lwIP Espressif 2.2.0d, revision `fa4dffd`, `sntp_try_next_server` and `sntp_send_request`](https://github.com/espressif/esp-lwip/blob/fa4dffdfac52587a26c1f29258376df750cf8474/src/apps/sntp/sntp.c)
+and [RFC 4330, §10](https://www.rfc-editor.org/rfc/rfc4330.html#section-10).
+There are no changes to hardware, C6 nor vendored sources.
 
-**Host:** macOS arm64, Apple Clang 21, CMake 4.4.4. Com o cliente SNTP
-real do lwIP e o wrapper do Tab5, a regressão por perda falhou na
-assertiva de dois pedidos com o prazo antigo. Com o novo prazo, o teste
-observou dois pedidos por sincronização, a segunda emissão após pelo
-menos 30 s, o timeout sem hora válida quando ambos são descartados e o
-horário UTC esperado quando só o segundo é respondido. O cliente parou
-em ambos os casos. O teste do runner também passou: espera 55 s após
-`sntp` e 60 s após cada `https-get`, sem enviar comandos enquanto o shell
-simulado está ocupado. Captura mínima: 340 s no perfil STA com microSD,
-300 s no HTTPS, 240 s no perfil de borda de download (sem SNTP).
+**Host:** macOS arm64, Apple Clang 21, CMake 4.4.4. With lwIP's real SNTP
+client and the Tab5 wrapper, the loss regression failed on the
+two-request assertion with the old deadline. With the new deadline, the test
+observed two requests per synchronization, the second emission after at
+least 30 s, the timeout without a valid time when both are discarded and the
+expected UTC time when only the second is answered. The client stopped
+in both cases. The runner test also passed: it waits 55 s after
+`sntp` and 60 s after each `https-get`, without sending commands while the simulated
+shell is busy. Minimum capture: 340 s in the STA profile with microSD,
+300 s for HTTPS, 240 s in the download edge profile (without SNTP).
 
 ```sh
 cmake --build --preset maia-host --target lwip_sys_arch_test -j8
@@ -6965,84 +6968,84 @@ ctest --preset maia-host --output-on-failure \
   -R '^(lwip_sys_arch_test|f0_flash_runner_test|https_client_test)$'
 ```
 
-Resultado: 3/3; `git diff --check` passou.
+Result: 3/3; `git diff --check` passed.
 
-**Imagem de produto:** `cmake --build /tmp/maia-sntp-retry-20261207
---target maia_m0_image -j8` passou com ESP RISC-V GCC
-`esp-14.2.0_20241119` e esptool 4.12.0. Gate estrutural de seis segmentos
-aprovado. Tamanho de 1.235.280 bytes, SHA-256
+**Product image:** `cmake --build /tmp/maia-sntp-retry-20261207
+--target maia_m0_image -j8` passed with ESP RISC-V GCC
+`esp-14.2.0_20241119` and esptool 4.12.0. Six-segment structural gate
+approved. Size 1.235.280 bytes, SHA-256
 `c16cdc9c6cb194ca256e75d5775f7be3c5e40249c32d9c5411496d5816d5a7bc`.
 
-**Tab5, imagem de produto:** no perfil HTTPS isolado, houve DHCP,
-sincronização com `pool.ntp.org` (`2026-12-07 21:17:22 UTC`), `date`
-válido, **HTTP 200/69 bytes** da MaiaPlatform, recusa do certificado de
-`example.com` e desconexão. `probe_pass=true`, sem fatal. O app de referência
-foi restaurado: `restore_verified=true`, hash `08cee753…` e
-`restore_shell_seen=true`. Não foi observado o número de pedidos da troca
-com o servidor público.
+**Tab5, product image:** in the isolated HTTPS profile, there was DHCP,
+synchronization with `pool.ntp.org` (`2026-12-07 21:17:22 UTC`), valid
+`date`, **HTTP 200/69 bytes** from MaiaPlatform, refusal of the
+`example.com` certificate and disconnection. `probe_pass=true`, no fatal. The reference app
+was restored: `restore_verified=true`, hash `08cee753…` and
+`restore_shell_seen=true`. The number of requests in the exchange
+with the public server was not observed.
 
-Artefatos em `../../../maia-rtos-recovery/tab5-sntp-retry-20261207/`:
+Artifacts in `../../../maia-rtos-recovery/tab5-sntp-retry-20261207/`:
 `probe-boot-1.log` SHA-256
 `95f80962813ae0b66677a5e89791915c19b3f8fa79bc559003e27a141820c353`;
 `report.json` SHA-256
 `e259e54b553b0f0fe642aa365f3e62df7d7e2d3b8735ec1d8fd1c98d714e8abc`.
-Reprodução com saída nova e credencial fornecida em prompt privado:
+Reproduction with a new output and the credential provided via private prompt:
 
 ```sh
 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
   tests/hardware/run_f0_flash_probe.py --port /dev/cu.usbmodem1301 \
   --image ../maia-rtos-recovery/tab5-sntp-retry-20261207/maia_m0.bin \
   --out ../maia-rtos-recovery/tab5-sntp-product-recheck \
-  --wifi-sta-test --https-test --wifi-ssid "<SSID de teste>" --capture-seconds 300
+  --wifi-sta-test --https-test --wifi-ssid "<test SSID>" --capture-seconds 300
 ```
 
-**Tab5, perda controlada:** imagem diagnóstica com `CFLAGS=-DSNTP_PORT=18123`
-na configuração CMake inicial (mesmas opções de produto e flags do toolchain
-preservadas), SHA-256
+**Tab5, controlled loss:** diagnostic image with `CFLAGS=-DSNTP_PORT=18123`
+in the initial CMake configuration (same product options and toolchain flags
+preserved), SHA-256
 `ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`.
-DHCP passou; ambos os `sntp` para a fixture local terminaram em timeout,
-`date` permaneceu sem hora válida e os dois GETs recusaram iniciar TLS por
-falta de relógio. O listener não recebeu pedidos do Tab5. Naquela tentativa,
-a recuperação controlada permaneceu **NOT RUN no hardware**; o resultado é
-supersedido pela aceitação registrada abaixo. O ensaio confirma
-a recusa sem relógio, mas não o número de envios ou a causa de os pedidos
-não chegarem à fixture. O app de referência foi restaurado, hash e `msh>`
-verificados; sem fatal no probe.
+DHCP passed; both `sntp` calls to the local fixture ended in timeout,
+`date` remained without a valid time and both GETs refused to start TLS for
+lack of a clock. The listener received no requests from the Tab5. In that attempt,
+the controlled recovery remained **NOT RUN on hardware**; the result is
+superseded by the acceptance recorded below. The trial confirms
+the refusal without a clock, but not the number of sends or the cause of the requests
+not reaching the fixture. The reference app was restored, hash and `msh>`
+verified; no fatal in the probe.
 
-Imagem diagnóstica, script sem credenciais e capturas preservados em
+Diagnostic image, credential-free script and captures preserved in
 `../../../maia-rtos-recovery/tab5-sntp-controlled-loss-20261207/`.
 `probe-boot-1.log` SHA-256
 `d6c266e7b5cce9a1e0d16bbfd0dd818d3d852201aad78ef03fff0ae5a4c59f3f`;
 `controlled-report.json` SHA-256
 `2dc493c3c4414ab8c38c0dba96c4207e81d99e9bf84b901b69c9eceb61625b03`.
-Para repetir, usar IPv4 local alcançável pelo Tab5 (UDP 18123), o IPv4
-atribuído ao Tab5 via DHCP, saída nova e fornecimento privado da credencial:
+To repeat, use a local IPv4 reachable by the Tab5 (UDP 18123), the IPv4
+assigned to the Tab5 via DHCP, a new output and private provision of the credential:
 
 ```sh
 F=../maia-rtos-recovery/tab5-sntp-controlled-loss-20261207
 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
-  "$F/sntp_loss_probe.py" "<IPv4 local>" "<IPv4 do Tab5>" "$F/maia_m0.bin" \
-  ../maia-rtos-recovery/tab5-sntp-controlled-recheck "<SSID de teste>"
+  "$F/sntp_loss_probe.py" "<local IPv4>" "<Tab5 IPv4>" "$F/maia_m0.bin" \
+  ../maia-rtos-recovery/tab5-sntp-controlled-recheck "<test SSID>"
 ```
 
-A fixture deve registrar quatro pedidos (descarta 1 e 2 da primeira
-sincronização, descarta 1 e responde 2 da segunda), com intervalo de
-29–35 s entre os pedidos de cada sincronização. O primeiro `date` deve
-continuar inválido; o segundo deve exibir UTC. Verificar restauração.
+The fixture must record four requests (discards 1 and 2 of the first
+synchronization, discards 1 and answers 2 of the second), with an interval of
+29–35 s between the requests of each synchronization. The first `date` must
+remain invalid; the second must display UTC. Verify the restore.
 
-**Rechecagem 2026-12-07:** a mesma imagem diagnóstica foi executada novamente.
-O Tab5 associou-se e recebeu `192.168.1.25`; o host serviu UDP 18123 em
-`192.168.1.16`. O fixture registrou zero pedidos; ambos os comandos SNTP
-deram timeout, `date` permaneceu inválido e os GETs não iniciaram TLS.
-`controlled_pass=false`, sem erro do servidor; restauração do app de
-referência e `msh>` verificados, com o hash já registrado acima. A consulta
-do host após a execução mostrou que seu Wi-Fi não correspondia ao SSID
-observado no Tab5. Isso pode explicar a falta de caminho local, mas não
-estabelece a causa; não foram alterados firewall nem configuração de rede.
-Naquela tentativa, a recuperação controlada permaneceu **NOT RUN no hardware**;
-o ensaio aceito abaixo supersede o status pendente.
+**Recheck 2026-12-07:** the same diagnostic image was run again.
+The Tab5 associated and received `192.168.1.25`; the host served UDP 18123 at
+`192.168.1.16`. The fixture recorded zero requests; both SNTP commands
+timed out, `date` remained invalid and the GETs did not start TLS.
+`controlled_pass=false`, no server error; restore of the reference
+app and `msh>` verified, with the hash already recorded above. The host
+query after the run showed that its Wi-Fi did not match the SSID
+observed on the Tab5. This may explain the lack of a local path, but does not
+establish the cause; neither the firewall nor the network configuration was changed.
+In that attempt, the controlled recovery remained **NOT RUN on hardware**;
+the accepted trial below supersedes the pending status.
 
-Artefatos da rechecagem em
+Recheck artifacts in
 `../../../maia-rtos-recovery/tab5-sntp-controlled-retry-20261207-1852/`:
 
 - `probe-boot-1.log`, SHA-256
@@ -7056,30 +7059,30 @@ Artefatos da rechecagem em
 - `run.log`, SHA-256
   `275dfbbd1c74fde983de6e27e3deb2ad0f87c00f4151d5f93eec4ec46906d8a6`.
 
-**Recuperação SNTP com perda controlada — HARDWARE-TESTED, LIMITED
-(captura 2026-12-07; diretório com sufixo `20261208`):** reutilizando a mesma
-imagem diagnóstica (`ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`),
-o fixture foi vinculado ao Wi-Fi do host em `192.168.1.31:18123`; o Tab5
-associou-se ao SSID `MONTEIRO_GSM BAHIA 2.4G` e recebeu `192.168.1.25`.
-O servidor descartou os dois primeiros pedidos e o primeiro pedido da segunda
-sincronização, respondendo ao quarto. Intervalos dentro de cada par:
-30,594 s e 29,984 s (critério: 29–35 s). A primeira chamada `sntp` expirou e
-`date` permaneceu inválido; a segunda sincronizou e `date` mostrou
-`2026-12-07 22:16:55 UTC`. A seguir, o GET verificado da MaiaPlatform retornou
-HTTP 200/69 bytes e `example.com` foi recusado por verificação de certificado.
-`controlled_pass=true`, quatro pedidos, sem erro do fixture; `probe_pass=true`,
-sem marcador fatal. O app de referência foi restaurado, seu hash esperado
-`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` foi
-confirmado e `msh>` foi observado.
+**SNTP recovery with controlled loss — HARDWARE-TESTED, LIMITED
+(capture 2026-12-07; directory with suffix `20261208`):** reusing the same
+diagnostic image (`ca3a7ac9ac6a7ba9f6cac6b04955e1bc4dbd96c7abc6bca65410cb1b984369ca`),
+the fixture was bound to the host Wi-Fi at `192.168.1.31:18123`; the Tab5
+associated with SSID `MONTEIRO_GSM BAHIA 2.4G` and received `192.168.1.25`.
+The server discarded the first two requests and the first request of the second
+synchronization, answering the fourth. Intervals within each pair:
+30,594 s and 29,984 s (criterion: 29–35 s). The first `sntp` call timed out and
+`date` remained invalid; the second synchronized and `date` showed
+`2026-12-07 22:16:55 UTC`. Next, the verified MaiaPlatform GET returned
+HTTP 200/69 bytes and `example.com` was refused by certificate verification.
+`controlled_pass=true`, four requests, no fixture error; `probe_pass=true`,
+no fatal marker. The reference app was restored, its expected hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` was
+confirmed and `msh>` was observed.
 
-Esta execução demonstra o cenário controlado limitado; não identifica com
-certeza a causa das duas capturas anteriores com zero pedidos. O log também
-registra `SDIO IRQ route lost; polling fallback active` e um erro RX do link
-C6; não impediram SNTP/HTTPS, mas esse teste não qualifica a IRQ SDIO nem o
-fallback. Não houve alteração de código nem rebuild; a imagem diagnóstica
-existente foi usada e o app original foi restaurado.
+This run demonstrates the limited controlled scenario; it does not identify with
+certainty the cause of the two previous captures with zero requests. The log also
+records `SDIO IRQ route lost; polling fallback active` and one RX error on the
+C6 link; they did not prevent SNTP/HTTPS, but this test does not qualify the SDIO IRQ nor the
+fallback. There was no code change nor rebuild; the existing diagnostic image
+was used and the original app was restored.
 
-Artefatos em
+Artifacts in
 `../../../maia-rtos-recovery/tab5-sntp-controlled-retry-20261208/`:
 
 - `probe-boot-1.log`, SHA-256
@@ -7097,35 +7100,36 @@ Artefatos em
 - `factory-backup-raw.bin`, SHA-256
   `e168d6028ce5afa3a4c83353f2f644f22486efa09d57d60080ac8cc4efdc70d1`.
 
-### Variabilidade do handshake TLS no Tab5 — 2026-12-07
+<a id="variabilidade-do-handshake-tls-no-tab5--2026-12-07"></a>
+### TLS handshake variability on Tab5 — 2026-12-07
 
-**Escopo:** instrumentação opt-in `MAIA_DIAGNOSTIC_HTTPS_TIMING`, desligada
-por padrão e restrita ao linker do produto flash-XIP. Mede o tempo de parede
-total do handshake, o tempo de parede dentro das chamadas
-`mbedtls_ssl_handshake()` e as esperas explícitas de socket. A parcela
-`mbedtls_us` inclui o tempo gasto em callbacks de socket chamados por Mbed TLS;
-não é tempo de CPU. A janela não inclui DNS, conexão TCP nem preparação do
-contexto TLS. Nenhuma política de confiança foi alterada.
+**Scope:** opt-in instrumentation `MAIA_DIAGNOSTIC_HTTPS_TIMING`, off
+by default and restricted to the flash-XIP product linker. It measures the total
+wall time of the handshake, the wall time inside the
+`mbedtls_ssl_handshake()` calls and the explicit socket waits. The
+`mbedtls_us` portion includes time spent in socket callbacks called by Mbed TLS;
+it is not CPU time. The window does not include DNS, TCP connection nor preparation of the
+TLS context. No trust policy was changed.
 
-**Host/P4:** em macOS arm64, `https_client_test` e `f0_flash_runner_test`
-passaram (2/2). O runner exige a quantidade pedida de handshakes válidos e
-GETs 200/69, além de rejeitar o controle negativo `example.com`; a regressão
-cobre linhas seriais CRLF. `maia_m0_image` foi validada estruturalmente com
-ESP RISC-V GCC `esp-14.2.0_20241119` e esptool 4.12.0. A imagem normal
+**Host/P4:** on macOS arm64, `https_client_test` and `f0_flash_runner_test`
+passed (2/2). The runner requires the requested number of valid handshakes and
+GETs 200/69, in addition to rejecting the negative control `example.com`; the regression
+covers CRLF serial lines. `maia_m0_image` was structurally validated with
+ESP RISC-V GCC `esp-14.2.0_20241119` and esptool 4.12.0. The normal image
 (1.236.176 bytes, SHA-256
 `51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`)
-não contém `[TLS_TIMING]`. A imagem diagnóstica (1.235.776 bytes, SHA-256
+does not contain `[TLS_TIMING]`. The diagnostic image (1.235.776 bytes, SHA-256
 `e8199088a88045119fc7541f5c9b843a8a350567cd2905c146b5942c2eb8ffd2`)
-contém a instrumentação.
+contains the instrumentation.
 
-**Tab5:** imagem diagnóstica, SNTP válido, cinco conexões GET independentes
-para `https://www.maiaplatform.org/robots.txt`, seguidas pelo controle
-`https://example.com/`. O DNS apontou as cinco amostras para o mesmo endereço
-registrado (`server_addr=16c862c8`). Todos os cinco handshakes retornaram
-sucesso e cada GET recebeu HTTP 200/69 bytes. O controle foi rejeitado por
-verificação de certificado (`result=-12`). A medição de parede foi:
+**Tab5:** diagnostic image, valid SNTP, five independent GET connections
+to `https://www.maiaplatform.org/robots.txt`, followed by the control
+`https://example.com/`. DNS pointed the five samples to the same
+recorded address (`server_addr=16c862c8`). All five handshakes returned
+success and each GET received HTTP 200/69 bytes. The control was rejected by
+certificate verification (`result=-12`). The wall-time measurement was:
 
-| GET | Handshake total (ms) | Dentro de Mbed TLS (ms) | Espera explícita de socket (ms) |
+| GET | Total handshake (ms) | Inside Mbed TLS (ms) | Explicit socket wait (ms) |
 |---:|---:|---:|---:|
 | 1 | 28.053 | 27.711 | 0.343 |
 | 2 | 33.807 | 29.176 | 4.631 |
@@ -7133,42 +7137,42 @@ verificação de certificado (`result=-12`). A medição de parede foi:
 | 4 | 28.644 | 28.285 | 0.359 |
 | 5 | 28.213 | 27.801 | 0.412 |
 
-Resumo das cinco amostras para esse endereço: mínimo 28,053 ms, mediana
-28,213 ms, máximo 33,807 ms e amplitude 5,754 ms. A segunda amostra teve
-4,631 ms de espera explícita de socket; as demais ficaram entre 0,343 e
-0,412 ms. Cinco medições de uma única execução não caracterizam pior caso,
-não estabelecem limite temporal e não justificam alegação de garantia de
-tempo real.
+Summary of the five samples for this address: minimum 28,053 ms, median
+28,213 ms, maximum 33,807 ms and range 5,754 ms. The second sample had
+4,631 ms of explicit socket wait; the others were between 0,343 and
+0,412 ms. Five measurements from a single run do not characterize the worst case,
+do not establish a timing bound and do not justify a claim of a real-time
+guarantee.
 
-O primeiro `report.json` marcou `probe_pass=false` porque a expressão regular
-original não aceitava `\r\n` da serialização do Tab5; as cinco linhas
-`[TLS_TIMING]` estavam no log bruto. Corrigi o parser para aceitar CRLF,
-adicionei regressão host e reanalisei o log sem alterar a captura original
-ou o relatório original. A reanálise validou cinco amostras, cinco respostas
-positivas, a recusa do certificado, a restauração e o shell. O app de
-referência foi restaurado com SHA-256
+The first `report.json` marked `probe_pass=false` because the original
+regular expression did not accept `\r\n` from the Tab5 serialization; the five
+`[TLS_TIMING]` lines were in the raw log. I fixed the parser to accept CRLF,
+added a host regression and re-analysed the log without changing the original capture
+or the original report. The re-analysis validated five samples, five positive
+responses, the certificate refusal, the restore and the shell. The
+reference app was restored with SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`;
-`msh>` foi observado.
+`msh>` was observed.
 
-Captura protegida em `../../../maia-rtos-recovery/tab5-https-timing-repeat-20261207/`:
+Protected capture in `../../../maia-rtos-recovery/tab5-https-timing-repeat-20261207/`:
 
 - `probe-boot-1.log`, SHA-256
   `fce1e58ac98af22ad78e4c1238b2bb602dfe40b489fd120bb6b8e8f4c06826cc`.
-- `report.json` original (preserva o falso negativo do parser), SHA-256
+- original `report.json` (preserves the parser false negative), SHA-256
   `0648f107001e417de2465a9f5e069cd1888e81fb7933d0a4a7aed247953de1c7`.
-- `timing-reanalysis.json`, com os hashes dos dados de origem e amostras
-  reextraídas, SHA-256
+- `timing-reanalysis.json`, with the hashes of the source data and re-extracted
+  samples, SHA-256
   `97193e19f502fa96a649fcafe04af2707e840737af2219a36b592f5bd488fad8`.
 
-Regressão focada após a correção do parser:
+Focused regression after the parser fix:
 
 ```sh
 ctest --preset maia-host --output-on-failure \
   -R '^(https_client_test|f0_flash_runner_test)$'
 ```
 
-Resultado: 2/2. Repetir a medição requer imagem diagnóstica, diretório de saída
-novo, credencial fornecida por prompt privado e cinco amostras:
+Result: 2/2. Repeating the measurement requires the diagnostic image, a new output
+directory, a credential provided via private prompt and five samples:
 
 ```sh
 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
@@ -7177,11 +7181,11 @@ novo, credencial fornecida por prompt privado e cinco amostras:
   --image /tmp/maia-https-timing-diag-20261207/maia_m0.bin \
   --out ../maia-rtos-recovery/tab5-https-timing-next \
   --wifi-sta-test --https-test --https-timing-samples 5 \
-  --wifi-ssid "<SSID de teste>" --capture-seconds 540
+  --wifi-ssid "<test SSID>" --capture-seconds 540
 ```
 
-**Interpretação do controle `example.com` (host, 2026-12-07):** OpenSSL
-3.6.2 verificou o endpoint com TLS 1.2, SNI e hostname:
+**Interpretation of the `example.com` control (host, 2026-12-07):** OpenSSL
+3.6.2 verified the endpoint with TLS 1.2, SNI and hostname:
 
 ```sh
 openssl s_client -tls1_2 -servername example.com \
@@ -7189,57 +7193,58 @@ openssl s_client -tls1_2 -servername example.com \
   -connect example.com:443 </dev/null
 ```
 
-O host retornou `Verification: OK`. A cadeia enviada foi leaf
+The host returned `Verification: OK`. The chain sent was leaf
 `example.com` → Cloudflare TLS Issuing ECC CA 3 → SSL.com TLS Transit ECC CA
-R2 → SSL.com TLS ECC Root CA 2022, com o último certificado emitido por
-AAA Certificate Services. Isso confirma a verificação no trust store do host,
-não no Tab5 nem qual trust anchor local foi selecionada. O Tab5 continua
-embarcando apenas ISRG Root X1; portanto, a recusa de `example.com` segue
-sendo um controle negativo esperado, não motivo para ampliar a trust store.
+R2 → SSL.com TLS ECC Root CA 2022, with the last certificate issued by
+AAA Certificate Services. This confirms verification in the host trust store,
+not on the Tab5 nor which local trust anchor was selected. The Tab5 still
+embeds only ISRG Root X1; therefore, the refusal of `example.com` remains
+an expected negative control, not a reason to broaden the trust store.
 
-### Diagnóstico da rota IRQ SDIO do C6 — 2026-12-08
+<a id="diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08"></a>
+### C6 SDIO IRQ route diagnostic — 2026-12-08
 
-**Escopo:** foi adicionada a opção opt-in `MAIA_DIAGNOSTIC_C6_IRQ_TRACE`.
-Ela reutiliza os contadores e snapshots C6 já existentes e imprime SDHOST,
-mapa CLIC e controle CLIC no caminho de falha de `maia_esp32p4_sdio_irq_rearm()`.
-O perfil mantém o polling de status padrão de 100 ms; a opção fica desligada
-por padrão. O firmware do C6 não foi alterado.
+**Scope:** the opt-in option `MAIA_DIAGNOSTIC_C6_IRQ_TRACE` was added.
+It reuses the existing C6 counters and snapshots and prints SDHOST,
+CLIC map and CLIC control on the failure path of `maia_esp32p4_sdio_irq_rearm()`.
+The profile keeps the default 100 ms status polling; the option is off
+by default. The C6 firmware was not changed.
 
-**Host/build:** `tab5_sdio_irq_test` e `tab5_c6_irq_diag_test` passaram 2/2,
-incluindo regressões host de deriva do mapa SDIO e dos bits de configuração
-CLIC. As imagens padrão e trace passaram `maia_m0_image` com ESP RISC-V GCC
-14.2.0 e esptool.py 4.12.0. `MAIA_DIAGNOSTIC_C6_IRQ_TRACE=OFF` foi confirmado
-na cache padrão; a string `rearm-failure` não aparece nessa imagem e aparece
-na imagem trace. A imagem padrão tem SHA-256
-`51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`; a trace
-tem 1.237.680 bytes. A compilação limpa da imagem trace também emitiu duas
-advertências de parâmetro/variável não usados em
-`network/lwip_port/https_client.c`; não foram alteradas nesta unidade.
+**Host/build:** `tab5_sdio_irq_test` and `tab5_c6_irq_diag_test` passed 2/2,
+including host regressions for SDIO map drift and CLIC configuration
+bits. The default and trace images passed `maia_m0_image` with ESP RISC-V GCC
+14.2.0 and esptool.py 4.12.0. `MAIA_DIAGNOSTIC_C6_IRQ_TRACE=OFF` was confirmed
+in the default cache; the string `rearm-failure` does not appear in that image and appears
+in the trace image. The default image has SHA-256
+`51b059fda9745ba5df6035b9b83a9d165d61e32151bb4f7aa8261e3550816b07`; the trace
+has 1.237.680 bytes. The clean build of the trace image also emitted two
+unused parameter/variable warnings in
+`network/lwip_port/https_client.c`; they were not changed in this unit.
 
-**Tab5:** ESP32-P4 rev v1.3; captura protegida de 300 s com
-`--wifi-sta-test --https-test`, SSID `MONTEIRO_GSM BAHIA 2.4G`. O snapshot
-armado registrou SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
-`CCCR_INT_ENABLE=0x03`, linha CLIC 19, mapa `0x00000013` e controle
-`0x3FC00100`. Os contadores registraram 2 callbacks, 1 latch, 2 notificações,
-2 wakes e `rearm_err=0`. Não houve linha `rearm-failure` nem
-`SDIO IRQ route lost`; SNTP sincronizou, o GET MaiaPlatform foi bem-sucedido e
-`example.com` foi recusado pelo controle de certificado. `probe_pass=true`,
-sem marcador fatal. O runner restaurou o app original, verificou seu hash
-`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` e observou
+**Tab5:** ESP32-P4 rev v1.3; protected 300 s capture with
+`--wifi-sta-test --https-test`, SSID `MONTEIRO_GSM BAHIA 2.4G`. The armed
+snapshot recorded SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
+`CCCR_INT_ENABLE=0x03`, CLIC line 19, map `0x00000013` and control
+`0x3FC00100`. The counters recorded 2 callbacks, 1 latch, 2 notifications,
+2 wakes and `rearm_err=0`. There was no `rearm-failure` line nor
+`SDIO IRQ route lost`; SNTP synchronized, the MaiaPlatform GET succeeded and
+`example.com` was refused by the certificate control. `probe_pass=true`,
+no fatal marker. The runner restored the original app, verified its hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` and observed
 `msh>`.
 
-**Limite:** a captura anterior registrou a perda genérica da rota durante a
-primeira chamada SNTP para a fixture local, mas não informou o estado CLIC.
-Esta execução não reproduziu a falha. A fixture controlada não foi repetida:
-na verificação pós-captura, o host não estava no SSID do Tab5; nenhuma
-configuração de rede foi alterada. Portanto, a causa da perda anterior segue
-desconhecida e o fallback permanece necessário. A interpretação dos bits
-SDHOST referidos acima está documentada com a fonte primária em
-[gate global de IRQ do SDHOST](#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06):
-ESP32-P4 Technical Reference Manual, cópia consultada em 2026-12-06,
-revisão documental não identificada, §59.13, p. 3428.
+**Limit:** the previous capture recorded the generic route loss during the
+first SNTP call to the local fixture, but did not report the CLIC state.
+This run did not reproduce the failure. The controlled fixture was not repeated:
+in the post-capture check, the host was not on the Tab5's SSID; no
+network configuration was changed. Therefore, the cause of the previous loss remains
+unknown and the fallback remains necessary. The interpretation of the SDHOST
+bits referred to above is documented with the primary source in
+[SDHOST global IRQ gate](#gate-global-de-irq-do-sdhost-no-tab5--2026-12-06):
+ESP32-P4 Technical Reference Manual, copy consulted on 2026-12-06,
+document revision not identified, §59.13, p. 3428.
 
-Imagens e comandos:
+Images and commands:
 
 ```sh
 ctest --preset maia-host -R '^(tab5_sdio_irq_test|tab5_c6_irq_diag_test)$' \
@@ -7248,9 +7253,9 @@ cmake --build /tmp/maia-c6-irq-default-20261206 --target maia_m0_image -j8
 cmake --build /tmp/maia-c6-route-trace-20261208 --target maia_m0_image -j8
 ```
 
-Execução física com o Python Espressif (pyserial 3.5); o runner recebeu
-`MAIA_WIFI_PASSWORD` em processo a partir de `~/.config/maia-rtos/wifi.env`,
-sem exibir ou persistir o valor:
+Physical run with the Espressif Python (pyserial 3.5); the runner received
+`MAIA_WIFI_PASSWORD` in-process from `~/.config/maia-rtos/wifi.env`,
+without displaying or persisting the value:
 
 ```sh
 "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
@@ -7261,9 +7266,9 @@ sem exibir ou persistir o valor:
   --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" --capture-seconds 300
 ```
 
-A captura está em `../../../maia-rtos-recovery/tab5-c6-route-trace-20261208/`:
+The capture is in `../../../maia-rtos-recovery/tab5-c6-route-trace-20261208/`:
 
-- Imagem trace, SHA-256 `d01955d1a7a5f8b43293f253022a6cb0858476f02e4e4056a95f9cfb4e810598`.
+- Trace image, SHA-256 `d01955d1a7a5f8b43293f253022a6cb0858476f02e4e4056a95f9cfb4e810598`.
 - `probe-boot-1.log`, SHA-256
   `36021621d8e051fc57778b5380ef90806c5d4e6624b05921631f33b1118a4254`.
 - `report.json`, SHA-256
@@ -7273,33 +7278,34 @@ A captura está em `../../../maia-rtos-recovery/tab5-c6-route-trace-20261208/`:
 - `factory-backup-app.bin`, SHA-256
   `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
 
-#### Trace com a fixture SNTP local — 2026-12-08
+<a id="trace-com-a-fixture-sntp-local--2026-12-08"></a>
+#### Trace with the local SNTP fixture — 2026-12-08
 
-**Imagem:** mesma configuração trace (`MAIA_DIAGNOSTIC_C6_IRQ_TRACE=ON`,
-flash-XIP, SMP, high SRAM) com `CFLAGS=-DSNTP_PORT=18123` na configuração
-inicial, SHA-256
+**Image:** same trace configuration (`MAIA_DIAGNOSTIC_C6_IRQ_TRACE=ON`,
+flash-XIP, SMP, high SRAM) with `CFLAGS=-DSNTP_PORT=18123` in the initial
+configuration, SHA-256
 `d1cc632d36a8d5033407995141be7cf4cf7f71d35d645785bafe61c079f684fe`;
-`maia_m0_image` passou. Os avisos de compilação são os já existentes
-(formato `%x`/`uint32_t` e parâmetros não usados); nenhum código mudou.
+`maia_m0_image` passed. The compilation warnings are the pre-existing ones
+(`%x`/`uint32_t` format and unused parameters); no code changed.
 
-**Tab5:** host em `192.168.1.31:18123`, no mesmo SSID
-`MONTEIRO_GSM BAHIA 2.4G`; Tab5 com DHCP `192.168.1.25`. A fixture recebeu
-quatro pedidos: descarte em 0,000 s, descarte em 29,991 s, descarte em
-70,030 s e resposta em 100,888 s. O primeiro `sntp` expirou e `date` ficou
-inválido; o segundo sincronizou. MaiaPlatform retornou 200/69 bytes e
-`example.com` foi recusado na verificação de certificado.
-`controlled_pass=true`, `probe_pass=true`, sem fatal, app original
-restaurado com hash `08cee753…abc06` e `msh>` observado.
+**Tab5:** host at `192.168.1.31:18123`, on the same SSID
+`MONTEIRO_GSM BAHIA 2.4G`; Tab5 with DHCP `192.168.1.25`. The fixture received
+four requests: discard at 0,000 s, discard at 29,991 s, discard at
+70,030 s and reply at 100,888 s. The first `sntp` timed out and `date` was
+invalid; the second synchronized. MaiaPlatform returned 200/69 bytes and
+`example.com` was refused at certificate verification.
+`controlled_pass=true`, `probe_pass=true`, no fatal, original app
+restored with hash `08cee753…abc06` and `msh>` observed.
 
-O snapshot armado repetiu SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
-`CCCR_INT_ENABLE=0x03`, linha CLIC 19, mapa `0x00000013` e controle
-`0x3FC00100`; contadores no boot: 2 callbacks, 1 latch, 2 notificações,
-2 wakes, `rearm_err=0`. Durante toda a captura não houve `rearm-failure`
-nem `SDIO IRQ route lost`; o status final registrou 1 erro RX acumulado.
+The armed snapshot repeated SDHOST `CTRL=0x00000010`, `INTMASK=0x00020000`,
+`CCCR_INT_ENABLE=0x03`, CLIC line 19, map `0x00000013` and control
+`0x3FC00100`; counters at boot: 2 callbacks, 1 latch, 2 notifications,
+2 wakes, `rearm_err=0`. Throughout the capture there was no `rearm-failure`
+nor `SDIO IRQ route lost`; the final status recorded 1 accumulated RX error.
 
-**Limite:** a condição em que a perda foi observada (primeiro `sntp` para a
-fixture local) foi reproduzida sem a falha. Uma não reprodução não identifica
-causa nem prova ausência; o fallback de 100 ms continua no build padrão.
+**Limit:** the condition in which the loss was observed (first `sntp` to the
+local fixture) was reproduced without the failure. A non-reproduction does not identify
+a cause nor prove absence; the 100 ms fallback remains in the default build.
 
 ```sh
 CFLAGS=-DSNTP_PORT=18123 cmake -S . -B /tmp/maia-c6-trace-sntp18123-20261208 \
@@ -7313,59 +7319,59 @@ F=../maia-rtos-recovery/tab5-c6-trace-sntp-fixture-20261208
   192.168.1.31 192.168.1.25 "$F/maia_m0.bin" "$F/run" "MONTEIRO_GSM BAHIA 2.4G"
 ```
 
-`MAIA_WIFI_PASSWORD` foi carregado em processo a partir de
-`~/.config/maia-rtos/wifi.env`; o valor não aparece nos logs. Artefatos em
+`MAIA_WIFI_PASSWORD` was loaded in-process from
+`~/.config/maia-rtos/wifi.env`; the value does not appear in the logs. Artifacts in
 `../../../maia-rtos-recovery/tab5-c6-trace-sntp-fixture-20261208/`:
 
 - `maia_m0.bin` `d1cc632d36a8d5033407995141be7cf4cf7f71d35d645785bafe61c079f684fe`;
-  `sntp_loss_probe.py` (só o digest esperado difere do helper de 2026-12-07)
-  `e3cfb068cf6dc4c5042ca904705db84e61a56a452fab6b0af05371cd3b2e6f5e`.
+  `sntp_loss_probe.py` (only the expected digest differs from the 2026-12-07 helper)
 - `run/probe-boot-1.log` `84ab19b1d8ba48c05e9d2c40b73849b7e28e20b8e09d3787ebc1e6d191e46bc3`;
   `run/fixture.log` `942a07dc48a2dd28c151069d3fb37e720c04c487bee1135e807f83b03208a093`.
 - `run/report.json` `b1e863b67d5c9db7987549356efb41f21d90d6c4c57b13e7d2071b6e795192df`;
   `run/controlled-report.json` `f5be30c3acd9ce52eba686b64a00cf7533121ce6d82c78a29b68c63620c775ab`;
   `run/run.log` `e9b654a5ed8abbb3b4c7455c4a2f8b8551cf0473160128b2fc05376b0878d0a2`.
 
-## Redirect HTTP same-origin no Tab5 — 2026-12-08
+<a id="redirect-http-same-origin-no-tab5--2026-12-08"></a>
+## Same-origin HTTP redirect on Tab5 — 2026-12-08
 
-**HARDWARE-TESTED, LIMITED:** um GET HTTP seguiu `302 Location: /final`
-na mesma origem e entregou somente o corpo final. Ensaio em 07/12, entre
-21:34 e 21:43 UTC−03 (08/12 UTC), no Tab5 ESP32-P4 rev v1.3, macOS 27.0.1
-arm64, esptool 4.12.0 e pyserial 3.5. O host estava com o cabo Ethernet
-desconectado, rota pelo Wi-Fi `en1` e fixture em `192.168.1.31:18080`.
-A imagem nativa do commit `77ccb5f`, sem mudanças de firmware para este ensaio, passou
-o gate `maia_m0_image` e tinha 1.239.328 bytes, SHA-256
+**HARDWARE-TESTED, LIMITED:** an HTTP GET followed `302 Location: /final`
+on the same origin and delivered only the final body. Trial on 07/12, between
+21:34 and 21:43 UTC−03 (08/12 UTC), on Tab5 ESP32-P4 rev v1.3, macOS 27.0.1
+arm64, esptool 4.12.0 and pyserial 3.5. The host had the Ethernet cable
+disconnected, route via Wi-Fi `en1` and fixture at `192.168.1.31:18080`.
+The native image from commit `77ccb5f`, with no firmware changes for this trial, passed
+the `maia_m0_image` gate and had 1.239.328 bytes, SHA-256
 `d7a0b6e2abceeeb729a6cbbff0bf2ebfb3500f542e04fc579cd0e1442da19326`.
-As regressões de cliente HTTP/TLS e download passaram 3/3 anteriormente;
-o teste host do runner/fixture passou 1/1, incluindo resposta final inválida
-e vazamento do corpo intermediário.
+The HTTP/TLS client and download regressions previously passed 3/3;
+the runner/fixture host test passed 1/1, including an invalid final response
+and leakage of the intermediate body.
 
-Primeira tentativa: o scan encontrou o SSID de teste a −80 dBm, mas a
-associação não concluiu (`reason=201`, `WIFI_REASON_NO_AP_FOUND` no
-[ESP-IDF v5.4, esp_wifi_types_generic.h, enum de motivos, linha 160](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L160)).
-Não houve DHCP, nem GET do Tab5 na fixture; somente o health check local.
-Não foi determinada a causa da falha de associação.
+First attempt: the scan found the test SSID at −80 dBm, but
+association did not complete (`reason=201`, `WIFI_REASON_NO_AP_FOUND` in
+[ESP-IDF v5.4, esp_wifi_types_generic.h, reason enum, line 160](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L160)).
+There was no DHCP, nor any GET from the Tab5 at the fixture; only the local health check.
+The cause of the association failure was not determined.
 
-Na repetição com a mesma imagem, SSID e fixture, o Tab5 obteve
-`192.168.1.25/24` via DHCP e recebeu resposta ao ping da fixture.
-O log do servidor registrou, na ordem, `GET /redirect` → 302 e
-`GET /final` → 200, ambos de `192.168.1.25`. O shell exibiu
-`http-get: HTTP status=200 body=23 bytes` e `redirect-final-fixture`,
-sem o marcador `intermediate-body-must-not-leak` na captura, e confirmou
-a desconexão. O relatório registrou `probe_pass=true`, sem marcador fatal.
+On the repetition with the same image, SSID and fixture, the Tab5 obtained
+`192.168.1.25/24` via DHCP and received a reply to the fixture ping.
+The server log recorded, in order, `GET /redirect` → 302 and
+`GET /final` → 200, both from `192.168.1.25`. The shell displayed
+`http-get: HTTP status=200 body=23 bytes` and `redirect-final-fixture`,
+without the `intermediate-body-must-not-leak` marker in the capture, and confirmed
+the disconnection. The report recorded `probe_pass=true`, with no fatal marker.
 
-**Restauração:** nas duas tentativas, o runner validou o backup antes da
-gravação, restaurou o app original e registrou `restore_verified=true`
-(hash da gravação verificado por esptool) e `restore_shell_seen=true`.
-O SHA-256 do app salvo foi
+**Restore:** in both attempts, the runner validated the backup before
+flashing, restored the original app and recorded `restore_verified=true`
+(write hash verified by esptool) and `restore_shell_seen=true`.
+The SHA-256 of the saved app was
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
-A fixture foi encerrada após cada teste; a senha não consta nos logs/relatórios
-das duas tentativas.
+The fixture was shut down after each test; the password does not appear in the logs/reports
+of either attempt.
 
-**Reprodução:** com o host no mesmo Wi-Fi do Tab5, executar a fixture
-e o runner em terminais separados. Definir `TEST_SSID` com o nome da rede,
-fornecer `MAIA_WIFI_PASSWORD` somente pelo ambiente privado ao runner e usar
-um diretório de saída novo:
+**Reproduction:** with the host on the same Wi-Fi as the Tab5, run the fixture
+and the runner in separate terminals. Set `TEST_SSID` to the network name,
+provide `MAIA_WIFI_PASSWORD` only through the runner's private environment and use
+a new output directory:
 
 ```sh
 python3 tests/hardware/http_download_fixture.py \
@@ -7381,67 +7387,67 @@ python3 tests/hardware/http_download_fixture.py \
   --capture-seconds 180
 ```
 
-**Artefatos locais:** `../../../maia-rtos-recovery/tab5-http-redirect-20261208/`
-(sem associação) e `../../../maia-rtos-recovery/tab5-http-redirect-20261208-02/`
-(PASS), com imagem, backup, logs e relatório. SHA-256 da repetição:
+**Local artifacts:** `../../../maia-rtos-recovery/tab5-http-redirect-20261208/`
+(no association) and `../../../maia-rtos-recovery/tab5-http-redirect-20261208-02/`
+(PASS), with image, backup, logs and report. SHA-256 of the repetition:
 
-| Arquivo | SHA-256 |
+| File | SHA-256 |
 |---|---|
 | `fixture.log` | `302ca8b3b922be3f576e5cf1e6d9bb0cef4cd851213faf5b24ecd6b1af8aef0f` |
 | `probe-boot-1.log` | `613f961becf9c78d82c38a95b30b4f6c0bc5426b05d611e68f138fb7f25dff8c` |
 | `report.json` | `de35f8b8a7c8210163c455fd81e8a6b4a2a16fc1becfa3a4c7ae026f16561981` |
 | `run.log` | `3fcace3ed301f6d23f8e9adf0c2956a2079a68dca41e039261a94d7deb146443` |
 
-**Limites:** somente um redirect HTTP relativo com 302 exercitado no
-dispositivo. Redirect HTTPS, destinos inválidos, ciclos e outros códigos
-não foram exercitados em hardware nesta unidade. O teste não qualifica a
-confiabilidade da associação Wi-Fi.
+**Limits:** only one relative HTTP redirect with 302 exercised on the
+device. HTTPS redirect, invalid destinations, cycles and other codes
+were not exercised on hardware in this unit. The test does not qualify
+Wi-Fi association reliability.
 
 ## HTTP chunked response decoding on Tab5 — 2026-12-08
 
-**HARDWARE-TESTED, LIMITED:** a resposta HTTP/1.1 com
-`Transfer-Encoding: chunked` foi aceita e decodificada no Tab5. O fixture
-em `192.168.1.31:18080` enviou dois chunks (`chunked-response-` e `final\n`),
-uma extensão no primeiro chunk (`fixture=first`) e o trailer
-`X-Fixture-Trailer: accepted`. O servidor registrou
-`GET /chunked` → 200 de `192.168.1.25`. A captura serial mostrou
-`http-get: HTTP status=200 body=23 bytes` e `chunked-response-final`;
-os marcadores de framing e o trailer não apareceram como corpo.
-O framing de chunked corresponde ao [RFC 9112 (June 2022), §7.1,
+**HARDWARE-TESTED, LIMITED:** the HTTP/1.1 response with
+`Transfer-Encoding: chunked` was accepted and decoded on the Tab5. The fixture
+at `192.168.1.31:18080` sent two chunks (`chunked-response-` and `final\n`),
+an extension on the first chunk (`fixture=first`) and the trailer
+`X-Fixture-Trailer: accepted`. The server recorded
+`GET /chunked` → 200 from `192.168.1.25`. The serial capture showed
+`http-get: HTTP status=200 body=23 bytes` and `chunked-response-final`;
+the framing markers and the trailer did not appear as body.
+The chunked framing corresponds to [RFC 9112 (June 2022), §7.1,
 Chunked Transfer Coding](https://www.rfc-editor.org/rfc/rfc9112#section-7.1).
 
-**Ambiente e imagem:** ensaio em 07/12 local (UTC−03), após 21:45, com
-host macOS 27.0.1 arm64, Tab5 no Wi-Fi de teste,
-esptool 4.12.0, pyserial 3.5 e imagem P4 `maia_m0_image` previamente
-validada, SHA-256
+**Environment and image:** trial on 07/12 local (UTC−03), after 21:45, with
+macOS 27.0.1 arm64 host, Tab5 on the test Wi-Fi,
+esptool 4.12.0, pyserial 3.5 and the previously validated P4 image
+`maia_m0_image`, SHA-256
 `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd`
-(1.236.640 bytes). O firmware não mudou nesta unidade.
+(1.236.640 bytes). The firmware did not change in this unit.
 
-**Resultado e limitação do runner:** a associação STA, DHCP
-`192.168.1.25/24`, GET 200, corpo decodificado, ocultação do framing e
-desconexão passaram. O ping ICMP de um único pacote ao fixture expirou,
-embora o GET subsequente tenha chegado ao servidor e recebido 200. Por isso,
-o `report.json` original contém `probe_pass=false` somente pelo gate de ping.
-O perfil chunked agora mantém o ping como diagnóstico e não o usa como
-critério de aprovação quando o próprio GET concluiu; a regressão host
-confirma essa condição. A reavaliação da captura original com o gate atualizado
-passou os critérios chunked, sem repetir o flash.
+**Result and runner limitation:** STA association, DHCP
+`192.168.1.25/24`, GET 200, decoded body, hiding of framing and
+disconnection passed. The single-packet ICMP ping to the fixture timed out,
+although the subsequent GET reached the server and received 200. Therefore,
+the original `report.json` contains `probe_pass=false` only due to the ping gate.
+The chunked profile now keeps the ping as a diagnostic and does not use it as an
+acceptance criterion when the GET itself completed; the host regression
+confirms this condition. Re-evaluating the original capture with the updated gate
+passed the chunked criteria, without repeating the flash.
 
-**Restauração:** o runner verificou a cobertura e validade do backup antes
-de gravar. Ao final, `restore_verified=true`, hash de escrita verificado por
-esptool e `restore_shell_seen=true`. O app original salvo tem SHA-256
+**Restore:** the runner verified the backup coverage and validity before
+writing. At the end, `restore_verified=true`, write hash verified by
+esptool and `restore_shell_seen=true`. The saved original app has SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
-A fixture foi encerrada e a senha não consta nos logs/relatórios.
+The fixture was shut down and the password does not appear in the logs/reports.
 
-**Validação host:** `python3 -B tests/host/f0_flash_runner_test.py` passou
-(inclui resposta fixture decodificada por `http.client`, resposta final do
-runner, exclusão de framing, resultado sem ping e casos negativos). A
-descoberta CMake Tools não listou testes e a execução CTest pelo VS Code
-retornou erro de build sem diagnósticos; não foram reexecutados os testes C++
-3/3 já registrados para a imagem/decoder.
+**Host validation:** `python3 -B tests/host/f0_flash_runner_test.py` passed
+(includes fixture response decoded by `http.client`, the runner's final
+response, framing exclusion, no-ping result and negative cases). CMake Tools
+discovery did not list tests and the CTest run via VS Code
+returned a build error without diagnostics; the C++ tests
+3/3 already recorded for the image/decoder were not re-run.
 
-Reprodução com diretório novo; fornecer `MAIA_WIFI_PASSWORD` ao runner pelo
-ambiente privado, sem colocá-lo no comando ou nos logs:
+Reproduction with a new directory; provide `MAIA_WIFI_PASSWORD` to the runner via the
+private environment, without putting it in the command or the logs:
 
 ```sh
 python3 tests/hardware/http_download_fixture.py \
@@ -7457,10 +7463,10 @@ python3 tests/hardware/http_download_fixture.py \
   --capture-seconds 180
 ```
 
-Artefatos da execução e a cópia da imagem estão em
+Run artifacts and the image copy are in
 `../../../maia-rtos-recovery/tab5-http-chunked-20261208/`.
 
-| Arquivo | SHA-256 |
+| File | SHA-256 |
 |---|---|
 | `maia_m0.bin` | `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd` |
 | `fixture.log` | `9700b39fd645d654991b9c25dc4080f8618b782fbc6a21bcfb6e883233a06e34` |
@@ -7469,37 +7475,38 @@ Artefatos da execução e a cópia da imagem estão em
 | `run.log` | `d73693a1d4c9bcb3c6d4d98e636ce8af89a789dc5dec22b98c002f79700f5d55` |
 | `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
 
-Outras combinações de framing e a integração com MaiaBrowser permanecem fora
-deste aceite. A reutilização sequencial de HTTP está registrada abaixo.
+Other framing combinations and the MaiaBrowser integration remain outside
+this acceptance. Sequential HTTP reuse is recorded below.
 
-## Sessão HTTP/1.1 persistente no Tab5 — 2026-12-08
+<a id="sessão-http11-persistente-no-tab5--2026-12-08"></a>
+## Persistent HTTP/1.1 session on Tab5 — 2026-12-08
 
-**Estado: HARDWARE-TESTED, LIMITED.** A API caller-owned
-`maia_http_session_*` abre uma conexão HTTP/1.1 e permite requisições
-sequenciais. O comando de diagnóstico/aceitação `http-seq` exige que a primeira
-resposta mantenha a conexão aberta e verifica dois GETs; não testa TLS nem
-integração do MaiaBrowser.
+**State: HARDWARE-TESTED, LIMITED.** The caller-owned API
+`maia_http_session_*` opens an HTTP/1.1 connection and allows sequential
+requests. The diagnostic/acceptance command `http-seq` requires the first
+response to keep the connection open and verifies two GETs; it does not test TLS nor
+MaiaBrowser integration.
 
-**Validação host:** macOS arm64. `lwip_http_client_test` passou; o build e a
-execução de `https_client_host_test` via
-`tests/host/https_client_test.py` passaram (TLS válido, redirect same-origin,
-cadeias RSA e P-384/SHA-384 e controles negativos); `http_download_vfs_failure_test`
-passou. `tests/host/http_download_fixture_test.py` e
-`tests/host/f0_flash_runner_test.py` passaram, incluindo a reutilização na
-fixture, o caso sem ping e as verificações de segredo/restauração. O header
-`include/maia/network/http_client.h` passou compilação C++98 com
-`-Wall -Wextra -Wpedantic -Werror`. Não foi executada a suíte CTest completa
-nesta unidade.
+**Host validation:** macOS arm64. `lwip_http_client_test` passed; the build and
+run of `https_client_host_test` via
+`tests/host/https_client_test.py` passed (valid TLS, same-origin redirect,
+RSA and P-384/SHA-384 chains and negative controls); `http_download_vfs_failure_test`
+passed. `tests/host/http_download_fixture_test.py` and
+`tests/host/f0_flash_runner_test.py` passed, including reuse in the
+fixture, the no-ping case and the secret/restore checks. The header
+`include/maia/network/http_client.h` passed C++98 compilation with
+`-Wall -Wextra -Wpedantic -Werror`. The full CTest suite was not run
+in this unit.
 
-**Imagem P4:** `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8`
-passou; o gate estrutural aceitou a imagem de 1.242.688 bytes, SHA-256
+**P4 image:** `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8`
+passed; the structural gate accepted the 1.242.688-byte image, SHA-256
 `102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801`.
-Ferramentas de build e flashing foram usadas somente como ferramentas, sem
-runtime ESP-IDF/FreeRTOS no firmware.
+Build and flashing tools were used only as tools, without an
+ESP-IDF/FreeRTOS runtime in the firmware.
 
-**Tab5:** uma execução protegida no ESP32-P4 v1.3 usou o host fixture
-`192.168.1.31:18080`; o STA obteve DHCP `192.168.1.25/24`. O ping diagnóstico
-ao host respondeu uma vez. A captura serial mostrou:
+**Tab5:** one protected run on the ESP32-P4 v1.3 used the fixture host
+`192.168.1.31:18080`; the STA obtained DHCP `192.168.1.25/24`. The diagnostic ping
+to the host answered once. The serial capture showed:
 
 ```text
 msh> http-seq 192.168.1.31 /ka1 /ka2 18080
@@ -7510,29 +7517,29 @@ http-seq: second HTTP status=200 body=28 bytes
 fixture-connection=3 second
 ```
 
-A saída da fixture também registrou `/ka1` e `/ka2` como HTTP 200 sob
-`connection=3`. O relatório contém `probe_pass=true`, `fatal=false`,
+The fixture output also recorded `/ka1` and `/ka2` as HTTP 200 under
+`connection=3`. The report contains `probe_pass=true`, `fatal=false`,
 `first_response_received=true`, `second_response_received=true`,
-`client_reused_connection=true`, `fixture_confirmed_same_connection=true` e
-`disconnected_after_association=true`. Após a desconexão, `wifi status`
-mostrou `frames rx 523 err 32`; a causa não foi isolada e não é atribuída à
-reutilização HTTP. A amostragem insuficiente está registrada em
-`OPEN_QUESTIONS.md` como UQ-026.
+`client_reused_connection=true`, `fixture_confirmed_same_connection=true` and
+`disconnected_after_association=true`. After disconnection, `wifi status`
+showed `frames rx 523 err 32`; the cause was not isolated and is not attributed to
+HTTP reuse. The insufficient sampling is recorded in
+`OPEN_QUESTIONS.md` as UQ-026.
 
-O runner leu e validou o backup antes da escrita, verificou o hash da
-restauração e observou `msh>` após restaurar o app de fábrica. Backup do app:
+The runner read and validated the backup before writing, verified the
+restore hash and observed `msh>` after restoring the factory app. App backup:
 2.093.696 bytes, SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
-O relatório registra `restore_verified=true` e `restore_shell_seen=true`.
+The report records `restore_verified=true` and `restore_shell_seen=true`.
 
-**Limites:** um ciclo físico, duas requisições sequenciais para uma fixture
-local; não qualifica HTTPS keep-alive, timeout idle, concorrência, outros
-servidores, comportamento do MaiaBrowser nem limites de tempo real. O
-contador RX com 32 erros permanece sem causa identificada.
+**Limits:** one physical cycle, two sequential requests to a local
+fixture; it does not qualify HTTPS keep-alive, idle timeout, concurrency, other
+servers, MaiaBrowser behaviour nor real-time limits. The
+RX counter with 32 errors remains without an identified cause.
 
-**Artefatos:** `../../../maia-rtos-recovery/tab5-http-keepalive-102f3041/`.
+**Artifacts:** `../../../maia-rtos-recovery/tab5-http-keepalive-102f3041/`.
 
-| Arquivo | SHA-256 |
+| File | SHA-256 |
 |---|---|
 | `maia_m0.bin` | `102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801` |
 | `probe-boot-1.log` | `38fc88e6be19ea9ddfe9fb0f4de87b0477bb59fb6897eeec461faefd29fdb6e9` |
@@ -7540,135 +7547,138 @@ contador RX com 32 erros permanece sem causa identificada.
 | `run.log` | `bccdc280535f777ae89e4083f88e7c7b4c050c077907257df04184215395f1e2` |
 | `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
 
-## UQ-026 — tentativas de amostragem sem alcance ao host — 2026-12-08
+<a id="uq-026--tentativas-de-amostragem-sem-alcance-ao-host--2026-12-08"></a>
+## UQ-026 — sampling attempts without reaching the host — 2026-12-08
 
-**Estado: HARDWARE-TESTED, INCONCLUSIVO.** A imagem instrumentada
+**State: HARDWARE-TESTED, INCONCLUSIVE.** The instrumented image
 `maia_m0_image` (1.242.960 bytes, SHA-256
 `109d34b28e2f7ae2e34503f96023152aa689770712bebc418a95238e8f8ff072`)
-foi carregada em dois ensaios protegidos no ESP32-P4 v1.3. Em ambos, o STA
-associou e obteve DHCP (`192.168.1.25`), mas não alcançou o host fixture
-`192.168.1.31`: o ping diagnóstico expirou e `http-seq` terminou com
-`connection timed out`, sem GET recebido pela fixture. A segunda tentativa
-usou a porta alternativa 8080; o resultado foi igual. As fixtures responderam
-ao `/health` local no host, cujo firewall de aplicação estava desativado.
-Isso não determina se há isolamento/rota no enlace ou outra causa de
-conectividade.
+was loaded in two protected trials on the ESP32-P4 v1.3. In both, the STA
+associated and obtained DHCP (`192.168.1.25`), but did not reach the fixture host
+`192.168.1.31`: the diagnostic ping timed out and `http-seq` ended with
+`connection timed out`, with no GET received by the fixture. The second attempt
+used the alternate port 8080; the result was the same. The fixtures answered
+the local `/health` on the host, whose application firewall was disabled.
+This does not determine whether there is isolation/routing on the link or another
+connectivity cause.
 
-Como a conexão HTTP não abriu, não houve amostra antes/durante dos GETs. O
-único snapshot disponível em cada relatório foi após desconectar: 379 frames /
-0 erros na porta 18080 (RSSI -80) e 366 frames / 0 erros na porta 8080
-(RSSI -81). Os logs também mostram 118 e 149 frames / 0 erros em `ifconfig`,
-respectivamente; esses valores não substituem os snapshots staged. Nenhuma
-amostra completa foi obtida e UQ-026 permanece aberta. Os dois relatórios
-confirmam restauração verificada do app original e observação de `msh>`.
+Since the HTTP connection did not open, there was no sample before/during the GETs. The
+only snapshot available in each report was after disconnecting: 379 frames /
+0 errors on port 18080 (RSSI -80) and 366 frames / 0 errors on port 8080
+(RSSI -81). The logs also show 118 and 149 frames / 0 errors in `ifconfig`,
+respectively; these values do not replace the staged snapshots. No
+complete sample was obtained and UQ-026 remains open. Both reports
+confirm verified restore of the original app and observation of `msh>`.
 
-Artefatos da primeira tentativa:
+Artifacts of the first attempt:
 `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208/`.
 
-| Arquivo | SHA-256 |
+| File | SHA-256 |
 |---|---|
 | `probe-boot-1.log` | `6b0bad2162a65cc57ba34778d582c9aeb81073ff79005f7c37f587c24bbb864f` |
 | `report.json` | `41b68498c4771f24aa531f40512cfbc43eba0b4c5470dd76787c4a318ea0b041` |
 | `run.log` | `b78d25e87fb5c2ef73ded2082d8027ac99a10e6b75c648286272d68526623f6e` |
 
-Artefatos da repetição na porta 8080:
+Artifacts of the repetition on port 8080:
 `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-retry8080/`.
 
-| Arquivo | SHA-256 |
+| File | SHA-256 |
 |---|---|
 | `probe-boot-1.log` | `e40578b6c746ecce9fd79f403723aa0f316ecd3510f475b0fef07b0869e9f94e` |
 | `report.json` | `e2abf13f3b9c791c01a2de7ae0ef79f91b9aec702a39eab65c3ea388a86298ab` |
 | `run.log` | `d221eb5bb64676696e27bce0bf2cbfed61d6d766be0b3d71c693fa6e01eeb083` |
 
-Em ambos os diretórios, `maia_m0.bin` tem o SHA-256 acima e
-`factory-backup-app.bin` tem SHA-256
+In both directories, `maia_m0.bin` has the SHA-256 above and
+`factory-backup-app.bin` has SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
-**Terceira tentativa (mesma imagem, porta 18080):** mesmo resultado — DHCP,
-ping e TCP expirados, BSSID `C8:3A:35:62:95:B5`, RSSI -80, snapshot final
-382/0; restauração verificada. O RSSI não explica a diferença: a aceitação
-bem-sucedida anterior registrou -82 e ping respondido. Neste momento, o Mac
-estava em Wi-Fi 2,4 GHz canal 11 com -57 dBm, alcançando o gateway; o dono
-informou que o roteador fica em outro andar e que não há rede 2,4 GHz no andar
-do Tab5. Hipótese não verificada: o Mac e o Tab5 estão em pontos de acesso
-diferentes e o caminho entre clientes está bloqueado. Firewall do Mac excluído
-na mesma sessão: Application Firewall desativado (sem stealth/block-all), `pf`
-`Status: Disabled` e nenhuma extensão de filtro de rede listada. Artefatos em
+**Third attempt (same image, port 18080):** same result — DHCP,
+ping and TCP timed out, BSSID `C8:3A:35:62:95:B5`, RSSI -80, final snapshot
+382/0; restore verified. RSSI does not explain the difference: the previous
+successful acceptance recorded -82 and an answered ping. At this time, the Mac
+was on 2,4 GHz Wi-Fi channel 11 at -57 dBm, reaching the gateway; the owner
+reported that the router is on another floor and that there is no 2,4 GHz network on the
+Tab5's floor. Unverified hypothesis: the Mac and the Tab5 are on different access
+points and the path between clients is blocked. Mac firewall ruled out
+in the same session: Application Firewall disabled (no stealth/block-all), `pf`
+`Status: Disabled` and no network filter extension listed. Artifacts in
 `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-retry3/`:
 `probe-boot-1.log` `ed965458bc1fa8c96554b0fc37d5e33baecf56e0e8b11a8bdbe8044630aef4df`,
 `report.json` `6ebb5c7d275aac8c58c8675a42154f79e26635be93017381900a58d5d38b5e35`,
 `run.log` `ad5e09d26fc3f3ade0fe0fb3f204ec464f7a519a56b04d00a32ed637c38f91c3`.
 
-A hipótese de APs diferentes foi **refutada** depois: o ping do Mac ao Tab5
-(`.25`, MAC `98:a3:16:b8:6e:94`, TTL 255) respondeu manualmente pelo dono e no
-ensaio seguinte.
+The different-APs hypothesis was later **refuted**: the Mac's ping to the Tab5
+(`.25`, MAC `98:a3:16:b8:6e:94`, TTL 255) was answered manually by the owner and in the
+following trial.
 
-## UQ-026 — amostragem staged obtida — 2026-12-08
+<a id="uq-026--amostragem-staged-obtida--2026-12-08"></a>
+## UQ-026 — staged sampling obtained — 2026-12-08
 
-**HARDWARE-TESTED (uma execução).** Mesma imagem (`109d34b2…f8ff072`), fixture
-`192.168.1.31:18080`, com o Mac executando ping/ARP a `192.168.1.25` uma vez por
-segundo durante o ensaio. O ARP do Mac passou de `incomplete` (17:10:54) para
-`98:a3:16:b8:6e:94` (17:10:56) e o ping respondeu dali em diante (86–316 ms).
-No Tab5: `ping 192.168.1.31` respondeu (658 ms), `http-seq` retornou 200/27 e
-200/28 bytes com `connection reused`; `probe_pass=true`,
-`rx_counter_samples_complete=true`; app original restaurado (`msh>` visto).
+**HARDWARE-TESTED (one run).** Same image (`109d34b2…f8ff072`), fixture
+`192.168.1.31:18080`, with the Mac running ping/ARP to `192.168.1.25` once per
+second during the trial. The Mac's ARP went from `incomplete` (17:10:54) to
+`98:a3:16:b8:6e:94` (17:10:56) and the ping answered from then on (86–316 ms).
+On the Tab5: `ping 192.168.1.31` answered (658 ms), `http-seq` returned 200/27 and
+200/28 bytes with `connection reused`; `probe_pass=true`,
+`rx_counter_samples_complete=true`; original app restored (`msh>` seen).
 
-| Etapa | frames RX | erros RX | TX |
+| Stage | RX frames | RX errors | TX |
 | --- | ---: | ---: | ---: |
-| DHCP em andamento | 48 | 0 | 5 |
+| DHCP in progress | 48 | 0 | 5 |
 | DHCP bound | 130 | 0 | 7 |
-| status seguinte (antes do ping) | 217 | 2 | 25 |
-| antes do GET 1 | 389 | 2 | 59 |
-| após GET 1 | 400 | 2 | 64 |
-| após GET 2 | 408 | 2 | 68 |
-| após desconectar | 586 | 2 | 99 |
+| next status (before ping) | 217 | 2 | 25 |
+| before GET 1 | 389 | 2 | 59 |
+| after GET 1 | 400 | 2 | 64 |
+| after GET 2 | 408 | 2 | 68 |
+| after disconnecting | 586 | 2 | 99 |
 
-Resultado: nesta execução os 2 erros RX ocorreram entre DHCP bound e o ping,
-antes de qualquer HTTP; os GETs keep-alive e a desconexão não incrementaram
-erros. Não reproduz os 32 erros anteriores e não identifica o tipo de quadro
-rejeitado. Observação não explicada: nos três ensaios anteriores o Tab5 não
-alcançou o host sem tráfego iniciado pelo Mac; aqui, com o Mac enviando ARP/ICMP
-continuamente, alcançou. Hipótese não verificada: falha na resolução ARP de
-saída do Tab5 (ou na entrega de broadcast ARP do AP ao Mac); exige teste
-dedicado sem o ping do Mac, com captura de ARP no host.
+Result: in this run the 2 RX errors occurred between DHCP bound and the ping,
+before any HTTP; the keep-alive GETs and the disconnection did not increment
+errors. It does not reproduce the 32 previous errors and does not identify the type of
+rejected frame. Unexplained observation: in the three previous trials the Tab5 did not
+reach the host without traffic initiated by the Mac; here, with the Mac sending ARP/ICMP
+continuously, it did. Unverified hypothesis: failure in the Tab5's outbound ARP
+resolution (or in the AP's delivery of ARP broadcast to the Mac); requires a dedicated
+test without the Mac ping, with ARP capture on the host.
 
-Artefatos em `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-macping/`:
+Artifacts in `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-macping/`:
 `probe-boot-1.log` `541dc91841e6fb4c36f072df92ac18dd62eeb788fea23d8bd0f60dac67b317b5`,
 `report.json` `13700dbfe1eadab08d1d29919c9e208ea2495cf4756fb44240af7f05dfb150d4`,
 `run.log` `ca7f878f626775a83d7bc6c3d697b05fb89d0ed46664d348be694b747980f564`,
 `mac-side.log` `0b794a072fe554143b1c8eebe4f13411bf2288a3f1c2680cf4ec530e48f19094`.
 
-## UQ-026b — power save do C6 e alcance Tab5→Mac — 2026-12-08
+<a id="uq-026b--power-save-do-c6-e-alcance-tab5mac--2026-12-08"></a>
+## UQ-026b — C6 power save and Tab5→Mac reachability — 2026-12-08
 
-**Fontes primárias do RPC.** esp-hosted-mcu 1.4.0, commit
-`6040085eefe908de68fcd3438bf10b8ecd6de0c6` (mesmo pin da seção do transporte
-SDIO):
+**RPC primary sources.** esp-hosted-mcu 1.4.0, commit
+`6040085eefe908de68fcd3438bf10b8ecd6de0c6` (same pin as the SDIO transport
+section):
 [`esp_hosted_rpc.proto`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L314-L315)
-define `Req_WifiSetPs = 270` e `Req_WifiGetPs = 271`;
+defines `Req_WifiSetPs = 270` and `Req_WifiGetPs = 271`;
 [`Rpc_Req_SetPs`/`Rpc_Resp_GetPs`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L1005-L1019)
-usam `type` no campo 1 (request) e 2 (resposta GetPs);
+use `type` in field 1 (request) and 2 (GetPs response);
 [`slave_control.c`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/slave_control.c#L331-L353)
-encaminha para `esp_wifi_set_ps`/`esp_wifi_get_ps`. Os valores de
-`wifi_ps_type_t` (`NONE=0`, `MIN_MODEM=1`, `MAX_MODEM=2`) vêm de ESP-IDF v5.4
+forwards to `esp_wifi_set_ps`/`esp_wifi_get_ps`. The values of
+`wifi_ps_type_t` (`NONE=0`, `MIN_MODEM=1`, `MAX_MODEM=2`) come from ESP-IDF v5.4
 [`esp_wifi_types_generic.h`](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L367-L371).
 
-**Ensaio sem ping do Mac (imagem `109d34b2…`).** Associação e DHCP `.25` ok;
-`ping 192.168.1.31` e `http-seq` expiraram; app original restaurado (`msh>`).
-Captura `tcpdump` no `en1` do Mac (modo cliente, filtro ARP/host) não viu ARP
-nem IP de `.25`. Artefatos em
+**Trial without Mac ping (image `109d34b2…`).** Association and DHCP `.25` ok;
+`ping 192.168.1.31` and `http-seq` timed out; original app restored (`msh>`).
+A `tcpdump` capture on the Mac's `en1` (client mode, ARP/host filter) saw no ARP
+nor IP from `.25`. Artifacts in
 `maia-rtos-recovery/tab5-http-keepalive-rx-20261208-no-mac-ping/`:
 `probe-boot-1.log` `65b7b3317ff292c9bc783ce0b17ff92bed4c96909af041e24a4dc2bec0aa26d8`,
 `report.json` `2c2dead6aac747c484a72237d4d6eb5094e9ba65d349d5f10353fdf5d4904897`,
 `run.log` `ce0db571f5587f76ba70d8d480759b23d256e43889fa529184c478e6205dfe9d`,
 `mac-traffic.txt` `299d18c76ed713208326fd5fc022e1c1db70308a93ce75e589e04261c1a6ae3f`.
 
-**Ensaios com `wifi ps none`.** Imagem `/tmp/maia-netif-p4/maia_m0.bin`,
+**Trials with `wifi ps none`.** Image `/tmp/maia-netif-p4/maia_m0.bin`,
 1.243.712 bytes, SHA-256
 `ca319446caeacec3ab6f23e4fcc3b461b34ef9c2f725c408ed88541c7d932af3`; runner
-com `--wifi-ps none` (comando inserido após `wifi scan`, antes de `wifi connect`).
-Nos dois ensaios o Tab5 imprimiu `Wi-Fi power save: none` (valor lido de volta
-via `GetPs` após `SetPs`, remote status 0), associou, obteve `.25` e **ainda
-assim** ping e TCP para `192.168.1.31` expiraram. `probe_pass=false`,
-`restore_verified=true`, `restore_shell_seen=true` em ambos.
+with `--wifi-ps none` (command inserted after `wifi scan`, before `wifi connect`).
+In both trials the Tab5 printed `Wi-Fi power save: none` (value read back
+via `GetPs` after `SetPs`, remote status 0), associated, obtained `.25` and **still**
+ping and TCP to `192.168.1.31` timed out. `probe_pass=false`,
+`restore_verified=true`, `restore_shell_seen=true` in both.
 
 - `tab5-wifi-ps-none-20261208/`: `probe-boot-1.log`
   `79fd6d9284e2b389e9e099e1986462cf7e6f77246d2ea153af01129b319344bd`,
@@ -7680,63 +7690,64 @@ assim** ping e TCP para `192.168.1.31` expiraram. `probe_pass=false`,
   `run.log` `11b287a603d4777eeff7e030aa383ee1634958beb36b10b593f42b2472dc1634`,
   `mac-traffic.txt` `62cad10fbf74c0b59ad8119a2c29a09400e8a4af669f150ec9cb75dade842b0a`.
 
-A captura do segundo ensaio usou `(ether host 98:a3:16:b8:6e:94) or arp or
-udp port 67/68` em `en1` (Mac em 2,4 GHz, canal 11, mesma rede). Durante toda
-a execução o Mac **não recebeu nenhum quadro do MAC do Tab5 — nem o broadcast
-DHCP, que o roteador comprovadamente recebeu (DHCP bound)** — nem ARP broadcast
-de nenhum outro dispositivo; só ARP unicast roteador↔Mac.
+The capture of the second trial used `(ether host 98:a3:16:b8:6e:94) or arp or
+udp port 67/68` on `en1` (Mac on 2,4 GHz, channel 11, same network). Throughout
+the run the Mac **did not receive any frame from the Tab5's MAC — not even the DHCP
+broadcast, which the router demonstrably received (DHCP bound)** — nor ARP broadcast
+from any other device; only unicast ARP router↔Mac.
 
-**Interpretação (limitada).** Desligar o modem-sleep do C6 não resolveu o caso.
-O TX do Tab5 chega ao AP (DHCP; histórico de DNS/ping/HTTPS via gateway). O
-lado ausente é a entrega de quadros broadcast ao Mac: o ARP `who-has .31` do
-Tab5 nunca é respondido. Quando o Mac pinga primeiro, o ARP dele ensina o MAC
-ao lwIP do Tab5, o que explica o ensaio aprovado. Não foi distinguido se o AP
-não retransmite broadcast de cliente para cliente ou se o Mac os descarta;
-isso exige captura em modo monitor ou outro cliente. Não é evidência de defeito
-no caminho netif→C6→SDIO.
+**Interpretation (limited).** Disabling the C6 modem-sleep did not resolve the case.
+The Tab5 TX reaches the AP (DHCP; history of DNS/ping/HTTPS via the gateway). The
+missing side is delivery of broadcast frames to the Mac: the Tab5's ARP `who-has .31`
+is never answered. When the Mac pings first, its ARP teaches the MAC
+to the Tab5's lwIP, which explains the passing trial. It was not distinguished whether the AP
+does not relay broadcast from client to client or whether the Mac discards them;
+this requires a monitor-mode capture or another client. It is not evidence of a defect
+in the netif→C6→SDIO path.
 
-## UQ-026b — prioridade da thread tcpip e travamento do `ping` — 2026-12-08
+<a id="uq-026b--prioridade-da-thread-tcpip-e-travamento-do-ping--2026-12-08"></a>
+## UQ-026b — tcpip thread priority and `ping` hang — 2026-12-08
 
-**Sintoma (sessão interativa, imagem `ca319446…af3`).** `ping 192.168.1.31`
-digitado no Tab5 congelou o shell antes de imprimir `PING …`; `mem` enviado
-depois também não respondeu. `ps` mostrou `tcpip_thread` com PRIO 1 (LOW),
-enquanto shell, `c6_link`, `wifi_netif`, touch, telemetry, audio e
-usb_storage estão em 2 (NORMAL) e o LCD em 3/4. O escalonador do MaiaRTOS
-(`select_next_locked`, `kernel/ksched.c`) escolhe estritamente a tarefa READY
-de maior prioridade; `lwipopts.h` não definia `TCPIP_THREAD_PRIO`, logo o
-padrão lwIP (1) virava `MAIA_PRIO_LOW` em `map_priority` (`sys_arch.c`).
-`maia_tab5_wifi_netif_resolve` usa `tcpip_callback` e espera o semáforo; com
-a thread tcpip faminta o shell bloqueou. Uma segunda sessão automatizada
-reproduziu o congelamento com `ping 192.168.1.31 2` (nenhum `ps` posterior
-respondeu).
+**Symptom (interactive session, image `ca319446…af3`).** `ping 192.168.1.31`
+typed on the Tab5 froze the shell before printing `PING …`; `mem` sent
+afterwards also did not respond. `ps` showed `tcpip_thread` with PRIO 1 (LOW),
+while shell, `c6_link`, `wifi_netif`, touch, telemetry, audio and
+usb_storage are at 2 (NORMAL) and the LCD at 3/4. The MaiaRTOS scheduler
+(`select_next_locked`, `kernel/ksched.c`) strictly picks the highest-priority READY
+task; `lwipopts.h` did not define `TCPIP_THREAD_PRIO`, so the
+lwIP default (1) became `MAIA_PRIO_LOW` in `map_priority` (`sys_arch.c`).
+`maia_tab5_wifi_netif_resolve` uses `tcpip_callback` and waits on the semaphore; with
+the tcpip thread starved the shell blocked. A second automated session
+reproduced the freeze with `ping 192.168.1.31 2` (no later `ps`
+responded).
 
-**Correção.** `#define TCPIP_THREAD_PRIO 3` (→ `MAIA_PRIO_HIGH`, abaixo do
-serviço LCD em HIGH+1, como o ESP-IDF põe tcpip acima das tarefas de
-aplicação). Teste host `lwip_sys_arch_test` atualizado para exigir HIGH;
-`ctest -R "lwip|tab5_c6"` 6/6 PASS. Imagem P4 `maia_m0.bin` 1.243.712 bytes,
+**Fix.** `#define TCPIP_THREAD_PRIO 3` (→ `MAIA_PRIO_HIGH`, below the
+LCD service at HIGH+1, as ESP-IDF places tcpip above the application
+tasks). Host test `lwip_sys_arch_test` updated to require HIGH;
+`ctest -R "lwip|tab5_c6"` 6/6 PASS. P4 image `maia_m0.bin` 1.243.712 bytes,
 SHA-256 `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`.
 
-**Resultado no Tab5 (sem tráfego iniciado pelo Mac):**
-- `ping 192.168.1.1 3`: 3/3 respostas, 4,678–13,135 ms; `ps` mostrou
-  `tcpip_thread` PRIO 3, BLOCK, 1195 trocas. O shell não travou mais.
-- `ping 192.168.1.31 3`: 0/3, mas o comando retornou normalmente. Os
-  contadores ICMP do Mac (`netstat -s -p icmp`, `echo: 11`) não mudaram:
-  nenhum echo do Tab5 chegou ao Mac.
-- Após o Mac executar `ping -c 1 192.168.1.25` (1/1, 172,8 ms), `ping
-  192.168.1.31 3` no Tab5 obteve 3/3, 11,6–23,3 ms.
+**Result on Tab5 (no traffic initiated by the Mac):**
+- `ping 192.168.1.1 3`: 3/3 replies, 4,678–13,135 ms; `ps` showed
+  `tcpip_thread` PRIO 3, BLOCK, 1195 switches. The shell no longer hung.
+- `ping 192.168.1.31 3`: 0/3, but the command returned normally. The
+  Mac ICMP counters (`netstat -s -p icmp`, `echo: 11`) did not change:
+  no echo from the Tab5 reached the Mac.
+- After the Mac ran `ping -c 1 192.168.1.25` (1/1, 172,8 ms), `ping
+  192.168.1.31 3` on the Tab5 got 3/3, 11,6–23,3 ms.
 
-**Interpretação.** O travamento do shell era fome de CPU da thread tcpip,
-agora corrigido. A falha restante Tab5→Mac é a resolução ARP de saída: o
-unicast funciona nos dois sentidos assim que o Tab5 aprende o MAC do Mac pelo
-ARP deste; o broadcast `who-has .31` do Tab5 não é atendido. Como o broadcast
-DHCP do Tab5 chega ao roteador e o Mac não viu nenhum ARP broadcast de outros
-clientes, a suspeita continua sendo a entrega de broadcast AP→Mac (não
-distinguido entre AP e Mac). A captura tcpdump deste ensaio não foi feita
-(prompt sudo cancelado). App de fábrica restaurado em todas as sessões
-(`restore_verified=true`, `restore_shell_seen=true`, backup app
+**Interpretation.** The shell hang was CPU starvation of the tcpip thread,
+now fixed. The remaining Tab5→Mac failure is outbound ARP resolution:
+unicast works in both directions as soon as the Tab5 learns the Mac's MAC from
+the Mac's ARP; the Tab5's `who-has .31` broadcast is not answered. Since the Tab5's DHCP
+broadcast reaches the router and the Mac saw no ARP broadcast from other
+clients, the suspicion remains AP→Mac broadcast delivery (not
+distinguished between AP and Mac). The tcpdump capture of this trial was not done
+(sudo prompt cancelled). Factory app restored in all sessions
+(`restore_verified=true`, `restore_shell_seen=true`, app backup
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
 
-Artefatos em `maia-rtos-recovery/`:
+Artifacts in `maia-rtos-recovery/`:
 - `tab5-manual-ping-20261208/`: `live.log`
   `fad5c1aa3d7fa877bfe6c5a12eefde0679e99c321a23549bf89ad2c1bc0d677d`,
   `run.log` `217273dd9276e48f21be0a61a7a5a00a21565fc84e67d3bb2e4ed7859e876fec`,
@@ -7750,45 +7761,46 @@ Artefatos em `maia-rtos-recovery/`:
   `run.log` `acdab1d2df1fd1ccb75e7768727a968174382b4f69d9ccd2381e2e09529c9281`,
   `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
 
-  ## Servidor HTTP nativo somente leitura — 2026-12-08
+  <a id="servidor-http-nativo-somente-leitura--2026-12-08"></a>
+  ## Native read-only HTTP server — 2026-12-08
 
-  **HARDWARE-TESTED, LIMITED.** O dono aprovou painel/status e listagem/download
-  de `/sd`, excluindo upload/exclusão e deixando câmera para a próxima unidade.
-  A nova implementação C11 em `network/lwip_port/http_server.c` usa sockets
-  lwIP, tarefa/mutex/notificações/heap Maia e VFS público. Não importa o
-  `httpd` ESP-IDF da referência, não adiciona runtime FreeRTOS/Arduino/ESP-IDF
-  no P4 e não modifica o firmware do C6. Não introduz MMIO, pinout ou outro
-  fato de hardware; as evidências anteriores de lwIP/SDIO/VFS permanecem válidas.
+  **HARDWARE-TESTED, LIMITED.** The owner approved dashboard/status and listing/download
+  of `/sd`, excluding upload/deletion and leaving the camera for the next unit.
+  The new C11 implementation in `network/lwip_port/http_server.c` uses lwIP
+  sockets, Maia task/mutex/notifications/heap and the public VFS. It does not import the
+  reference ESP-IDF `httpd`, does not add a FreeRTOS/Arduino/ESP-IDF runtime
+  on the P4 and does not modify the C6 firmware. It introduces no MMIO, pinout or other
+  hardware fact; the previous lwIP/SDIO/VFS evidence remains valid.
 
-  ### Interface e limites
+  ### Interface and limits
 
-  - `httpd [status|start [port]|stop]`; aliases existentes `web`/`webcam`.
-    Opt-in, porta padrão 80, IPv4 em todas as interfaces disponíveis.
-  - `GET /`: painel com uptime/contador e até 32 entradas da raiz `/sd`,
-    limitado a uma página de 8 KiB, com aviso explícito de truncamento.
-    Nomes HTML escapados e URLs percent-encoded; diretórios não navegáveis.
+  - `httpd [status|start [port]|stop]`; existing aliases `web`/`webcam`.
+    Opt-in, default port 80, IPv4 on all available interfaces.
+  - `GET /`: dashboard with uptime/counter and up to 32 entries of the `/sd` root,
+    limited to an 8 KiB page, with an explicit truncation notice.
+    HTML-escaped names and percent-encoded URLs; directories not navigable.
   - `GET /health`: `MaiaRTOS HTTP server ready\n`.
-  - `GET /download?file=/sd/...`: caminhos aninhados, abertura READ-only,
-    binário até 1 MiB. Rejeita escapes inválidos, traversal e raízes externas.
-  - Somente GET; métodos incompatíveis 405, rotas ausentes 404. Sem upload,
-    exclusão, TLS, autenticação, snapshot ou MJPEG.
-  - Uma tarefa NORMAL reutilizável, stack de 16 KiB e workspace no heap
-    retidos após stop; um cliente por vez. Headers até 1 KiB; uma requisição
-    por conexão, `Content-Length` e `Connection: close`.
-  - Deadline de troca 5 s; half-close seguido de drenagem até 4 KiB/100 ms.
-    Stop interrompe waits de sockets e espera cleanup por até 2 s; timeout
-    retorna erro, não sucesso. Tempos sujeitos ao scheduler/VFS, não WCET.
-    Handles cujo fechamento falha permanecem sob ownership para retry.
-  - Sem controle de acesso: ao iniciar, arquivos `/sd` ficam legíveis por
-    clientes alcançáveis na LAN. Não expor a redes não confiáveis.
+  - `GET /download?file=/sd/...`: nested paths, READ-only open,
+    binary up to 1 MiB. Rejects invalid escapes, traversal and external roots.
+  - GET only; incompatible methods 405, missing routes 404. No upload,
+    deletion, TLS, authentication, snapshot or MJPEG.
+  - One reusable NORMAL task, 16 KiB stack and heap workspace
+    retained after stop; one client at a time. Headers up to 1 KiB; one request
+    per connection, `Content-Length` and `Connection: close`.
+  - Exchange deadline 5 s; half-close followed by draining up to 4 KiB/100 ms.
+    Stop interrupts socket waits and waits for cleanup for up to 2 s; timeout
+    returns an error, not success. Times subject to the scheduler/VFS, not WCET.
+    Handles whose close fails remain under ownership for retry.
+  - No access control: once started, `/sd` files are readable by
+    clients reachable on the LAN. Do not expose to untrusted networks.
 
-  ### Host e build
+  ### Host and build
 
-  macOS arm64, Apple Clang, preset `maia-host`: testes usam TCP loopback real,
-  pthread como adaptador do kernel e VFS mock, fragmentando send em até 37 B e
-  recv em até 17 B. Cobrem binário com NUL, framing completo, escaping, paths,
-  methods/headers inválidos, limites, storage BUSY, leitura truncada, retry de
-  close, stop com cliente parcial e restart sem criar outra tarefa.
+  macOS arm64, Apple Clang, preset `maia-host`: tests use real loopback TCP,
+  pthread as the kernel adapter and a mock VFS, fragmenting send into up to 37 B and
+  recv into up to 17 B. They cover binary with NUL, complete framing, escaping, paths,
+  invalid methods/headers, limits, storage BUSY, truncated read, close
+  retry, stop with a partial client and restart without creating another task.
 
   ```sh
   cmake --preset maia-host
@@ -7810,55 +7822,55 @@ Artefatos em `maia-rtos-recovery/`:
   cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8
   ```
 
-  Resultado: 7/7 testes relacionados, cinco repetições HTTP, ASan/UBSan e
-  header C++98 passaram. Mensagens negativas de VFS/client exchange no host
-  são do caso de leitura truncada injetada. Inicialmente o teste ASan falhou
-  em framing (sem diagnóstico de memória): resposta 431 cortada em 37 B por
-  close POSIX com input pendente. Half-close/drenagem corrigiu a causa sem
-  enfraquecer a asserção de resposta completa.
+  Result: 7/7 related tests, five HTTP repetitions, ASan/UBSan and
+  C++98 header passed. Negative VFS/client exchange messages on the host
+  come from the injected truncated-read case. Initially the ASan test failed
+  in framing (no memory diagnostic): 431 response cut at 37 B by
+  POSIX close with pending input. Half-close/draining fixed the cause without
+  weakening the complete-response assertion.
 
-  Perfil P4 existente: `MAIA_USE_FLASH_PRODUCT_LINKER=ON`,
-  `MAIA_PRODUCT_SMP=ON`, `MAIA_PRODUCT_HIGH_SRAM=ON`; demais probes desligados.
-  Build ESP RISC-V GCC passou o gate estrutural, 1.256.080 B; imagem final
+  Existing P4 profile: `MAIA_USE_FLASH_PRODUCT_LINKER=ON`,
+  `MAIA_PRODUCT_SMP=ON`, `MAIA_PRODUCT_HIGH_SRAM=ON`; other probes off.
+  ESP RISC-V GCC build passed the structural gate, 1.256.080 B; final image
   SHA-256 `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f`.
 
-  ### Tab5 físico e restauração
+  ### Physical Tab5 and restore
 
-  Porta `/dev/cu.usbmodem1301`; Wi-Fi/DHCP `192.168.1.25`, Mac `.31`,
-  servidor 8080. App original validado/backed up antes de cada gravação.
-  Não houve ping de priming separado antes do primeiro GET `/health`.
+  Port `/dev/cu.usbmodem1301`; Wi-Fi/DHCP `192.168.1.25`, Mac `.31`,
+  server 8080. Original app validated/backed up before each flash.
+  There was no separate priming ping before the first GET `/health`.
 
-  Primeira imagem (`2c14463e0a8e05fd60ec05d0bc982cdd0138ea7c3011ae875000ab7fe59bef19`)
-  passou dez casos HTTP e lifecycle, antes da correção de half-close.
-  Na imagem final, a bateria passou **22 casos**: painel, health, download,
-  traversal, raiz externa, missing file, POST, DELETE e rotas upload/delete
-  ausentes (dez); oversized header → 431 completo repetido dez vezes;
-  body de 4 KiB e Host duplicado → 400. Framing/Content-Length verificados.
-  Download de `/sd/hs20261208b/probe.bin`: nove bytes
+  First image (`2c14463e0a8e05fd60ec05d0bc982cdd0138ea7c3011ae875000ab7fe59bef19`)
+  passed ten HTTP and lifecycle cases, before the half-close fix.
+  On the final image, the battery passed **22 cases**: dashboard, health, download,
+  traversal, external root, missing file, POST, DELETE and absent upload/delete
+  routes (ten); oversized header → complete 431 repeated ten times;
+  4 KiB body and duplicate Host → 400. Framing/Content-Length verified.
+  Download of `/sd/hs20261208b/probe.bin`: nine bytes
   `00017FFF3C260D0A2A`, SHA-256
   `015d459ae64b9d29c1ee8fab8d7de8620704e3f93ae16020d4a41885b8f6bc65`.
-  Novo download após rejeições confirmou preservação byte a byte.
+  A new download after rejections confirmed byte-for-byte preservation.
 
-  **Falhas preservadas:** antes da bateria final bem-sucedida, três GETs do
-  dashboard terminaram em 1.072/2.671 B e geraram `[HTTPD] client exchange
-  failed (-1)`. Dois curls mediram 7,772 s e 9,093 s; outro GET completo,
-  2.671 B, levou 1,475 s. `ifconfig` então mostrou RX 658/erros 0/TX 79.
-  O deadline pode encerrar transferência incompleta; o tempo total também
-  inclui teardown. A causa desses três stalls não foi determinada. Não
-  atribuir ao Mac/AP/C6 sem evidência, nem declarar entrega estável.
+  **Preserved failures:** before the final successful battery, three
+  dashboard GETs ended at 1.072/2.671 B and generated `[HTTPD] client exchange
+  failed (-1)`. Two curls measured 7,772 s and 9,093 s; another complete GET,
+  2.671 B, took 1,475 s. `ifconfig` then showed RX 658/errors 0/TX 79.
+  The deadline can end an incomplete transfer; the total time also
+  includes teardown. The cause of these three stalls was not determined. Do not
+  attribute it to the Mac/AP/C6 without evidence, nor declare stable delivery.
 
-  Porta 0 rejeitada; start 8081 com 8080 ativa retornou -2. Stop reconhecido
-  e curl recebeu conexão recusada. Restart 8080 serviu health; `ps` mostrou
-  a mesma tarefa ID 2/prioridade 2/stack 16.384 antes/depois. Estado final:
-  stopped, requests 31, errors 3. Fixture removida com `rm`/`rmdir`;
-  `hexread` recusou abrir o arquivo e `ls` confirmou diretório ausente.
-  Ambas as sessões restauraram o app original, `restore_verified=true`,
+  Port 0 rejected; start 8081 with 8080 active returned -2. Stop acknowledged
+  and curl received connection refused. Restart 8080 served health; `ps` showed
+  the same task ID 2/priority 2/stack 16.384 before/after. Final state:
+  stopped, requests 31, errors 3. Fixture removed with `rm`/`rmdir`;
+  `hexread` refused to open the file and `ls` confirmed the directory absent.
+  Both sessions restored the original app, `restore_verified=true`,
   `restore_shell_seen=true`; SHA-256
   `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
 
-  Artefatos finais em `maia-rtos-recovery/tab5-http-server-20261208-02/`:
+  Final artifacts in `maia-rtos-recovery/tab5-http-server-20261208-02/`:
 
-  | Arquivo | SHA-256 |
+  | File | SHA-256 |
   |---|---|
   | `native-http-server.bin` | `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f` |
   | `live.log` | `57c2a24d51dd90f13846c02f55a82ffd570ee72cd28d17f2c883bb702b437f44` |
@@ -7866,47 +7878,47 @@ Artefatos em `maia-rtos-recovery/`:
   | `report.json` | `ba0e783aafb0dff3d30dca241e966c8b5c2518c267df64d068a58d7da5ab1376` |
   | `http-results.json` | `7c9c048ab623b3fa8281077cd6873c3871d16cdcba11c0d2732788db4c2e90dc` |
 
-  Primeira sessão em `tab5-http-server-20261208-01/`: `live.log`
+  First session in `tab5-http-server-20261208-01/`: `live.log`
   `abff0faff9b146f2ece803ebd41734e9bd09bf2c6d8f40ec8007a4cc062b5579`,
   `report.json` `577505223f75f194492ff306c42f589f3af7c80628bcbb92db3a8b22fc3e705f`,
   `http-results.json` `4d76a210a927651b72f4fba6740ba77dd8d13899056436c66112f24b17f9dc6e`.
 
-  Reprodução física: backup/validação do app → gravação apenas da aplicação
-  nativa → conexão Wi-Fi/DHCP → diretório novo e `hexwrite` do fixture acima
-  → `httpd start 8080` → requests listados (curl ou sockets reais) → validar
-  hash/preservação → stop/conexão recusada/restart/`ps` → remover somente
-  fixture controlado → restaurar/verificar app. Credenciais fora de logs.
-  Câmera e estabilidade prolongada: **NOT RUN**; próximo porte SCCB/sensor.
+  Physical reproduction: app backup/validation → flash only the native
+  application → Wi-Fi/DHCP connection → new directory and `hexwrite` of the fixture above
+  → `httpd start 8080` → listed requests (curl or real sockets) → validate
+  hash/preservation → stop/connection refused/restart/`ps` → remove only the
+  controlled fixture → restore/verify app. Credentials kept out of logs.
+  Camera and prolonged stability: **NOT RUN**; next port SCCB/sensor.
 
 ## HTTP keep-alive after tcpip priority fix — 2026-12-08
 
-**HARDWARE-TESTED, LIMITED (uma execução, com workaround de ARP).** Imagem
-nativa P4 `maia_m0.bin`, SHA-256
+**HARDWARE-TESTED, LIMITED (one run, with ARP workaround).** Native P4
+image `maia_m0.bin`, SHA-256
 `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`;
-fixture local vinculada explicitamente a `192.168.1.31:18080`. O runner
-protegido validou o backup do app de fábrica antes do flash. Depois do boot
-do probe e de o STA obter DHCP `192.168.1.25/24`, o Mac iniciou um ping
-unitário para `.25` (1/1, 46,331 ms), resolvendo o ARP do peer. Em seguida o
-Tab5 pingou o fixture (1/1, 113,136 ms) e executou `http-seq`.
+local fixture explicitly bound to `192.168.1.31:18080`. The protected
+runner validated the factory app backup before flashing. After the probe
+booted and the STA obtained DHCP `192.168.1.25/24`, the Mac started a single
+ping to `.25` (1/1, 46,331 ms), resolving the peer's ARP. Then the
+Tab5 pinged the fixture (1/1, 113,136 ms) and executed `http-seq`.
 
-Ambos os GETs retornaram HTTP 200 na mesma conexão: `/ka1` retornou 27 bytes
-com `fixture-connection=3 first`; o cliente confirmou `connection reused`;
-`/ka2` retornou 28 bytes com `fixture-connection=3 second`. A saída ao vivo
-da fixture registrou os dois caminhos com HTTP 200 e `connection=3`. O
-relatório verificou `associated`, `ipv4_bound`, `fixture_host_ping_reply`,
-ambas as respostas, reutilização e mesmo ID de conexão, amostras RX completas
-e desconexão. Erros RX: 0 antes do GET 1, após GET 1, após GET 2 e após
-desconexão (frames 228, 231, 249 e 331).
+Both GETs returned HTTP 200 on the same connection: `/ka1` returned 27 bytes
+with `fixture-connection=3 first`; the client confirmed `connection reused`;
+`/ka2` returned 28 bytes with `fixture-connection=3 second`. The live output
+of the fixture recorded both paths with HTTP 200 and `connection=3`. The
+report verified `associated`, `ipv4_bound`, `fixture_host_ping_reply`,
+both responses, reuse and the same connection ID, complete RX samples
+and disconnection. RX errors: 0 before GET 1, after GET 1, after GET 2 and after
+disconnection (frames 228, 231, 249 and 331).
 
-**Recuperação:** `probe_pass=true`, sem fatal; `restore_verified=true` e
-`restore_shell_seen=true`. O app restaurado tem SHA-256
+**Recovery:** `probe_pass=true`, no fatal; `restore_verified=true` and
+`restore_shell_seen=true`. The restored app has SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
-A fixture foi encerrada após o ensaio. Esta execução valida o caminho HTTP
-com a thread tcpip em HIGH, mas não remove a limitação de rede: o ping do Mac
-foi necessário antes do tráfego do Tab5; a causa de broadcasts ARP entre
-clientes continua não distinguida.
+The fixture was shut down after the trial. This run validates the HTTP path
+with the tcpip thread at HIGH, but does not remove the network limitation: the Mac ping
+was needed before the Tab5 traffic; the cause of ARP broadcasts between
+clients remains undistinguished.
 
-Artefatos em `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
+Artifacts in `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
 `report.json` `ddabf929a30667ac422ffde6edb4e2fb586bf99605e1d5bf321ace31f475c786`,
 `probe-boot-1.log` `9bf9f54df29daa90670c07688414796a8cd037946e6c0300620892f863c3c497`,
 `run.log` `f8efc218c1e06832b484ad9f366f4ca5af6ac1a26d66b0065f4aaf96eab93387`,
@@ -7916,23 +7928,23 @@ Artefatos em `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
 
 ## Tab5 ping to second router — 2026-12-08
 
-**HARDWARE-TESTED, LIMITED.** Na mesma imagem nativa
+**HARDWARE-TESTED, LIMITED.** On the same native image
 `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`,
-com DHCP `.25` e sem ping iniciado pelo Mac ao Tab5, o destino `192.168.1.2`
-(outro roteador, identificado pelo dono) respondeu 3/3 e depois 2/3:
-5/6 respostas, 7,282–118,168 ms, uma perda. O controle `192.168.1.1`
-respondeu 3/3; o Mac `192.168.1.31` respondeu 0/3 na mesma sessão. Todos os
-comandos retornaram ao shell. Antes do ping ao Mac, `ifconfig` registrou
-247 frames RX, zero erros RX e 19 TX.
+with DHCP `.25` and no ping initiated by the Mac to the Tab5, the destination `192.168.1.2`
+(another router, identified by the owner) replied 3/3 and then 2/3:
+5/6 replies, 7,282–118,168 ms, one loss. The control `192.168.1.1`
+replied 3/3; the Mac `192.168.1.31` replied 0/3 in the same session. All
+commands returned to the shell. Before the ping to the Mac, `ifconfig` recorded
+247 RX frames, zero RX errors and 19 TX.
 
-Isso demonstra alcance a outro destino da LAN sem assistência do Mac, mas
-não distingue filtragem no Mac de tratamento de tráfego pelo AP. UQ-026b
-permanece aberta, adiada pelo dono para prosseguir com servidor HTTP e câmera.
-O app original foi restaurado: `restore_verified=true`,
+This demonstrates reach to another LAN destination without Mac assistance, but
+does not distinguish filtering on the Mac from traffic handling by the AP. UQ-026b
+remains open, deferred by the owner to proceed with the HTTP server and camera.
+The original app was restored: `restore_verified=true`,
 `restore_shell_seen=true`, SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
 
-Artefatos em `maia-rtos-recovery/tab5-ping-router2-20261208/`:
+Artifacts in `maia-rtos-recovery/tab5-ping-router2-20261208/`:
 `live.log` `989bea340ce435599da333c4139f598d82ddc61cb17c33e06506b29ab859f9e3`,
 `run.log` `2bf17f5e29125c058f6d37b6a5bea7846220dbe811fbb8370e62e532981effce`,
 `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
@@ -8126,18 +8138,18 @@ Full design and test record: [native RAW8 mode audit](../audits/native-camera-ra
 
 ## Native CSI/ISP integration boundary — 2026-12-09
 
-**DESIGN ONLY; sem implementação ou teste físico.** A primeira fatia proposta é
-uma captura única RGB565 1280x720. O tamanho nominal calculado é 1.843.200
-bytes; stride, alinhamento, destino DMA e coerência de cache ainda precisam de
-contrato e validação. Nenhum firmware foi gravado e nenhum sensor, MCLK, CSI,
-ISP ou DMA foi ativado nesta unidade.
+**DESIGN ONLY; no implementation or physical test.** The first proposed slice is
+a single RGB565 1280x720 capture. The calculated nominal size is 1.843.200
+bytes; stride, alignment, DMA destination and cache coherence still need a
+contract and validation. No firmware was flashed and no sensor, MCLK, CSI,
+ISP or DMA was activated in this unit.
 
-Fontes primárias consultadas:
+Primary sources consulted:
 
 - [ESP32-P4 chip revision 1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf),
-  §34.7.5–7, pp.1574–1575 (controles de entrada/câmera/DMA do ISP), §38.7.2,
-  p.1974 (parada de recepção MIPI) e registrador DW-GDMA 5.3, p.349 (conclusão
-  global).
+  §34.7.5–7, pp.1574–1575 (ISP input/camera/DMA controls), §38.7.2,
+  p.1974 (MIPI reception stop) and DW-GDMA register 5.3, p.349 (global
+  completion).
 - ESP-IDF revision
   [`f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/tree/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0):
   [`esp_cam_ctlr_csi.c`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c),
@@ -8147,41 +8159,42 @@ Fontes primárias consultadas:
 - Espressif `esp_video` 0.7.0,
   [`esp-video-components` revision `4cf66fe7aa60df51e6d858047651d089e44e6a2e`](https://github.com/espressif/esp-video-components/tree/4cf66fe7aa60df51e6d858047651d089e44e6a2e):
   [`esp_video_csi_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_csi_device.c)
-  e [`esp_video_isp_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_isp_device.c).
-  Foram usados apenas como referências de configuração e ciclo de vida; suas
-  dependências V4L2/VFS/FreeRTOS não foram importadas.
-- Perfil do sensor Espressif 0.7.1,
+  and [`esp_video_isp_device.c`](https://github.com/espressif/esp-video-components/blob/4cf66fe7aa60df51e6d858047651d089e44e6a2e/esp_video/src/device/esp_video_isp_device.c).
+  They were used only as configuration and lifecycle references; their
+  V4L2/VFS/FreeRTOS dependencies were not imported.
+- Espressif sensor profile 0.7.1,
   [`esp-video-components` revision `035775e81d911ebb6aee57e55fcb969c97331e54`](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/sc202cs.c):
-  metadados RAW8, BGGR, 1280x720, uma lane, 24 MHz XCLK e 576 MHz MIPI são
-  valores do perfil de software, não medições do Tab5.
+  RAW8, BGGR, 1280x720, one lane, 24 MHz XCLK and 576 MHz MIPI metadata are
+  software profile values, not Tab5 measurements.
 
-O caminho de referência seleciona ISP quando `isp_info` existe e usa RGB565
-como saída padrão; isso não comprova pixels corretos no dispositivo. A referência
-solicita o LDO channel ID 3/2500 mV, mapeado pelo LL fixado para VO3; consulte
-também a [evidência nativa do VO3](../audits/native-vo3-cycle.md) para a relação
-com `VDD_MIPI_DPHY` e os limites elétricos. UQ-014/UQ-016 continuam abertas para
-ownership runtime de VO3/MIPI/ISP/GDMA/IRQ e encerramento; UQ-007 para
-buffer/destino/cache PSRAM. UQ-027 ainda exige qualificação nativa em standby
-no [perfil sem GPIO36](#tab5-reference-capture-without-gpio36-output-2026-12-10)
-antes de streaming; as margens elétricas e o boot frio seguem em aberto.
-O resultado de design e seus limites estão em
+The reference path selects the ISP when `isp_info` exists and uses RGB565
+as default output; this does not prove correct pixels on the device. The reference
+requests LDO channel ID 3/2500 mV, mapped by the pinned LL to VO3; see
+also the [native VO3 evidence](../audits/native-vo3-cycle.md) for the relation
+with `VDD_MIPI_DPHY` and the electrical limits. UQ-014/UQ-016 remain open for
+runtime ownership of VO3/MIPI/ISP/GDMA/IRQ and shutdown; UQ-007 for
+PSRAM buffer/destination/cache. UQ-027 still requires native standby qualification
+in the [profile without GPIO36](#tab5-reference-capture-without-gpio36-output-2026-12-10)
+before streaming; the electrical margins and cold boot remain open.
+The design result and its limits are in
 [native-camera-csi-isp-boundary.md](../audits/native-camera-csi-isp-boundary.md).
 
-O mesmo documento define um contrato proposto para a chamada síncrona em tarefa,
-buffer do chamador, leases e estado `QUARANTINED` em falha de teardown. É
-**DESIGN**, não uma API ou prova de interrupção/coerência: a notificação ISR
-cross-core continua sem qualificação. A fixture da máquina de estados abaixo
-não prova interrupção/coerência, MMIO ou hardware.
+The same document defines a proposed contract for the synchronous in-task call,
+caller buffer, leases and `QUARANTINED` state on teardown failure. It is
+**DESIGN**, not an API or interrupt/coherence proof: the cross-core ISR
+notification remains unqualified. The state machine fixture below
+does not prove interrupt/coherence, MMIO or hardware.
 
-## Modelo de estado de captura da câmera — 2026-12-09
+<a id="modelo-de-estado-de-captura-da-câmera--2026-12-09"></a>
+## Camera capture state model — 2026-12-09
 
-**HOST-TESTED; NOT A CAMERA DRIVER; hardware NOT RUN.** O módulo privado
-`drivers/camera/capture_session.c` implementa apenas transições puras e
-metadados de estado. Ele não está integrado a um alvo de firmware e não executa
-MMIO, alocação, espera por ticks, leases reais, ISR, DMA ou manutenção de cache.
-As flags de pré-condição são entradas fornecidas pelo futuro dono do hardware.
+**HOST-TESTED; NOT A CAMERA DRIVER; hardware NOT RUN.** The private module
+`drivers/camera/capture_session.c` implements only pure transitions and
+state metadata. It is not integrated into a firmware target and does not perform
+MMIO, allocation, tick waits, real leases, ISR, DMA or cache maintenance.
+The precondition flags are inputs provided by the future hardware owner.
 
-Comando, ambiente macOS, preset host:
+Command, macOS environment, host preset:
 
 ```sh
 cmake --preset maia-host
@@ -8189,12 +8202,12 @@ cmake --build --preset maia-host --target camera_capture_session_test sc2356_tes
 ctest --preset maia-host -R '^(camera_capture_session_test|sc2356_test|sc2356_mode_test|tab5_camera_test|tab5_camera_clock_test)$' --output-on-failure
 ```
 
-Resultado no macOS: build strict-warning PASS; cinco testes relacionados à
-câmera 5/5 PASS, incluindo `camera_capture_session_test`. Casos incluem
-rejeição sem lease lógico, conclusão válida, cache-sync falho, quadro
-curto/status de erro, timeout/late event, teardown seguro antes de DMA e
-quarentena sticky. `git diff --check` PASS. Build de firmware e hardware NOT
-RUN; UQ-007/UQ-014/UQ-016/UQ-027 permanecem abertas.
+Result on macOS: strict-warning build PASS; five camera-related tests
+5/5 PASS, including `camera_capture_session_test`. Cases include
+rejection without logical lease, valid completion, failed cache-sync, short
+frame/error status, timeout/late event, safe teardown before DMA and
+sticky quarantine. `git diff --check` PASS. Firmware build and hardware NOT
+RUN; UQ-007/UQ-014/UQ-016/UQ-027 remain open.
 
 ## Host-only camera resource lease model (2026-12-09)
 
@@ -9490,39 +9503,39 @@ Primary references: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documenta
 
 ## CSI host access with clock lane disabled — 2026-12-14
 
-**HARDWARE-TESTED limitado ao acesso do host; sem prontidão D-PHY ou captura.**
-O probe protegido seguiu o pulso e a liberação do reset da ponte usados pelo
-claim fixado do ESP-IDF v5.4.2, manteve o clock de configuração da ponte ligado
-e limpou `CSI_ENABLECLK` antes de ler a versão do host. O readback de
-`HOST_CTRL=0x00000002` confirma `CSI_ENABLECLK=0` e
-`CSI_CFG_CLK_EN=1`. A leitura do host retornou `0x3135302A`.
+**HARDWARE-TESTED limited to host access; no D-PHY readiness or capture.**
+The protected probe followed the bridge reset pulse and release used by the
+pinned ESP-IDF v5.4.2 claim, kept the bridge configuration clock on
+and cleared `CSI_ENABLECLK` before reading the host version. The readback of
+`HOST_CTRL=0x00000002` confirms `CSI_ENABLECLK=0` and
+`CSI_CFG_CLK_EN=1`. The host read returned `0x3135302A`.
 
-No Tab5, o sensor retornou do standby (PID `0xEB52`); `sys_clock=0x0C0D5E78`,
-`sys_reset=0x20000040` (host e ponte liberados, ISP em reset) e
-`phy_clock=0x000002B3`. O estágio final foi `0x33`, `access=0`,
-`finish=0`; o LCD avançou de 32 para 61 quadros, com zero erros/timeouts.
-`stopstate=0`, lanes ativas zero, recepção CSI desabilitada, ISP em reset e
-DMA de câmera inativo. Portanto, o clock da lane não foi necessário para a
-leitura do host nesta sequência; isso não demonstra D-PHY pronto, captura ou
-vídeo, nem isola a necessidade individual do pulso de reset e do clock de
-configuração. O log C6/SDIO intercalou algumas linhas de etapas, mas a linha
-final de resumo do probe permaneceu intacta.
+On Tab5, the sensor returned from standby (PID `0xEB52`); `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040` (host and bridge released, ISP in reset) and
+`phy_clock=0x000002B3`. The final stage was `0x33`, `access=0`,
+`finish=0`; the LCD advanced from 32 to 61 frames, with zero errors/timeouts.
+`stopstate=0`, active lanes zero, CSI reception disabled, ISP in reset and
+camera DMA inactive. Therefore, the lane clock was not needed for the
+host read in this sequence; this does not demonstrate D-PHY ready, capture or
+video, nor does it isolate the individual need for the reset pulse and the configuration
+clock. The C6/SDIO log interleaved some step lines, but the
+final probe summary line remained intact.
 
-O runner protegido encontrou o marcador, não observou fatal e verificou a
-restauração do app original (`restore_verified=true`; SHA-256
+The protected runner found the marker, observed no fatal and verified the
+restore of the original app (`restore_verified=true`; SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
-Imagem do probe SHA-256:
+Probe image SHA-256:
 `c5307ea9591a48ed7b96c133a0fdda4f8a7f493ae8e265b9a0dd039bc326d535`.
 Logs/report:
-[artefatos do probe](../../../maia-rtos-recovery/tab5-camera-bridge-clock-lane-off-probe-20261214-01/).
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-bridge-clock-lane-off-probe-20261214-01/).
 
-Validação automatizada em macOS arm64: CTests MIPI focados **15/15 PASS**;
-imagem P4 `maia_m0_image` estrutural **PASS** com GCC Espressif 14.2.0 e
-esptool 4.12.0; `git diff --check` **PASS**. Esses gates não substituem a
-evidência física acima nem validam recepção de frames.
+Automated validation on macOS arm64: focused MIPI CTests **15/15 PASS**;
+P4 image `maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and
+esptool 4.12.0; `git diff --check` **PASS**. These gates do not replace the
+physical evidence above nor validate frame reception.
 
-Reprodução a partir da raiz do repositório (Tab5 em
-`/dev/cu.usbmodem1301`; o runner faz backup e restaura a região do app):
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
 
 ```sh
 cmake -S . -B /tmp/maia-camera-bridge-clock-lane-off-probe \
@@ -9543,56 +9556,56 @@ PYTHONDONTWRITEBYTECODE=1 \
   --marker MAIA_CAMERA_BRIDGE_CLOCK_LANE_OFF_PASS --boots 1
 ```
 
-Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
-[helpers de clock/reset CSI no ESP-IDF v5.4.2 fixado em `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
-[ordem de claim da ponte na mesma revisão](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[CSI clock/reset helpers in ESP-IDF v5.4.2 pinned at `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[bridge claim order at the same revision](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
 
 ## CSI host access with configuration-clock gate disabled — 2026-12-14
 
-**HARDWARE-TESTED limitado ao acesso do host; sem prontidão D-PHY ou captura.**
-O probe protegido seguiu o pulso/liberação do reset da ponte e manteve o clock
-da lane ligado. Limpou `CSI_CFG_CLK_EN` e verificou `HOST_CTRL=0x00000001`
-(`CSI_ENABLECLK=1`, `CSI_CFG_CLK_EN=0`) antes da leitura da versão do host.
-O host retornou `0x3135302A`; readbacks finais:
-`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` (host/ponte liberados, ISP em
-reset) e `phy_clock=0x000002B3`. O sensor retornou do standby (PID `0xEB52`).
-LCD avançou 32→61 quadros, sem erros/timeouts; `stopstate=0`, lanes ativas
-zero, CSI RX desligada e DMA de câmera inativo.
+**HARDWARE-TESTED limited to host access; no D-PHY readiness or capture.**
+The protected probe followed the bridge reset pulse/release and kept the lane
+clock on. It cleared `CSI_CFG_CLK_EN` and verified `HOST_CTRL=0x00000001`
+(`CSI_ENABLECLK=1`, `CSI_CFG_CLK_EN=0`) before reading the host version.
+The host returned `0x3135302A`; final readbacks:
+`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` (host/bridge released, ISP in
+reset) and `phy_clock=0x000002B3`. The sensor returned from standby (PID `0xEB52`).
+LCD advanced 32→61 frames, without errors/timeouts; `stopstate=0`, active lanes
+zero, CSI RX off and camera DMA inactive.
 
-Combinado ao probe anterior (`HOST_CTRL=0x2`, clock da lane desligado e
-clock de configuração ligado), este resultado mostra que cada gate pode ser
-individualmente desligado sem impedir a leitura do host neste perfil. Não
-foram testados os dois gates desligados simultaneamente nesta execução; o
-resultado posterior está documentado em
+Combined with the previous probe (`HOST_CTRL=0x2`, lane clock off and
+configuration clock on), this result shows that each gate can be
+individually turned off without preventing the host read in this profile. Both
+gates turned off simultaneously were not tested in this run; the
+later result is documented in
 [CSI host access with both HOST_CTRL clock gates disabled](#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14).
-Os clocks de módulo host/ponte, o clock de configuração do D-PHY e o
-pulso/liberação do reset continuaram presentes; não se isola a necessidade
-desses estados nem se resolve a divergência TRM/driver. Nenhum STOPSTATE,
-frame, operação ISP, transferência de câmera, foto ou vídeo foi demonstrado.
+The host/bridge module clocks, the D-PHY configuration clock and the
+reset pulse/release remained present; the need for
+these states is not isolated nor is the TRM/driver divergence resolved. No STOPSTATE,
+frame, ISP operation, camera transfer, photo or video was demonstrated.
 
-A primeira execução de validação do harness leu a versão do host, mas marcou
-falha porque a rotina tentou chamar a espera de STOPSTATE, que não pertence a
-este modo de acesso. O harness foi corrigido e o probe repetido; somente a
-execução corrigida abaixo é o resultado de sucesso. A execução preliminar
-também restaurou e verificou o app original. Seus logs/report estão em
-[artefatos preliminares](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-01/).
+The first harness validation run read the host version, but marked
+failure because the routine tried to call the STOPSTATE wait, which does not belong to
+this access mode. The harness was fixed and the probe repeated; only the
+corrected run below is the success result. The preliminary run
+also restored and verified the original app. Its logs/report are in
+[preliminary artifacts](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-01/).
 
-Na execução corrigida, o runner encontrou o marcador, não observou fatal e
-verificou a restauração (`restore_verified=true`; app original SHA-256
+In the corrected run, the runner found the marker, observed no fatal and
+verified the restore (`restore_verified=true`; original app SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
-Imagem SHA-256:
+Image SHA-256:
 `2f144cacac4b86711884f1dc97928f59dd4cdc5d2bf33d3a6dc257156be2e32b`.
 Logs/report:
-[artefatos do probe corrigido](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-02/).
-O C6/SDIO intercalou algumas linhas de etapa; a linha final de resumo está
-intacta.
+[corrected probe artifacts](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-02/).
+The C6/SDIO interleaved some step lines; the final summary line is
+intact.
 
-Validação automatizada em macOS arm64: CTests MIPI focados **17/17 PASS**;
-imagem P4 `maia_m0_image` estrutural **PASS** com GCC Espressif 14.2.0 e
+Automated validation on macOS arm64: focused MIPI CTests **17/17 PASS**;
+P4 image `maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and
 esptool 4.12.0; `git diff --check` **PASS**.
 
-Reprodução a partir da raiz do repositório (Tab5 em
-`/dev/cu.usbmodem1301`; o runner faz backup e restaura a região do app):
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
 
 ```sh
 cmake -S . -B /tmp/maia-camera-bridge-config-clock-off-probe \
@@ -9613,45 +9626,45 @@ PYTHONDONTWRITEBYTECODE=1 \
   --marker MAIA_CAMERA_BRIDGE_CONFIG_CLOCK_OFF_ACCESS_PASS --boots 1
 ```
 
-Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
-[registro `CSI_BRG_HOST_CTRL_REG`, bits 0/1, ESP-IDF v5.4.2 no commit fixado `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
-[helper de clock da lane na mesma revisão](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L24-L36);
-[ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[`CSI_BRG_HOST_CTRL_REG` register, bits 0/1, ESP-IDF v5.4.2 at pinned commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[lane clock helper at the same revision](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L24-L36);
+[bridge claim/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
 
 ## CSI host access with both HOST_CTRL clock gates disabled — 2026-12-14
 
-**HARDWARE-TESTED limitado ao acesso do host; sem prontidão para captura.**
-O probe protegido continuou a sequência validada com `CSI_CFG_CLK_EN=0`:
-após confirmar `HOST_CTRL=0x00000001` e ler a versão do host, limpou
-`CSI_ENABLECLK`, confirmou `HOST_CTRL=0x00000000` e leu novamente a versão
-`0x3135302A`. Readbacks finais: `sys_clock=0x0C0D5E78`,
-`sys_reset=0x20000040` (host/ponte liberados, ISP em reset) e
-`phy_clock=0x000002B3`. O sensor retornou ao standby (PID `0xEB52`); LCD
-avançou 32→60 quadros sem erros/timeouts; `stopstate=0`, lanes ativas zero.
-O probe não habilitou CSI RX, data path da ponte, ISP ou DMA de câmera.
+**HARDWARE-TESTED limited to host access; not ready for capture.**
+The protected probe continued the validated sequence with `CSI_CFG_CLK_EN=0`:
+after confirming `HOST_CTRL=0x00000001` and reading the host version, it cleared
+`CSI_ENABLECLK`, confirmed `HOST_CTRL=0x00000000` and read the version again
+`0x3135302A`. Final readbacks: `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040` (host/bridge released, ISP in reset) and
+`phy_clock=0x000002B3`. The sensor returned to standby (PID `0xEB52`); LCD
+advanced 32→60 frames without errors/timeouts; `stopstate=0`, active lanes zero.
+The probe did not enable CSI RX, bridge data path, ISP or camera DMA.
 
-Neste perfil e após o pulso/liberação do reset da ponte, o acesso ao host
-continuou funcionando com os dois bits de `HOST_CTRL` zerados. Isso não
-isola a necessidade dos clocks de módulo, do clock de configuração do D-PHY
-ou da sequência de reset, nem resolve UQ-029. UQ-016 segue bloqueando o
-caminho de frames; não houve captura, foto ou vídeo.
+In this profile and after the bridge reset pulse/release, host access
+kept working with both `HOST_CTRL` bits cleared. This does not
+isolate the need for the module clocks, the D-PHY configuration clock
+or the reset sequence, nor does it resolve UQ-029. UQ-016 still blocks the
+frame path; there was no capture, photo or video.
 
-O runner encontrou o marcador, não observou fatal e verificou a restauração
-do app original (`restore_verified=true`; SHA-256
+The runner found the marker, observed no fatal and verified the restore
+of the original app (`restore_verified=true`; SHA-256
 `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
-O boot restaurado voltou ao prompt `msh>`; algumas linhas de etapa foram
-intercaladas com logs do C6/SDIO, mas o resumo final do probe permaneceu intacto.
-Imagem do probe SHA-256:
+The restored boot returned to the `msh>` prompt; some step lines were
+interleaved with C6/SDIO logs, but the final probe summary remained intact.
+Probe image SHA-256:
 `2b2833dd12cf6940f32bf8a3bef1ba294a252dc37480c139879c9c7f90a7c0b4`.
-Relatório, log serial e boot restaurado:
-[artefatos do probe](../../../maia-rtos-recovery/tab5-camera-host-both-gates-off-probe-20261213-01/).
+Report, serial log and restored boot:
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-host-both-gates-off-probe-20261213-01/).
 
-Validação em macOS arm64: CTests MIPI focados **19/19 PASS**; imagem P4
-`maia_m0_image` estrutural **PASS** com GCC Espressif 14.2.0 e esptool 4.12.0;
+Validation on macOS arm64: focused MIPI CTests **19/19 PASS**; P4 image
+`maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and esptool 4.12.0;
 `git diff --check` **PASS**.
 
-Reprodução a partir da raiz do repositório (Tab5 em
-`/dev/cu.usbmodem1301`; o runner faz backup e restaura a região do app):
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
 
 ```sh
 cmake -S . -B /tmp/maia-camera-bridge-both-clocks-off-probe \
@@ -9672,47 +9685,47 @@ PYTHONDONTWRITEBYTECODE=1 \
   --marker MAIA_CAMERA_BRIDGE_BOTH_CLOCKS_OFF_ACCESS_PASS --boots 1
 ```
 
-Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
-[registro `CSI_BRG_HOST_CTRL_REG`, bits 0/1, ESP-IDF v5.4.2 no commit fixado `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
-[ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[`CSI_BRG_HOST_CTRL_REG` register, bits 0/1, ESP-IDF v5.4.2 at pinned commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[bridge claim/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
 
 ## CSI host access with bridge and D-PHY config clocks disabled — 2026-12-14
 
-**HARDWARE-TESTED limitado à leitura da versão do host; sem prontidão para
-captura.** Após o probe anterior confirmar `HOST_CTRL=0x00000000` e versão
-`0x3135302A`, este probe desligou somente o clock de configuração do D-PHY.
-O readback foi `phy_clock=0x000002A3` (bit de configuração desligado; bits
-baixos mantidos) e `HOST_CTRL` continuou em zero. Uma nova leitura retornou
-`0x3135302A`. `sys_clock=0x0C0D5E78` e
-`sys_reset=0x20000040` (host/ponte liberados, ISP em reset) permaneceram
-inalterados. Sensor em standby (PID `0xEB52`); LCD avançou 32→68 quadros sem
-erros/timeouts; STOPSTATE e lanes ativas zero. CSI RX, data path da ponte,
-ISP e DMA de câmera não foram habilitados.
+**HARDWARE-TESTED limited to reading the host version; not ready for
+capture.** After the previous probe confirmed `HOST_CTRL=0x00000000` and version
+`0x3135302A`, this probe turned off only the D-PHY configuration clock.
+The readback was `phy_clock=0x000002A3` (configuration bit off; low
+bits kept) and `HOST_CTRL` remained at zero. A new read returned
+`0x3135302A`. `sys_clock=0x0C0D5E78` and
+`sys_reset=0x20000040` (host/bridge released, ISP in reset) remained
+unchanged. Sensor in standby (PID `0xEB52`); LCD advanced 32→68 frames without
+errors/timeouts; STOPSTATE and active lanes zero. CSI RX, bridge data path,
+ISP and camera DMA were not enabled.
 
-Neste perfil, desligar o clock de configuração do D-PHY após a sequência de
-reset e com ambos os gates HOST_CTRL desligados não impediu a leitura da
-versão do host. Os clocks de módulo host/ponte e o pulso/liberação do reset
-continuaram presentes; isso não estabelece prontidão do D-PHY nem resolve
-UQ-029. UQ-016 segue como gate antes de qualquer caminho de frames. Sem
-captura, foto ou vídeo.
+In this profile, turning off the D-PHY configuration clock after the
+reset sequence and with both HOST_CTRL gates off did not prevent reading the
+host version. The host/bridge module clocks and the reset pulse/release
+remained present; this does not establish D-PHY readiness nor resolve
+UQ-029. UQ-016 remains the gate before any frame path. No
+capture, photo or video.
 
-O runner encontrou o marcador, não observou fatal e verificou a restauração
-do app original (`restore_verified=true`; SHA-256
-`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`); o
-boot restaurado retornou ao prompt `msh>`. Algumas linhas de etapa foram
-intercaladas com logs do C6/SDIO, mas o resumo final ficou intacto. Imagem do
-probe SHA-256:
+The runner found the marker, observed no fatal and verified the restore
+of the original app (`restore_verified=true`; SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`); the
+restored boot returned to the `msh>` prompt. Some step lines were
+interleaved with C6/SDIO logs, but the final summary remained intact. Probe
+image SHA-256:
 `e7e4f49f8c744d0480d1962e5403cc83425b61cb5ea62c274985fab71c7c17a5`.
-Relatório e capturas:
-[artefatos do probe](../../../maia-rtos-recovery/tab5-camera-bridge-dphy-config-off-probe-20261213-01/).
+Report and captures:
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-bridge-dphy-config-off-probe-20261213-01/).
 
-Validação em macOS arm64: CTests MIPI focados **21/21 PASS**; imagem P4
-`maia_m0_image` estrutural **PASS** com GCC Espressif 14.2.0 e esptool 4.12.0;
-`git diff --check` **PASS**. O build também emitiu warnings em fontes não
-alteradas de shell, assembler, parser gerado, Helix e HTTPS.
+Validation on macOS arm64: focused MIPI CTests **21/21 PASS**; P4 image
+`maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and esptool 4.12.0;
+`git diff --check` **PASS**. The build also emitted warnings in unchanged
+shell, assembler, generated parser, Helix and HTTPS sources.
 
-Reprodução a partir da raiz do repositório (Tab5 em
-`/dev/cu.usbmodem1301`; o runner faz backup e restaura a região do app):
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
 
 ```sh
 cmake -S . -B /tmp/maia-camera-bridge-dphy-config-off-probe \
@@ -9733,9 +9746,9 @@ PYTHONDONTWRITEBYTECODE=1 \
   --marker MAIA_CAMERA_BRIDGE_AND_PHY_CONFIG_CLOCKS_OFF_ACCESS_PASS --boots 1
 ```
 
-Fontes primárias: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
-[clock de configuração CSI no helper ESP-IDF v5.4.2 fixado em `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
-[ordem de claim/reset da ponte](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[CSI configuration clock in the ESP-IDF v5.4.2 helper pinned at `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[bridge claim/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
 
 ## RAW8 CSI DMA start and stop without frame — 2026-12-16
 
@@ -9890,7 +9903,7 @@ and [host reset helper](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a
 
 ### 2026-12-19 bounded camera GDMA stop gate before ISP teardown
 
-**HOST-TESTED; HARDWARE-TESTED limitado à conclusão natural.** The test-only
+- Owner review: on 2026-12-18, the owner confirmed “O vídeo ficou bom.” [“The video looks good.”] This records visual acceptance of the clip, not general camera-frame acceptance.
 RAW8 probe checks for an already-terminal state with idle channel/ABORT state
 before requesting disable: clean natural `DMA_DONE` or `CH_DISABLED`. If it
 must request disable, only `CH_DISABLED` with idle channel/ABORT state
@@ -11082,7 +11095,7 @@ Artifacts: [failed run](../../../maia-rtos-recovery/native-jpeg-fastdct-20261217
   - `ffprobe -count_frames` gave `mjpeg,640,360,1000000/1096607,32.898210,30`;
   - `ffmpeg -v error -f null` reported no errors;
   - frames 0/15/29 were inspected visually as a natural-colour scene.
-- Owner review: on 2026-12-18, the owner confirmed “O vídeo ficou bom.” This records visual acceptance of the clip, not general camera-frame acceptance.
+**HOST-TESTED; HARDWARE-TESTED limited to natural completion.** The test-only
 - Not established:
   - general frame acceptance (UQ-031: one trailing DMA item and the strict `MAIA_CAMERA_RAW8_FRAME_FAIL`);
   - continuous streaming without per-frame stream restart;

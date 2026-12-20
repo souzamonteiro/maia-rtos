@@ -3,7 +3,7 @@
 **HARDWARE-TESTED, LIMITED; user confirmed stable red.** One boot-only batch
 completed 400 solid RGB565 frames and recovered command access. User explicitly
 confirmed readiness before this RAM upload and then reported “Sim, vermelho
-estável”. Earlier single-frame non-observation was a readiness/timing problem,
+estável” [Yes, stable red]. Earlier single-frame non-observation was a readiness/timing problem,
 not evidence of a black display. Flash and SD were not written.
 
 ## Implementation and ownership

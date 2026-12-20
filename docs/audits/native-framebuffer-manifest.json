@@ -140,7 +140,8 @@
     "frames": 1000,
     "items": 230400000,
     "elapsed_us": 15282355,
-    "owner_reply": "Sim, imagem completa, estável e orientação correta"
+    "owner_reply": "Sim, imagem completa, estável e orientação correta",
+    "owner_reply_en": "Yes, complete, stable image and correct orientation"
   },
   "recovery": "/Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/native-framebuffer-20261116"
 }

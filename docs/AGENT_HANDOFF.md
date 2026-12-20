@@ -1116,7 +1116,7 @@ only completion/disabled mask4000001B cleared, failures sticky/no retry. Old
 standalone frame stays one-shot. RAM opt-in400 frames after explicit user readiness:
 HOST PASS, 399 rearms/436369 polls/92160000 items/6109505us sample, last active/done1,
 raw383FF/items38400/status12/errors0/FIFO0, recovered and four power9C replies.
-User: “Sim, vermelho estável”. Previous short test had no valid visual observation
+User: “Sim, vermelho estável” [“Yes, stable red”]. Previous short test had no valid visual observation
 because user was not in front. Source/list hashes unchanged, light restored;
 reset shell/SciCalc14/desktop PASS. Host42/42, sanitizers/C++98/five rejected
 mutants/invalid profile/runtime gate PASS. SHA48ff157bbb7e68df5a2b65c32468d829371628ae251ae750c0df864b0d561650.
@@ -1189,7 +1189,7 @@ runtime gate PASS; prior actual eight-row capture still validates as legacy only
 SHA834ce950de16f5a39b6aca27bf0c7c136ee7d6f554621b00549bff1e16e02435.
 Fresh readiness, ONE RAM upload. User initially selected visual fault/other, then
 said small colored pieces at center; after expected32x180segment explanation,
-confirmed “Sim, estáveis e alinhados no centro”. Preserve original answer and
+confirmed “Sim, estáveis e alinhados no centro” [“Yes, stable and aligned at the center”]. Preserve original answer and
 clarification, not a bug fix/retest. Accept qualitative central marker, no all-pixel/
 tear-free/full framebuffer acceptance. Reset shell/SciCalc14/desktop PASS.
 Recovery `../maia-rtos-recovery/native-dpi-center-20261115/`, original digests intact.
@@ -1599,7 +1599,7 @@ connection on sync failure. No flash/SD/parser/EBNF changes, no cold acceptance.
 
 [Actual boot snapshot and transport audit](audits/native-psram-boot-armed.md)
 supersedes pending manual preparation. First no_reset connection failed/noimage;
-operator then reported Desktop visível. Failure preserved. New host connector
+operator then reported Desktop visible. Failure preserved. New host connector
 opens preconfigured DTR/RTS false on macOS, passes open object to pinned esptool
 4.12, optional held wait0..120s/no reset callback/re-enumeration/cleanup. Other
 modes default_reset unchanged. This removes implicit asserted opens, not measured
@@ -2227,112 +2227,112 @@ DHCP/DNS, netif, traffic and product integration remain untested. The output
 is pseudo-random, as in the ESP-IDF app without SAR; no entropy/crypto claim.
 Checklist updated. Evidence: [audit](audits/native-lwip-sys-arch-probe-2026-12-04.md#addendum-lwip_rand-nativo--2026-12-04).
 
-## Checkpoint: quadro sintético IPv4/UDP pelo lwIP no Tab5 — 2026-12-04
+## Checkpoint: synthetic IPv4/UDP frame through lwIP on Tab5 — 2026-12-04
 
-O perfil RAM-only `MAIA_NATIVE_PROBE_LWIP_SYS_ARCH` agora registra uma netif
-stub e injeta um quadro Ethernet/IPv4/UDP por `netif->input` (`tcpip_input`).
-O teste host `lwip_sys_arch_test` passou (1/1); no Tab5 ESP32-P4 v1.3, o
-callback do core real recebeu `MAIA`, confirmou a execução no core 1 e liberou
-sua referência do pacote; o cliente observou `ipv4_udp=1 payload_ok=1
-pbuf_ref=1 errors=0` e `MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. Build RV32 e gate
-pós-link passaram. A captura e os binários estão em
-`../../../maia-rtos-recovery/native-lwip-frame-20261204/`; detalhes e hashes
-em [EVIDENCE.md](hardware/EVIDENCE.md#quadro-sintetico-ethernetipv4-no-core-lwip-tab5--2026-12-04)
-e [auditoria](audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
+The RAM-only profile `MAIA_NATIVE_PROBE_LWIP_SYS_ARCH` now registers a stub
+netif and injects an Ethernet/IPv4/UDP frame through `netif->input` (`tcpip_input`).
+The host test `lwip_sys_arch_test` passed (1/1); on Tab5 ESP32-P4 v1.3, the
+real core callback received `MAIA`, confirmed execution on core 1 and released
+its packet reference; the client observed `ipv4_udp=1 payload_ok=1
+pbuf_ref=1 errors=0` and `MAIA_NATIVE_LWIP_SYS_ARCH_PASS`. RV32 build and
+post-link gate passed. The capture and binaries are in
+`../../../maia-rtos-recovery/native-lwip-frame-20261204/`; details and hashes
+in [EVIDENCE.md](hardware/EVIDENCE.md#quadro-sintetico-ethernetipv4-no-core-lwip-tab5--2026-12-04)
+and [audit](audits/native-lwip-sys-arch-probe-2026-12-04.md#quadro-sintetico-ethernetipv4-no-tab5--2026-12-04).
 
-A execução carregou somente segmentos em RAM, sem gravação de flash. Continua
-sem testar Wi-Fi/STA físico, DHCP, DNS, tráfego externo, conectividade ou
-integração do produto; estado da aplicação após reset não verificado.
-Próxima unidade pequena: validar conexão/autenticação e eventos STA no Tab5
-com uma rede real; tratar IPv4 somente após o caminho DHCP estar implementado.
+The run loaded only segments into RAM, without flash writes. Still
+untested: physical Wi-Fi/STA, DHCP, DNS, external traffic, connectivity or
+product integration; application state after reset not verified.
+Next small unit: validate connection/authentication and STA events on Tab5
+with a real network; handle IPv4 only after the DHCP path is implemented.
 
-Executado no Tab5 em 2026-12-04: transporte, RPC e o evento
-`StaDisconnected` (reason=15, handshake) funcionaram. A associação falhou.
-Atenção: não envie comandos seriais ao firmware de referência restaurado — a
-entrada vai para os campos do app GUI (a checagem antiga com "mesmas
-credenciais" era inválida). Rede de teste do dono: SSID `Monteiro`; uso da
-senha autorizado, passada via `MAIA_WIFI_PASSWORD` (logs a mascaram).
-Acompanhamento: switch de antena portado, scan em todos os canais, log
-BSSID/RSSI; BSSID fixo (-54 dBm), leitura do config no C6 confirmando
-SSID/senha, `nvs_enable` e disconnect prévio não mudaram o `reason=15`. Na
-captura em que o dono conectou pela GUI de referência (SDIO 40 MHz), também não
-houve `connected`/`got IP`. Próximo passo: UQ-022 — testar outro AP (p.ex.
-hotspot WPA2 sem mesh/PMF) para separar AP de C6/RF.
-Atualização: a associação nativa PASSOU na rede `MONTEIRO_GSM BAHIA 2.4G`
-(mesma senha de teste; `--wifi-ssid "MONTEIRO_GSM BAHIA 2.4G"`): `StaConnected`,
-`STA: associated`, disconnect reason=8, app restaurado. Use essa rede para os
-próximos gates (RX/TX STA no lwIP, DHCP, DNS).
-Atualização: lwIP + netif STA + DHCP integrados ao produto e validados no Tab5
-(lease 192.168.1.34/24, rx/tx sem erros, release no disconnect). O runner
-`--wifi-sta-test` agora envia dois `wifi status` e reporta `ipv4_bound`; use
-`--capture-seconds 130`. Próximo gate: DNS (`LWIP_DNS=1`, servidor via DHCP)
-e depois SNTP/HTTP e reconexão espontânea.
-[Evidência](hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
-Atualização (05/12): DNS + shell `ifconfig`/`nslookup` validados no Tab5
-(`example.com` → 172.66.147.243). Em seguida, `ping 192.168.1.1 1` recebeu
-Echo Reply (109.550 ms, 0% perda); runner também reporta `ping_reply`.
-SNTP nativo para `sntp` também validado: `pool.ntp.org` sincronizou e `date`
-mostrou UTC crescente; relógio fica em RAM/monotônico, sem persistência no RTC
-ou suporte `CLOCK_REALTIME`. Próximo: cliente HTTP. Proposta de navegador texto:
-`examples/modules/browser/MaiaBrowser_Project_Plan.md` (futuro).
-[Evidência](hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
-[Evidência ICMP](hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
-[Evidência SNTP](hardware/EVIDENCE.md#native-sntp-and-utc-date-on-tab5--2026-12-05).
-[Evidência](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
-[Evidência](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
+Run on Tab5 on 2026-12-04: transport, RPC and the
+`StaDisconnected` event (reason=15, handshake) worked. Association failed.
+Caution: do not send serial commands to the restored reference firmware — the
+input goes to the GUI app fields (the old check with "same
+credentials" was invalid). Owner's test network: SSID `Monteiro`; use of the
+password authorized, passed via `MAIA_WIFI_PASSWORD` (logs mask it).
+Follow-up: antenna switch ported, scan on all channels, BSSID/RSSI
+log; fixed BSSID (-54 dBm), reading the config on the C6 confirming
+SSID/password, `nvs_enable` and a prior disconnect did not change `reason=15`. In the
+capture where the owner connected through the reference GUI (SDIO 40 MHz), there was also no
+`connected`/`got IP`. Next step: UQ-022 — test another AP (e.g.
+WPA2 hotspot without mesh/PMF) to separate the AP from C6/RF.
+Update: native association PASSED on the `MONTEIRO_GSM BAHIA 2.4G` network
+(same test password; `--wifi-ssid "MONTEIRO_GSM BAHIA 2.4G"`): `StaConnected`,
+`STA: associated`, disconnect reason=8, app restored. Use this network for the
+next gates (STA RX/TX in lwIP, DHCP, DNS).
+Update: lwIP + STA netif + DHCP integrated into the product and validated on Tab5
+(lease 192.168.1.34/24, rx/tx without errors, release on disconnect). The runner
+`--wifi-sta-test` now sends two `wifi status` and reports `ipv4_bound`; use
+`--capture-seconds 130`. Next gate: DNS (`LWIP_DNS=1`, server via DHCP)
+and then SNTP/HTTP and spontaneous reconnection.
+[Evidence](hardware/EVIDENCE.md#native-lwip-sta-netif-with-dhcp-on-tab5--2026-12-04).
+Update (05/12): DNS + shell `ifconfig`/`nslookup` validated on Tab5
+(`example.com` → 172.66.147.243). Then, `ping 192.168.1.1 1` received an
+Echo Reply (109.550 ms, 0% loss); the runner also reports `ping_reply`.
+Native SNTP for `sntp` also validated: `pool.ntp.org` synchronized and `date`
+showed increasing UTC; the clock stays in RAM/monotonic, without persistence in the RTC
+or `CLOCK_REALTIME` support. Next: HTTP client. Text browser proposal:
+`examples/modules/browser/MaiaBrowser_Project_Plan.md` (future).
+[Evidence](hardware/EVIDENCE.md#native-dns-and-shell-network-commands-on-tab5--2026-12-05).
+[ICMP evidence](hardware/EVIDENCE.md#native-ipv4-icmp-echo-ping-on-tab5--2026-12-05).
+[SNTP evidence](hardware/EVIDENCE.md#native-sntp-and-utc-date-on-tab5--2026-12-05).
+[Evidence](hardware/EVIDENCE.md#native-sta-association-passes-on-a-second-ap--2026-12-04).
+[Evidence](hardware/EVIDENCE.md#sta-association-follow-up-antenna-switch-diagnostics-reference-capture--2026-12-04).
 
-## API BSD sockets nativa no P4 — 2026-12-05
+## Native BSD sockets API on the P4 — 2026-12-05
 
-O perfil do produto habilita `LWIP_NETCONN=1`/`LWIP_SOCKET=1` e compila
-`api_lib.c`, `api_msg.c`, `netbuf.c`, `err.c` e `sockets.c`; os perfis
-isolados mantêm sockets desabilitados. A porta usa `sys_arch` do MaiaRTOS e
-`LWIP_ERRNO_STDINCLUDE` para o errno Newlib. Não há runtime FreeRTOS nem
-descritores POSIX/VFS unificados.
+The product profile enables `LWIP_NETCONN=1`/`LWIP_SOCKET=1` and compiles
+`api_lib.c`, `api_msg.c`, `netbuf.c`, `err.c` and `sockets.c`; the isolated
+profiles keep sockets disabled. The port uses the MaiaRTOS `sys_arch` and
+`LWIP_ERRNO_STDINCLUDE` for the Newlib errno. There is no FreeRTOS runtime nor
+unified POSIX/VFS descriptors.
 
-`tcp-probe <host> [port]` é somente smoke de transporte HTTP/1.0 HEAD: DNS
-via API já existente, socket IPv4 nonblocking, `select` até deadline, envio,
-validação do prefixo `HTTP/`, recepção e `lwip_close`. O gate físico em
-`example.com:80` passou no Tab5 v1.3; 256 bytes recebidos e socket fechado.
-Build P4 e `lwip_sys_arch_test` + `f0_flash_runner_test` passaram; símbolos
-lwIP presentes no ELF e símbolos de runtime FreeRTOS buscados ausentes.
-Captura protegida `../maia-rtos-recovery/tab5-lwip-sockets-20261205-1510/`;
-app de fábrica restaurado/verificado e shell observado. Ver
-[evidência detalhada](hardware/EVIDENCE.md#native-lwip-bsd-sockets-on-tab5--2026-12-05).
+`tcp-probe <host> [port]` is only an HTTP/1.0 HEAD transport smoke: DNS
+via the existing API, nonblocking IPv4 socket, `select` up to a deadline, send,
+validation of the `HTTP/` prefix, receive and `lwip_close`. The physical gate on
+`example.com:80` passed on Tab5 v1.3; 256 bytes received and socket closed.
+P4 build and `lwip_sys_arch_test` + `f0_flash_runner_test` passed; lwIP symbols
+present in the ELF and searched FreeRTOS runtime symbols absent.
+Protected capture `../maia-rtos-recovery/tab5-lwip-sockets-20261205-1510/`;
+factory app restored/verified and shell observed. See
+[detailed evidence](hardware/EVIDENCE.md#native-lwip-bsd-sockets-on-tab5--2026-12-05).
 
-Limites: não é cliente HTTP geral; HTTPS/TLS, teste de erro/timeouts no
-hardware, concorrência de sockets, integração a VFS/POSIX e bindings de
-MaiaScript não foram feitos. DNS e socket deadline são limites solicitados
-por fase, não WCET; congestão da mailbox/agendamento pode prolongá-los.
-Essa etapa foi sucedida pelo cliente HTTP mínimo abaixo; a evidência histórica
-de `tcp-probe` permanece no registro correspondente.
+Limits: it is not a general HTTP client; HTTPS/TLS, error/timeout testing on
+hardware, socket concurrency, VFS/POSIX integration and MaiaScript
+bindings were not done. DNS and socket deadline are requested limits
+per phase, not WCET; mailbox/scheduling congestion can extend them.
+This step was succeeded by the minimal HTTP client below; the historical evidence
+of `tcp-probe` remains in the corresponding record.
 
-## Cliente HTTP GET mínimo sobre sockets lwIP — 2026-12-05
+## Minimal HTTP GET client over lwIP sockets — 2026-12-05
 
-`network/lwip_port/http_client.c` fornece `maia_http_get_ipv4`: o chamador
-resolve DNS, fornece o IPv4 em network byte order e mantém o buffer do corpo.
-O serviço envia HTTP/1.0 GET por socket não bloqueante, usa `select` com um
-deadline, limita cabeçalhos a 1.024 bytes, valida status/`Content-Length` e
-suporta corpo delimitado por comprimento ou EOF. `Transfer-Encoding` é
-rejeitado explicitamente. O shell `http-get <host> [path] [port]` limita o
-corpo a 2.048 bytes e sanitiza caracteres de controle antes da impressão.
-HTTPS/TLS, redirects, chunked, escrita em arquivo, VFS e navegador seguem fora
-desta unidade.
+`network/lwip_port/http_client.c` provides `maia_http_get_ipv4`: the caller
+resolves DNS, provides the IPv4 address in network byte order and owns the body buffer.
+The service sends an HTTP/1.0 GET over a non-blocking socket, uses `select` with a
+deadline, limits headers to 1.024 bytes, validates status/`Content-Length` and
+supports a body delimited by length or EOF. `Transfer-Encoding` is
+explicitly rejected. The shell `http-get <host> [path] [port]` limits the
+body to 2.048 bytes and sanitizes control characters before printing.
+HTTPS/TLS, redirects, chunked, file writing, VFS and browser remain outside
+this unit.
 
-Validação host: `lwip_http_client_test`, `shell_host_contract`,
-`lwip_sys_arch_test` e `f0_flash_runner_test` passaram (4/4). Build
-`maia_m0_image` passou; a imagem tem 1.128.032 bytes e SHA-256
+Host validation: `lwip_http_client_test`, `shell_host_contract`,
+`lwip_sys_arch_test` and `f0_flash_runner_test` passed (4/4). Build
+`maia_m0_image` passed; the image has 1.128.032 bytes and SHA-256
 `fe07b3ec3916c0094fb5313aebdd1c8540d730872325dad57036e2ddaafdbaf3`.
-No Tab5, esse binário produziu `http-get: HTTP status=200 body=577 bytes`.
-Na execução completa, SNTP expirou (`pool.ntp.org`) e `date` continuou sem
-sincronização; o runner global ficou FAIL por esses dois critérios, embora
-`http_get=true`. Restauração do app original foi verificada pelo hash
-`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`, e o
-shell original foi observado.
-Captura: `../../../maia-rtos-recovery/tab5-http-get-final-20261205-1625/`.
+On Tab5, this binary produced `http-get: HTTP status=200 body=577 bytes`.
+In the full run, SNTP expired (`pool.ntp.org`) and `date` remained without
+synchronization; the global runner was FAIL on those two criteria, although
+`http_get=true`. Restore of the original app was verified by the hash
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`, and the
+original shell was observed.
+Capture: `../../../maia-rtos-recovery/tab5-http-get-final-20261205-1625/`.
 
-Próxima unidade pequena: avaliar o carregamento de recursos do MaiaBrowser ou
-salvamento de respostas em arquivo; manter TLS e protocolos de transferência
-mais complexos como tarefas separadas.
+Next small unit: evaluate MaiaBrowser resource loading or
+saving responses to a file; keep TLS and more complex transfer protocols
+as separate tasks.
 
 ## Native streamed HTTP download to MaiaVFS — 2026-12-05
 
@@ -2480,7 +2480,7 @@ infer broader HTTP reliability from this edge case.
 ## HTTP download VFS failure regression — 2026-12-06
 
 Read [current status](plans/STATUS.md), the P4
-[checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md), and the
+[checklist](plans/CHECKLIST_P4_NO_FREERTOS.md), and the
 [host test evidence](hardware/EVIDENCE.md#host-injected-http-download-vfs-failures--2026-12-06).
 
 Added `http_download_vfs_failure_test`, which invokes the actual shell command
@@ -2498,7 +2498,7 @@ Files changed: `CMakeLists.txt`,
 `include/maia_shell/maia_shell.hpp` (test-only friend access guarded by a
 test macro), `tests/host/http_download_vfs_failure_test.cpp`,
 `docs/hardware/EVIDENCE.md`, `docs/plans/STATUS.md`,
-`docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff.
+`docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff.
 Not implemented: changes to production download/VFS behavior or physical
 fault injection. Next: select another small unchecked P4 checklist item;
 do not treat this host test as hardware acceptance.
@@ -2529,7 +2529,7 @@ service path failed later. Keep the 100 ms fallback and leave physical IRQ
 validation unchecked. Details:
 [hardware evidence](hardware/EVIDENCE.md#teste-ab-do-perfil-irq-only-sdio-do-c6--2026-12-06),
 [status](plans/STATUS.md), and
-[checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
+[checklist](plans/CHECKLIST_P4_NO_FREERTOS.md).
 
 Implemented: opt-in diagnostic profile; no default behavior change.
 Not implemented: fallback removal or proof of physical IRQ delivery.
@@ -2643,7 +2643,8 @@ reviewing this evidence and the remaining SDIO shared-host/microSD behavior.
 - Next small task: Mbed TLS TLS client over lwIP sockets (no ESP-IDF net
   glue), then CA anchors, hostname check and invalid-clock refusal.
 
-## Cliente HTTPS verificado sobre lwIP — 2026-12-06
+<a id="cliente-https-verificado-sobre-lwip--2026-12-06"></a>
+## Verified HTTPS client over lwIP — 2026-12-06
 
 - Implemented: Mbed TLS 3.6.8 TLS 1.2 client, verified CA/hostname, mandatory
   SNTP wall clock, `https-get` shell command, ISRG Root X1 anchor, and the
@@ -2809,7 +2810,7 @@ SNTP command. The exact fixture was not repeated because the host was not
 connected to the Tab5 SSID; no network configuration was changed. Do not infer
 the cause from this non-reproduction or remove the fallback. See [UQ-025](hardware/OPEN_QUESTIONS.md#uq-025-causa-da-falha-de-rearm-da-irq-sdio-do-c6),
 [hardware evidence](hardware/EVIDENCE.md#diagnóstico-da-rota-irq-sdio-do-c6--2026-12-08),
-[status](plans/STATUS.md), and the [F7 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
+[status](plans/STATUS.md), and the [F7 checklist](plans/CHECKLIST_P4_NO_FREERTOS.md).
 
 Follow-up (same day): the exact UDP-18123 SNTP fixture was repeated with a
 trace image built with `-DSNTP_PORT=18123` (SHA-256 `d1cc632d…f684fe`), host
@@ -3098,7 +3099,7 @@ untouched.
 Updated [hardware evidence](hardware/EVIDENCE.md#native-read-only-sccb-and-sc2356-probe-2026-12-08),
 [open questions](hardware/OPEN_QUESTIONS.md),
 [status](plans/STATUS.md), and
-[the P4 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md). Next prerequisite:
+[the P4 checklist](plans/CHECKLIST_P4_NO_FREERTOS.md). Next prerequisite:
 obtain board-revision/assembly evidence for the populated MCLK route and
 primary SC2356 electrical requirements before deciding whether to implement
 or run an opt-in ID diagnostic.
@@ -3152,7 +3153,7 @@ until those preconditions are confirmed.
 Read [native RAW8 mode audit](audits/native-camera-raw8-mode.md),
 [native camera MCLK audit](audits/native-camera-mclk.md),
 [hardware evidence](hardware/EVIDENCE.md#native-sc2356-raw8-1280x720-mode-table--2026-12-09),
-[status](plans/STATUS.md), [checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md),
+[status](plans/STATUS.md), [checklist](plans/CHECKLIST_P4_NO_FREERTOS.md),
 and [UQ-027](hardware/OPEN_QUESTIONS.md). Next small unit: inspect the pinned
 native-compatible CSI/ISP driver references and define the minimum integration
 boundary without activating the unresolved physical clock/reset path. That
@@ -3367,7 +3368,7 @@ not describe this result as frame capture or a complete camera driver.
 See [detailed evidence](hardware/EVIDENCE.md#native-sc2356-warm-standby-qualification--2026-12-10),
 [raw8 audit](audits/native-camera-raw8-mode.md),
 [open questions](hardware/OPEN_QUESTIONS.md) and
-[P4 checklist](plans/CHECKLIST_P4_SEM_FREERTOS.md).
+[P4 checklist](plans/CHECKLIST_P4_NO_FREERTOS.md).
 
 ## Native MIPI per-resource ownership — 2026-12-10
 
@@ -3473,7 +3474,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `docs/hardware/EVIDENCE.md`,
   `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`,
   `docs/plans/STATUS.md`, and this handoff.
 - **Tests:** fixture positive/negative host test PASS; complete host suite
   138/138 PASS; P4 image/build gate PASS; `git diff --check` PASS. Image
@@ -3512,7 +3513,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   buffer, cache contract, runtime teardown or register changes.
 - **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this
   handoff.
 - **Tests:** documentation-only; `git diff --check` and the listed geometry
   arithmetic were checked. No host/build suite was run because no code changed.
@@ -3539,7 +3540,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   lifecycle, camera DMA/frame buffer, or capture.
 - **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this
   handoff.
 - **Tests:** `git diff --check` **PASS**; added local Markdown links and anchors
   **9/9 PASS**. No build or host suite was run because no code changed.
@@ -3569,7 +3570,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   camera buffer, or hardware capture.
 - **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this
   handoff.
 - **Tests:** documentation-only; `git diff --check` **PASS**; added local
   links/anchors **10/10 PASS**. No build or host suite was run because no code
@@ -3601,7 +3602,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `drivers/camera/capture_session.c`,
   `tests/host/camera_capture_session_test.c`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff.
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff.
 - **Tests:** on macOS ARM64 with CMake 4.4.4,
   `cmake --build build --target camera_capture_session_test` **PASS**;
   `ctest --test-dir build -R '^camera_capture_session_test$' --output-on-failure`
@@ -3628,7 +3629,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   was performed.
 - **Files changed:** `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this
   handoff.
 - **Tests:** documentation-only; `git diff --check` **PASS**; added local
   Markdown targets/anchors **4/4 PASS**. No build or host tests were needed.
@@ -3682,7 +3683,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/hardware/native_camera_owner_preflight.c`, `CMakeLists.txt`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, `docs/plans/STATUS.md`,
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, `docs/plans/STATUS.md`,
   and this handoff. The unrelated dirty
   `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   must remain excluded.
@@ -3717,7 +3718,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Files changed:** `soc/espressif/esp32p4/mipi_owner_runtime.c`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`,
   and this handoff.
 - **Validation:** documentation/source-reference review and
   `git diff --check`; no functional test was required or run for this
@@ -3753,7 +3754,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The
   unrelated dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   must remain excluded.
 - **Validation:** focused MIPI CTests **10/10 PASS** with
@@ -3799,7 +3800,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/hardware/native_camera_owner_preflight.c`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   remains excluded.
 - **Validation:** focused MIPI CTests **11/11 PASS**, including the new
@@ -3837,7 +3838,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/hardware/EVIDENCE.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   remains excluded.
 - **Validation:** focused MIPI CTests **11/11 PASS**; P4 `maia_m0_image`
@@ -3880,7 +3881,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   remains excluded.
 - **Validation:** focused MIPI CTests **13/13 PASS**; P4 `maia_m0_image`
@@ -3924,7 +3925,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   remains excluded.
 - **Validation:** focused MIPI CTests **15/15 PASS** using
@@ -3970,7 +3971,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   remains excluded.
 - **Validation:** focused MIPI CTests **17/17 PASS** with
@@ -4016,7 +4017,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   remains excluded.
 - **Validation:** focused MIPI CTests **19/19 PASS** with
@@ -4062,7 +4063,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/host/esp32p4_mipi_owner_runtime_test.c`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The unrelated
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The unrelated
   dirty `tests/hardware/__pycache__/run_native_scheduler_probe.cpython-314.pyc`
   is excluded.
 - **Validation:** focused MIPI CTests **21/21 PASS** using
@@ -4108,7 +4109,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Files changed in this unit:** `tests/hardware/native_camera_raw8_capture.c`,
   `docs/hardware/EVIDENCE.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff. The earlier
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff. The earlier
   uncommitted RAW8 helper/cache-preparation changes remain in the worktree.
 - **Validation:** `camera_raw8_frame_plan_test` and `psram_window_test`
   **2/2 PASS**. P4 `maia_m0_image` flash-XIP structural validation **PASS**
@@ -4149,7 +4150,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Files changed:** `docs/hardware/EVIDENCE.md`,
   `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this
   handoff.
 - **Validation:** source excerpts checked against Espressif ESP32-P4 TRM v1.0
   §§7.5.7, 39.7.1, 39.7.5, 43.7.1–2 and ESP-IDF commit
@@ -4192,7 +4193,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Files changed:** `docs/hardware/EVIDENCE.md`,
   `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this
   handoff.
 - **Validation:** `git diff --check` **PASS**; all new relative documentation
   links and anchors **PASS**. No build/test suite was run because this unit
@@ -4233,7 +4234,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `tests/hardware/native_camera_owner_preflight.c`, `CMakeLists.txt`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`, and this handoff.
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`, and this handoff.
 - **Validation:** `cmake --build --preset maia-host --target
   tab5_camera_test esp32p4_mipi_owner_runtime_test` **PASS**;
   `ctest --preset maia-host -R '^(tab5_camera_test|esp32p4_mipi_owner_)'`
@@ -4266,7 +4267,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Files changed:** `docs/AGENT_HANDOFF.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, and `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`.
+  `docs/plans/STATUS.md`, and `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`.
 - **Artifacts:** [local run directory](../../maia-rtos-recovery/native-camera-reset-field-20261214-2232/),
   including `probe-boot-1.log`, `restore-boot.log`, `report.json`, and the
   factory backup. The captured probe does not include the individual values
@@ -4300,7 +4301,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 - **Files changed:** `docs/AGENT_HANDOFF.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, and `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`.
+  `docs/plans/STATUS.md`, and `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`.
 - **Artifacts:** [local run directory](../../maia-rtos-recovery/native-camera-reset-field-20261215-1125/),
   including the probe UART, restore UART, report, and factory backup.
 - **Validation:** existing P4 image build/hash recorded above; the protected
@@ -4334,7 +4335,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/audits/native-mipi-gate.md`, `docs/hardware/EVIDENCE.md`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/plans/STATUS.md`, and
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`.
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`.
 - **Validation:** source trace and pinned field definitions reviewed; no code
   changed and no hardware access/reset was performed.
   `git diff --check` **PASS**.
@@ -4370,7 +4371,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   Captures: [ISP trace run](../../maia-rtos-recovery/isp-clock-trace-20261215/).
 - **Files changed:** `CMakeLists.txt`, `boards/m5stack/tab5/boot_main.c`,
   `docs/hardware/EVIDENCE.md`, `docs/hardware/OPEN_QUESTIONS.md`,
-  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/plans/STATUS.md`, `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`,
   `docs/audits/native-mipi-gate.md`, and this handoff.
 - **Validation:** RV32 flash-XIP image build **PASS**; non-product CMake profile
@@ -4410,7 +4411,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   configured offset is `0x2000`, and the blank capture is labeled accordingly.
 - **Files changed:** `docs/hardware/EVIDENCE.md`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, and this handoff.
 - **Validation:** image/hash comparison and static disassembly completed;
   documentation references checked; `git diff --check` **PASS**. No firmware
@@ -4437,7 +4438,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
   resolution, clock/reset change, camera retry, or DMA/capture.
 - **Files changed:** `docs/hardware/EVIDENCE.md`,
   `docs/hardware/OPEN_QUESTIONS.md`, `docs/plans/STATUS.md`,
-  `docs/plans/CHECKLIST_P4_SEM_FREERTOS.md`,
+  `docs/plans/CHECKLIST_P4_NO_FREERTOS.md`,
   `docs/audits/native-camera-csi-isp-boundary.md`, and this handoff.
 - **Test results:** documentation-only; `git diff --check` **PASS**; new
   internal links match the evidence heading and referenced files. No firmware
@@ -4499,7 +4500,7 @@ and [UQ-016](hardware/OPEN_QUESTIONS.md).
 ## MJPEG clip owner review — 2026-12-18
 
 - **Task:** record the owner's visual review of the diagnostic clip.
-- **Implemented:** the owner watched the clip and confirmed: “O vídeo ficou bom.”
+- **Implemented:** the owner watched the clip and confirmed: “O vídeo ficou bom.” [“The video looks good.”]
   STATUS, EVIDENCE and CHECKLIST now record this review.
 - **Not changed:** no camera acceptance criteria or UQ-031 status changed.
 - **Validation:** documentation-only; `git diff --check` and evidence-link

@@ -43,11 +43,15 @@ int maia_camera_irq_event_probe(uint32_t *line, uint32_t *intstatus,
                                 uint32_t *effect_started);
 #endif
 #ifdef MAIA_DIAGNOSTIC_CAMERA_RAW8_FRAME
-#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+#define CAMERA_CAPTURE_SEQUENCE_COUNT 1U
+#elif defined(MAIA_DIAGNOSTIC_CAMERA_MJPEG)
 #define CAMERA_CAPTURE_SEQUENCE_COUNT MAIA_CAMERA_MJPEG_FRAMES
-void maia_camera_mjpeg_finish(void);
 #else
 #define CAMERA_CAPTURE_SEQUENCE_COUNT 2U
+#endif
+#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+void maia_camera_mjpeg_finish(void);
 #endif
 int maia_camera_raw8_capture_probe(
     maia_esp32p4_camera_csi_report_t *dphy_report,
@@ -537,7 +541,8 @@ static void camera_mipi_probe(int probe_mode) {
                         }
                         ++capture_count;
                     }
-#ifdef MAIA_DIAGNOSTIC_CAMERA_MJPEG
+#if defined(MAIA_DIAGNOSTIC_CAMERA_MJPEG) && \
+    !defined(MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP)
                     maia_camera_mjpeg_finish();
 #endif
                 }
@@ -660,6 +665,14 @@ static void camera_mipi_probe(int probe_mode) {
     if (!lcd_before || !lcd_after) {
         camera_probe_log_lcd_fault();
     }
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    int passed = sensor_result == MAIA_TAB5_CAMERA_STANDBY_OK &&
+                 access == MAIA_ESP32P4_MIPI_OWNER_OK &&
+                 finish == MAIA_ESP32P4_MIPI_OWNER_OK && capture_frame &&
+                 lcd_before && lcd_after && capture_sequence_ok &&
+                 capture_count == 1U && capture_bytes[0] > 0U &&
+                 capture_bytes[0] < MAIA_CAMERA_LCD_FRAME_BYTES;
+#else
     int passed = sensor_result == MAIA_TAB5_CAMERA_STANDBY_OK &&
                  access == MAIA_ESP32P4_MIPI_OWNER_OK &&
                  finish == MAIA_ESP32P4_MIPI_OWNER_OK &&
@@ -669,6 +682,11 @@ static void camera_mipi_probe(int probe_mode) {
                    capture_count == CAMERA_CAPTURE_SEQUENCE_COUNT &&
                    capture_bytes[0] == MAIA_CAMERA_LCD_FRAME_BYTES &&
                    capture_bytes[1] == MAIA_CAMERA_LCD_FRAME_BYTES));
+#endif
+#ifdef MAIA_DIAGNOSTIC_CAMERA_ACTIVE_STOP
+    maia_console_puts(passed ? "MAIA_CAMERA_ACTIVE_GDMA_STOP_PASS\n"
+                             : "MAIA_CAMERA_ACTIVE_GDMA_STOP_FAIL\n");
+#else
     if (passed) {
         maia_console_puts(
             bridge_and_phy_config_clocks_off
@@ -700,6 +718,7 @@ static void camera_mipi_probe(int probe_mode) {
                                   ? "MAIA_CAMERA_RAW8_FRAME_FAIL\n"
                                   : "MAIA_CAMERA_DPHY_READY_FAIL\n");
     }
+#endif
 }
 #endif
 #endif

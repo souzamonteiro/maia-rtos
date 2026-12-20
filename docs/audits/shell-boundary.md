@@ -1,45 +1,45 @@
-# Auditoria de Fronteira do MaiaShell (Shell Boundary Audit)
+# MaiaShell Boundary Audit
 
-## 1. Contexto e Objetivo
-Esta auditoria analisa a fronteira entre o núcleo portátil do **MaiaShell**, o sistema operacional **MaiaRTOS** e os módulos nativos **MNM-1**, atendendo ao *Milestone N1* e às instruções de engenharia estabelecidas em `MaiaRTOS_Native_Execution_Architecture.md`.
+## 1. Context and Objective
+This audit analyzes the boundary between the portable **MaiaShell** core, the **MaiaRTOS** operating system and the **MNM-1** native modules, addressing *Milestone N1* and the engineering instructions established in `MaiaRTOS_Native_Execution_Architecture.md`.
 
 ---
 
-## 2. Inventário de Estados Globais e Reentrância
+## 2. Inventory of Global State and Reentrancy
 
-| Componente | Estado Global / Estático | Localização no Código | Risco de Reentrância | Estratégia de Mitigação |
+| Component | Global / Static State | Location in Code | Reentrancy Risk | Mitigation Strategy |
 | :--- | :--- | :--- | :--- | :--- |
-| **I/O Redirection** | `s_stage` (`RedirStaging`) | `maia_shell.hpp` | Alto (sessão única) | Migrar para ponteiro em contexto de sessão de shell (`msh_context_t`) |
-| **Console Callback** | `s_con` (`OutputFn`) | `maia_shell.hpp` | Médio | Injetado via `msh_host_v1` por instância de terminal |
-| **Redirection Callback** | `s_cb` (`OutputFn`) | `maia_shell.hpp` | Médio | Confinado à chamada de execução ativa |
-| **Pipeline Staging** | `s_pipe_in` (`PipeStaging`) | `maia_shell.hpp` | Alto (sessão única) | Buffer efêmero alocado em PSRAM liberado pós-pipeline |
-| **Native Exec Pool** | `s_module_exec_pool[32KB]` | `elf_loader.c` | Alto (módulo único) | Semaforizado com `s_module_pool_in_use`; fallback dinâmico para DIRAM |
-| **Variáveis de Shell** | `vars[MSH_MAX_VARS]` | `maia_shell.hpp` | Médio | Pertence ao contexto do processo/sessão do shell |
-| **Diretório CWD** | `cwd[MSH_PATH_LEN]` | `maia_shell.hpp` | Médio | Gerenciado por sessão ou delegado ao `msh_host_v1.cwd_get/set` |
+| **I/O Redirection** | `s_stage` (`RedirStaging`) | `maia_shell.hpp` | High (single session) | Migrate to a pointer in the shell session context (`msh_context_t`) |
+| **Console Callback** | `s_con` (`OutputFn`) | `maia_shell.hpp` | Medium | Injected via `msh_host_v1` per terminal instance |
+| **Redirection Callback** | `s_cb` (`OutputFn`) | `maia_shell.hpp` | Medium | Confined to the active execution call |
+| **Pipeline Staging** | `s_pipe_in` (`PipeStaging`) | `maia_shell.hpp` | High (single session) | Ephemeral buffer allocated in PSRAM, released after the pipeline |
+| **Native Exec Pool** | `s_module_exec_pool[32KB]` | `elf_loader.c` | High (single module) | Guarded by `s_module_pool_in_use`; dynamic fallback to DIRAM |
+| **Shell Variables** | `vars[MSH_MAX_VARS]` | `maia_shell.hpp` | Medium | Belongs to the shell process/session context |
+| **CWD Directory** | `cwd[MSH_PATH_LEN]` | `maia_shell.hpp` | Medium | Managed per session or delegated to `msh_host_v1.cwd_get/set` |
 
 ---
 
-## 3. Mapeamento de Pontos de Contato com I/O
+## 3. Mapping of I/O Contact Points
 
-O MaiaShell atualmente interage com o ambiente por meio das seguintes chamadas diretas de I/O e Sistema de Arquivos:
+MaiaShell currently interacts with its environment through the following direct I/O and File System calls:
 
 1. **Console / Terminal:**
-   - Callback de saída `output_cb` (`void (*)(const char *)`), desacoplado e roteado para o console serial e para o framebuffer ST7121 (1280x720) do Tab5.
-   - Entrada de teclado: polling via barramento I2C Ext.Port1 (`0x6D`) no harness Tab5, traduzido para bytes alimentados em `shell.feed_char(c)`.
+   - Output callback `output_cb` (`void (*)(const char *)`), decoupled and routed to the serial console and to the Tab5 ST7121 (1280x720) framebuffer.
+   - Keyboard input: polling via the I2C bus Ext.Port1 (`0x6D`) in the Tab5 harness, translated into bytes fed into `shell.feed_char(c)`.
 
-2. **Sistema de Arquivos e Armazenamento:**
-   - `fopen`, `fclose`, `fread`, `fwrite`, `fseek`, `ftell` (usados em `cat`, `write`, `touch`, `cmd_runelf` e no flush de redirecionamento `>`).
-   - `opendir`, `readdir`, `closedir`, `stat`, `mkdir`, `unlink` (usados em `ls`, `cd`, `rm`, `mkdir`).
-   - Todos operam sobre o ponto de montagem VFS `/sd` suportado pelo driver de 4 bits SDMMC do ESP32-P4.
+2. **File System and Storage:**
+   - `fopen`, `fclose`, `fread`, `fwrite`, `fseek`, `ftell` (used in `cat`, `write`, `touch`, `cmd_runelf` and in the `>` redirection flush).
+   - `opendir`, `readdir`, `closedir`, `stat`, `mkdir`, `unlink` (used in `ls`, `cd`, `rm`, `mkdir`).
+   - All operate on the VFS mount point `/sd` backed by the ESP32-P4 4-bit SDMMC driver.
 
-3. **Carregamento e Relocação Nativa:**
-   - `mnm_load_and_run` mantém a API para ELF já em memória; `mnm_load_and_run_reader` valida e lê metadados, seções e relocações por offsets via callback. `runelf` em arquivo não mantém uma cópia integral do `.mobj` no heap: apenas a imagem executável é alocada em SRAM interna, seguida pela sincronização de cache e despacho para `maia_module_main(&ctx)`.
+3. **Native Loading and Relocation:**
+   - `mnm_load_and_run` keeps the API for an ELF already in memory; `mnm_load_and_run_reader` validates and reads metadata, sections and relocations by offset via callback. `runelf` on a file does not keep a full copy of the `.mobj` in the heap: only the executable image is allocated in internal SRAM, followed by cache synchronization and dispatch to `maia_module_main(&ctx)`.
 
 ---
 
-## 4. Camada de Abstração: `MaiaShellHost v1` (`host_v1.h`)
+## 4. Abstraction Layer: `MaiaShellHost v1` (`host_v1.h`)
 
-Para que o mesmo parser de shell e o mesmo avaliador semântico possam executar identicamente no **MaiaRTOS nativo**, no **MaiaOS (WASM)** e em simulações de desenvolvimento, a interface [`include/maia_shell/host_v1.h`](file:///Volumes/External_SSD/Documentos/Projects/maia-rtos/include/maia_shell/host_v1.h) formaliza o despacho:
+So that the same shell parser and the same semantic evaluator can execute identically on **native MaiaRTOS**, on **MaiaOS (WASM)** and in development simulations, the interface [`include/maia_shell/host_v1.h`](file:///Volumes/External_SSD/Documentos/Projects/maia-rtos/include/maia_shell/host_v1.h) formalizes the dispatch:
 
 ```c
 typedef struct msh_host_v1 {
@@ -63,9 +63,9 @@ typedef struct msh_host_v1 {
 
 ---
 
-## 5. Fatos Observados vs. Suposições Não Verificadas
+## 5. Observed Facts vs. Unverified Assumptions
 
-- **Fato Observado:** O interpretador de comandos em `maia_shell.hpp` opera de maneira totalmente autônoma e freestanding, sem qualquer dependência de `Arduino.h` ou tarefas FreeRTOS.
-- **Fato Observado:** A execução nativa de módulos `.mobj` (ELF32 ET_REL) não requer subsistema POSIX completo nem emulação de Linux; ela interage exclusivamente com a tabela de despacho [`maia_host_api_v1`](file:///Volumes/External_SSD/Documentos/Projects/maia-rtos/include/maia/exec/elf_loader.h).
-- **Fato Observado:** O hardware ESP32-P4 exige sincronização explícita de linhas sujas de cache de dados L1 antes que o cache de instruções possa executar o código relocável.
-- **Suposição a Validar:** A concorrência multi-core simultânea de múltiplos módulos nativos exigirá sincronização via IPI (Inter-Processor Interrupt) e isolamento dos registradores de PMP por core.
+- **Observed Fact:** The command interpreter in `maia_shell.hpp` operates fully autonomously and freestanding, without any dependency on `Arduino.h` or FreeRTOS tasks.
+- **Observed Fact:** Native execution of `.mobj` modules (ELF32 ET_REL) requires neither a full POSIX subsystem nor Linux emulation; it interacts exclusively with the [`maia_host_api_v1`](file:///Volumes/External_SSD/Documentos/Projects/maia-rtos/include/maia/exec/elf_loader.h) dispatch table.
+- **Observed Fact:** The ESP32-P4 hardware requires explicit synchronization of dirty L1 data-cache lines before the instruction cache can execute relocatable code.
+- **Assumption to Validate:** Simultaneous multi-core concurrency of multiple native modules will require synchronization via IPI (Inter-Processor Interrupt) and per-core isolation of the PMP registers.

@@ -9,7 +9,7 @@ namespace maia {
 namespace riscv {
 
 /* =========================================================================
- * 1. Formatos e Encodings de Instrução (RV32 - 32 bits Little Endian)
+ * 1. Instruction Formats and Encodings (RV32 - 32-bit Little Endian)
  * ========================================================================= */
 
 enum InstructionFormat {
@@ -40,7 +40,7 @@ enum InstructionFormat {
 };
 
 /* =========================================================================
- * 2. Construtores de Palavra de Instrução (32-bit Words)
+ * 2. Instruction Word Builders (32-bit Words)
  * ========================================================================= */
 
 static inline uint32_t encode_R(unsigned funct7, unsigned rs2, unsigned rs1, unsigned funct3, unsigned rd, unsigned opcode) {
@@ -79,7 +79,7 @@ static inline uint32_t encode_J(int32_t imm, unsigned rd, unsigned opcode) {
 }
 
 /* =========================================================================
- * 3. Extratores de Bits para Decodificação / Disassembly
+ * 3. Bit Extractors for Decoding / Disassembly
  * ========================================================================= */
 
 static inline unsigned get_opcode(uint32_t inst) { return inst & 0x7f; }
@@ -129,7 +129,7 @@ static inline unsigned get_csr(uint32_t inst) {
 }
 
 /* =========================================================================
- * 4. Tabela de Nomes e Aliases de Registradores ABI
+ * 4. ABI Register Name and Alias Table
  * ========================================================================= */
 
 const char* get_reg_name(unsigned reg_idx);
@@ -138,7 +138,7 @@ int parse_reg_name(const char *name);
 int parse_freg_name(const char *name);
 
 /* =========================================================================
- * 5. Tabela de Descritores de Instrução
+ * 5. Instruction Descriptor Table
  * ========================================================================= */
 
 enum IsaExtension {

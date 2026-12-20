@@ -1,0 +1,169 @@
+@@@ 11085 11085
+**HOST-TESTED; HARDWARE-TESTED limited to natural completion.** The test-only
+@@@ 9893 9893
+- Owner review: on 2026-12-18, the owner confirmed “O vídeo ficou bom.” [“The video looks good.”] This records visual acceptance of the clip, not general camera-frame acceptance.
+@@@ 9736 9738
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[CSI configuration clock in the ESP-IDF v5.4.2 helper pinned at `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[bridge claim/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+@@@ 9681 9715
+**HARDWARE-TESTED limited to reading the host version; not ready for
+capture.** After the previous probe confirmed `HOST_CTRL=0x00000000` and version
+`0x3135302A`, this probe turned off only the D-PHY configuration clock.
+The readback was `phy_clock=0x000002A3` (configuration bit off; low
+bits kept) and `HOST_CTRL` remained at zero. A new read returned
+`0x3135302A`. `sys_clock=0x0C0D5E78` and
+`sys_reset=0x20000040` (host/bridge released, ISP in reset) remained
+unchanged. Sensor in standby (PID `0xEB52`); LCD advanced 32→68 frames without
+errors/timeouts; STOPSTATE and active lanes zero. CSI RX, bridge data path,
+ISP and camera DMA were not enabled.
+
+In this profile, turning off the D-PHY configuration clock after the
+reset sequence and with both HOST_CTRL gates off did not prevent reading the
+host version. The host/bridge module clocks and the reset pulse/release
+remained present; this does not establish D-PHY readiness nor resolve
+UQ-029. UQ-016 remains the gate before any frame path. No
+capture, photo or video.
+
+The runner found the marker, observed no fatal and verified the restore
+of the original app (`restore_verified=true`; SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`); the
+restored boot returned to the `msh>` prompt. Some step lines were
+interleaved with C6/SDIO logs, but the final summary remained intact. Probe
+image SHA-256:
+`e7e4f49f8c744d0480d1962e5403cc83425b61cb5ea62c274985fab71c7c17a5`.
+Report and captures:
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-bridge-dphy-config-off-probe-20261213-01/).
+
+Validation on macOS arm64: focused MIPI CTests **21/21 PASS**; P4 image
+`maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and esptool 4.12.0;
+`git diff --check` **PASS**. The build also emitted warnings in unchanged
+shell, assembler, generated parser, Helix and HTTPS sources.
+
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
+@@@ 9675 9677
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[`CSI_BRG_HOST_CTRL_REG` register, bits 0/1, ESP-IDF v5.4.2 at pinned commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[bridge claim/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+@@@ 9623 9654
+**HARDWARE-TESTED limited to host access; not ready for capture.**
+The protected probe continued the validated sequence with `CSI_CFG_CLK_EN=0`:
+after confirming `HOST_CTRL=0x00000001` and reading the host version, it cleared
+`CSI_ENABLECLK`, confirmed `HOST_CTRL=0x00000000` and read the version again
+`0x3135302A`. Final readbacks: `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040` (host/bridge released, ISP in reset) and
+`phy_clock=0x000002B3`. The sensor returned to standby (PID `0xEB52`); LCD
+advanced 32→60 frames without errors/timeouts; `stopstate=0`, active lanes zero.
+The probe did not enable CSI RX, bridge data path, ISP or camera DMA.
+
+In this profile and after the bridge reset pulse/release, host access
+kept working with both `HOST_CTRL` bits cleared. This does not
+isolate the need for the module clocks, the D-PHY configuration clock
+or the reset sequence, nor does it resolve UQ-029. UQ-016 still blocks the
+frame path; there was no capture, photo or video.
+
+The runner found the marker, observed no fatal and verified the restore
+of the original app (`restore_verified=true`; SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+The restored boot returned to the `msh>` prompt; some step lines were
+interleaved with C6/SDIO logs, but the final probe summary remained intact.
+Probe image SHA-256:
+`2b2833dd12cf6940f32bf8a3bef1ba294a252dc37480c139879c9c7f90a7c0b4`.
+Report, serial log and restored boot:
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-host-both-gates-off-probe-20261213-01/).
+
+Validation on macOS arm64: focused MIPI CTests **19/19 PASS**; P4 image
+`maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and esptool 4.12.0;
+`git diff --check` **PASS**.
+
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
+@@@ 9616 9619
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[`CSI_BRG_HOST_CTRL_REG` register, bits 0/1, ESP-IDF v5.4.2 at pinned commit `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L368-L385);
+[lane clock helper at the same revision](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_brg_ll.h#L24-L36);
+[bridge claim/reset order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+@@@ 9552 9595
+**HARDWARE-TESTED limited to host access; no D-PHY readiness or capture.**
+The protected probe followed the bridge reset pulse/release and kept the lane
+clock on. It cleared `CSI_CFG_CLK_EN` and verified `HOST_CTRL=0x00000001`
+(`CSI_ENABLECLK=1`, `CSI_CFG_CLK_EN=0`) before reading the host version.
+The host returned `0x3135302A`; final readbacks:
+`sys_clock=0x0C0D5E78`, `sys_reset=0x20000040` (host/bridge released, ISP in
+reset) and `phy_clock=0x000002B3`. The sensor returned from standby (PID `0xEB52`).
+LCD advanced 32→61 frames, without errors/timeouts; `stopstate=0`, active lanes
+zero, CSI RX off and camera DMA inactive.
+
+Combined with the previous probe (`HOST_CTRL=0x2`, lane clock off and
+configuration clock on), this result shows that each gate can be
+individually turned off without preventing the host read in this profile. Both
+gates turned off simultaneously were not tested in this run; the
+later result is documented in
+[CSI host access with both HOST_CTRL clock gates disabled](#csi-host-access-with-both-host_ctrl-clock-gates-disabled--2026-12-14).
+The host/bridge module clocks, the D-PHY configuration clock and the
+reset pulse/release remained present; the need for
+these states is not isolated nor is the TRM/driver divergence resolved. No STOPSTATE,
+frame, ISP operation, camera transfer, photo or video was demonstrated.
+
+The first harness validation run read the host version, but marked
+failure because the routine tried to call the STOPSTATE wait, which does not belong to
+this access mode. The harness was fixed and the probe repeated; only the
+corrected run below is the success result. The preliminary run
+also restored and verified the original app. Its logs/report are in
+[preliminary artifacts](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-01/).
+
+In the corrected run, the runner found the marker, observed no fatal and
+verified the restore (`restore_verified=true`; original app SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+Image SHA-256:
+`2f144cacac4b86711884f1dc97928f59dd4cdc5d2bf33d3a6dc257156be2e32b`.
+Logs/report:
+[corrected probe artifacts](../../../maia-rtos-recovery/tab5-camera-config-clock-off-probe-20261213-02/).
+The C6/SDIO interleaved some step lines; the final summary line is
+intact.
+
+Automated validation on macOS arm64: focused MIPI CTests **17/17 PASS**;
+P4 image `maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and
+esptool 4.12.0; `git diff --check` **PASS**.
+
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):
+@@@ 9546 9548
+Primary sources: [ESP32-P4 TRM v1.0 §43.7.1.1–2, p.2607](https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf#page=2607);
+[CSI clock/reset helpers in ESP-IDF v5.4.2 pinned at `f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0`](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mipi_csi_ll.h#L34-L137);
+[bridge claim order at the same revision](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/mipi_csi_share_hw_ctrl.c#L29-L43).
+@@@ 9493 9525
+**HARDWARE-TESTED limited to host access; no D-PHY readiness or capture.**
+The protected probe followed the bridge reset pulse and release used by the
+pinned ESP-IDF v5.4.2 claim, kept the bridge configuration clock on
+and cleared `CSI_ENABLECLK` before reading the host version. The readback of
+`HOST_CTRL=0x00000002` confirms `CSI_ENABLECLK=0` and
+`CSI_CFG_CLK_EN=1`. The host read returned `0x3135302A`.
+
+On Tab5, the sensor returned from standby (PID `0xEB52`); `sys_clock=0x0C0D5E78`,
+`sys_reset=0x20000040` (host and bridge released, ISP in reset) and
+`phy_clock=0x000002B3`. The final stage was `0x33`, `access=0`,
+`finish=0`; the LCD advanced from 32 to 61 frames, with zero errors/timeouts.
+`stopstate=0`, active lanes zero, CSI reception disabled, ISP in reset and
+camera DMA inactive. Therefore, the lane clock was not needed for the
+host read in this sequence; this does not demonstrate D-PHY ready, capture or
+video, nor does it isolate the individual need for the reset pulse and the configuration
+clock. The C6/SDIO log interleaved some step lines, but the
+final probe summary line remained intact.
+
+The protected runner found the marker, observed no fatal and verified the
+restore of the original app (`restore_verified=true`; SHA-256
+`08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+Probe image SHA-256:
+`c5307ea9591a48ed7b96c133a0fdda4f8a7f493ae8e265b9a0dd039bc326d535`.
+Logs/report:
+[probe artifacts](../../../maia-rtos-recovery/tab5-camera-bridge-clock-lane-off-probe-20261214-01/).
+
+Automated validation on macOS arm64: focused MIPI CTests **15/15 PASS**;
+P4 image `maia_m0_image` structural **PASS** with Espressif GCC 14.2.0 and
+esptool 4.12.0; `git diff --check` **PASS**. These gates do not replace the
+physical evidence above nor validate frame reception.
+
+Reproduction from the repository root (Tab5 on
+`/dev/cu.usbmodem1301`; the runner backs up and restores the app region):

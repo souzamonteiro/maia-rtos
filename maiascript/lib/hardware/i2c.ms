@@ -21,7 +21,7 @@ namespace i2c {
         i32 readRegisterByte(i32 dev_addr, i32 reg_addr) {
             if (dev_addr == 0x6D) {
                 if (reg_addr == 0x01) {
-                    return 42; // Retorna versão 42 no emulador/teste
+                    return 42; // Returns version 42 in the emulator/test
                 }
             }
             return 0;

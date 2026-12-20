@@ -1,0 +1,496 @@
+7440: retornou erro de build sem diagnósticos; não foram reexecutados os testes C++
+7441: 3/3 já registrados para a imagem/decoder.
+7442: 
+7443: Reprodução com diretório novo; fornecer `MAIA_WIFI_PASSWORD` ao runner pelo
+7444: ambiente privado, sem colocá-lo no comando ou nos logs:
+7445: 
+7446: ```sh
+7447: python3 tests/hardware/http_download_fixture.py \
+7448:   --bind-address 192.168.1.31 --port 18080
+7449: 
+7450: "$HOME/.espressif/python_env/idf5.4_py3.14_env/bin/python" \
+7451:   tests/hardware/run_f0_flash_probe.py \
+7452:   --port /dev/cu.usbmodem1301 \
+7453:   --image ../maia-rtos-recovery/tab5-http-chunked-20261208/maia_m0.bin \
+7454:   --out ../maia-rtos-recovery/tab5-http-chunked-repeat \
+7455:   --wifi-http-chunked-test --wifi-ssid "MONTEIRO_GSM BAHIA 2.4G" \
+7456:   --http-fixture-host 192.168.1.31 --http-fixture-port 18080 \
+7457:   --capture-seconds 180
+7458: ```
+7459: 
+7460: Artefatos da execução e a cópia da imagem estão em
+7461: `../../../maia-rtos-recovery/tab5-http-chunked-20261208/`.
+7462: 
+7463: | Arquivo | SHA-256 |
+7464: |---|---|
+7465: | `maia_m0.bin` | `28d07eeb978291f847697a301b9f1a092da5f59febc141a08b65005ccf5b09fd` |
+7466: | `fixture.log` | `9700b39fd645d654991b9c25dc4080f8618b782fbc6a21bcfb6e883233a06e34` |
+7467: | `probe-boot-1.log` | `485e0ac4c67fd5e7ba31c61127a724552c2b5339b1d776fc6b580b571f89a1f5` |
+7468: | `report.json` | `c130afa149af62c5bcfe0f56e9cc5a5c3b52fb3a208f36f97d59ae73b9424eb8` |
+7469: | `run.log` | `d73693a1d4c9bcb3c6d4d98e636ce8af89a789dc5dec22b98c002f79700f5d55` |
+7470: | `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
+7471: 
+7472: Outras combinações de framing e a integração com MaiaBrowser permanecem fora
+7473: deste aceite. A reutilização sequencial de HTTP está registrada abaixo.
+7474: 
+7475: ## Sessão HTTP/1.1 persistente no Tab5 — 2026-12-08
+7476: 
+7477: **Estado: HARDWARE-TESTED, LIMITED.** A API caller-owned
+7478: `maia_http_session_*` abre uma conexão HTTP/1.1 e permite requisições
+7479: sequenciais. O comando de diagnóstico/aceitação `http-seq` exige que a primeira
+7480: resposta mantenha a conexão aberta e verifica dois GETs; não testa TLS nem
+7481: integração do MaiaBrowser.
+7482: 
+7483: **Validação host:** macOS arm64. `lwip_http_client_test` passou; o build e a
+7484: execução de `https_client_host_test` via
+7485: `tests/host/https_client_test.py` passaram (TLS válido, redirect same-origin,
+7486: cadeias RSA e P-384/SHA-384 e controles negativos); `http_download_vfs_failure_test`
+7487: passou. `tests/host/http_download_fixture_test.py` e
+7488: `tests/host/f0_flash_runner_test.py` passaram, incluindo a reutilização na
+7489: fixture, o caso sem ping e as verificações de segredo/restauração. O header
+7490: `include/maia/network/http_client.h` passou compilação C++98 com
+7491: `-Wall -Wextra -Wpedantic -Werror`. Não foi executada a suíte CTest completa
+7492: nesta unidade.
+7493: 
+7494: **Imagem P4:** `cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8`
+7495: passou; o gate estrutural aceitou a imagem de 1.242.688 bytes, SHA-256
+7496: `102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801`.
+7497: Ferramentas de build e flashing foram usadas somente como ferramentas, sem
+7498: runtime ESP-IDF/FreeRTOS no firmware.
+7499: 
+7500: **Tab5:** uma execução protegida no ESP32-P4 v1.3 usou o host fixture
+7501: `192.168.1.31:18080`; o STA obteve DHCP `192.168.1.25/24`. O ping diagnóstico
+7502: ao host respondeu uma vez. A captura serial mostrou:
+7503: 
+7504: ```text
+7505: msh> http-seq 192.168.1.31 /ka1 /ka2 18080
+7506: http-seq: first HTTP status=200 body=27 bytes
+7507: fixture-connection=3 first
+7508: http-seq: connection reused
+7509: http-seq: second HTTP status=200 body=28 bytes
+7510: fixture-connection=3 second
+7511: ```
+7512: 
+7513: A saída da fixture também registrou `/ka1` e `/ka2` como HTTP 200 sob
+7514: `connection=3`. O relatório contém `probe_pass=true`, `fatal=false`,
+7515: `first_response_received=true`, `second_response_received=true`,
+7516: `client_reused_connection=true`, `fixture_confirmed_same_connection=true` e
+7517: `disconnected_after_association=true`. Após a desconexão, `wifi status`
+7518: mostrou `frames rx 523 err 32`; a causa não foi isolada e não é atribuída à
+7519: reutilização HTTP. A amostragem insuficiente está registrada em
+7520: `OPEN_QUESTIONS.md` como UQ-026.
+7521: 
+7522: O runner leu e validou o backup antes da escrita, verificou o hash da
+7523: restauração e observou `msh>` após restaurar o app de fábrica. Backup do app:
+7524: 2.093.696 bytes, SHA-256
+7525: `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+7526: O relatório registra `restore_verified=true` e `restore_shell_seen=true`.
+7527: 
+7528: **Limites:** um ciclo físico, duas requisições sequenciais para uma fixture
+7529: local; não qualifica HTTPS keep-alive, timeout idle, concorrência, outros
+7530: servidores, comportamento do MaiaBrowser nem limites de tempo real. O
+7531: contador RX com 32 erros permanece sem causa identificada.
+7532: 
+7533: **Artefatos:** `../../../maia-rtos-recovery/tab5-http-keepalive-102f3041/`.
+7534: 
+7535: | Arquivo | SHA-256 |
+7536: |---|---|
+7537: | `maia_m0.bin` | `102f304121f1fcb4659d57da4e342eea40eb8daae31be11f7a475ac9a047e801` |
+7538: | `probe-boot-1.log` | `38fc88e6be19ea9ddfe9fb0f4de87b0477bb59fb6897eeec461faefd29fdb6e9` |
+7539: | `report.json` | `465ed52e3ef0edf61755ddf216592ef0c8576fb90de96f7d00fba58bff71edc1` |
+7540: | `run.log` | `bccdc280535f777ae89e4083f88e7c7b4c050c077907257df04184215395f1e2` |
+7541: | `factory-backup-app.bin` | `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06` |
+7542: 
+7543: ## UQ-026 — tentativas de amostragem sem alcance ao host — 2026-12-08
+7544: 
+7545: **Estado: HARDWARE-TESTED, INCONCLUSIVO.** A imagem instrumentada
+7546: `maia_m0_image` (1.242.960 bytes, SHA-256
+7547: `109d34b28e2f7ae2e34503f96023152aa689770712bebc418a95238e8f8ff072`)
+7548: foi carregada em dois ensaios protegidos no ESP32-P4 v1.3. Em ambos, o STA
+7549: associou e obteve DHCP (`192.168.1.25`), mas não alcançou o host fixture
+7550: `192.168.1.31`: o ping diagnóstico expirou e `http-seq` terminou com
+7551: `connection timed out`, sem GET recebido pela fixture. A segunda tentativa
+7552: usou a porta alternativa 8080; o resultado foi igual. As fixtures responderam
+7553: ao `/health` local no host, cujo firewall de aplicação estava desativado.
+7554: Isso não determina se há isolamento/rota no enlace ou outra causa de
+7555: conectividade.
+7556: 
+7557: Como a conexão HTTP não abriu, não houve amostra antes/durante dos GETs. O
+7558: único snapshot disponível em cada relatório foi após desconectar: 379 frames /
+7559: 0 erros na porta 18080 (RSSI -80) e 366 frames / 0 erros na porta 8080
+7560: (RSSI -81). Os logs também mostram 118 e 149 frames / 0 erros em `ifconfig`,
+7561: respectivamente; esses valores não substituem os snapshots staged. Nenhuma
+7562: amostra completa foi obtida e UQ-026 permanece aberta. Os dois relatórios
+7563: confirmam restauração verificada do app original e observação de `msh>`.
+7564: 
+7565: Artefatos da primeira tentativa:
+7566: `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208/`.
+7567: 
+7568: | Arquivo | SHA-256 |
+7569: |---|---|
+7570: | `probe-boot-1.log` | `6b0bad2162a65cc57ba34778d582c9aeb81073ff79005f7c37f587c24bbb864f` |
+7571: | `report.json` | `41b68498c4771f24aa531f40512cfbc43eba0b4c5470dd76787c4a318ea0b041` |
+7572: | `run.log` | `b78d25e87fb5c2ef73ded2082d8027ac99a10e6b75c648286272d68526623f6e` |
+7573: 
+7574: Artefatos da repetição na porta 8080:
+7575: `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-retry8080/`.
+7576: 
+7577: | Arquivo | SHA-256 |
+7578: |---|---|
+7579: | `probe-boot-1.log` | `e40578b6c746ecce9fd79f403723aa0f316ecd3510f475b0fef07b0869e9f94e` |
+7580: | `report.json` | `e2abf13f3b9c791c01a2de7ae0ef79f91b9aec702a39eab65c3ea388a86298ab` |
+7581: | `run.log` | `d221eb5bb64676696e27bce0bf2cbfed61d6d766be0b3d71c693fa6e01eeb083` |
+7582: 
+7583: Em ambos os diretórios, `maia_m0.bin` tem o SHA-256 acima e
+7584: `factory-backup-app.bin` tem SHA-256
+7585: `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+7586: **Terceira tentativa (mesma imagem, porta 18080):** mesmo resultado — DHCP,
+7587: ping e TCP expirados, BSSID `C8:3A:35:62:95:B5`, RSSI -80, snapshot final
+7588: 382/0; restauração verificada. O RSSI não explica a diferença: a aceitação
+7589: bem-sucedida anterior registrou -82 e ping respondido. Neste momento, o Mac
+7590: estava em Wi-Fi 2,4 GHz canal 11 com -57 dBm, alcançando o gateway; o dono
+7591: informou que o roteador fica em outro andar e que não há rede 2,4 GHz no andar
+7592: do Tab5. Hipótese não verificada: o Mac e o Tab5 estão em pontos de acesso
+7593: diferentes e o caminho entre clientes está bloqueado. Firewall do Mac excluído
+7594: na mesma sessão: Application Firewall desativado (sem stealth/block-all), `pf`
+7595: `Status: Disabled` e nenhuma extensão de filtro de rede listada. Artefatos em
+7596: `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-retry3/`:
+7597: `probe-boot-1.log` `ed965458bc1fa8c96554b0fc37d5e33baecf56e0e8b11a8bdbe8044630aef4df`,
+7598: `report.json` `6ebb5c7d275aac8c58c8675a42154f79e26635be93017381900a58d5d38b5e35`,
+7599: `run.log` `ad5e09d26fc3f3ade0fe0fb3f204ec464f7a519a56b04d00a32ed637c38f91c3`.
+7600: 
+7601: A hipótese de APs diferentes foi **refutada** depois: o ping do Mac ao Tab5
+7602: (`.25`, MAC `98:a3:16:b8:6e:94`, TTL 255) respondeu manualmente pelo dono e no
+7603: ensaio seguinte.
+7604: 
+7605: ## UQ-026 — amostragem staged obtida — 2026-12-08
+7606: 
+7607: **HARDWARE-TESTED (uma execução).** Mesma imagem (`109d34b2…f8ff072`), fixture
+7608: `192.168.1.31:18080`, com o Mac executando ping/ARP a `192.168.1.25` uma vez por
+7609: segundo durante o ensaio. O ARP do Mac passou de `incomplete` (17:10:54) para
+7610: `98:a3:16:b8:6e:94` (17:10:56) e o ping respondeu dali em diante (86–316 ms).
+7611: No Tab5: `ping 192.168.1.31` respondeu (658 ms), `http-seq` retornou 200/27 e
+7612: 200/28 bytes com `connection reused`; `probe_pass=true`,
+7613: `rx_counter_samples_complete=true`; app original restaurado (`msh>` visto).
+7614: 
+7615: | Etapa | frames RX | erros RX | TX |
+7616: | --- | ---: | ---: | ---: |
+7617: | DHCP em andamento | 48 | 0 | 5 |
+7618: | DHCP bound | 130 | 0 | 7 |
+7619: | status seguinte (antes do ping) | 217 | 2 | 25 |
+7620: | antes do GET 1 | 389 | 2 | 59 |
+7621: | após GET 1 | 400 | 2 | 64 |
+7622: | após GET 2 | 408 | 2 | 68 |
+7623: | após desconectar | 586 | 2 | 99 |
+7624: 
+7625: Resultado: nesta execução os 2 erros RX ocorreram entre DHCP bound e o ping,
+7626: antes de qualquer HTTP; os GETs keep-alive e a desconexão não incrementaram
+7627: erros. Não reproduz os 32 erros anteriores e não identifica o tipo de quadro
+7628: rejeitado. Observação não explicada: nos três ensaios anteriores o Tab5 não
+7629: alcançou o host sem tráfego iniciado pelo Mac; aqui, com o Mac enviando ARP/ICMP
+7630: continuamente, alcançou. Hipótese não verificada: falha na resolução ARP de
+7631: saída do Tab5 (ou na entrega de broadcast ARP do AP ao Mac); exige teste
+7632: dedicado sem o ping do Mac, com captura de ARP no host.
+7633: 
+7634: Artefatos em `../../../maia-rtos-recovery/tab5-http-keepalive-rx-20261208-macping/`:
+7635: `probe-boot-1.log` `541dc91841e6fb4c36f072df92ac18dd62eeb788fea23d8bd0f60dac67b317b5`,
+7636: `report.json` `13700dbfe1eadab08d1d29919c9e208ea2495cf4756fb44240af7f05dfb150d4`,
+7637: `run.log` `ca7f878f626775a83d7bc6c3d697b05fb89d0ed46664d348be694b747980f564`,
+7638: `mac-side.log` `0b794a072fe554143b1c8eebe4f13411bf2288a3f1c2680cf4ec530e48f19094`.
+7639: 
+7640: ## UQ-026b — power save do C6 e alcance Tab5→Mac — 2026-12-08
+7641: 
+7642: **Fontes primárias do RPC.** esp-hosted-mcu 1.4.0, commit
+7643: `6040085eefe908de68fcd3438bf10b8ecd6de0c6` (mesmo pin da seção do transporte
+7644: SDIO):
+7645: [`esp_hosted_rpc.proto`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L314-L315)
+7646: define `Req_WifiSetPs = 270` e `Req_WifiGetPs = 271`;
+7647: [`Rpc_Req_SetPs`/`Rpc_Resp_GetPs`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/common/proto/esp_hosted_rpc.proto#L1005-L1019)
+7648: usam `type` no campo 1 (request) e 2 (resposta GetPs);
+7649: [`slave_control.c`](https://github.com/espressif/esp-hosted-mcu/blob/6040085eefe908de68fcd3438bf10b8ecd6de0c6/slave/main/slave_control.c#L331-L353)
+7650: encaminha para `esp_wifi_set_ps`/`esp_wifi_get_ps`. Os valores de
+7651: `wifi_ps_type_t` (`NONE=0`, `MIN_MODEM=1`, `MAX_MODEM=2`) vêm de ESP-IDF v5.4
+7652: [`esp_wifi_types_generic.h`](https://github.com/espressif/esp-idf/blob/v5.4/components/esp_wifi/include/esp_wifi_types_generic.h#L367-L371).
+7653: 
+7654: **Ensaio sem ping do Mac (imagem `109d34b2…`).** Associação e DHCP `.25` ok;
+7655: `ping 192.168.1.31` e `http-seq` expiraram; app original restaurado (`msh>`).
+7656: Captura `tcpdump` no `en1` do Mac (modo cliente, filtro ARP/host) não viu ARP
+7657: nem IP de `.25`. Artefatos em
+7658: `maia-rtos-recovery/tab5-http-keepalive-rx-20261208-no-mac-ping/`:
+7659: `probe-boot-1.log` `65b7b3317ff292c9bc783ce0b17ff92bed4c96909af041e24a4dc2bec0aa26d8`,
+7660: `report.json` `2c2dead6aac747c484a72237d4d6eb5094e9ba65d349d5f10353fdf5d4904897`,
+7661: `run.log` `ce0db571f5587f76ba70d8d480759b23d256e43889fa529184c478e6205dfe9d`,
+7662: `mac-traffic.txt` `299d18c76ed713208326fd5fc022e1c1db70308a93ce75e589e04261c1a6ae3f`.
+7663: 
+7664: **Ensaios com `wifi ps none`.** Imagem `/tmp/maia-netif-p4/maia_m0.bin`,
+7665: 1.243.712 bytes, SHA-256
+7666: `ca319446caeacec3ab6f23e4fcc3b461b34ef9c2f725c408ed88541c7d932af3`; runner
+7667: com `--wifi-ps none` (comando inserido após `wifi scan`, antes de `wifi connect`).
+7668: Nos dois ensaios o Tab5 imprimiu `Wi-Fi power save: none` (valor lido de volta
+7669: via `GetPs` após `SetPs`, remote status 0), associou, obteve `.25` e **ainda
+7670: assim** ping e TCP para `192.168.1.31` expiraram. `probe_pass=false`,
+7671: `restore_verified=true`, `restore_shell_seen=true` em ambos.
+7672: 
+7673: - `tab5-wifi-ps-none-20261208/`: `probe-boot-1.log`
+7674:   `79fd6d9284e2b389e9e099e1986462cf7e6f77246d2ea153af01129b319344bd`,
+7675:   `report.json` `214af30d5927c864104f7fd98b91ac3bd25dee9c4f164cfaaea3decf3b732f41`,
+7676:   `run.log` `c852c58b6bc72611a659a3cc022aaf989dcb40202cb1b0bdc25c148ffc86f190`.
+7677: - `tab5-wifi-ps-none-capture-20261208/`: `probe-boot-1.log`
+7678:   `d45d87fdc0ba3aa44d9c8223820a3b07867298e88184ee38b7843bacb1944a41`,
+7679:   `report.json` `ad128a4980104c6822fd05a57db91d5f157fa04172ced157ad56c7cb32f88203`,
+7680:   `run.log` `11b287a603d4777eeff7e030aa383ee1634958beb36b10b593f42b2472dc1634`,
+7681:   `mac-traffic.txt` `62cad10fbf74c0b59ad8119a2c29a09400e8a4af669f150ec9cb75dade842b0a`.
+7682: 
+7683: A captura do segundo ensaio usou `(ether host 98:a3:16:b8:6e:94) or arp or
+7684: udp port 67/68` em `en1` (Mac em 2,4 GHz, canal 11, mesma rede). Durante toda
+7685: a execução o Mac **não recebeu nenhum quadro do MAC do Tab5 — nem o broadcast
+7686: DHCP, que o roteador comprovadamente recebeu (DHCP bound)** — nem ARP broadcast
+7687: de nenhum outro dispositivo; só ARP unicast roteador↔Mac.
+7688: 
+7689: **Interpretação (limitada).** Desligar o modem-sleep do C6 não resolveu o caso.
+7690: O TX do Tab5 chega ao AP (DHCP; histórico de DNS/ping/HTTPS via gateway). O
+7691: lado ausente é a entrega de quadros broadcast ao Mac: o ARP `who-has .31` do
+7692: Tab5 nunca é respondido. Quando o Mac pinga primeiro, o ARP dele ensina o MAC
+7693: ao lwIP do Tab5, o que explica o ensaio aprovado. Não foi distinguido se o AP
+7694: não retransmite broadcast de cliente para cliente ou se o Mac os descarta;
+7695: isso exige captura em modo monitor ou outro cliente. Não é evidência de defeito
+7696: no caminho netif→C6→SDIO.
+7697: 
+7698: ## UQ-026b — prioridade da thread tcpip e travamento do `ping` — 2026-12-08
+7699: 
+7700: **Sintoma (sessão interativa, imagem `ca319446…af3`).** `ping 192.168.1.31`
+7701: digitado no Tab5 congelou o shell antes de imprimir `PING …`; `mem` enviado
+7702: depois também não respondeu. `ps` mostrou `tcpip_thread` com PRIO 1 (LOW),
+7703: enquanto shell, `c6_link`, `wifi_netif`, touch, telemetry, audio e
+7704: usb_storage estão em 2 (NORMAL) e o LCD em 3/4. O escalonador do MaiaRTOS
+7705: (`select_next_locked`, `kernel/ksched.c`) escolhe estritamente a tarefa READY
+7706: de maior prioridade; `lwipopts.h` não definia `TCPIP_THREAD_PRIO`, logo o
+7707: padrão lwIP (1) virava `MAIA_PRIO_LOW` em `map_priority` (`sys_arch.c`).
+7708: `maia_tab5_wifi_netif_resolve` usa `tcpip_callback` e espera o semáforo; com
+7709: a thread tcpip faminta o shell bloqueou. Uma segunda sessão automatizada
+7710: reproduziu o congelamento com `ping 192.168.1.31 2` (nenhum `ps` posterior
+7711: respondeu).
+7712: 
+7713: **Correção.** `#define TCPIP_THREAD_PRIO 3` (→ `MAIA_PRIO_HIGH`, abaixo do
+7714: serviço LCD em HIGH+1, como o ESP-IDF põe tcpip acima das tarefas de
+7715: aplicação). Teste host `lwip_sys_arch_test` atualizado para exigir HIGH;
+7716: `ctest -R "lwip|tab5_c6"` 6/6 PASS. Imagem P4 `maia_m0.bin` 1.243.712 bytes,
+7717: SHA-256 `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`.
+7718: 
+7719: **Resultado no Tab5 (sem tráfego iniciado pelo Mac):**
+7720: - `ping 192.168.1.1 3`: 3/3 respostas, 4,678–13,135 ms; `ps` mostrou
+7721:   `tcpip_thread` PRIO 3, BLOCK, 1195 trocas. O shell não travou mais.
+7722: - `ping 192.168.1.31 3`: 0/3, mas o comando retornou normalmente. Os
+7723:   contadores ICMP do Mac (`netstat -s -p icmp`, `echo: 11`) não mudaram:
+7724:   nenhum echo do Tab5 chegou ao Mac.
+7725: - Após o Mac executar `ping -c 1 192.168.1.25` (1/1, 172,8 ms), `ping
+7726:   192.168.1.31 3` no Tab5 obteve 3/3, 11,6–23,3 ms.
+7727: 
+7728: **Interpretação.** O travamento do shell era fome de CPU da thread tcpip,
+7729: agora corrigido. A falha restante Tab5→Mac é a resolução ARP de saída: o
+7730: unicast funciona nos dois sentidos assim que o Tab5 aprende o MAC do Mac pelo
+7731: ARP deste; o broadcast `who-has .31` do Tab5 não é atendido. Como o broadcast
+7732: DHCP do Tab5 chega ao roteador e o Mac não viu nenhum ARP broadcast de outros
+7733: clientes, a suspeita continua sendo a entrega de broadcast AP→Mac (não
+7734: distinguido entre AP e Mac). A captura tcpdump deste ensaio não foi feita
+7735: (prompt sudo cancelado). App de fábrica restaurado em todas as sessões
+7736: (`restore_verified=true`, `restore_shell_seen=true`, backup app
+7737: `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`).
+7738: 
+7739: Artefatos em `maia-rtos-recovery/`:
+7740: - `tab5-manual-ping-20261208/`: `live.log`
+7741:   `fad5c1aa3d7fa877bfe6c5a12eefde0679e99c321a23549bf89ad2c1bc0d677d`,
+7742:   `run.log` `217273dd9276e48f21be0a61a7a5a00a21565fc84e67d3bb2e4ed7859e876fec`,
+7743:   `report.json` `05722f9e1348efc9f2a7e272b716e6483d1c270cbd13be929cd761be2130ee75`.
+7744: - `tab5-tcpip-starvation-20261208/`: `live.log`
+7745:   `1dbaa37d12657e4905e4a14779220916f0eddbc49bb757f376f19880e567a8ea`,
+7746:   `run.log` `ba3ad07044759a3468d0c40a4c21e819e2a40ba9e50c4a196c05010ef0091829`,
+7747:   `report.json` `05722f9e1348efc9f2a7e272b716e6483d1c270cbd13be929cd761be2130ee75`.
+7748: - `tab5-tcpip-prio-20261208/`: `live.log`
+7749:   `512ecb26054b257cce45f91412351aa6993367c3751d9ab2563af2d2fc5efd73`,
+7750:   `run.log` `acdab1d2df1fd1ccb75e7768727a968174382b4f69d9ccd2381e2e09529c9281`,
+7751:   `report.json` `7d739862cc14265fbf205560f926e46da79e0ec710c31de6655ac8c27b7a6606`.
+7752: 
+7753:   ## Servidor HTTP nativo somente leitura — 2026-12-08
+7754: 
+7755:   **HARDWARE-TESTED, LIMITED.** O dono aprovou painel/status e listagem/download
+7756:   de `/sd`, excluindo upload/exclusão e deixando câmera para a próxima unidade.
+7757:   A nova implementação C11 em `network/lwip_port/http_server.c` usa sockets
+7758:   lwIP, tarefa/mutex/notificações/heap Maia e VFS público. Não importa o
+7759:   `httpd` ESP-IDF da referência, não adiciona runtime FreeRTOS/Arduino/ESP-IDF
+7760:   no P4 e não modifica o firmware do C6. Não introduz MMIO, pinout ou outro
+7761:   fato de hardware; as evidências anteriores de lwIP/SDIO/VFS permanecem válidas.
+7762: 
+7763:   ### Interface e limites
+7764: 
+7765:   - `httpd [status|start [port]|stop]`; aliases existentes `web`/`webcam`.
+7766:     Opt-in, porta padrão 80, IPv4 em todas as interfaces disponíveis.
+7767:   - `GET /`: painel com uptime/contador e até 32 entradas da raiz `/sd`,
+7768:     limitado a uma página de 8 KiB, com aviso explícito de truncamento.
+7769:     Nomes HTML escapados e URLs percent-encoded; diretórios não navegáveis.
+7770:   - `GET /health`: `MaiaRTOS HTTP server ready\n`.
+7771:   - `GET /download?file=/sd/...`: caminhos aninhados, abertura READ-only,
+7772:     binário até 1 MiB. Rejeita escapes inválidos, traversal e raízes externas.
+7773:   - Somente GET; métodos incompatíveis 405, rotas ausentes 404. Sem upload,
+7774:     exclusão, TLS, autenticação, snapshot ou MJPEG.
+7775:   - Uma tarefa NORMAL reutilizável, stack de 16 KiB e workspace no heap
+7776:     retidos após stop; um cliente por vez. Headers até 1 KiB; uma requisição
+7777:     por conexão, `Content-Length` e `Connection: close`.
+7778:   - Deadline de troca 5 s; half-close seguido de drenagem até 4 KiB/100 ms.
+7779:     Stop interrompe waits de sockets e espera cleanup por até 2 s; timeout
+7780:     retorna erro, não sucesso. Tempos sujeitos ao scheduler/VFS, não WCET.
+7781:     Handles cujo fechamento falha permanecem sob ownership para retry.
+7782:   - Sem controle de acesso: ao iniciar, arquivos `/sd` ficam legíveis por
+7783:     clientes alcançáveis na LAN. Não expor a redes não confiáveis.
+7784: 
+7785:   ### Host e build
+7786: 
+7787:   macOS arm64, Apple Clang, preset `maia-host`: testes usam TCP loopback real,
+7788:   pthread como adaptador do kernel e VFS mock, fragmentando send em até 37 B e
+7789:   recv em até 17 B. Cobrem binário com NUL, framing completo, escaping, paths,
+7790:   methods/headers inválidos, limites, storage BUSY, leitura truncada, retry de
+7791:   close, stop com cliente parcial e restart sem criar outra tarefa.
+7792: 
+7793:   ```sh
+7794:   cmake --preset maia-host
+7795:   cmake --build build --target http_server_test lwip_sys_arch_test \
+7796:     lwip_http_client_test tab5_c6_lwip_input_test tab5_c6_rpc_test \
+7797:     tab5_c6_sta_rx_test -j8
+7798:   ctest --test-dir build -R 'lwip|tab5_c6|http_server' --output-on-failure
+7799:   ctest --test-dir build -R '^http_server_test$' --repeat until-fail:5 --output-on-failure
+7800:   cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+7801:     -fsanitize=address,undefined -pthread \
+7802:     -Iinclude -Inetwork/lwip_port/include -Ithird_party/lwip/src/include \
+7803:     -DLWIP_NETCONN=1 -DLWIP_SOCKET=1 -DLWIP_TIMEVAL_PRIVATE=0 \
+7804:     -DMEMP_NUM_NETCONN=64 tests/host/http_server_test.c \
+7805:     network/lwip_port/http_server.c third_party/lwip/src/core/def.c \
+7806:     -o /tmp/maia-httpd-asan
+7807:   /tmp/maia-httpd-asan
+7808:   printf '#include <maia/network/http_server.h>\nint main() { return 0; }\n' | \
+7809:     c++ -std=c++98 -Wall -Wextra -Wpedantic -Werror -Iinclude -x c++ -fsyntax-only -
+7810:   cmake --build /tmp/maia-netif-p4 --target maia_m0_image -j8
+7811:   ```
+7812: 
+7813:   Resultado: 7/7 testes relacionados, cinco repetições HTTP, ASan/UBSan e
+7814:   header C++98 passaram. Mensagens negativas de VFS/client exchange no host
+7815:   são do caso de leitura truncada injetada. Inicialmente o teste ASan falhou
+7816:   em framing (sem diagnóstico de memória): resposta 431 cortada em 37 B por
+7817:   close POSIX com input pendente. Half-close/drenagem corrigiu a causa sem
+7818:   enfraquecer a asserção de resposta completa.
+7819: 
+7820:   Perfil P4 existente: `MAIA_USE_FLASH_PRODUCT_LINKER=ON`,
+7821:   `MAIA_PRODUCT_SMP=ON`, `MAIA_PRODUCT_HIGH_SRAM=ON`; demais probes desligados.
+7822:   Build ESP RISC-V GCC passou o gate estrutural, 1.256.080 B; imagem final
+7823:   SHA-256 `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f`.
+7824: 
+7825:   ### Tab5 físico e restauração
+7826: 
+7827:   Porta `/dev/cu.usbmodem1301`; Wi-Fi/DHCP `192.168.1.25`, Mac `.31`,
+7828:   servidor 8080. App original validado/backed up antes de cada gravação.
+7829:   Não houve ping de priming separado antes do primeiro GET `/health`.
+7830: 
+7831:   Primeira imagem (`2c14463e0a8e05fd60ec05d0bc982cdd0138ea7c3011ae875000ab7fe59bef19`)
+7832:   passou dez casos HTTP e lifecycle, antes da correção de half-close.
+7833:   Na imagem final, a bateria passou **22 casos**: painel, health, download,
+7834:   traversal, raiz externa, missing file, POST, DELETE e rotas upload/delete
+7835:   ausentes (dez); oversized header → 431 completo repetido dez vezes;
+7836:   body de 4 KiB e Host duplicado → 400. Framing/Content-Length verificados.
+7837:   Download de `/sd/hs20261208b/probe.bin`: nove bytes
+7838:   `00017FFF3C260D0A2A`, SHA-256
+7839:   `015d459ae64b9d29c1ee8fab8d7de8620704e3f93ae16020d4a41885b8f6bc65`.
+7840:   Novo download após rejeições confirmou preservação byte a byte.
+7841: 
+7842:   **Falhas preservadas:** antes da bateria final bem-sucedida, três GETs do
+7843:   dashboard terminaram em 1.072/2.671 B e geraram `[HTTPD] client exchange
+7844:   failed (-1)`. Dois curls mediram 7,772 s e 9,093 s; outro GET completo,
+7845:   2.671 B, levou 1,475 s. `ifconfig` então mostrou RX 658/erros 0/TX 79.
+7846:   O deadline pode encerrar transferência incompleta; o tempo total também
+7847:   inclui teardown. A causa desses três stalls não foi determinada. Não
+7848:   atribuir ao Mac/AP/C6 sem evidência, nem declarar entrega estável.
+7849: 
+7850:   Porta 0 rejeitada; start 8081 com 8080 ativa retornou -2. Stop reconhecido
+7851:   e curl recebeu conexão recusada. Restart 8080 serviu health; `ps` mostrou
+7852:   a mesma tarefa ID 2/prioridade 2/stack 16.384 antes/depois. Estado final:
+7853:   stopped, requests 31, errors 3. Fixture removida com `rm`/`rmdir`;
+7854:   `hexread` recusou abrir o arquivo e `ls` confirmou diretório ausente.
+7855:   Ambas as sessões restauraram o app original, `restore_verified=true`,
+7856:   `restore_shell_seen=true`; SHA-256
+7857:   `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+7858: 
+7859:   Artefatos finais em `maia-rtos-recovery/tab5-http-server-20261208-02/`:
+7860: 
+7861:   | Arquivo | SHA-256 |
+7862:   |---|---|
+7863:   | `native-http-server.bin` | `8f3df4cdbc9b175dc3147f3dc2bcb0998e56cc1db7a1ac22086b1667e5043d8f` |
+7864:   | `live.log` | `57c2a24d51dd90f13846c02f55a82ffd570ee72cd28d17f2c883bb702b437f44` |
+7865:   | `run.log` | `ec4a1637ae12a1f9c6316afd41ce8217094747c608ac08ba88110470c568b9c3` |
+7866:   | `report.json` | `ba0e783aafb0dff3d30dca241e966c8b5c2518c267df64d068a58d7da5ab1376` |
+7867:   | `http-results.json` | `7c9c048ab623b3fa8281077cd6873c3871d16cdcba11c0d2732788db4c2e90dc` |
+7868: 
+7869:   Primeira sessão em `tab5-http-server-20261208-01/`: `live.log`
+7870:   `abff0faff9b146f2ece803ebd41734e9bd09bf2c6d8f40ec8007a4cc062b5579`,
+7871:   `report.json` `577505223f75f194492ff306c42f589f3af7c80628bcbb92db3a8b22fc3e705f`,
+7872:   `http-results.json` `4d76a210a927651b72f4fba6740ba77dd8d13899056436c66112f24b17f9dc6e`.
+7873: 
+7874:   Reprodução física: backup/validação do app → gravação apenas da aplicação
+7875:   nativa → conexão Wi-Fi/DHCP → diretório novo e `hexwrite` do fixture acima
+7876:   → `httpd start 8080` → requests listados (curl ou sockets reais) → validar
+7877:   hash/preservação → stop/conexão recusada/restart/`ps` → remover somente
+7878:   fixture controlado → restaurar/verificar app. Credenciais fora de logs.
+7879:   Câmera e estabilidade prolongada: **NOT RUN**; próximo porte SCCB/sensor.
+7880: 
+7881: ## HTTP keep-alive after tcpip priority fix — 2026-12-08
+7882: 
+7883: **HARDWARE-TESTED, LIMITED (uma execução, com workaround de ARP).** Imagem
+7884: nativa P4 `maia_m0.bin`, SHA-256
+7885: `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`;
+7886: fixture local vinculada explicitamente a `192.168.1.31:18080`. O runner
+7887: protegido validou o backup do app de fábrica antes do flash. Depois do boot
+7888: do probe e de o STA obter DHCP `192.168.1.25/24`, o Mac iniciou um ping
+7889: unitário para `.25` (1/1, 46,331 ms), resolvendo o ARP do peer. Em seguida o
+7890: Tab5 pingou o fixture (1/1, 113,136 ms) e executou `http-seq`.
+7891: 
+7892: Ambos os GETs retornaram HTTP 200 na mesma conexão: `/ka1` retornou 27 bytes
+7893: com `fixture-connection=3 first`; o cliente confirmou `connection reused`;
+7894: `/ka2` retornou 28 bytes com `fixture-connection=3 second`. A saída ao vivo
+7895: da fixture registrou os dois caminhos com HTTP 200 e `connection=3`. O
+7896: relatório verificou `associated`, `ipv4_bound`, `fixture_host_ping_reply`,
+7897: ambas as respostas, reutilização e mesmo ID de conexão, amostras RX completas
+7898: e desconexão. Erros RX: 0 antes do GET 1, após GET 1, após GET 2 e após
+7899: desconexão (frames 228, 231, 249 e 331).
+7900: 
+7901: **Recuperação:** `probe_pass=true`, sem fatal; `restore_verified=true` e
+7902: `restore_shell_seen=true`. O app restaurado tem SHA-256
+7903: `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+7904: A fixture foi encerrada após o ensaio. Esta execução valida o caminho HTTP
+7905: com a thread tcpip em HIGH, mas não remove a limitação de rede: o ping do Mac
+7906: foi necessário antes do tráfego do Tab5; a causa de broadcasts ARP entre
+7907: clientes continua não distinguida.
+7908: 
+7909: Artefatos em `maia-rtos-recovery/tab5-http-keepalive-tcpipfix-20261208/`:
+7910: `report.json` `ddabf929a30667ac422ffde6edb4e2fb586bf99605e1d5bf321ace31f475c786`,
+7911: `probe-boot-1.log` `9bf9f54df29daa90670c07688414796a8cd037946e6c0300620892f863c3c497`,
+7912: `run.log` `f8efc218c1e06832b484ad9f366f4ca5af6ac1a26d66b0065f4aaf96eab93387`,
+7913: `mac-prime.log` `0bc3927fa96f2b0183bafc6a66d7c5ac6e8b1e39eb24b82d09bf8a6a8409ad96`,
+7914: `factory-backup-app.bin` `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`,
+7915: `factory-backup-raw.bin` `e168d6028ce5afa3a4c83353f2f644f22486efa09d57d60080ac8cc4efdc70d1`.
+7916: 
+7917: ## Tab5 ping to second router — 2026-12-08
+7918: 
+7919: **HARDWARE-TESTED, LIMITED.** Na mesma imagem nativa
+7920: `3f2daec7e171e25cad6a5b43ab75b95196b2d6abc5262ad8223f5b5fb89473fa`,
+7921: com DHCP `.25` e sem ping iniciado pelo Mac ao Tab5, o destino `192.168.1.2`
+7922: (outro roteador, identificado pelo dono) respondeu 3/3 e depois 2/3:
+7923: 5/6 respostas, 7,282–118,168 ms, uma perda. O controle `192.168.1.1`
+7924: respondeu 3/3; o Mac `192.168.1.31` respondeu 0/3 na mesma sessão. Todos os
+7925: comandos retornaram ao shell. Antes do ping ao Mac, `ifconfig` registrou
+7926: 247 frames RX, zero erros RX e 19 TX.
+7927: 
+7928: Isso demonstra alcance a outro destino da LAN sem assistência do Mac, mas
+7929: não distingue filtragem no Mac de tratamento de tráfego pelo AP. UQ-026b
+7930: permanece aberta, adiada pelo dono para prosseguir com servidor HTTP e câmera.
+7931: O app original foi restaurado: `restore_verified=true`,
+7932: `restore_shell_seen=true`, SHA-256
+7933: `08cee753c0c7c1bd8c69ea4bcaebf41dea5e8c19d1136f7838a8e36ca96abc06`.
+7934: 
+7935: Artefatos em `maia-rtos-recovery/tab5-ping-router2-20261208/`:

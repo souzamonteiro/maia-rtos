@@ -1,91 +1,91 @@
-# Espera e notificação nativas por tarefa — 2026-11-11
+# Native per-task wait and notification — 2026-11-11
 
-Estado: **HARDWARE-TESTED, LIMITED**, núcleo único ESP32-P4 rev v1.3.
-Incremento seguinte aos [workers seriais](native-serial-output.md): acrescenta
-bloqueio/despertar por evento, sem laços de delay, FreeRTOS ou runtime externo.
-Não migra automaticamente drivers/desktop nem altera a configuração do display.
-O firmware funcional completo continua preservado na flash e usa FreeRTOS.
+Status: **HARDWARE-TESTED, LIMITED**, single core ESP32-P4 rev v1.3.
+Increment following the [serial workers](native-serial-output.md): adds
+event-driven blocking/wakeup, without delay loops, FreeRTOS or external runtime.
+It does not automatically migrate drivers/desktop nor change the display configuration.
+The complete functional firmware remains preserved in flash and uses FreeRTOS.
 
-## API e protocolo
+## API and protocol
 
-- `maia_task_notify(id)` publica um evento em tarefa viva, de boot/thread/ISR,
-  preservando a máscara local. Índice inválido/UNUSED/EXITED retorna INVALID.
-  Tarefa bloqueada nesta espera passa a READY; uma tarefa dormindo por delay não
-  é acordada antecipadamente. Sem espera ativa, retém um bit pendente: eventos
-  repetidos coalescem, não formam um contador. Sem payload ou alocação.
-- `maia_task_wait_notification(timeout_ticks)` exige thread em RUNNING com IRQs
-  habilitadas; outro contexto retorna PERM sem executar ECALL. Retorna OK ao
-  consumir um evento, EMPTY se timeout=0 sem pendência, TIMEOUT na expiração
-  finita. `MAIA_TASK_WAIT_FOREVER=UINT32_MAX` nunca expira; os demais valores
-  positivos são duração finita em ticks. Não há limite máximo de latência medido.
-- Consumo/teste/bloqueio são uma transação no trap **após salvar o contexto**,
-  identificada por ECALL rotulado, como delay/exit. Notificação entre a validação
-  pública e o ECALL fica pendente e é consumida ali: não há janela de evento
-  perdido. Deadline relativo é calculado no commit do trap, não antes dele.
-- Timeout e post usam a mesma exclusão local; a primeira conclusão prevalece.
-  Post que acorda BLOCKED não cria também uma segunda pendência; outro post
-  depois do wake fica para a próxima espera. Post após timeout, antes de a tarefa
-  voltar a executar, não transforma TIMEOUT em sucesso: fica pendente separado.
-- Resultado fica no TCB privado até seleção. Somente **depois de validar guardas,
-  alinhamento e frame completo**, o seletor escreve o retorno em a0/slot6 e limpa
-  o marcador uma vez. Não altera a0 de interrupções/ecalls sem espera pendente.
-  Layout/offsets de frame inteiro/RV32F e ABI de módulos permanecem iguais.
-- Expiração usa a comparação modular uint64 já usada para delays; FOREVER tem
-  flag explícito, não depende de um deadline numérico especial. Bloqueados não
-  são candidatos READY e não acumulam ticks de execução enquanto aguardam.
-  Sem tarefas prontas, o idle privado/WFI continua funcionando.
-- notify não faz yield implícito: READY será selecionada no próximo ponto de
-  escalonamento. Uma thread pode ceder explicitamente; um handler IRQ precisa do
-  epílogo de escalonamento do port. O teste usa a IRQ real de timer já suportada;
-  isso não implementa roteamento de IRQs de todos os futuros drivers.
-- Estado limpo na inicialização/reuso do slot e no exit. IDs continuam índices
-  reutilizáveis; chamador deve manter uma identidade viva, sem usar IDs obsoletos.
-  Não há handles com geração, cancelamento, espera em vários objetos ou SMP.
+- `maia_task_notify(id)` publishes an event to a live task, from boot/thread/ISR,
+  preserving the local mask. An invalid/UNUSED/EXITED index returns INVALID.
+  A task blocked in this wait becomes READY; a task sleeping in a delay is not
+  woken early. Without an active wait, it retains a pending bit: repeated
+  events coalesce, they do not form a counter. No payload or allocation.
+- `maia_task_wait_notification(timeout_ticks)` requires a RUNNING thread with IRQs
+  enabled; any other context returns PERM without executing ECALL. Returns OK on
+  consuming an event, EMPTY if timeout=0 with nothing pending, TIMEOUT on finite
+  expiration. `MAIA_TASK_WAIT_FOREVER=UINT32_MAX` never expires; the other positive
+  values are a finite duration in ticks. There is no measured maximum latency bound.
+- Consume/test/block are one transaction in the trap **after saving the context**,
+  identified by a labeled ECALL, like delay/exit. A notification between the public
+  validation and the ECALL stays pending and is consumed there: there is no lost-event
+  window. The relative deadline is computed at the trap commit, not before it.
+- Timeout and post use the same local exclusion; the first completion wins.
+  A post that wakes a BLOCKED task does not also create a second pending event; another post
+  after the wake is kept for the next wait. A post after timeout, before the task
+  runs again, does not turn TIMEOUT into success: it stays separately pending.
+- The result stays in the private TCB until selection. Only **after validating guards,
+  alignment and the complete frame**, the selector writes the return value into a0/slot6 and clears
+  the marker once. It does not change a0 of interrupts/ecalls without a pending wait.
+  Layout/offsets of the integer/RV32F frame and module ABI remain the same.
+- Expiration uses the modular uint64 comparison already used for delays; FOREVER has
+  an explicit flag, it does not depend on a special numeric deadline. Blocked tasks are not
+  READY candidates and do not accumulate run ticks while waiting.
+  With no ready tasks, the private idle/WFI keeps working.
+- notify does not yield implicitly: the READY task will be selected at the next
+  scheduling point. A thread may yield explicitly; an IRQ handler needs the
+  port's scheduling epilogue. The test uses the already supported real timer IRQ;
+  this does not implement IRQ routing for all future drivers.
+- State is cleared on slot initialization/reuse and on exit. IDs remain reusable
+  indices; the caller must keep a live identity, without using stale IDs.
+  There are no generation handles, cancellation, multi-object waits or SMP.
 
-A notificação sinaliza um **predicado**, não substitui uma fila de dados. Produtor
-publica dados antes de notificar; consumidor drena/reverifica o predicado. Não
-usar um evento coalescente como contagem de pacotes. Não há barreira de cache/DMA
-nem transferência de propriedade de buffers nesta API. Mutexes, semáforos e suas
-esperas continuam exigindo contratos próprios; não são corrigidos por este patch.
+The notification signals a **predicate**, it does not replace a data queue. The producer
+publishes data before notifying; the consumer drains/rechecks the predicate. Do not
+use a coalescing event as a packet count. There is no cache/DMA barrier
+nor buffer ownership transfer in this API. Mutexes, semaphores and their
+waits still require their own contracts; they are not fixed by this patch.
 
-## Implementação e referências
+## Implementation and references
 
-Mudanças pequenas no TCB privado/seletor/tick em `kernel/ksched.c`, declarações
-públicas/privadas, stub ECALL em `arch/riscv/trap_context.S` e despacho do port em
-`soc_timer.c`. Nenhum novo MMIO, pinout, clock, fonte de IRQ ou sequência de boot.
-São usados os [contratos de contexto](../architecture/RISCV_CONTEXT.md) e as
-referências primárias já registradas em [EVIDENCE](../hardware/EVIDENCE.md),
-seções de exclusão local, CLIC/ECALL e timer. Código original do projeto; nenhum
-header/implementação FreeRTOS/ESP-IDF/Arduino foi copiado ou ligado.
+Small changes to the private TCB/selector/tick in `kernel/ksched.c`, public/private
+declarations, ECALL stub in `arch/riscv/trap_context.S` and port dispatch in
+`soc_timer.c`. No new MMIO, pinout, clock, IRQ source or boot sequence.
+The [context contracts](../architecture/RISCV_CONTEXT.md) and the
+primary references already recorded in [EVIDENCE](../hardware/EVIDENCE.md) are used,
+sections on local exclusion, CLIC/ECALL and timer. Original project code; no
+FreeRTOS/ESP-IDF/Arduino header/implementation was copied or linked.
 
-Publicação/post/commit são O(1); o scan de tick/seletor continua limitado a
-16 slots. A atualização do frame não exige copiar o frame inteiro. Isso limita
-trabalho algorítmico, não estabelece WCET ou garantia de tempo real.
-O fallback de arquitetura no host retorna PERM e não emula suspensão nativa;
-fixtures exercitam o modelo privado e retornos imediatos, com essa limitação.
+Publication/post/commit are O(1); the tick/selector scan remains limited to
+16 slots. The frame update does not require copying the whole frame. This bounds
+algorithmic work, it does not establish WCET or a real-time guarantee.
+The host architecture fallback returns PERM and does not emulate native suspension;
+fixtures exercise the private model and immediate returns, with that limitation.
 
-## Testes locais
+## Local tests
 
-macOS arm64, C11 com warnings-as-errors. Suite raiz **18/18 PASS**. Fixtures de
-notificação inteira/FP32 e atomicidade/idle sob ASan/UBSan **4/4 PASS**. Headers
-público/privado passam C++98 estrito. Modelos cobrem:
+macOS arm64, C11 with warnings-as-errors. Root suite **18/18 PASS**. Integer/FP32
+notification and atomicity/idle fixtures under ASan/UBSan **4/4 PASS**. Public/private
+headers pass strict C++98. Models cover:
 
-- posts antecipados/coalescência e injeção na restauração de IRQ entre validação
-  pública e entrada no trap, sem perder a notificação;
-- bloqueio, post antes do deadline, timeout antes do post, segundo post retido,
-  retorno EMPTY e nenhum resultado sobrescrito por uma notificação tardia;
-- deadline cruzando UINT64_MAX; FOREVER além de UINT32_MAX e no wrap uint64;
-  maior timeout finito não expira antecipadamente;
-- delay não interrompido por notify, ambos bloqueados/idle, IDs inválidos,
-  exit/reuso sem pendência antiga e máscaras aninhadas;
-- a0 de contexto sem retorno pendente preservado, entrega única e recusa de
-  escrever o retorno num frame com guarda corrompida.
+- early posts/coalescing and injection at IRQ restoration between public
+  validation and trap entry, without losing the notification;
+- blocking, post before the deadline, timeout before the post, second post retained,
+  EMPTY return and no result overwritten by a late notification;
+- deadline crossing UINT64_MAX; FOREVER beyond UINT32_MAX and at uint64 wrap;
+  the largest finite timeout does not expire early;
+- delay not interrupted by notify, both blocked/idle, invalid IDs,
+  exit/reuse without an old pending event and nested masks;
+- context a0 without a pending return preserved, single delivery and refusal to
+  write the return value into a frame with a corrupted guard.
 
-Cinco mutantes de fonte são compilados isoladamente e rejeitados: perder o bit
-pendente; sobrescrever resultado ao postar tarde; tratar FOREVER como finito;
-reaplicar retorno em seleções futuras; acordar para SLEEPING em vez de READY.
-Nenhum mutante foi enviado ao device. Combinar workload de notificações com
-outro perfil é rejeitado pelo CMake.
+Five source mutants are compiled in isolation and rejected: losing the pending
+bit; overwriting the result on a late post; treating FOREVER as finite;
+reapplying the return value on future selections; waking to SLEEPING instead of READY.
+No mutant was sent to the device. Combining the notification workload with
+another profile is rejected by CMake.
 
 ```sh
 cmake -S . -B /tmp/maia-host-contracts-20261110
@@ -96,23 +96,23 @@ cmake --build /tmp/maia-host-contracts-sanitized-20261110 --target notification_
 ctest --test-dir /tmp/maia-host-contracts-sanitized-20261110 -R '^(notification_integer_test|notification_fp32_test|scheduler_atomic_test|scheduler_idle_test)$' --output-on-failure
 ```
 
-## Prova no Tab5 e regressões
+## Proof on the Tab5 and regressions
 
-GCC esp-14.2.0_20241119, RV32IMAC/ILP32, esptool4.12. Somente RAM, mesma janela
-SRAM validada e reset automático em finally. Novo perfil
-`MAIA_NATIVE_PROBE_NOTIFY=ON`: duas tarefas, sem busy loop para esperar eventos.
-Uma espera posts da IRQ/da outra tarefa, timeout e FOREVER durante 40 rodadas;
-a controladora também bloqueia. O stub do callback de display existe somente
-no diagnóstico para observar e postar de uma IRQ de timer real; não configura
-ou dirige o painel. Nenhum tick/notificação de hardware é sintetizado.
+GCC esp-14.2.0_20241119, RV32IMAC/ILP32, esptool4.12. RAM only, same validated SRAM
+window and automatic reset in finally. New profile
+`MAIA_NATIVE_PROBE_NOTIFY=ON`: two tasks, no busy loop to wait for events.
+One waits for posts from the IRQ/the other task, timeout and FOREVER over 40 rounds;
+the controller also blocks. The display callback stub exists only
+in the diagnostic to observe and post from a real timer IRQ; it does not configure
+or drive the panel. No hardware tick/notification is synthesized.
 
-Callback verifica SP/guarda da pilha IRQ, rejeição de wait em contexto IRQ e
-`run_ticks` estável enquanto a tarefa está BLOCKED. A controladora publica dois
-posts com uma máscara externa para exigir que ambos precedam o retorno do
-worker; a API não promete atomicidade entre chamadas separadas. O worker retorna
-normalmente ao final, e notify em seu slot EXITED é rejeitado.
+The callback checks the IRQ stack SP/guard, rejection of wait in IRQ context and
+stable `run_ticks` while the task is BLOCKED. The controller publishes two
+posts under an external mask to require that both precede the worker's
+return; the API does not promise atomicity across separate calls. The worker returns
+normally at the end, and notify on its EXITED slot is rejected.
 
-Resultado final real em `native-probe-logs/notify-final.log`:
+Actual final result in `native-probe-logs/notify-final.log`:
 
 ```text
 NOTIFY rounds=40 waits=282 timeouts=80 isr_worker=80 isr_controller=41 thread_posts=80 errors=0
@@ -120,16 +120,16 @@ WAIT_HW irq=750 ecall=325 blocked_checks=520 idle_ticks=749 irq_perms=750
 MAIA_NATIVE_PREEMPT_PASS
 ```
 
-Os 325 ecalls incluem waits, delay final da controladora e exit normal. Não são
-750 traps de wait dentro da IRQ: essas tentativas retornaram PERM sem ECALL.
-Idle ticks indicam o contexto selecionado, não uma medição de potência/latência.
+The 325 ecalls include waits, the controller's final delay and normal exit. They are not
+750 wait traps inside the IRQ: those attempts returned PERM without ECALL.
+Idle ticks indicate the selected context, not a power/latency measurement.
 
-Regressão RV32F/mista/lifecycle: 250 IRQs/ticks, 54.012 ecalls, 54.137 switches,
-125 creates/returns/nesting checks, 4 slots, zero erros de registrador/IRQ-stack,
-MIL=0. Falha ilegal16: causa bruta `0x30000002`, PC exato `0x4ff01402` do ELF,
-sem retomada indevida. Gate pós-link passa em todos: objetos próprios + libgcc,
-sem símbolos estrangeiros ou não resolvidos. Avisos prévios de LOAD RWX e
-segmentos vazios retirados do ELF RAM permanecem.
+RV32F/mixed/lifecycle regression: 250 IRQs/ticks, 54,012 ecalls, 54,137 switches,
+125 creates/returns/nesting checks, 4 slots, zero register/IRQ-stack errors,
+MIL=0. Illegal16 fault: raw cause `0x30000002`, exact PC `0x4ff01402` from the ELF,
+without improper resumption. The post-link gate passes in all: own objects + libgcc,
+no foreign or unresolved symbols. Previous warnings about LOAD RWX and
+empty segments removed from the RAM ELF remain.
 
 ```sh
 cmake -S . -B /tmp/maia-native-notify-20261111 -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/riscv32-esp32p4-elf.cmake -DMAIA_NATIVE_PROBE_NOTIFY=ON
@@ -138,24 +138,24 @@ cmake --build /tmp/maia-native-notify-20261111 --target maia_sched_probe_ram -j4
 /Users/roberto/.espressif/python_env/idf5.4_py3.14_env/bin/python tests/hardware/run_native_scheduler_probe.py --image /tmp/maia-native-notify-20261111/maia_sched_probe_ram.bin --log /tmp/maia-notify-hardware-final.log
 ```
 
-Primeiro ensaio também passou; final acrescenta a máscara externa no par de posts
-para eliminar uma suposição de timing do teste. Logs/ELFs de ambos preservados.
-Uma revisão automática de permissão da repetição expirou antes de executar;
-a única nova tentativa foi liberada e concluiu com PASS. Não houve flash/SD.
-Após reset, maia.py confirma shell, SciCalc `2+3*4=14`, saída e desktop ativo.
-Artefatos/scripts/fontes e SHA256 no diretório irmão
+The first trial also passed; the final one adds the external mask on the pair of posts
+to eliminate a timing assumption in the test. Logs/ELFs of both preserved.
+An automatic permission review of the repetition expired before executing;
+the single new attempt was approved and completed with PASS. There was no flash/SD.
+After reset, maia.py confirms shell, SciCalc `2+3*4=14`, output and active desktop.
+Artifacts/scripts/sources and SHA256 in the sibling directory
 `../maia-rtos-recovery/native-task-notifications-20261111/`.
 
-## Limites e próximo incremento
+## Limits and next increment
 
-Sem mutex bloqueante/herança de prioridade, semáforo contador, lista de waiters,
-SMP, cancelamento, IRQs genéricas de drivers, novo runtime C++ ou port completo
-de shell/desktop. Não há nova garantia de justiça entre prioridades/latência.
-Nenhum parser/lexer/EBNF, ABI de módulos ou configuração do display foi alterado.
-As dificuldades de display/PSRAM/cache/DMA/reset/painel continuam um risco próprio;
-não reutilizar sucesso destes testes como validação dessas sequências.
+No blocking mutex/priority inheritance, counting semaphore, waiter list,
+SMP, cancellation, generic driver IRQs, new C++ runtime or complete port
+of shell/desktop. There is no new fairness guarantee across priorities/latency.
+No parser/lexer/EBNF, module ABI or display configuration was changed.
+The display/PSRAM/cache/DMA/reset/panel difficulties remain a risk of their own;
+do not reuse the success of these tests as validation of those sequences.
 
-Próximo incremento pequeno: fazer o worker TX bloquear por notificação quando
-sua fila estiver vazia e notificar após publicar um registro; preservar a fila e
-validar a janela entre drenar e esperar. Espera por FIFO ocupado/IRQ do periférico
-é outro contrato, não substituir por espera infinita sem fonte de wakeup.
+Next small increment: make the TX worker block on notification when
+its queue is empty and notify after publishing a record; preserve the queue and
+validate the window between draining and waiting. Waiting for a busy FIFO/peripheral IRQ
+is another contract; do not replace it with an infinite wait without a wakeup source.

@@ -63,8 +63,9 @@ VisualV: after fresh owner readiness, ONE new RAM upload, temporary backlight,
 last raw383FF/done1/status12/errors0/recovered1/released1. Source hashE3D71BEF/
 guards intact; DMAglobal/channels0, DPIreturned19D0/mode1, duplicate requestBUSY.
 Four RDDPM9C responses after memory teardown, command recovery/no errors. Owner:
-“Pode iniciar agora; estou olhando”, then “Sim, imagem completa, estável e
-orientação correta” in response to the complete picture/corner/color/number prompt.
+“Pode iniciar agora; estou olhando” [You can start now; I am watching], then
+“Sim, imagem completa, estável e orientação correta” [Yes, complete, stable image
+and correct orientation] in response to the complete picture/corner/color/number prompt.
 This accepts qualitative full image, stability and orientation, not pixelwise CRC,
 absolute tear-free output or every temperature/concurrency scenario.
 

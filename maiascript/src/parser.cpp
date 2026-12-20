@@ -1084,7 +1084,7 @@ static std::string resolveIncludePath(const std::string& requested,
         }
     }
 
-    // Se o target for absoluto e existir
+    // If the target is absolute and exists
     for (const auto& cand : nameCandidates) {
         fs::path p = fs::path(cand).lexically_normal();
         if (p.is_absolute() && pathExists(p)) {
@@ -1092,7 +1092,7 @@ static std::string resolveIncludePath(const std::string& requested,
         }
     }
 
-    // Diretório base
+    // Base directory
     fs::path baseDir = ".";
     if (!currentPath.empty()) {
         std::error_code ec;
@@ -1111,7 +1111,7 @@ static std::string resolveIncludePath(const std::string& requested,
         }
     }
 
-    // Search paths do usuário
+    // User search paths
     for (const auto& sp : searchPaths) {
         for (const auto& cand : nameCandidates) {
             fs::path p = (fs::path(sp) / cand).lexically_normal();
@@ -1121,7 +1121,7 @@ static std::string resolveIncludePath(const std::string& requested,
         }
     }
 
-    // Caminhos padrão do sistema
+    // Default system paths
     static const std::vector<std::string> defaultDirs = {
         "lib",
         "maiascript/lib",
@@ -1187,7 +1187,7 @@ std::string Parser::expandIncludes(const std::string& source, const std::string&
         std::string target;
         bool isInclude = false;
 
-        // 1. #include "path" ou #include <path>
+        // 1. #include "path" or #include <path>
         if (trimmed.rfind("#include", 0) == 0) {
             size_t q1 = trimmed.find_first_of("\"<");
             size_t q2 = (q1 != std::string::npos) ? trimmed.find_first_of("\">", q1 + 1) : std::string::npos;
@@ -1196,7 +1196,7 @@ std::string Parser::expandIncludes(const std::string& source, const std::string&
                 isInclude = true;
             }
         }
-        // 2. include("path"); ou include "path";
+        // 2. include("path"); or include "path";
         else if (trimmed.rfind("include", 0) == 0 && trimmed.size() > 7 &&
                  (trimmed[7] == ' ' || trimmed[7] == '(' || trimmed[7] == '\t' || trimmed[7] == '"')) {
             size_t q1 = trimmed.find('"');

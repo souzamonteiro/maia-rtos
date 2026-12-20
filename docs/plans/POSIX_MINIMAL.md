@@ -1,193 +1,195 @@
-# Projeto futuro: camada POSIX mínima para o MaiaRTOS
+# Future project: minimal POSIX layer for MaiaRTOS
 
-Estado: **DESIGN — não implementado**. Registro da intenção do proprietário em
-2026-11-11. Este documento planeja uma etapa posterior à migração funcional sem
-FreeRTOS; não inicia sua implementação nem altera a próxima etapa dos drivers.
+Status: **DESIGN — not implemented**. Record of the owner's intent on
+2026-11-11. This document plans a stage after the functional migration without
+FreeRTOS; it does not start its implementation nor change the next driver stage.
 
-## Objetivo e modelo
+## Goal and model
 
-Oferecer um subconjunto POSIX útil para portar bibliotecas e aplicações C/C++,
-com **mínimas alterações no sistema que estiver pronto quando esta etapa começar**.
-A API nativa MaiaRTOS continua sendo a base e permanece utilizável diretamente.
+Provide a POSIX subset useful for porting C/C++ libraries and applications,
+with **minimal changes to whatever system is ready when this stage begins**.
+The native MaiaRTOS API remains the foundation and stays directly usable.
 
-O modelo inicial é um único processo implícito, com múltiplas threads que
-compartilham memória. Isso preserva a natureza multitarefa do MaiaRTOS: cada
-thread tem execução, pilha, contexto e prioridade próprios. Não exige introduzir
-processos isolados, memória virtual ou um segundo escalonador.
+The initial model is a single implicit process, with multiple threads that
+share memory. This preserves the multitasking nature of MaiaRTOS: each
+thread has its own execution, stack, context and priority. It does not require introducing
+isolated processes, virtual memory or a second scheduler.
 
-PSE51 (Minimal Realtime System Profile), associado ao histórico IEEE 1003.13,
-é uma referência de escopo, não uma declaração de conformidade. O subconjunto
-inicial será identificado por uma matriz de interfaces e limitações. Certificação
-ou conformidade integral com qualquer perfil exige projeto e validação separados.
-POSIX completo continua fora do escopo da arquitetura v0.1.
+PSE51 (Minimal Realtime System Profile), associated with the historical IEEE 1003.13,
+is a scope reference, not a conformance claim. The initial subset
+will be identified by a matrix of interfaces and limitations. Certification
+or full conformance with any profile requires separate design and validation.
+Full POSIX remains outside the scope of the v0.1 architecture.
 
-## Regra de preservação e dependências
+## Preservation rule and dependencies
 
 ```text
-Aplicações que optarem por POSIX
+Applications that opt into POSIX
              |
-Camada POSIX opcional e biblioteca de adaptação
+Optional POSIX layer and adaptation library
              |
-APIs públicas nativas de serviços e kernel MaiaRTOS
+Native MaiaRTOS public service and kernel APIs
              |
-Arquitetura / SoC / BSP
+Architecture / SoC / BSP
 ```
 
-- Preferir adaptação na borda: kernel e drivers não incluem cabeçalhos POSIX,
-  não chamam a camada de adaptação e não passam a depender dela.
-- Manter APIs/ABI nativas, comportamento dos aplicativos, formato dos módulos e
-  contratos de pilha/contexto existentes. Mudança inevitável terá justificativa,
-  escopo, teste de regressão e commit próprio antes de ser usada pelo adaptador.
-- Não acessar TCBs, filas privadas ou detalhes do trap diretamente do adaptador.
-  Capacidade ausente deve virar uma pequena primitiva nativa reutilizável.
-- Não substituir mecanismos funcionais para imitar internamente um Unix.
-  Também não simular bloqueio com laços de polling ou yields repetidos.
-- Não introduzir FreeRTOS, Arduino, ESP-IDF runtime ou implementações copiadas
-  desses projetos. A camada POSIX não é uma compatibilidade com FreeRTOS.
-- Ser opcional no build, inicialmente desativada. Seus cabeçalhos e símbolos
-  não devem sobrepor os da libc nem contaminar builds nativos por padrão.
-  Diretórios/nomes definitivos serão definidos após a auditoria futura.
+- Prefer adaptation at the edge: kernel and drivers do not include POSIX headers,
+  do not call the adaptation layer and do not come to depend on it.
+- Keep native APIs/ABI, application behavior, module format and
+  existing stack/context contracts. An unavoidable change will have justification,
+  scope, regression test and its own commit before being used by the adapter.
+- Do not access TCBs, private queues or trap details directly from the adapter.
+  A missing capability must become a small reusable native primitive.
+- Do not replace working mechanisms to internally imitate a Unix.
+  Also do not simulate blocking with polling loops or repeated yields.
+- Do not introduce FreeRTOS, Arduino, ESP-IDF runtime or implementations copied
+  from those projects. The POSIX layer is not a FreeRTOS compatibility layer.
+- Be optional in the build, initially disabled. Its headers and symbols
+  must not override those of the libc nor contaminate native builds by default.
+  Final directories/names will be defined after the future audit.
 
-## Pré-condições e auditoria na época da implementação
+## Preconditions and audit at implementation time
 
-Antes de escrever o adaptador, registrar o commit funcional de referência,
-artefatos de recuperação e regressões do sistema completo. Confirmar ausência
-de runtime FreeRTOS no firmware equivalente, e não apenas em um diagnóstico.
-SMP não é requisito para iniciar POSIX; se já existir, o adaptador deverá usar
-os contratos de sincronização nativos então validados.
+Before writing the adapter, record the reference functional commit,
+recovery artifacts and full-system regressions. Confirm the absence
+of the FreeRTOS runtime in the equivalent firmware, and not only in a diagnostic.
+SMP is not a requirement to start POSIX; if it already exists, the adapter must use
+the native synchronization contracts validated at that time.
 
-Inventariar novamente APIs públicas, libc/libstdc++, linker e serviços realmente
-implementados. Para cada interface candidata, registrar: semântica exigida,
-primitiva nativa disponível, lacuna, custo de RAM/tempo, contexto permitido,
-limites, teste e alteração mínima proposta. Priorizar um consumidor real.
+Re-inventory public APIs, libc/libstdc++, linker and services actually
+implemented. For each candidate interface, record: required semantics,
+available native primitive, gap, RAM/time cost, permitted context,
+limits, test and proposed minimal change. Prioritize a real consumer.
 
-O checkpoint atual é apenas referência, não um desenho obrigatório para o futuro:
-`include/maia/kernel.h` expõe tarefas com entrada `void (*)(void *)`, identificação,
-delay e primitivas de tentativa de sincronização; não oferece publicamente todo
-o ciclo POSIX de retorno/join/detach, espera atômica ou TLS. Preservar `tp` no
-contexto não constitui, sozinho, um runtime TLS. Declarações em cabeçalhos também
-não provam que cada serviço tenha sido validado no hardware.
+The current checkpoint is only a reference, not a mandatory design for the future:
+`include/maia/kernel.h` exposes tasks with a `void (*)(void *)` entry point, identification,
+delay and try-style synchronization primitives; it does not publicly offer the whole
+POSIX return/join/detach lifecycle, atomic wait or TLS. Preserving `tp` in the
+context does not, by itself, constitute a TLS runtime. Declarations in headers also
+do not prove that each service has been validated on hardware.
 
-## Escopo candidato, a confirmar pela matriz de lacunas
+## Candidate scope, to be confirmed by the gap matrix
 
-| Grupo | Interfaces candidatas | Condição para oferecer suporte |
+| Group | Candidate interfaces | Condition for offering support |
 |---|---|---|
-| Tempo | `clock_gettime`, `clock_getres`, `nanosleep` | Conversões seguras, resolução declarada e bloqueio por prazo; monotônico primeiro. Relógio civil somente com serviço correspondente |
-| Threads | `pthread_create`, `pthread_self`, `pthread_equal`, `pthread_exit`, `pthread_join`, `pthread_detach` e atributos necessários | Adaptar retorno `void *`, propriedade de pilha, término, recuperação de recursos e identidade estável durante a vida do objeto |
-| Sincronização | Mutexes, semáforos e variáveis de condição | Esperas nativas atômicas, despertar correto, timeout e ciclo de vida definidos |
-| Estado por thread | `errno`, `pthread_key_create`, `pthread_getspecific`, `pthread_setspecific` e funções relacionadas necessárias | Integração com a libc e limpeza no término; estado independente para tarefas participantes |
-| Arquivos/dispositivos | `open`, `read`, `write`, `close`, `lseek`, `fstat` | Adaptar VFS/dispositivos existentes, descritores, acesso concorrente e operações parciais; não criar outro filesystem |
+| Time | `clock_gettime`, `clock_getres`, `nanosleep` | Safe conversions, declared resolution and deadline-based blocking; monotonic first. Civil clock only with a corresponding service |
+| Threads | `pthread_create`, `pthread_self`, `pthread_equal`, `pthread_exit`, `pthread_join`, `pthread_detach` and required attributes | Adapt the `void *` return, stack ownership, termination, resource reclamation and stable identity during the object's lifetime |
+| Synchronization | Mutexes, semaphores and condition variables | Atomic native waits, correct wakeup, timeout and defined lifecycle |
+| Per-thread state | `errno`, `pthread_key_create`, `pthread_getspecific`, `pthread_setspecific` and required related functions | Integration with the libc and cleanup at termination; independent state for participating tasks |
+| Files/devices | `open`, `read`, `write`, `close`, `lseek`, `fstat` | Adapt existing VFS/devices, descriptors, concurrent access and partial operations; do not create another filesystem |
 
-A tabela é um conjunto de candidatos, não uma promessa de entregar tudo na
-primeira versão. Cada grupo só é anunciado depois de seus contratos e testes.
-Um consumidor pode exigir funções auxiliares ou semânticas além da lista.
-Não prometer compatibilidade binária com Linux; o objetivo inicial é portar
-fontes recompilados com headers, libc e ABI definidos para o MaiaRTOS.
+The table is a set of candidates, not a promise to deliver everything in the
+first version. Each group is announced only after its contracts and tests.
+A consumer may require auxiliary functions or semantics beyond the list.
+Do not promise binary compatibility with Linux; the initial goal is to port
+sources recompiled with headers, libc and ABI defined for MaiaRTOS.
 
-## Contratos que não podem ser reduzidos a renomear funções
+## Contracts that cannot be reduced to renaming functions
 
-- Erros: documentar o retorno específico de cada função e o uso de `errno`;
-  funções pthread normalmente retornam o número do erro diretamente. Não usar
-  uma única conversão genérica dos códigos nativos para todas as famílias.
-- Threads: não tratar índice reutilizável de tarefa como identidade eterna.
-  Controlar término versus join/detach, resultado, vida da pilha e reuso de slots,
-  inclusive convivência entre threads POSIX e tarefas nativas.
-- Esperas: resolver atomicamente sinalização versus bloqueio/timeout. Para
-  condições, liberar o mutex e entrar em espera sem perder notificações;
-  readquirir o mutex ao retornar e admitir reavaliação do predicado pelo chamador.
-- Prioridades: mapear faixas e políticas reais. Herança/proteção de prioridade
-  só será anunciada quando implementada e validada; não aceitar atributos sem
-  cumprir sua semântica. Não inferir `SCHED_FIFO`/`SCHED_RR` do nome do escalonador.
-- Tempo: definir relógio de cada espera, arredondamento, limites e overflow;
-  relógio monotônico não deve ser apresentado como hora civil.
-- Arquivos: distinguir abertura sem truncamento, criação exclusiva e truncamento.
-  O adaptador não deve herdar a política de não sobrescrever do `http-download`.
-  Ver [o contrato de abertura abaixo](#arquivos-abertura-e-substituição).
-- Recursos: definir limites configuráveis e falha por esgotamento. Alocação
-  deve ocorrer em contexto permitido, com propriedade e liberação explícitas;
-  nenhuma alocação implícita em ISR ou promessa de latência sem medição.
-- Features ausentes: não retornar sucesso fictício nem anunciar macros de
-  conformidade indevidas. Documentar ausência e usar erros permitidos pela
-  especificação da interface quando ela estiver exposta. ISR não é thread POSIX;
-  permissões ISR das APIs nativas não são transferidas automaticamente.
-- Libc/C++: auditar headers, `errno`, TLS, alocador e suporte a threads antes de
-  ligar bibliotecas. Impedir ligação acidental com pthread do host ou shims do
-  firmware legado. Uma API pthread parcial não garante suporte a `std::thread`.
+- Errors: document each function's specific return and the use of `errno`;
+  pthread functions normally return the error number directly. Do not use
+  a single generic conversion of native codes for all families.
+- Threads: do not treat a reusable task index as an eternal identity.
+  Control termination versus join/detach, result, stack lifetime and slot reuse,
+  including coexistence between POSIX threads and native tasks.
+- Waits: atomically resolve signaling versus blocking/timeout. For
+  conditions, release the mutex and enter the wait without losing notifications;
+  reacquire the mutex on return and allow the caller to re-evaluate the predicate.
+- Priorities: map real ranges and policies. Priority inheritance/protection
+  will only be announced when implemented and validated; do not accept attributes without
+  fulfilling their semantics. Do not infer `SCHED_FIFO`/`SCHED_RR` from the scheduler's name.
+- Time: define each wait's clock, rounding, limits and overflow;
+  a monotonic clock must not be presented as civil time.
+- Files: distinguish opening without truncation, exclusive creation and truncation.
+  The adapter must not inherit the no-overwrite policy of `http-download`.
+  See [the opening contract below](#files-opening-and-replacement).
+- Resources: define configurable limits and failure on exhaustion. Allocation
+  must occur in a permitted context, with explicit ownership and release;
+  no implicit allocation in ISR or latency promise without measurement.
+- Missing features: do not return fictitious success nor announce improper
+  conformance macros. Document the absence and use errors permitted by the
+  interface specification when it is exposed. An ISR is not a POSIX thread;
+  ISR permissions of native APIs are not automatically transferred.
+- Libc/C++: audit headers, `errno`, TLS, allocator and thread support before
+  linking libraries. Prevent accidental linking with host pthread or legacy
+  firmware shims. A partial pthread API does not guarantee `std::thread` support.
 
-### Arquivos: abertura e substituição
+<a id="arquivos-abertura-e-substituição"></a>
 
-Para arquivos regulares, auditar as combinações de flags de
-[`open()` no POSIX.1-2024](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html)
-contra o [contrato do MaiaVFS](../../include/maia/services/vfs.h):
+### Files: opening and replacement
 
-| Abertura POSIX (com acesso de escrita) | Operação nativa candidata |
+For regular files, audit the flag combinations of
+[`open()` in POSIX.1-2024](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html)
+against the [MaiaVFS contract](../../include/maia/services/vfs.h):
+
+| POSIX open (with write access) | Candidate native operation |
 |---|---|
-| Sem `O_CREAT` nem `O_TRUNC` | Abre apenas o arquivo existente, sem mudar seu comprimento na abertura |
-| `O_CREAT` sem `O_EXCL` nem `O_TRUNC` | `CREATE`: cria se ausente, preserva o conteúdo se existente |
-| `O_CREAT \| O_EXCL` | `CREATE_NEW`: criação exclusiva; destino existente resulta em `EEXIST` |
-| `O_CREAT \| O_TRUNC` sem `O_EXCL` | `CREATE \| TRUNCATE`: cria se ausente ou zera o comprimento ao abrir |
-| `O_TRUNC` sem `O_CREAT` | Lacuna: o VFS hoje exige `CREATE` para truncar na abertura. Se incluído, precisa truncar apenas um arquivo existente; caminho ausente deve falhar com `ENOENT`, sem criar arquivo |
+| Neither `O_CREAT` nor `O_TRUNC` | Opens only the existing file, without changing its length at open |
+| `O_CREAT` without `O_EXCL` or `O_TRUNC` | `CREATE`: creates if absent, preserves the content if existing |
+| `O_CREAT \| O_EXCL` | `CREATE_NEW`: exclusive creation; an existing destination results in `EEXIST` |
+| `O_CREAT \| O_TRUNC` without `O_EXCL` | `CREATE \| TRUNCATE`: creates if absent or zeroes the length on open |
+| `O_TRUNC` without `O_CREAT` | Gap: the VFS currently requires `CREATE` to truncate on open. If included, it must truncate only an existing file; an absent path must fail with `ENOENT`, without creating a file |
 
-Validar essas semânticas com testes de conteúdo antes/depois, destino ausente e
-criação exclusiva concorrente. Não simular abertura exclusiva nem truncamento
-sem criação com uma checagem de existência separada da operação.
+Validate these semantics with before/after content tests, absent destination and
+concurrent exclusive creation. Do not simulate exclusive opening or truncation
+without creation with an existence check separate from the operation.
 
-O `http-download` continua usando `CREATE_NEW` por padrão: truncar ao abrir
-perderia o conteúdo anterior se a transferência falhasse. Se for oferecida
-sobrescrita explícita no futuro, avaliar gravar, sincronizar e fechar um
-temporário no mesmo volume antes de substituir o destino. Isso é separado
-de `open()` e depende de uma operação nativa de substituição: o MaiaVFS ainda
-não a expõe e o [`f_rename()` do FatFs](../../third_party/fatfs/src/ff.c)
-recusa um destino existente. Não usar `unlink` seguido de `rename` como
-equivalente ao [`rename()` POSIX](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html):
-o destino poderia ficar ausente. Validar separadamente visibilidade para
-leitores concorrentes e recuperação após falha de energia; não inferir uma
-garantia da outra. `rename()` não entra no subconjunto inicial por este registro.
+`http-download` continues to use `CREATE_NEW` by default: truncating on open
+would lose the previous content if the transfer failed. If explicit
+overwriting is offered in the future, evaluate writing, syncing and closing a
+temporary file on the same volume before replacing the destination. This is separate
+from `open()` and depends on a native replace operation: MaiaVFS does not yet
+expose it and [FatFs `f_rename()`](../../third_party/fatfs/src/ff.c)
+refuses an existing destination. Do not use `unlink` followed by `rename` as
+equivalent to [POSIX `rename()`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html):
+the destination could become absent. Separately validate visibility for
+concurrent readers and recovery after power failure; do not infer one
+guarantee from the other. `rename()` is not part of the initial subset per this record.
 
-## Entrega incremental e aceitação
+## Incremental delivery and acceptance
 
-1. **Inventário e contrato:** escolher versão normativa POSIX, primeiro consumidor
-   e matriz de suporte. Estimar mudanças; se houver refatoração ampla, reduzir
-   o subconjunto ou adiar a interface, em vez de reescrever a base funcional.
-2. **Primeiro grupo pequeno:** build opcional isolado e uma família de APIs útil.
-   Criar primitivas nativas faltantes em incrementos separados e reutilizáveis.
-3. **Expandir por necessidade:** acrescentar grupos da matriz somente após testar
-   os anteriores. Não modificar shell/MaiaScript para obrigar uso de POSIX.
-4. **Validar cada incremento:** contratos de retorno/erro, esgotamento, atributos
-   não suportados, prazos, contenção, término/reuso e ausência de vazamentos.
-   Usar host/sanitizadores para algoritmos e hardware para concorrência real.
-5. **Regredir o sistema completo:** POSIX desativado e ativado; tarefas nativas
-   convivendo com threads POSIX; desktop, shell, MaiaScript/apps e drivers.
-   Conferir mapa/símbolos/dependências de link e custo de memória. SMP será
-   testado se suportado, sem usar exclusão local de IRQ como trava entre núcleos.
-6. **Publicar um ponto de retorno:** logs, configuração, limites, documentação,
-   commit descritivo e push após cada unidade verificada, mantendo recuperação.
+1. **Inventory and contract:** choose the normative POSIX version, first consumer
+   and support matrix. Estimate changes; if there is a broad refactor, reduce
+   the subset or postpone the interface, instead of rewriting the functional base.
+2. **First small group:** isolated optional build and one useful API family.
+   Create missing native primitives in separate, reusable increments.
+3. **Expand as needed:** add matrix groups only after testing
+   the previous ones. Do not modify shell/MaiaScript to force the use of POSIX.
+4. **Validate each increment:** return/error contracts, exhaustion, unsupported
+   attributes, deadlines, contention, termination/reuse and absence of leaks.
+   Use host/sanitizers for algorithms and hardware for real concurrency.
+5. **Regress the full system:** POSIX disabled and enabled; native tasks
+   coexisting with POSIX threads; desktop, shell, MaiaScript/apps and drivers.
+   Check map/symbols/link dependencies and memory cost. SMP will be
+   tested if supported, without using local IRQ exclusion as a cross-core lock.
+6. **Publish a rollback point:** logs, configuration, limits, documentation,
+   descriptive commit and push after each verified unit, maintaining recovery.
 
-Aceitação da primeira entrega: programa C recompilado usando somente o
-subconjunto declarado executa no alvo; casos negativos falham corretamente;
-regressões nativas passam; build desativado não exige a camada; imagem final
-continua sem runtimes proibidos. Não basta compilar wrappers ou passar mocks.
+Acceptance of the first delivery: a recompiled C program using only the
+declared subset runs on the target; negative cases fail correctly;
+native regressions pass; the disabled build does not require the layer; the final image
+remains free of prohibited runtimes. Compiling wrappers or passing mocks is not enough.
 
-Fora da primeira etapa: `fork`, `exec`, processos isolados, memória virtual,
-sinais complexos, cancelamento assíncrono, sockets/rede e conformidade integral.
-Qualquer ampliação precisa de escopo e testes próprios.
+Outside the first stage: `fork`, `exec`, isolated processes, virtual memory,
+complex signals, asynchronous cancellation, sockets/networking and full conformance.
+Any expansion needs its own scope and tests.
 
-## Referências e situação deste registro
+## References and status of this record
 
-- [Arquitetura nativa e não objetivos](../architecture/OVERVIEW.md).
-- [Requisitos, especialmente R-002](../requirements/REQUIREMENTS.md).
-- [Contexto/pilhas atualmente validados](../audits/native-stack-protection.md).
-- [Zephyr: perfis POSIX e situação histórica do IEEE 1003.13](https://docs.zephyrproject.org/latest/services/portability/posix/aep/index.html).
-  Referência de perfil, não fonte de código nem definição do nosso subconjunto.
+- [Native architecture and non-goals](../architecture/OVERVIEW.md).
+- [Requirements, especially R-002](../requirements/REQUIREMENTS.md).
+- [Currently validated context/stacks](../audits/native-stack-protection.md).
+- [Zephyr: POSIX profiles and historical status of IEEE 1003.13](https://docs.zephyrproject.org/latest/services/portability/posix/aep/index.html).
+  Profile reference, not a source of code nor a definition of our subset.
 - [The Open Group: POSIX.1-2024, pthread_create](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_create.html)
-  e [convenções gerais de interfaces](https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html).
-  Revalidar a edição escolhida e cada contrato na etapa de inventário; o acesso
-  automatizado a estas duas páginas retornou HTTP 403 nesta consulta.
+  and [general interface conventions](https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html).
+  Revalidate the chosen edition and each contract at the inventory stage; automated
+  access to these two pages returned HTTP 403 in this lookup.
 
-Este incremento adiciona apenas planejamento e referências no roadmap/status/
-handoff. Implementação POSIX e testes de execução: **NOT RUN — não existem nesta
-etapa**. Sem alteração de firmware, parser, ABI, configuração ou acesso ao device.
-Validação deste registro: links locais e consistência do diff. Risco principal
-futuro: lacunas semânticas exigirem mais primitivas que o previsto; o inventário
-prévio e os incrementos separados limitam esse impacto. Próxima tarefa imediata
-continua sendo a auditoria/integração incremental dos drivers nativos.
+This increment adds only planning and references in the roadmap/status/
+handoff. POSIX implementation and execution tests: **NOT RUN — they do not exist at this
+stage**. No change to firmware, parser, ABI, configuration or device access.
+Validation of this record: local links and diff consistency. Main future
+risk: semantic gaps requiring more primitives than expected; the prior
+inventory and separate increments limit that impact. The next immediate task
+remains the incremental audit/integration of the native drivers.

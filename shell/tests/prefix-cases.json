@@ -1,7 +1,7 @@
 [
   {
     "source": "${NAME#*.}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
       "tar.gz"
     ],
@@ -9,7 +9,7 @@
   },
   {
     "source": "\"${NAME#*.}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
       "tar.gz"
     ],
@@ -20,7 +20,7 @@
   },
   {
     "source": "${NAME##*.}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
       "gz"
     ],
@@ -28,7 +28,7 @@
   },
   {
     "source": "\"${NAME##*.}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
       "gz"
     ],
@@ -39,17 +39,17 @@
   },
   {
     "source": "${NAME#.zip}",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME#.zip}\"",
-    "value": "arquivo.tar.gz",
+    "value": "archive.tar.gz",
     "fields": [
-      "arquivo.tar.gz"
+      "archive.tar.gz"
     ],
     "oracle": "/bin/bash",
     "masks": [
@@ -404,18 +404,18 @@
   },
   {
     "source": "${NAME#x.}",
-    "value": "x.um dois",
+    "value": "x.one two",
     "fields": [
-      "um",
-      "dois"
+      "one",
+      "two"
     ],
     "oracle": "/bin/bash"
   },
   {
     "source": "\"${NAME#x.}\"",
-    "value": "x.um dois",
+    "value": "x.one two",
     "fields": [
-      "um dois"
+      "one two"
     ],
     "oracle": "/bin/bash",
     "masks": [
@@ -593,10 +593,10 @@
   },
   {
     "source": "pre${NAME#x.}post",
-    "value": "x.um dois",
+    "value": "x.one two",
     "fields": [
-      "preum",
-      "doispost"
+      "preone",
+      "twopost"
     ],
     "oracle": "/bin/bash"
   },

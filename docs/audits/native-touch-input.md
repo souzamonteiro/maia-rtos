@@ -98,7 +98,8 @@ production touch complete from electronic idle evidence.
 
 [Unedited physical UART](native-touch-lcd-physical-hardware.txt), same final
 93040byte image2482663ab6063b6ee76e97477858e3f5795efda43139c34194d15ae180f77fda.
-Fresh owner readiness: “Pode iniciar agora; estou pronto para tocar”. Test ran in
+Fresh owner readiness: “Pode iniciar agora; estou pronto para tocar” [You can
+start now; I am ready to touch]. Test ran in
 RAM for about20seconds, never flashed. GPIO31/32 native task bus, ST7121/fw1,
 720x1280 touch/raster,10supported slots (70byte reports) and logical1280x720/90°.
 
@@ -118,7 +119,8 @@ RAM for about20seconds, never flashed. GPIO31/32 native task bus, ST7121/fw1,
 - Native PASS and strict host evaluator PASS, including capacity, corner mask,
  release/movement thresholds, cache presentation, actual IRQs and cleanup.
 - Owner confirmed cursor alignment, following drag and disappearing on release:
- “Sim, acompanhou corretamente e desapareceu ao soltar”. Qualitative confirmation
+ “Sim, acompanhou corretamente e desapareceu ao soltar” [Yes, it followed correctly
+ and disappeared on release]. Qualitative confirmation
  covers the observed interaction, not measured latency or pixel-perfect accuracy.
 - Reset restored the original complete desktop; shell/SciCalc2+3*4=14/moduleexit0/
  desktop check is recorded in recovery. No flash/SD/parser writes or production

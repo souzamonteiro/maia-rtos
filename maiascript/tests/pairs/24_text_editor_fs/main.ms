@@ -13,10 +13,10 @@ void saveFile() {
 }
 
 i32 main() {
-    // 1. Prepara sistema de arquivos
+    // 1. Prepare the file system
     fs.writeText(currentPath, "MaiaNative42")?;
 
-    // 2. Constrói interface gráfica
+    // 2. Build the graphical interface
     ui.Window* win = ui.Window("Maia Notes", 640, 480);
     ui.Column* layout = ui.Column(win);
     ui.Row* toolbar = ui.Row(layout);
@@ -26,16 +26,16 @@ i32 main() {
     g_editor = ui.TextArea(layout, 1);
     g_editor->setExpand(1);
 
-    // 3. Lê arquivo com fallback orElse
+    // 3. Read the file with orElse fallback
     string loaded = fs.readText(currentPath).orElse("empty");
     g_editor->setText(loaded);
 
     win->show();
 
-    // 4. Salva alterações
+    // 4. Save changes
     saveFile();
 
-    // 5. Lê confirmação
+    // 5. Read back for confirmation
     string txt = g_editor->text();
 
     delete win;
@@ -44,7 +44,7 @@ i32 main() {
     delete save;
     delete g_editor;
 
-    // Se salvou com sucesso e leu o texto ("MaiaNative42"[10]=='4' [11]=='2' -> (52-48)*10 + (50-48) = 42)
+    // If saved successfully and read the text ("MaiaNative42"[10]=='4' [11]=='2' -> (52-48)*10 + (50-48) = 42)
     if (g_saved != 0) {
         i32 c1 = txt[10] - 48;
         i32 c2 = txt[11] - 48;

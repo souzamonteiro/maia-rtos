@@ -1,19 +1,20 @@
 Owner visual observations in this session, 2026-11-14 (not automated captures):
 
 Initial diagnostic, no explicit GPIO22 light configuration:
-Question: No teste que acabou de rodar, você viu barras verticais de cor na tela do Tab5?
-Owner: A tela ficou preta ou sem barras
+Question (asked in Portuguese): In the test that just ran, did you see vertical color bars on the Tab5 screen?
+Owner: "A tela ficou preta ou sem barras" [The screen stayed black or without bars]
 
 Final diagnostic, GPIO22 temporarily configured HIGH and restored:
-Question: Nesta segunda execução, com a iluminação do LCD ligada pelo teste, apareceram barras verticais de cor?
-Owner: Sim, barras estáveis
+Question (asked in Portuguese): In this second run, with the LCD backlight turned on by the test, did vertical color bars appear?
+Owner: "Sim, barras estáveis" [Yes, stable bars]
 
 This is the owner's visual report, not a screenshot, electrical measurement or
 proof of framebuffer/bridge/DMA pixels. Actual UART captures are separate files.
 
 Subsequent owner clarification, same session:
 “As barras estavam horizontais... lembre que em produção o display gira de90 ou
--90 graus, não sei bem o sentido.”
+-90 graus, não sei bem o sentido.” [The bars were horizontal... remember that in
+production the display rotates by 90 or -90 degrees, I am not sure of the direction.]
 
 Corrected interpretation: stable bars were observed HORIZONTALLY. The earlier
 questions named vertical bars, but that was the agent's wording, not an independent

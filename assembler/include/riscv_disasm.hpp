@@ -23,7 +23,7 @@ public:
     void set_show_hex(bool show) { m_show_hex = show; }
     void set_use_abi_names(bool abi) { m_use_abi_names = abi; }
 
-    /* Desmonta uma única instrução de 32 bits em pc especificado */
+    /* Disassembles a single 32-bit instruction at the specified pc */
     DisasmResult disassemble(uint32_t word, uint32_t pc = 0) const;
 
 private:

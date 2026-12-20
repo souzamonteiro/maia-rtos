@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
         printf("----------------------------------------------------\n");
         printf("[PASS] Successfully assembled: %s\n", filepath.c_str());
 
-        /* Disassembly da seção .text para conferência */
+        /* Disassembly of the .text section for verification */
         const Section *text_sec = as.get_section(".text");
         if (text_sec && !text_sec->data.empty()) {
             printf("--- Disassembly of .text (%zu bytes) ---\n", text_sec->data.size());
@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Verificação de seções de dados (.data / .rodata) */
+        /* Verification of data sections (.data / .rodata) */
         const Section *data_sec = as.get_section(".data");
         if (data_sec && !data_sec->data.empty()) {
             printf("--- Section .data (%zu bytes) ---\n", data_sec->data.size());

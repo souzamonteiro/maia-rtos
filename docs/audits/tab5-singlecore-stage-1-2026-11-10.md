@@ -1,83 +1,83 @@
-# Primeira etapa experimental: retirar o SMP do runtime legado
+# First experimental stage: removing SMP from the legacy runtime
 
-Data: 2026-11-10. **Experimento parcial; não aprovado como firmware padrão.**
-Complementa o [levantamento inicial](freertos-dependencies-2026-11-10.md).
+Date: 2026-11-10. **Partial experiment; not approved as default firmware.**
+Complements the [initial survey](freertos-dependencies-2026-11-10.md).
 
-## Comparação solicitada e histórico
+## Requested comparison and history
 
-Foram comparados os fontes/configurações/documentos de
-`/Users/roberto/M5Tab5-UserDemo` e `/Users/roberto/M5Tab5-UserDemo-test`, excluindo
-Git, builds e managed components. Entre 2.029 arquivos comuns examinados,
-somente três diferem: `platforms/tab5/main/app_main.cpp`, o CMake desse componente
-e `idf_component.yml`. Há seis headers adicionais de fonte/módulos embarcados.
-O JSON completo foi preservado nos artefatos desta etapa.
+The sources/configurations/documents of
+`/Users/roberto/M5Tab5-UserDemo` and `/Users/roberto/M5Tab5-UserDemo-test` were compared, excluding
+Git, builds and managed components. Among 2,029 common files examined,
+only three differ: `platforms/tab5/main/app_main.cpp`, that component's CMake
+and `idf_component.yml`. There are six additional headers of embedded font/modules.
+The complete JSON was preserved in this stage's artifacts.
 
-Os dois demos usam ESP-IDF e FreeRTOS. O demo original executa `app::Update`
-numa tarefa com `vTaskDelay`. A variante `-test` substitui o supervisor por
-shell/desktop/loader/compilador MaiaRTOS e aponta seu CMake para os fontes deste
-checkout. BSP e HAL comparados permanecem iguais entre os dois demos. Portanto,
-essa variante não é uma versão independente pronta para restaurar.
+Both demos use ESP-IDF and FreeRTOS. The original demo runs `app::Update`
+in a task with `vTaskDelay`. The `-test` variant replaces the supervisor with the
+MaiaRTOS shell/desktop/loader/compiler and points its CMake to the sources of this
+checkout. The compared BSP and HAL remain identical between the two demos. Therefore,
+that variant is not an independent version ready to restore.
 
-O proprietário identificou `1775c0d` como a importação da pasta da plataforma.
-O diff confirma essa importação. Há chamadas FreeRTOS condicionais no header da
-shell desde `0c83028` (2026-11-06). Isso demonstra presença no código, não qual
-imagem foi instalada ou se aquele ramo era executado. O alvo raiz anterior a
-`1775c0d` continua sendo o alvo nativo separado. Ainda não foi identificado um
-artefato completo equivalente ao desktop atual que possa ser certificado como
-última versão funcional sem FreeRTOS. Não foi feito checkout/reset da árvore.
+The owner identified `1775c0d` as the import of the platform folder.
+The diff confirms that import. There are conditional FreeRTOS calls in the
+shell header since `0c83028` (2026-11-06). This shows presence in the code, not which
+image was installed or whether that branch was executed. The root target before
+`1775c0d` remains the separate native target. A complete artifact equivalent
+to the current desktop that could be certified as the last functional version
+without FreeRTOS has not yet been identified. No checkout/reset of the tree was done.
 
-O download em `/Users/roberto/esp-idf/FreeRTOS` declara **V11.3.3** em `task.h`.
-O kernel efetivamente usado pelo SDK local declara **V10.5.1**, com alterações
-do ESP-IDF. Não são intercambiáveis simplesmente trocando diretórios. Nenhum
-fonte dos demos, SDK ou kernel FreeRTOS foi copiado para o kernel MaiaRTOS.
+The download in `/Users/roberto/esp-idf/FreeRTOS` declares **V11.3.3** in `task.h`.
+The kernel actually used by the local SDK declares **V10.5.1**, with ESP-IDF
+modifications. They are not interchangeable by simply swapping directories. No
+source from the demos, SDK or FreeRTOS kernel was copied into the MaiaRTOS kernel.
 
-## Por que não apagar o escalonador de uma vez
+## Why not delete the scheduler all at once
 
-O startup atual cria a tarefa principal e inicia o escalonador; USB, eventos,
-rede, locks da libc/C++ e outros serviços bloqueiam e acordam através dele.
-Deixar essas dependências como estão e retirar somente o escalonador impediria
-a execução do sistema. O kernel nativo precisa assumir esses contratos em etapas.
+The current startup creates the main task and starts the scheduler; USB, events,
+network, libc/C++ locks and other services block and wake through it.
+Leaving those dependencies as they are and removing only the scheduler would prevent
+the system from running. The native kernel needs to take over those contracts in stages.
 
-Nesta primeira implementação foi criado um perfil **opt-in** que desativa o
-SMP estrangeiro, mantendo provisoriamente tarefas/filas/locks do runtime legado.
-Ele não entrega independência R-002, não introduz o kernel nativo no desktop e
-não deixa o core secundário disponível para iniciar outro kernel em paralelo.
-O SDK local inclusive rejeita combinações AMP inconsistentes em
-`components/freertos/app_startup.c`. Não foram criados shims FreeRTOS no kernel.
+In this first implementation an **opt-in** profile was created that disables the
+foreign SMP, provisionally keeping the legacy runtime's tasks/queues/locks.
+It does not deliver R-002 independence, does not introduce the native kernel into the desktop and
+does not leave the secondary core available to start another kernel in parallel.
+The local SDK even rejects inconsistent AMP combinations in
+`components/freertos/app_startup.c`. No FreeRTOS shims were created in the kernel.
 
-Referência primária: ESP-IDF **v5.4.2**, seção
+Primary reference: ESP-IDF **v5.4.2**, section
 [Single-Core Mode](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/system/freertos_idf.html#single-core-mode).
-Ela descreve `CONFIG_FREERTOS_UNICORE` e a retirada do comportamento SMP nesse
-modo. Esta opção continua sendo FreeRTOS, não um substituto do RTOS.
+It describes `CONFIG_FREERTOS_UNICORE` and the removal of SMP behavior in that
+mode. This option is still FreeRTOS, not a replacement for the RTOS.
 
-## Implementação
+## Implementation
 
-- `MAIA_TAB5_SINGLECORE_DRIVERS=OFF` mantém o perfil padrão. O experimento exige
-  outro diretório de build: o CMake rejeita usar `platforms/tab5/build` com a opção.
-- A configuração experimental reside no diretório de build, em
-  `sdkconfig.singlecore`. Na primeira configuração, recebe uma cópia das opções
-  conhecidas da placa, alterando a política de núcleo. O `sdkconfig` original
-  não é regravado. Para atualizar essa base futuramente, use um build novo.
-- Uma segunda guarda rejeita configurar o perfil sem `CONFIG_FREERTOS_UNICORE`.
-- Teclado e jobs em background escolhem core 0 quando há um núcleo; mantêm
-  core 1 no perfil padrão de dois núcleos. USB já usava core 0.
-- O primeiro teste pesado expôs starvation do idle pelo compilador de prioridade
-  5. No perfil de um núcleo, seu worker passou à prioridade idle, preservando a
-  prioridade anterior no perfil padrão. O watchdog permanece habilitado.
-  O teste seguinte encontrou outra falha, descrita abaixo; não há certificação
-  de compilação pesada com essa mudança de prioridade.
-- Adicionados testes das guardas de configuração e um diagnóstico real de
-  jobs/transferência/compilação/execução de módulo pela interface `maia.py`.
+- `MAIA_TAB5_SINGLECORE_DRIVERS=OFF` keeps the default profile. The experiment requires
+  another build directory: CMake rejects using `platforms/tab5/build` with the option.
+- The experimental configuration resides in the build directory, in
+  `sdkconfig.singlecore`. On the first configuration, it receives a copy of the known
+  board options, changing the core policy. The original `sdkconfig`
+  is not rewritten. To update that base in the future, use a new build.
+- A second guard rejects configuring the profile without `CONFIG_FREERTOS_UNICORE`.
+- Keyboard and background jobs choose core 0 when there is one core; they keep
+  core 1 in the default two-core profile. USB already used core 0.
+- The first heavy test exposed idle starvation by the priority-5 compiler.
+  In the single-core profile, its worker was moved to idle priority, preserving the
+  previous priority in the default profile. The watchdog remains enabled.
+  The following test found another failure, described below; there is no certification
+  of heavy compilation with this priority change.
+- Added tests of the configuration guards and a real diagnostic of
+  jobs/transfer/compilation/module execution through the `maia.py` interface.
 
-Arquivos de implementação: `platforms/tab5/CMakeLists.txt`,
+Implementation files: `platforms/tab5/CMakeLists.txt`,
 `platforms/tab5/main/CMakeLists.txt`, `sdkconfig.singlecore.defaults`,
-`platforms/tab5/main/app_main.cpp` e `include/maia_shell/maia_shell.hpp`.
-O kernel, parsers, bibliotecas MaiaScript, módulos e os diretórios de referência
-do proprietário não foram alterados.
+`platforms/tab5/main/app_main.cpp` and `include/maia_shell/maia_shell.hpp`.
+The kernel, parsers, MaiaScript libraries, modules and the owner's reference
+directories were not changed.
 
-## Evidências dos builds
+## Build evidence
 
-Build experimental:
+Experimental build:
 
 ```sh
 cd platforms/tab5
@@ -86,7 +86,7 @@ idf.py -B /tmp/maia-tab5-singlecore-20261110 \
   -D MAIA_TAB5_SINGLECORE_DRIVERS=ON build
 ```
 
-Resultado: build PASS. Configuração gerada:
+Result: build PASS. Generated configuration:
 
 ```text
 CONFIG_ESP_SYSTEM_SINGLE_CORE_MODE=y
@@ -94,89 +94,89 @@ CONFIG_FREERTOS_UNICORE=y
 CONFIG_FREERTOS_NUMBER_OF_CORES=1
 ```
 
-Foram identificadas 20 diferenças de configuração, incluindo valores derivados,
-watchdogs/afinidades do core removido e aliases legados. As configurações de
-placa, memória e periféricos foram preservadas; o diff está nos artefatos.
-O ELF não define `esp_startup_start_app_other_cores`,
-`xTaskIncrementTickOtherCores` nem `esp_ipc_call_blocking`. A variável
-`port_xSchedulerRunning` tem quatro bytes em vez de oito. **O símbolo
-`vTaskStartScheduler` continua definido**, como esperado para esta etapa parcial.
+20 configuration differences were identified, including derived values,
+watchdogs/affinities of the removed core and legacy aliases. The board,
+memory and peripheral settings were preserved; the diff is in the artifacts.
+The ELF does not define `esp_startup_start_app_other_cores`,
+`xTaskIncrementTickOtherCores` or `esp_ipc_call_blocking`. The variable
+`port_xSchedulerRunning` has four bytes instead of eight. **The symbol
+`vTaskStartScheduler` remains defined**, as expected for this partial stage.
 
-O perfil padrão também foi recompilado com sucesso:
+The default profile was also rebuilt successfully:
 
 ```sh
 idf.py -D MAIA_TAB5_SINGLECORE_DRIVERS=OFF build
 ```
 
-Seu `sdkconfig` e `sdkconfig.defaults` conservaram os hashes iniciais. O novo
-binário padrão foi gerado, mas não foi usado como substituto da cópia preservada
-na restauração. Warnings existentes do SDK/configuração permanecem.
+Its `sdkconfig` and `sdkconfig.defaults` kept their initial hashes. The new
+default binary was generated, but was not used as a substitute for the preserved copy
+in the restoration. Existing SDK/configuration warnings remain.
 
-| Artefato da etapa | SHA-256 |
+| Stage artifact | SHA-256 |
 |---|---|
-| Experimento inicial, antes do ajuste de prioridade | `00faa0eb3fcaf3ac9ab8b8789780115a737ed64fe1215e7dc63990a61da94b13` |
-| Experimento após ajuste de prioridade | `5e98bfad5d3adb3eb7ae2ed83e7582aee17ea57ed766349c1d9d9e41f3cad264` |
-| Perfil padrão recompilado | `138949eda7f5e97796e4d82ef1605b39ccd2cacca3504ffcffc901ee823fcb5d` |
-| Imagem funcional preservada, usada para restaurar o aparelho | `21bfb79ab701bbab592f8f95e26dd7b47896c1ca483bf7892fdc1d5719fb72dd` |
+| Initial experiment, before the priority adjustment | `00faa0eb3fcaf3ac9ab8b8789780115a737ed64fe1215e7dc63990a61da94b13` |
+| Experiment after the priority adjustment | `5e98bfad5d3adb3eb7ae2ed83e7582aee17ea57ed766349c1d9d9e41f3cad264` |
+| Rebuilt default profile | `138949eda7f5e97796e4d82ef1605b39ccd2cacca3504ffcffc901ee823fcb5d` |
+| Preserved functional image, used to restore the device | `21bfb79ab701bbab592f8f95e26dd7b47896c1ca483bf7892fdc1d5719fb72dd` |
 
-## Testes reais e falhas preservadas
+## Real tests and preserved failures
 
-| Verificação | Resultado |
+| Check | Result |
 |---|---|
-| `python3 tests/host/test_tab5_singlecore_profile.py` | PASS: perfil padrão intacto, configuração isolada, preservação das opções e rejeição de configurações perigosas |
+| `python3 tests/host/test_tab5_singlecore_profile.py` | PASS: default profile intact, isolated configuration, preservation of options and rejection of dangerous configurations |
 | `python3 tests/host/test_maiascript_text.py` | PASS |
-| `maiascript/bin/test_compiler` no host | PASS: 32/32, também após esta etapa |
-| Build experimental e build padrão | PASS |
-| `test_maia_apps.py` no experimento inicial | PASS: atalhos, cálculos, erro de domínio, timer de 10 s, cancelamento, retorno ao desktop |
-| Job `echo WORKER_BACKGROUND_OK &`, seguido de `jobs` | PASS: job termina com exit 0 no perfil de um núcleo |
-| Compilar `/sd/alarm.ms` no perfil inicial | FAIL: watchdog acusa idle CPU0 sem executar enquanto `maiasc_psram` ocupa a CPU |
-| Compilar programa sem includes, com 32 somas, após ajuste de prioridade | FAIL: load access fault em `xQueueSemaphoreTake`, vindo de destruição de mutex pthread/CST |
-| Compilar o mesmo fonte na imagem original preservada | FAIL: `assert failed: xQueueSemaphoreTake queue.c:1709 (( pxQueue ))` |
+| `maiascript/bin/test_compiler` on the host | PASS: 32/32, also after this stage |
+| Experimental build and default build | PASS |
+| `test_maia_apps.py` in the initial experiment | PASS: shortcuts, calculations, domain error, 10 s timer, cancellation, return to desktop |
+| Job `echo WORKER_BACKGROUND_OK &`, followed by `jobs` | PASS: job finishes with exit 0 in the single-core profile |
+| Compile `/sd/alarm.ms` in the initial profile | FAIL: watchdog reports idle CPU0 not running while `maiasc_psram` occupies the CPU |
+| Compile a program without includes, with 32 additions, after the priority adjustment | FAIL: load access fault in `xQueueSemaphoreTake`, coming from pthread/CST mutex destruction |
+| Compile the same source on the preserved original image | FAIL: `assert failed: xQueueSemaphoreTake queue.c:1709 (( pxQueue ))` |
 
-O fault experimental foi simbolizado com seu ELF: `pthread_mutex_lock_internal`,
-`pthread_mutex_destroy` e liberação de `std::shared_ptr<CSTNode>` aparecem no
-caminho inspecionado. A comparação com a imagem original mostra uma falha
-preexistente nessa área, mas não prova causa raiz idêntica para os dois dumps.
-Não se deve atribuí-la automaticamente ao FreeRTOS, ao SMP ou à mudança de
-prioridade. Os 32 testes host do compilador da auditoria anterior não exercitavam
-esse backend C++/pthread no dispositivo.
+The experimental fault was symbolized with its ELF: `pthread_mutex_lock_internal`,
+`pthread_mutex_destroy` and release of `std::shared_ptr<CSTNode>` appear in the
+inspected path. The comparison with the original image shows a pre-existing failure
+in that area, but does not prove an identical root cause for the two dumps.
+It must not be automatically attributed to FreeRTOS, to SMP or to the priority
+change. The previous audit's 32 compiler host tests did not exercise
+that C++/pthread backend on the device.
 
-O coletor inicial da comparação classificou a execução como `INCONCLUSIVE`
-porque só reconhecia as mensagens Guru/watchdog. A transcrição efetivamente
-contém a asserção acima e a entrada no GDB stub. O diagnóstico permanente agora
-reconhece também `assert failed:`. Não foram editados os logs recebidos.
+The initial comparison collector classified the run as `INCONCLUSIVE`
+because it only recognized the Guru/watchdog messages. The transcript actually
+contains the assertion above and the entry into the GDB stub. The permanent diagnostic now
+also recognizes `assert failed:`. The received logs were not edited.
 
-Os testes de transporte precisaram respeitar dois limites existentes: 63
-caracteres pendentes no ring de teclado e **62 caracteres úteis** na linha do
-terminal do desktop. Tentativas de comandos maiores truncaram a entrada; esses
-resultados não foram tratados como falha do compilador. O script agora limita
-comandos, envia blocos cadenciados e verifica os bytes de cada transferência.
+The transport tests had to respect two existing limits: 63
+pending characters in the keyboard ring and **62 useful characters** in the desktop
+terminal line. Attempts with larger commands truncated the input; those
+results were not treated as a compiler failure. The script now limits
+commands, sends paced blocks and verifies the bytes of each transfer.
 
-## Restauração, limitações e próximo passo
+## Restoration, limitations and next step
 
-Somente a aplicação em `0x10000` foi gravada nos testes, por `idf.py app-flash`.
-Bootloader e tabela de partições não foram substituídos. Após as falhas,
-esptool restaurou a imagem funcional preservada e verificou os dados gravados.
-Os arquivos temporários identificados nos testes foram removidos ao final.
-A verificação de restauração está em `maia-singlecore-restored-verification.log`.
-Ela passou: eco da shell, limpeza dos arquivos identificados, `2+3*4=14` e
-retorno ao desktop. A imagem experimental não ficou instalada.
+Only the application at `0x10000` was written in the tests, via `idf.py app-flash`.
+Bootloader and partition table were not replaced. After the failures,
+esptool restored the preserved functional image and verified the written data.
+The temporary files identified in the tests were removed at the end.
+The restoration verification is in `maia-singlecore-restored-verification.log`.
+It passed: shell echo, cleanup of the identified files, `2+3*4=14` and
+return to the desktop. The experimental image was not left installed.
 
-Logs, comparação dos demos, configurações, ELF/mapa/binário experimental e diff
-da implementação foram preservados em:
+Logs, demo comparison, configurations, experimental ELF/map/binary and the
+implementation diff were preserved in:
 
 ```text
 ../maia-rtos-recovery/bf044d3-20261110/experiments/singlecore-20261110/
 ```
 
-Não foram certificados câmera, rede, USB de armazenamento, microfone, toque
-físico, qualidade de áudio ou latências no perfil experimental. A compilação no
-dispositivo falha e impede sua promoção. O escalonador completo do FreeRTOS e
-suas dependências indiretas ainda não foram removidos. Esta etapa não implementa
-SMP nativo, timer/preempção nativos ou port completo dos serviços dos drivers.
+Camera, network, USB storage, microphone, physical touch,
+audio quality or latencies were not certified in the experimental profile. Compilation on the
+device fails and prevents its promotion. The complete FreeRTOS scheduler and
+its indirect dependencies have not yet been removed. This stage does not implement
+native SMP, native timer/preemption or a complete port of the driver services.
 
-Próximo passo pequeno: reproduzir o problema de mutex/ownership do compilador
-num diagnóstico mínimo, separando biblioteca C++, parser e allocator. Preservar
-ABI/gramática e testar falhas de recursos. Depois validar os contratos nativos
-de tarefas/waits/IRQ e portar os serviços dos drivers individualmente, antes
-de retirar o último escalonador estrangeiro do desktop completo.
+Next small step: reproduce the compiler's mutex/ownership problem
+in a minimal diagnostic, separating C++ library, parser and allocator. Preserve
+ABI/grammar and test resource failures. Then validate the native contracts
+of tasks/waits/IRQ and port the driver services individually, before
+removing the last foreign scheduler from the complete desktop.

@@ -252,6 +252,7 @@
     "owner_observation": "black/no bars; no explicit light setup"
   },
   "final_owner_observation": "Sim, barras est\u00e1veis",
+  "final_owner_observation_en": "Yes, stable bars",
   "recovery_directory": "/Volumes/External_SSD/Documentos/Projects/maia-rtos-recovery/native-dpi-pattern-20261114",
   "source_hashes": {
     "source/CMakeLists.txt": {

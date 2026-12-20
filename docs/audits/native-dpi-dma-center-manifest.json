@@ -369,8 +369,11 @@
     "source_tail_guards_preserved": true,
     "recovered": true,
     "visual_initial": "A faixa central apareceu com falhas ou outro resultado",
+    "visual_initial_en": "The central strip appeared with defects or another result",
     "visual_description": "Peda\u00e7os bem pequenos de faixas, uma de dada cor, no centro.",
+    "visual_description_en": "Very small pieces of strips, one of each color, in the center.",
     "visual_clarification": "Sim, est\u00e1veis e alinhados no centro",
+    "visual_clarification_en": "Yes, stable and aligned in the center",
     "single_image_single_visual_run": true,
     "desktop": "shell/SciCalc14/desktop PASS"
   },

@@ -77,26 +77,26 @@ class Assembler {
 public:
     Assembler();
 
-    /* Monta um script assembly textual RISC-V */
+    /* Assembles a textual RISC-V assembly script */
     bool assemble_string(const std::string &source);
 
-    /* Relatórios e Diagnósticos */
+    /* Reports and Diagnostics */
     const std::vector<AsmDiagnostic>& get_diagnostics() const { return m_diagnostics; }
     bool has_errors() const;
 
-    /* Acesso às seções emitidas */
+    /* Access to the emitted sections */
     const Section* get_section(const std::string &name) const;
     const std::vector<Section>& get_sections() const { return m_sections; }
     const std::map<std::string, Symbol>& get_symbols() const { return m_symbols; }
     const std::vector<Relocation>& get_relocations() const { return m_relocations; }
 
-    /* Emite binário linear da seção .text */
+    /* Emits a linear binary of the .text section */
     std::vector<uint8_t> get_text_binary() const;
 
-    /* Emite binário contíguo de todas as seções alocáveis (.text + .rodata + .data) */
+    /* Emits a contiguous binary of all allocatable sections (.text + .rodata + .data) */
     std::vector<uint8_t> get_image_binary() const;
 
-    /* Emite arquivo ELF32 relocável (.o / .mobj) */
+    /* Emits a relocatable ELF32 file (.o / .mobj) */
     std::vector<uint8_t> emit_elf32() const;
 
 private:
