@@ -8,8 +8,9 @@ extern "C" {
 #endif
 
 const maia_display_api_t *maia_native_display_api(void);
-/* Display owner thread only. Load physical RGB565 into the current lease.
- * Returns zero on success, negative on failure. Caller redraws on error. */
+/* Exclusive display thread only. Stage physical RGB565 in the backbuffer.
+ * Subsequent drawing joins this frame until sync. The default SD image is
+ * cached for this outer module scope. Returns zero or negative on failure. */
 int maia_native_display_wallpaper(const char *path);
 int maia_native_display_scope_begin(void);
 int maia_native_display_scope_end(void);

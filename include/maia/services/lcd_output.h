@@ -35,6 +35,10 @@ maia_status_t maia_lcd_output_request_update(maia_lcd_draw_fn,void *);
  * pointer only until publish or abort returns. OK; BUSY for another client/
  * stop; PERM for IRQ-off/non-task/owner callers; INVALID if service is stopped. */
 maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels);
+/* Same task and error contract as edit_begin, without seeding from scanout.
+ * Overwrite the entire frame before edit_publish, or use edit_abort.
+ * Regional publication is invalid for a replacement lease. */
+maia_status_t maia_lcd_output_replace_begin(uint16_t **pixels);
 maia_status_t maia_lcd_output_edit_publish(void);
 /* Task-only, current-lease owner. Discards the edit without scheduling a frame
  * swap; the backbuffer is fully preserved before its next lease. OK if cache/DMA

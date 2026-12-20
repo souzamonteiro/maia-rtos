@@ -44,8 +44,25 @@ static int32_t wifi_report(char *buf, uint32_t size) {
     return 0;
 }
 
+static int launches, repaints;
+
+static int32_t start_app(const char *cmd, void (*output)(const char *, void *), void *data) {
+    (void)output;
+    (void)data;
+    assert(!strcmp(cmd, "run /sd/apps/scicalc.mobj"));
+    ++launches;
+    return 0;
+}
+
+static int32_t repaint(const char *path) {
+    (void)path;
+    ++repaints;
+    return 0;
+}
+
 int main(void) {
     const maia_host_api_v1 host = {
+        .shell_exec = start_app, .apply_wallpaper = repaint,
         .alloc = limited_alloc, .dealloc = free, .read_text_file = read_text,
         .write_text_file = write_text, .wifi_status = wifi_report
     };
@@ -59,6 +76,9 @@ int main(void) {
         assert(strcmp(g_apps[12].exec_path, "/sd/apps/alarm.mobj") == 0);
         assert(g_apps[11].hotkey == 'g' && g_apps[12].hotkey == 'l');
     }
+    g_dirty_canvas = false;
+    launch_app(11);
+    assert(launches == 1 && !repaints && g_dirty_canvas);
     g_ed_buf = lines;
     fail_read = 0;
     ed_load_file(g_ed_filepath);

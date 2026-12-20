@@ -4,7 +4,9 @@
 #include <maia/soc/esp32p4_display.h>
 
 #include <limits.h>
+#include <string.h>
 #if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+#include <maia/kernel.h>
 #include <maia/services/vfs.h>
 #endif
 
@@ -15,12 +17,13 @@
 #define NATIVE_DISPLAY_MAX_SCOPES 16U
 
 static uint16_t *leased_pixels;
+static unsigned char wallpaper_edit;
 static unsigned exclusive_depth;
 static unsigned scope_depth;
 static unsigned scope_baselines[NATIVE_DISPLAY_MAX_SCOPES];
 static maia_status_t graphics_error;
-/* Leases draw directly into the scanout buffer; sync writes back this
- * physical-orientation box (empty when x0>=x1) and releases the lease. */
+/* Direct drawing tracks a physical box for writeback (empty when x0>=x1).
+ * A wallpaper edit replaces the complete backbuffer at the next sync. */
 static int32_t dirty_x0, dirty_y0, dirty_x1, dirty_y1;
 
 static void mark_dirty(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
@@ -50,29 +53,65 @@ static int32_t ensure_lease(void) {
 }
 
 #if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
-int maia_native_display_wallpaper(const char *path) {
-    const uint32_t bytes = NATIVE_DISPLAY_PHYSICAL_WIDTH *
-                           NATIVE_DISPLAY_PHYSICAL_HEIGHT * sizeof(uint16_t);
+enum { WALLPAPER_WORDS = NATIVE_DISPLAY_WIDTH * NATIVE_DISPLAY_HEIGHT / 2 };
+#ifdef MAIA_NATIVE_DISPLAY_TEST
+static uint32_t wallpaper_cache[WALLPAPER_WORDS];
+#else
+extern uint32_t __maia_wallpaper_cache[WALLPAPER_WORDS];
+#define wallpaper_cache __maia_wallpaper_cache
+#endif
+static unsigned char wallpaper_valid;
+
+static int load_wallpaper(const char *path) {
+    const uint32_t bytes = sizeof wallpaper_cache;
+    const int cacheable = strcmp(path, "/sd/wallpaper.raw") == 0;
+    if (cacheable && wallpaper_valid) return 0;
     maia_vfs_info_t info;
     maia_vfs_fd_t fd;
-    if (!path || !*path) path = "/usb/wallpaper.raw";
     if (maia_vfs_stat(path, &info) != MAIA_VFS_OK || info.is_directory ||
         info.size != bytes || maia_vfs_open(path, MAIA_VFS_OPEN_READ, &fd) != MAIA_VFS_OK)
         return -1;
 
+    wallpaper_valid = 0;
     uint32_t used = 0;
-    if (ensure_lease() == 0) {
-        mark_dirty(0, 0, NATIVE_DISPLAY_PHYSICAL_WIDTH, NATIVE_DISPLAY_PHYSICAL_HEIGHT);
-        while (used < bytes) {
-            uint32_t count = bytes - used;
-            if (count > 32768U) count = 32768U;
-            uint32_t got = 0;
-            if (maia_vfs_read(fd, (uint8_t *)leased_pixels + used, count, &got) != MAIA_VFS_OK ||
-                !got) break;
-            used += got;
+    unsigned chunks = 0;
+    while (used < bytes) {
+        uint32_t count = bytes - used;
+        if (count > 32768U) count = 32768U;
+        uint32_t got = 0;
+        if (maia_vfs_read(fd, (uint8_t *)wallpaper_cache + used, count, &got) != MAIA_VFS_OK ||
+            !got) break;
+        used += got;
+        /* The C6 shares the SD host and retries ownership once per tick.
+         * Leave a complete tick between bursts during the cold load. */
+        if (++chunks == 4U && used < bytes) {
+            maia_task_delay_ticks(2U);
+            chunks = 0;
         }
     }
     if (maia_vfs_close(fd) != MAIA_VFS_OK || used != bytes) return -1;
+    wallpaper_valid = cacheable;
+    return 0;
+}
+
+static int32_t publish_lease(void);
+
+int maia_native_display_wallpaper(const char *path) {
+    if (!exclusive_depth) return -1;
+    if (!path || !*path) path = "/usb/wallpaper.raw";
+    if (leased_pixels && publish_lease() != 0) return -1;
+    /* Never hold the LCD edit lease across slow filesystem operations. */
+    if (load_wallpaper(path) != 0) return -1;
+    uint16_t *back = NULL;
+    if (maia_lcd_output_replace_begin(&back) != MAIA_OK) return -1;
+    /* Both surfaces are word-aligned. Compose icons and chrome on this
+     * same backbuffer until sync, so scanout never shows an incomplete row. */
+    typedef uint32_t pixel_pair_t __attribute__((may_alias));
+    pixel_pair_t *dst = (pixel_pair_t *)back;
+    for (unsigned i = 0; i < WALLPAPER_WORDS; ++i) dst[i] = wallpaper_cache[i];
+    leased_pixels = back;
+    wallpaper_edit = 1;
+    graphics_error = MAIA_OK;
     return 0;
 }
 #endif
@@ -114,6 +153,12 @@ static int32_t fill_rect(int32_t x, int32_t y, int32_t width, int32_t height, ui
 
 static int32_t publish_lease(void) {
     if (!leased_pixels) return graphics_error == MAIA_OK ? 0 : -1;
+    if (wallpaper_edit) {
+        wallpaper_edit = 0;
+        leased_pixels = NULL;
+        graphics_error = maia_lcd_output_edit_publish();
+        return graphics_error == MAIA_OK ? 0 : -1;
+    }
     maia_status_t status = MAIA_OK;
     if (dirty_x0 < dirty_x1) {
         status = maia_lcd_output_direct_flush(
@@ -190,12 +235,16 @@ int maia_native_display_scope_end(void) {
     exclusive_depth = baseline;
     if (was_exclusive && exclusive_depth == 0U) maia_display_set_exclusive(0);
     --scope_depth;
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+    if (!scope_depth) wallpaper_valid = 0;
+#endif
     return 0;
 }
 
 #ifdef MAIA_NATIVE_DISPLAY_TEST
 void maia_native_display_test_reset(void) {
     leased_pixels = 0;
+    wallpaper_edit = wallpaper_valid = 0;
     exclusive_depth = 0;
     scope_depth = 0;
     graphics_error = MAIA_OK;

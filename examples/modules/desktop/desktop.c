@@ -558,12 +558,13 @@ static void launch_app(int idx) {
     }
 
     if (app->exec_path[0] && g_gui_ctx && g_gui_ctx->host && g_gui_ctx->host->shell_exec) {
-        g_active_win = WIN_NONE;
-
-        /* Clean canvas before launching external app so no ghost windows remain */
-        render_canvas_background();
-        render_taskbar_chrome();
-        gui_sync();
+        /* Normal launches already have an intact desktop underneath. */
+        if (g_active_win != WIN_NONE || g_dirty_canvas) {
+            g_active_win = WIN_NONE;
+            render_canvas_background();
+            render_taskbar_chrome();
+            gui_sync();
+        }
 
         char cmd[160] = "run ";
         str_copy(cmd + 4, app->exec_path, sizeof(cmd) - 4);
@@ -578,10 +579,6 @@ static void launch_app(int idx) {
         /* Flush lingering input events after app exits */
         while (gui_poll_key() >= 0) {}
         int32_t dtx, dty; bool dpr;
-        while (gui_poll_touch(&dtx, &dty, &dpr) && dpr) {
-            gui_delay_ms(10);
-        }
-        gui_delay_ms(40);
         while (gui_poll_touch(&dtx, &dty, &dpr) && dpr) {
             gui_delay_ms(10);
         }

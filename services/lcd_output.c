@@ -16,6 +16,7 @@ static maia_status_t edit_status;
 static uint32_t edit_target;
 static maia_lcd_async_box_t edit_box;
 static unsigned edit_boxed;
+static unsigned edit_replace;
 static maia_task_id_t direct_client=-1;
 static void wake(void *arg){(void)arg;(void)maia_task_notify(stats.owner);}
 static void edit_fail(maia_status_t status){
@@ -61,7 +62,7 @@ static maia_status_t finish_run(unsigned failed){
     pending_draw=0;pending_arg=0;editing=0;running=0;
     maia_arch_irq_restore(irq);return failed||!stats.stopped?MAIA_ERR_BUSY:MAIA_OK;
 }
-maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels){
+static maia_status_t edit_begin(uint16_t **pixels,unsigned replace){
     if(!pixels)return MAIA_ERR_INVALID;
     *pixels=0;
     maia_task_id_t client=maia_task_current_id();
@@ -71,6 +72,7 @@ maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels){
     else if(client<0||client==stats.owner)result=MAIA_ERR_PERM;
     else if(edit_state!=EDIT_IDLE)result=MAIA_ERR_BUSY;
     else {
+        edit_replace=replace;
         edit_client=client;edit_pixels=0;edit_status=MAIA_ERR_BUSY;edit_state=EDIT_REQUESTED;
         result=maia_task_notify(stats.owner);
         if(result!=MAIA_OK){edit_state=EDIT_IDLE;edit_client=-1;}
@@ -79,6 +81,8 @@ maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels){
     if(result!=MAIA_OK)return result;
     return edit_wait(EDIT_READY,client,pixels);
 }
+maia_status_t maia_lcd_output_edit_begin(uint16_t **pixels){return edit_begin(pixels,0);}
+maia_status_t maia_lcd_output_replace_begin(uint16_t **pixels){return edit_begin(pixels,1);}
 static maia_status_t edit_publish(unsigned boxed,uint32_t x0,uint32_t y0,uint32_t x1,uint32_t y1);
 maia_status_t maia_lcd_output_edit_publish(void){return edit_publish(0,0,0,0,0);}
 maia_status_t maia_lcd_output_edit_abort(void){
@@ -108,6 +112,7 @@ static maia_status_t edit_publish(unsigned boxed,uint32_t x0,uint32_t y0,uint32_
     else if(!initialized||!running||stats.stopped)result=MAIA_ERR_INVALID;
     else if(client<0||client==stats.owner)result=MAIA_ERR_PERM;
     else if(edit_client!=client||edit_state!=EDIT_ACTIVE)result=MAIA_ERR_INVALID;
+    else if(edit_replace&&boxed)result=MAIA_ERR_INVALID;
     else {
         edit_boxed=boxed;edit_box.x0=x0;edit_box.y0=y0;edit_box.x1=x1;edit_box.y1=y1;
         edit_state=EDIT_PUBLISH_REQUESTED;
@@ -161,7 +166,6 @@ maia_status_t maia_lcd_output_direct_end(void){
 static maia_dsi_access_result_t wait_frame(void){
     uint64_t began=maia_tick_get();
     for(;;){
-        if(maia_tick_get()-began>=100U)return MAIA_DSI_ACCESS_TIMEOUT;
         uintptr_t irq=maia_arch_irq_save();
         int pending=maia_lcd_async_pending();
         maia_dsi_access_result_t result=pending?maia_lcd_async_finish():MAIA_DSI_ACCESS_BUSY;
@@ -174,6 +178,9 @@ static maia_dsi_access_result_t wait_frame(void){
         maia_arch_irq_restore(irq);
         if(result==MAIA_DSI_ACCESS_OK)return result;
         if(result!=MAIA_DSI_ACCESS_BUSY)return result;
+        /* A completed frame may already be queued when the owner resumes
+         * at the deadline. Only time out if completion is still missing. */
+        if(maia_tick_get()-began>=100U)return MAIA_DSI_ACCESS_TIMEOUT;
         if(pending)maia_task_delay_ticks(1);
         else{
             uint64_t elapsed=maia_tick_get()-began;
@@ -225,9 +232,10 @@ static maia_status_t service_edit(void){
     }
     if(edit_state==EDIT_REQUESTED&&!pending_draw&&!editing&&direct_client<0&&stats.presented>=stats.updates){
         editing=1;
+        const unsigned replace=edit_replace;
         uint16_t *pixels=maia_lcd_async_edit_begin();
         maia_arch_irq_restore(irq);
-        if(!pixels||!maia_lcd_async_edit_preserve()){
+        if(!pixels||(!replace&&!maia_lcd_async_edit_preserve())){
             edit_fail(MAIA_ERR_BUSY);return MAIA_ERR_BUSY;
         }
         irq=maia_arch_irq_save();

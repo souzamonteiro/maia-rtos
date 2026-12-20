@@ -134,15 +134,16 @@ static void legacy_draw_text(int32_t x, int32_t y, const char *text,
         const uint8_t *glyph = &g_font_8x16[((size_t)character - 32U) * 16U];
         for (int32_t row = 0; row < 16; ++row) {
             uint8_t bits = glyph[row];
-            for (int32_t column = 0; column < 8; ++column) {
-                if ((bits & (uint8_t)(0x80U >> column)) != 0U) {
-                    fill_rect_clipped(scope, cursor_x + column * 2,
-                                      cursor_y + row * 2, 2, 2,
-                                      (uint16_t)foreground);
-                } else if (background != 0) {
-                    fill_rect_clipped(scope, cursor_x + column * 2,
-                                      cursor_y + row * 2, 2, 2,
-                                      (uint16_t)background);
+            /* One rectangle per same-color run, preserving transparent pixels. */
+            for (unsigned column = 0; column < 8;) {
+                unsigned first = column;
+                unsigned ink = (bits >> (7U - column)) & 1U;
+                do { ++column; } while (column < 8 &&
+                    ((bits >> (7U - column)) & 1U) == ink);
+                if (ink || background != 0) {
+                    fill_rect_clipped(scope, cursor_x + first * 2,
+                                      cursor_y + row * 2, (column - first) * 2, 2,
+                                      (uint16_t)(ink ? foreground : background));
                 }
             }
         }
@@ -455,9 +456,8 @@ static int32_t legacy_app_run(void) {
                     scope->touch_y < button.y || scope->touch_y > bottom) {
                     continue;
                 }
-                if (scope->host->play_beep != NULL) {
-                    (void)scope->host->play_beep(2200U, 30U);
-                }
+                /* Applications supply their own tones. Never block on a
+                 * second click tone before dispatching the callback. */
                 legacy_draw_button(button.x, button.y, button.width,
                                    button.height, button.label, 0x04BF,
                                    0xFFFF, 1);
@@ -465,7 +465,6 @@ static int32_t legacy_app_run(void) {
                 if (button.callback != 0U) {
                     ((void (*)(void))button.callback)();
                 }
-                (void)scope->host->sleep_ms(80U);
                 legacy_draw_button(button.x, button.y, button.width,
                                    button.height, button.label, 0x2169,
                                    0xFFFF, 0);

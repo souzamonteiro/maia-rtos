@@ -166,6 +166,11 @@ int main(void) {
     assert(bind_key_address != 0U && app_run_address != 0U && powf_address != 0U);
     assert(maia_legacy_host_resolve_symbol("unknown_legacy_symbol") == 0U);
 
+    /* Each opaque empty glyph row needs one fill, transparent rows none. */
+    ((draw_text_fn)draw_text_address)(0, 0, " ", 0xffff, 0x0841);
+    assert(fill_calls == 16U);
+    ((draw_text_fn)draw_text_address)(0, 0, " ", 0xffff, 0);
+    assert(fill_calls == 16U);
     ((draw_rect_fn)fill_rect_address)(1, 2, 3, 4, 0x1234);
     ((void (*)(void))display_sync_address)();
     ((draw_rect_fn)draw_rect_address)(5, 6, 20, 10, 0x07E0);
@@ -181,7 +186,7 @@ int main(void) {
 
     assert(((app_run_fn)app_run_address)() == 7);
     assert(button_calls == 1U && sync_calls == 3U);
-    assert(sleep_calls == 3U && pixel_calls == 0U && key_calls == 0U);
+    assert(sleep_calls == 2U && now_us == 40000U && pixel_calls == 0U && key_calls == 0U);
     assert(touch_error_writes == 1U);
     assert(graphics_error_writes == 1U);
     assert(maia_legacy_host_scope_end(&scope) == -1);

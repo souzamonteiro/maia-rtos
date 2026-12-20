@@ -1,9 +1,49 @@
 # Project status
 
-Date: 2026-12-19
+Date: 2026-12-20
 
-Progress checklist (owner-facing, Portuguese):
-[CHECKLIST_P4_SEM_FREERTOS.md](CHECKLIST_P4_SEM_FREERTOS.md).
+[Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Desktop redraw and SciCalc latency — 2026-12-20
+
+The owner reported a slow sweep on launch and return. The previous path
+read 1,843,200 bytes from SD straight into the visible frame on each
+repaint. The launcher now skips redundant clean desktop redraws and the
+40 ms wait after release. The native display caches the SD wallpaper in
+the CPU-only part of the [8 MiB PSRAM mapping](../audits/native-psram-window.md).
+It composes a replacement frame off screen and publishes it at sync.
+Restart the desktop to pick up a replaced `/sd/wallpaper.raw`. The first
+load still reads the file from SD.
+
+**Tab5 USB measurements** using temporary modules and the native clock
+
+- Original wallpaper and sync took 2,918,477, 2,917,341 and 2,917,389 µs.
+  An intermediate diagnostic build took 3.12 s cold and 211 ms warm.
+  Before the final cold-load scheduling change, wallpaper plus a 1280 × 36
+  bar fill and sync took 136,136, 134,693, 134,580, 134,761 and 134,626 µs
+  with the desktop running.
+  This excludes icon drawing and application loading.
+- A temporary SciCalc build ran the four key callbacks for `6*7=` in
+  134 ms and verified 42. This excludes touch polling. The MaiaScript
+  button loop dropped its 30 ms beep and 80 ms sleep per press. App tones
+  remain enabled. Text drawing batches adjacent pixels of the same color.
+- All 170 host tests passed. The native image passed structural checks
+  and flash verification. The SD launcher was verified by readback.
+  Both temporary test modules were removed. The USB shell answered while
+  the desktop was running from `/sd/.shrc`.
+- One intermediate boot logged an LCD service stop. Its exact cause is
+  unconfirmed. SD reads now finish before the LCD edit starts. The LCD
+  owner checks for a completed frame before declaring a deadline miss.
+  Host tests cover both completion at the deadline and a real timeout.
+- Three boots then returned MAIA_SDIO_BUSY (-4) on C6 startup. The SD
+  card and C6 share a host. Cold wallpaper reads now pause two ticks
+  every four chunks to let a waiting task acquire it. All three final
+  13-second captures showed desktop startup and a ready C6 link without
+  LCD errors. The CLI confirmed the link was ready, RPC uninitialized and
+  STA disconnected. Wi-Fi association, visual transitions and physical
+  calculator taps remain unverified on this image.
+- Firmware SHA-256 `25644a145873bc8010ae63e090d6867e7f383ae676cd065d1972582191d2802b`.
+  Launcher SHA-256 `21f86264e43762a8f03871bba03a5aedc5ae9de6e775f12fb36caf636dd22581`.
 
 ## Serial CLI during desktop startup — 2026-12-19
 

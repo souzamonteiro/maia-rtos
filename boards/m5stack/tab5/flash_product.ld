@@ -27,7 +27,11 @@ MEMORY
 }
 
 __maia_psram_window_start = 0x4B800000;
-__maia_psram_window_end = 0x4BC00000;
+/* Native CPU mapping is 8 MiB. Keep the lower 4 MiB for LCD DMA and
+ * reserve one CPU-only RGB565 surface immediately above it. No load segment.
+ * See docs/audits/native-psram-window.md, 8 MiB extension. */
+__maia_psram_window_end = 0x4C000000;
+__maia_wallpaper_cache = __maia_psram_window_start + 0x400000;
 
 PHDRS
 {
@@ -270,7 +274,9 @@ ASSERT(__maia_sram_reclaim_start <= __maia_sram_reclaim_end,
        "DMA IRQ probe reservation consumes the reclaimed SRAM region")
 ASSERT(__maia_high_heap_end <= ORIGIN(SRAM_HIGH) + LENGTH(SRAM_HIGH),
        "High SRAM data overlaps the L2 cache")
-ASSERT(__maia_psram_window_end - __maia_psram_window_start == 0x400000,
+ASSERT(__maia_wallpaper_cache + 1843200 <= __maia_psram_window_end,
+       "Wallpaper cache must fit in the mapped PSRAM window")
+ASSERT(__maia_wallpaper_cache - __maia_psram_window_start == 0x400000,
        "PSRAM runtime window must reserve 4 MiB for LCD double buffering")
 
 NOCROSSREFS_TO(.flash.text .maia_psram_iram)

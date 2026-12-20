@@ -33,8 +33,8 @@ maia_status_t maia_task_wait_notification(uint32_t timeout){
  if(notify_bit){notify_bit=0;return MAIA_OK;}
  if(early_stop&&waits==2){assert(maia_lcd_output_request_stop()==MAIA_OK);notify_bit=0;return MAIA_OK;}
  if(update_during_run&&!update_queued&&frames==1){update_queued=1;assert(maia_lcd_output_request_update(draw,&drawn)==MAIA_OK);notify_bit=0;return MAIA_OK;}
- if(timeout_mode){ticks+=timeout;return MAIA_ERR_TIMEOUT;}
- ticks+=3;assert(active);pending=1;if(pause_requested){active=0;paused=1;pause_requested=0;}uintptr_t saved=maia_arch_irq_save();wake_fn(wake_arg);maia_arch_irq_restore(saved);notify_bit=0;return MAIA_OK;
+ if(timeout_mode==1){ticks+=timeout;return MAIA_ERR_TIMEOUT;}
+ ticks+=(timeout_mode==2?timeout:3);assert(active);pending=1;if(pause_requested){active=0;paused=1;pause_requested=0;}uintptr_t saved=maia_arch_irq_save();wake_fn(wake_arg);maia_arch_irq_restore(saved);notify_bit=0;return MAIA_OK;
 }
 void maia_task_delay_ticks(uint32_t n){assert(mask==8&&n==1);ticks+=n;++delays;}
 maia_dsi_access_result_t maia_lcd_async_prepare(maia_lcd_wake_t f,void *a){assert(!mask&&!prepared);prepared=1;wake_fn=f;wake_arg=a;swap_pending=first_frame_pending=presented=0;return MAIA_DSI_ACCESS_OK;}
@@ -99,7 +99,14 @@ int main(void){
  assert(maia_lcd_output_stats(&r)==MAIA_OK&&r.updates==1&&r.presented==1&&r.frames==5);
 
  setup();assert(maia_lcd_output_init(7)==MAIA_OK);maia_lcd_output_test_set_running();current=8;mask=8;
- uint16_t *leased=0;assert(maia_lcd_output_edit_begin(&leased)==MAIA_OK&&leased==pixels&&preserve_calls==1);
+ uint16_t *leased=0;
+ assert(maia_lcd_output_replace_begin(&leased)==MAIA_OK&&leased==pixels&&!preserve_calls);
+ assert(maia_lcd_output_edit_publish_region(1,2,3,4)==MAIA_ERR_INVALID&&!publishes);
+ assert(maia_lcd_output_edit_abort()==MAIA_OK&&edit_aborts==1&&!publishes);
+ assert(maia_lcd_output_replace_begin(&leased)==MAIA_OK&&!preserve_calls);
+ assert(maia_lcd_output_edit_publish()==MAIA_OK&&publishes==1&&!box_publishes);
+ setup();assert(maia_lcd_output_init(7)==MAIA_OK);maia_lcd_output_test_set_running();current=8;mask=8;
+ assert(maia_lcd_output_edit_begin(&leased)==MAIA_OK&&leased==pixels&&preserve_calls==1);
  assert(maia_lcd_output_request_update(draw,&drawn)==MAIA_ERR_BUSY);
  assert(maia_lcd_output_request_stop()==MAIA_ERR_BUSY);
  uint16_t *other=0;current=9;assert(maia_lcd_output_edit_begin(&other)==MAIA_ERR_BUSY&&other==0);
@@ -160,6 +167,9 @@ int main(void){
   assert(maia_lcd_output_run()==MAIA_ERR_BUSY&&!frames);
   assert(maia_lcd_output_restart()==MAIA_ERR_BUSY);
  }
+ setup();assert(maia_lcd_output_init(7)==MAIA_OK);mask=8;current=7;timeout_mode=2;
+ assert(maia_lcd_output_run()==MAIA_OK&&frames==3);
+ assert(maia_lcd_output_stats(&r)==MAIA_OK&&!r.timeouts&&!r.errors);
  setup();assert(maia_lcd_output_init(7)==MAIA_OK);mask=8;current=7;timeout_mode=1;
  assert(maia_lcd_output_run()==MAIA_ERR_BUSY&&cancels==1&&stops==1);
  assert(maia_lcd_output_stats(&r)==MAIA_OK&&r.timeouts==1&&r.errors==1&&r.stopped);
