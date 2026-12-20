@@ -9,9 +9,6 @@ import maia.ui;
 import maia.sys;
 
 extern void play_beep(i32 freq, i32 ms);
-extern void print(string text);
-extern void println(string text);
-extern void print_int(i32 value);
 extern void host_bind_tick(i32 cb);
 
 i32 g_alarm_armed = 0;
@@ -151,8 +148,6 @@ void scheduleAlarm(i32 add_s, string msg) {
         g_target_uptime_s = cur_s + add_s;
         g_alarm_duration_s = add_s;
     }
-    print("[Alarm] armed for ");
-    print_int(add_s);
     g_alarm_armed = 1;
     g_alarm_fired = 0;
     g_state_msg = msg;
@@ -191,7 +186,6 @@ void onTogglePause() {
 }
 
 void onCancelReset() {
-    println("[Alarm] cancelled");
     g_alarm_armed = 0;
     g_alarm_fired = 0;
     g_target_uptime_s = 0;
@@ -208,7 +202,6 @@ void onAlarmTick() {
     if (g_alarm_armed != 0 && cur_s >= g_target_uptime_s) {
         g_alarm_armed = 0;
         g_alarm_fired = 1;
-        println("[Alarm] fired");
         g_state_msg = "ALARM FIRED! TAP RESET";
         renderClockDashboard();
         playAlarmMelody();

@@ -17,10 +17,13 @@ renderer = source[start:end]
 
 cases = []
 for name, marker, x, y, box in [
-    ('scicalc', b'Parser Descendente', 310, 491, (296, 483, 688, 110)),
-    ('alarm', b'Sintetizador Acustico', 320, 415, (306, 405, 668, 176)),
+    ('scicalc', b'Recursive Descent Parser', 310, 491, (296, 483, 688, 110)),
+    ('alarm', b'Acoustic Synthesizer', 320, 415, (306, 405, 668, 176)),
 ]:
     data = (ROOT / f'examples/modules/{name}/{name}.mobj').read_bytes()
+    # With no USB reader, synchronous console diagnostics can stall a callback.
+    for message in (b'[SciCalc]', b'[Alarm]'):
+        assert message not in data, f'{name}: blocking callback log {message!r}'
     offset = data.index(marker)
     text = data[offset:data.index(b'\0', offset)].decode('ascii')
     assert '\n' in text, f'{name}: expected multiline panel'

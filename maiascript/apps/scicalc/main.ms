@@ -9,10 +9,6 @@ import maia.ui;
 import maia.math;
 
 extern void play_beep(i32 freq, i32 ms);
-extern void print(string text);
-extern void println(string text);
-extern void print_int(i32 value);
-extern i32 printf(string fmt, ...);
 
 string g_expr_buf = 0;
 i32 g_expr_len = 0;
@@ -526,10 +522,6 @@ void opEquals() {
         g_last_val = res;
         formatFloatToBuf(res, g_res_buf, 1);
     }
-    print("[SciCalc] ");
-    print(g_expr_buf);
-    print(" ");
-    println(g_res_buf);
     g_clear_on_next = 1;
     play_beep(2200, 50);
     updateDisplay();

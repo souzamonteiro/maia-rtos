@@ -4,6 +4,47 @@ Date: 2026-12-20
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## SciCalc and Alarm with the USB port closed — 2026-12-20
+
+The owner confirmed the wallpaper sweep disappeared and reported pauses
+on Calculate, timer start and expiry. The previous 134 ms key sequence
+was measured with a USB reader attached. The loader relocates native
+RISC-V ELF code before entry. The affected callbacks called synchronous
+console functions before updating the result or sounding the alarm.
+
+On the Tab5, a temporary MaiaScript module used `millis()` around the
+same three groups of print calls, then wrote all results to SD. With the
+CLI open the groups took 0, 1 and 0 ms. Closing the serial port before
+the calls produced 6624, 1489 and 1 ms respectively. The individual
+wait depends on the state of the USB endpoint. The expiry message alone
+did not stall in this run. The console can spin up to 2,000,000 times
+on a blocked sink in `soc_console.c`. Other console users retain this
+behavior.
+
+Removed diagnostic prints from calculation, arming, cancellation and
+expiry. Rebuilt both modules and resource headers with the current
+English app sources. No compiler, kernel, firmware or tone changes.
+
+**Tab5 callback checks** used temporary builds with the regular window
+setup, a two-second delay and scripted calls in place of the event loop.
+The CLI closed after module entry. Timing records went to SD after the
+calls. Times include graphics and audio and exclude physical touch.
+
+- `opEquals()` took 54 ms including a 50 ms tone. The test checked
+  `6*7=42` and the division-by-zero error.
+- `onAdd10s()` took 59 ms including a 50 ms tone. After waiting for
+  the uptime deadline, `onAlarmTick()` took 558 ms including the 550 ms
+  melody. Armed, fired and reset state checks passed. This measures
+  callback duration, not the event loop's tick scheduling.
+- Host checks passed with `ctest --test-dir build --output-on-failure -j6`
+  (170/170) and `python3 tests/host/test_maiascript_text.py` (panel bounds
+  and absence of the old diagnostic strings).
+- Backed up the previous SD apps and verified the replacements by full
+  readback against the RV32 ELF files and embedded headers. Removed the
+  temporary probes. After restart, the desktop launched from `/sd/.shrc`,
+  the C6 link came up and the CLI listed SciCalc (57012 bytes) and Alarm
+  (33560 bytes). Physical acceptance remains pending.
+
 ## Desktop redraw and SciCalc latency — 2026-12-20
 
 The owner reported a slow sweep on launch and return. The previous path
