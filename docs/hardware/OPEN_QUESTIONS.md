@@ -1211,6 +1211,12 @@ pipeline. Keep the entry guards unchanged.
   A block eight bytes shorter produced 0x383FE. Check the live CSI destination
   and bridge independently before changing the capture acceptance rule.
 
+  [Live CSI follow-up](EVIDENCE.md#live-csi-preview-coverage) found changes
+  in all 230,400 items in each of 58 frames with raw 0x383FF and zero
+  depth at all five checkpoints. All eight final bytes differed in 57
+  frames. Verify row boundaries, guard regions and RGB565 content with
+  a controlled input. Preserve the existing rejection of residual depth.
+
   A prior Tab5 readback
   after an active RAW8→ISP→RGB565 transfer recorded `BLOCK_TS=0x1C1FF`,
   `CTL0=0x221B14` (`SRC_TR_WIDTH=64 bits`), `CTL1=0xF87C0`,

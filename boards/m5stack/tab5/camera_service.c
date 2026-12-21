@@ -83,6 +83,9 @@ static int send_request(enum request_kind take_frame) {
 /* Record only the last successful preview. No per-frame console traffic. */
 static struct preview_stats {
     unsigned frames, elapsed_ms, grab_us, wait_us, copy_us, short_count, all_changed, bridge_busy;
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    unsigned max_unchanged, peak[PREVIEW_DEPTH_SAMPLES];
+#endif
 } preview;
 static const uint16_t *preview_grab(void) {
     uint64_t start = maia_time_us();
@@ -93,6 +96,11 @@ static const uint16_t *preview_grab(void) {
     preview.short_count += sample.short_count;
     preview.all_changed += sample.all_changed;
     preview.bridge_busy += sample.bridge_busy;
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    if (sample.unchanged > preview.max_unchanged) preview.max_unchanged = sample.unchanged;
+    for (unsigned i = 0; i < PREVIEW_DEPTH_SAMPLES; ++i)
+        if (sample.depth[i] > preview.peak[i]) preview.peak[i] = sample.depth[i];
+#endif
     return __maia_camera_frame;
 }
 static const uint16_t *grab(void) {
@@ -108,10 +116,17 @@ int32_t host_camera_status(char *buf, size_t len) {
              failed ? "faulted until reset" : initialized ? "ready" : "idle", result, (unsigned)stage);
     unsigned n = preview.frames;
     if (n && used > 0 && (size_t)used < len) {
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+        snprintf(buf + used, len - used,
+                 "\nCSI n=%u N-1=%u tail8=%u maxUnchanged=%u peak=%u/%u/%u/%u/%u",
+                 n, preview.short_count, preview.all_changed, preview.max_unchanged,
+                 preview.peak[0], preview.peak[1], preview.peak[2], preview.peak[3], preview.peak[4]);
+#else
         snprintf(buf + used, len - used,
                  "\nPreview %u frames/%u ms, avg us: grab=%u wait=%u copy=%u\nN-1=%u tail8=%u bridgeBusy=%u",
                  n, preview.elapsed_ms, preview.grab_us / n, preview.wait_us / n,
                  preview.copy_us / n, preview.short_count, preview.all_changed, preview.bridge_busy);
+#endif
     }
     return leave(running && !failed ? 0 : -1);
 }

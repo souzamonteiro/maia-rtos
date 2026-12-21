@@ -8,6 +8,7 @@
 #include <maia/services/lcd_output.h>
 #include "camera_media.h"
 #include "preview_rgb565.h"
+#include "preview_extent.h"
 #include <maia/services/image_awb.h>
 
 static uint16_t frame[1280*720], lcd[1280*720];
@@ -127,7 +128,24 @@ static void save(const char *path) {
     FILE *f = fopen(path,"wb");
     assert(f && fwrite(file,1,size,f)==size && !fclose(f));
 }
+static void test_preview_extent(void) {
+    static uint16_t guarded[1280 * 720 + 2];
+    uint16_t *p = guarded + 1;
+    guarded[0] = guarded[1280 * 720 + 1] = 0xabcd;
+    preview_mark(p, UINT32_MAX);
+    assert(preview_unchanged(p, UINT32_MAX) == PREVIEW_ITEMS);
+    assert(preview_unchanged(p, 0) == 0);
+    for (unsigned i = 0; i < PREVIEW_ITEMS - 1; ++i) p[4*i+3] ^= 1;
+    assert(preview_unchanged(p, UINT32_MAX) == 1);
+    p[4*(PREVIEW_ITEMS/2)+3] ^= 1;
+    assert(preview_unchanged(p, UINT32_MAX) == 2);
+    memset(p, 0, sizeof(frame));
+    assert(preview_unchanged(p, UINT32_MAX) == 0);
+    assert(guarded[0] == 0xabcd && guarded[1280 * 720 + 1] == 0xabcd);
+}
+
 int main(int argc,char **argv) {
+    test_preview_extent();
     const char *photo = "/sd/DCIM/photo.jpg", *clip = "/sd/DCIM/video.avi";
     for (unsigned i=0;i<1280*720;++i) frame[i] = i%1280<640 ? 0xf800 : 0x001f;
     assert(camera_media_capture(clip,0,0,grab)<0 && !grabbed);

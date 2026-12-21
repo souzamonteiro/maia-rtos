@@ -238,6 +238,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: disable periodic C6 SDIO status polling to validate IRQ delivery" OFF)
   option(MAIA_DIAGNOSTIC_C6_IRQ_TRACE
     "DIAGNOSTIC ONLY: report C6 SDIO IRQ route state on rearm failure while retaining polling" OFF)
+  option(MAIA_CAMERA_PREVIEW_EXTENT
+    "Mark and check each DMA item during Tab5 product preview diagnostics" OFF)
   option(MAIA_PRODUCT_HIGH_SRAM
     "Product: reclaim bootloader SRAM and use high L2MEM for stacks and heap (~256 KiB heap)" ON)
   option(MAIA_PRODUCT_SMP
@@ -588,6 +590,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         soc/espressif/esp32p4 platforms/tab5/dependencies/lvgl/src/libs/tjpgd)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_TAB5_CAMERA_APP=1 LV_CONF_SKIP=1 LV_USE_TJPGD=1)
+      if(MAIA_CAMERA_PREVIEW_EXTENT)
+        target_compile_definitions(maia_m0.elf PRIVATE MAIA_CAMERA_PREVIEW_EXTENT=1)
+      endif()
     endif()
     if(MAIA_DIAGNOSTIC_ISP_CLOCK_TRACE)
       target_compile_definitions(maia_m0.elf PRIVATE

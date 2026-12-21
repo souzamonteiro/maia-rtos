@@ -4,6 +4,21 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — live preview coverage — 2026-12-21
+
+[58 live preview frames](../hardware/EVIDENCE.md#live-csi-preview-coverage)
+on two Tab5 boots changed every 64-bit item with STATUS0=0x383FF.
+All five sampled bridge depths were zero for each frame. Keep the normal
+capture policy until stride, pixel format and guards are verified. Next
+use a controlled source with known row content. Continuous acquisition
+and active stop remain separate tests.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 172/172.
+The camera media test detects unchanged middle and last items and checks
+marker bounds. Both P4 product builds passed image checks. The diagnostic
+is opt-in and the restored app partition matched the original readback.
+
 ## Alpha.2 development — camera channel count — 2026-12-21
 
 The [RAM-only CH2 test](../hardware/EVIDENCE.md#camera-channel-sram-rearm)

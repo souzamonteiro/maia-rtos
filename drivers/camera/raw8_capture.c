@@ -1584,6 +1584,10 @@ int maia_camera_raw8_capture_probe(
         }
         return 0;
     }
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    _Static_assert(PREVIEW_ITEMS * 8U == CAMERA_FRAME_BYTES, "preview extent");
+    static uint32_t marker_sequence; /* Serialized by the camera worker. */
+#endif
     uint8_t tail_pattern[CAMERA_DMA_TAIL_PATTERN_BYTES];
     uint8_t tail_saved[CAMERA_DMA_TAIL_PATTERN_BYTES];
     uint32_t tail_pattern_seed = 0U;
@@ -1607,6 +1611,13 @@ int maia_camera_raw8_capture_probe(
         tail_saved[i] = tail[i];
         tail[i] = tail_pattern[i];
     }
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    if (preview) {
+        preview_mark(pixels, ++marker_sequence);
+        for (unsigned i = 0; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i)
+            tail_pattern[i] = tail[i];
+    }
+#endif
     if (!maia_psram_window_edit_prepare_dma_write(
             destination, CAMERA_FRAME_BYTES)) {
         /* Do not touch or publish the marked buffer after a failed handoff. */
@@ -1979,6 +1990,15 @@ int maia_camera_raw8_capture_probe(
     if (valid) {
         unsigned count = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM / 2U;
         if (preview) {
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+            preview->unchanged = preview_unchanged(pixels, marker_sequence);
+            const uint32_t flow[] = {bridge_flow_after_dma_done, bridge_flow_after_stream_off,
+                                     bridge_flow_after_dma_stop, bridge_flow_after_bridge_disable,
+                                     bridge_flow_after_isp_stop};
+            _Static_assert(sizeof flow / sizeof flow[0] == PREVIEW_DEPTH_SAMPLES, "bridge samples");
+            for (unsigned i = 0; i < PREVIEW_DEPTH_SAMPLES; ++i)
+                preview->depth[i] = (flow[i] & CSI_BRIDGE_FLOW_DEPTH_MASK) >> 16U;
+#endif
             preview->short_count = !completed;
             preview->bridge_busy = !!(bridge_flow_after_dma_done & CSI_BRIDGE_FLOW_DEPTH_MASK);
             preview->all_changed = 1;

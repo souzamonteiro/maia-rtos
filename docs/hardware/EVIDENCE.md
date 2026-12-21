@@ -1,5 +1,52 @@
 # Hardware evidence register
 
+## Live CSI preview coverage
+
+**HARDWARE-TESTED on Tab5, 2026-12-21.** This opt-in test uses the
+[existing native capture path](../audits/native-camera-csi-isp-boundary.md)
+and the five existing bridge reads. No MMIO or stop order changes.
+See [ESP32-P4 rev.1.3 TRM pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+register 5.27 p.375 and §34.5.5 p.1569, and
+[ESP-IDF v5.4.2 CSI_BUF_DEPTH bits 29–16](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L65-L82).
+Compare with [CH2 memory transfers](#camera-channel-psram-extent).
+The following numbers are measurements on one unit.
+
+Use the [alpha product build](../releases/1.0.0-alpha.md) in a separate
+build directory with `-DMAIA_CAMERA_PREVIEW_EXTENT=ON`. Back up the app
+partition before installing the test image. With a suitable scene and
+the desktop running, issue `camera init`, `camera view 3`, `camera status`,
+`camera view 5`, `camera status`. Reset and repeat. Preview is local.
+No images were stored or transmitted. The diagnostic slows preview and
+replaces the normal timing line. It is off by default.
+
+Before handing the leased LCD buffer to DMA, write a varying marker to
+each of 230,400 eight-byte items. After the existing synchronization,
+compare every item with its marker independently of STATUS0. Report the
+maximum number unchanged in any frame and count frames where all eight
+final bytes changed. Report peak bridge depths in execution order after
+the DMA wait, stream-off, DMA drain check, bridge disable and ISP stop.
+
+| Boot | Seconds requested | Frames | Raw 0x383FF | All final bytes changed | Max unchanged items | Peak depths |
+|---|---:|---:|---:|---:|---:|---|
+| 1 | 3 | 11 | 11 | 11 | 0 | 0/0/0/0/0 |
+| 1 | 5 | 18 | 18 | 18 | 0 | 0/0/0/0/0 |
+| 2 | 3 | 11 | 11 | 11 | 0 | 0/0/0/0/0 |
+| 2 | 5 | 18 | 18 | 17 | 0 | 0/0/0/0/0 |
+
+Every item changed in all 58 frames. One frame had at least one equal
+byte in the final item. Equal data can result from a marker collision.
+The test establishes writes throughout the destination at item granularity.
+It cannot prove every byte changed, pixel validity, stride, adjacent guards,
+or idle state between samples. The previous depth of 961 remains unexplained.
+Keep UQ-031 and active stop/reuse open. Retain the existing short-tail rule.
+
+Diagnostic SHA-256 `1651ba823d1fbb1c93f460496a11c8d640d95053839b75102a9627a069f535fc`.
+The normal rebuild reproduced `e09262fee2105d97f3eaeb8075560d1f53f2e9c5e788ab541604ae291cdbe0c2`.
+The restored 0x140000-byte partition at 0x10000 matched the backup byte
+for byte. Desktop launch and USB camera idle status were verified.
+Local evidence in `../maia-rtos-recovery/camera-csi-extent-20261221/`
+includes counts.log, flash.log, both partition reads and build logs.
+
 ## Camera channel PSRAM extent
 
 **HARDWARE-TESTED on Tab5, 2026-12-21.** Two separate RAM boots
