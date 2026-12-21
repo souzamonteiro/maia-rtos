@@ -1034,7 +1034,7 @@ void maia_boot_main(void) {
     __asm__ volatile("mv %0, sp" : "=r"(sp_val));
 
     maia_console_puts("\n========================================================\n");
-    maia_console_puts("MaiaRTOS v0.1.0 — Bare-Metal Kernel & Shell Bring-Up\n");
+    maia_console_puts("MaiaRTOS v" MAIA_RTOS_VERSION_STRING " — Bare-Metal Kernel & Shell Bring-Up\n");
     maia_console_puts("Target : M5Stack Tab5 (ESP32-P4 rev v1.3)\n");
     maia_console_puts("Runtime: ZERO FreeRTOS / ZERO ESP-IDF / ZERO Arduino\n");
     maia_console_puts("mhartid: ");

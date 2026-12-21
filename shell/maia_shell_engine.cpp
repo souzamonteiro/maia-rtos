@@ -164,7 +164,7 @@ void maia_shell_engine_init(void) {
 
 void maia_shell_engine_print_banner(void) {
     maia_console_puts("\n========================================================\n");
-    maia_console_puts(" MaiaRTOS v0.1.0 + MaiaShell Native Execution Engine\n");
+    maia_console_puts(" MaiaRTOS v" MAIA_RTOS_VERSION_STRING " + MaiaShell Native Execution Engine\n");
     maia_console_puts(" Target : M5Stack Tab5 (ESP32-P4 rev v1.3, RV32IMAFC)\n");
     maia_console_puts(" Runtime: Clean-Room Bare-Metal (Zero FreeRTOS/Zero IDF)\n");
     maia_console_puts(" Features: expr, $(expr), loops (while/until/for), if/else,\n");

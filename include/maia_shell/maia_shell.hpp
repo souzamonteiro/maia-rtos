@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <maia/version.h>
 #include <stddef.h>
 #include <string.h>
 #include <strings.h>
@@ -443,7 +444,7 @@ public:
         set_var("BOARD", "M5Stack-Tab5");
         set_var("SOC", "ESP32-P4");
         set_var("ARCH", "RV32IMAFC");
-        set_var("OS", "MaiaRTOS-0.1.0");
+        set_var("OS", "MaiaRTOS-" MAIA_RTOS_VERSION_STRING);
         set_var("?", "0");
     }
 
@@ -2168,7 +2169,7 @@ private:
 
     int cmd_uname(int argc, char **argv) {
         (void)argc; (void)argv;
-        println("MaiaRTOS 0.1.0 riscv32-esp32p4 (M5Stack Tab5) [Zero-FreeRTOS/Zero-IDF]");
+        println("MaiaRTOS " MAIA_RTOS_VERSION_STRING " riscv32-esp32p4 (M5Stack Tab5) [Zero-FreeRTOS/Zero-IDF]");
         return 0;
     }
 

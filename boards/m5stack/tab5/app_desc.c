@@ -4,6 +4,7 @@
  */
 
 #include <stdint.h>
+#include <maia/version.h>
 
 #define ESP_APP_DESC_MAGIC_WORD 0xABCD5432UL
 
@@ -30,10 +31,10 @@ const __attribute__((section(".rodata_desc"), used)) esp_app_desc_t g_maia_app_d
     .magic_word = ESP_APP_DESC_MAGIC_WORD,
     .secure_version = 0U,
     .reserv1 = {0U, 0U},
-    .version = "0.1.0",
+    .version = MAIA_RTOS_VERSION_STRING,
     .project_name = "MaiaRTOS",
     .time = "12:00:00",
-    .date = "Nov  4 2026",
+    .date = "Dec 20 2026",
     .idf_ver = "MaiaRTOS native",
     .app_elf_sha256 = {0U},
     .min_efuse_blk_rev_full = 0U,

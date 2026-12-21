@@ -278,7 +278,7 @@ int msh_mvp_init(msh_ctx_t *ctx, const msh_host_v1 *host) {
 
 void msh_mvp_print_banner(msh_ctx_t *ctx) {
     msh_puts(ctx, "\n========================================================\n");
-    msh_puts(ctx, " MaiaRTOS v0.1.0 + MaiaShell Native Execution MVP (N2)\n");
+    msh_puts(ctx, " MaiaRTOS v" MAIA_RTOS_VERSION_STRING " + MaiaShell Native Execution MVP (N2)\n");
     msh_puts(ctx, " Board  : M5Stack Tab5 (ESP32-P4 rev v1.3, 40MHz XTAL)\n");
     msh_puts(ctx, " Kernel : Clean-Room C11/RV32IMAFC (Zero FreeRTOS/IDF)\n");
     msh_puts(ctx, " Type 'help' for built-in RTOS introspection commands.\n");
@@ -343,12 +343,7 @@ static int eval_single_cmd(msh_ctx_t *ctx, char *segment) {
     }
 
     if (msh_streq(argv[0], "uname")) {
-        msh_puts(ctx, "MaiaRTOS ");
-        msh_print_u32(ctx, (uint32_t)MAIA_RTOS_VERSION_MAJOR);
-        msh_putc(ctx, '.');
-        msh_print_u32(ctx, (uint32_t)MAIA_RTOS_VERSION_MINOR);
-        msh_putc(ctx, '.');
-        msh_print_u32(ctx, (uint32_t)MAIA_RTOS_VERSION_PATCH);
+        msh_puts(ctx, "MaiaRTOS " MAIA_RTOS_VERSION_STRING);
         msh_puts(ctx, " riscv32-esp32p4 (M5Stack Tab5) [Zero-FreeRTOS/Zero-IDF]\n");
         return 0;
     }
