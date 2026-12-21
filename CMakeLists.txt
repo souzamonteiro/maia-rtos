@@ -2143,7 +2143,9 @@ else()
     )
     target_include_directories(newlib_syscalls_test PRIVATE include)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-      target_compile_options(newlib_syscalls_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+      target_compile_options(newlib_syscalls_test PRIVATE
+        -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/host/newlib_syscalls_names.h
+        -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME newlib_syscalls_test COMMAND newlib_syscalls_test)
     add_executable(gthread_test
