@@ -40,7 +40,7 @@ void maia_psram_test_write(uintptr_t p,uint32_t value){
     for(unsigned i=0;i<WINDOW_REGS;++i)if(p==window_plan[i].address&&i==drop_reg)return;
     if(p==PSRAM_MSPI0+0x3CU&&(value&1U)){
         for(unsigned i=0;i<WINDOW_MMU_PAGES;++i)assert(mmu[896U+i]==0xC00U+i);
-        for(unsigned i=0;i<27U;++i)assert(*pointer(window_plan[i].address)==((i<20U?initial_pins[i]:initial_reg[0][(window_plan[i].address&0xFFFU)/4U])&~window_plan[i].mask|window_plan[i].value));
+        for(unsigned i=0;i<27U;++i)assert(*pointer(window_plan[i].address)==(((i<20U?initial_pins[i]:initial_reg[0][(window_plan[i].address&0xFFFU)/4U])&~window_plan[i].mask)|window_plan[i].value));
     }
     *pointer(p)=value;
     for(unsigned i=0;i<WINDOW_REGS;++i)if(p==window_plan[i].address&&i==loss_reg)root[0]=0;

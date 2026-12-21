@@ -17,7 +17,8 @@ static uint32_t *ptr(uintptr_t p){
     for(unsigned i=0;i<9U;++i)if(p==psram_roots[i])return &roots[i];
     const uintptr_t a[6]={MPLL_LPCLK,MPLL_LPRESET,MPLL_POWER,MPLL_CLOCK,MPLL_CAL,MPLL_ANA_CLOCK};
     for(unsigned i=0;i<6U;++i)if(p==a[i])return &extra[i];
-    if(p==MPLL_CONF1)return &route[0];if(p==MPLL_CONF2)return &route[1];
+    if(p==MPLL_CONF1)return &route[0];
+    if(p==MPLL_CONF2)return &route[1];
     if(p==MPLL_ANA||p==MPLL_ANA+4U)return &control;
     if(p==PSRAM_MSPI0+0x3CU)return &axi;
     assert((roots[1]&0xC000U)==0xC000U); /* no gated controller access */

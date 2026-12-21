@@ -649,6 +649,7 @@ int mnm_load_and_run_reader(const elf_reader_t *reader,
                     if (symbol_name[0] == '\0') {
                             // Empty symbol, do not report warning
                         } else {
+#if defined(__riscv)
                             extern int64_t __divdi3(int64_t, int64_t);
                             extern uint64_t __udivdi3(uint64_t, uint64_t);
                             extern uint64_t __umoddi3(uint64_t, uint64_t);
@@ -664,7 +665,7 @@ int mnm_load_and_run_reader(const elf_reader_t *reader,
                             extern int __gtdf2(double, double);
                             extern int __eqdf2(double, double);
                             extern int __nedf2(double, double);
-
+#endif
                             if (strcmp(symbol_name, "strlen") == 0) sym_val = (uintptr_t)strlen;
                             else if (strcmp(symbol_name, "memcpy") == 0) sym_val = (uintptr_t)memcpy;
                             else if (strcmp(symbol_name, "memset") == 0) sym_val = (uintptr_t)memset;
@@ -701,6 +702,7 @@ int mnm_load_and_run_reader(const elf_reader_t *reader,
                             else if (strcmp(symbol_name, "printf") == 0) sym_val = (uintptr_t)printf;
                             else if (strcmp(symbol_name, "malloc") == 0) sym_val = (uintptr_t)malloc;
                             else if (strcmp(symbol_name, "free") == 0) sym_val = (uintptr_t)free;
+#if defined(__riscv)
                             else if (strcmp(symbol_name, "__divdi3") == 0) sym_val = (uintptr_t)__divdi3;
                             else if (strcmp(symbol_name, "__udivdi3") == 0) sym_val = (uintptr_t)__udivdi3;
                             else if (strcmp(symbol_name, "__umoddi3") == 0) sym_val = (uintptr_t)__umoddi3;
@@ -715,6 +717,7 @@ int mnm_load_and_run_reader(const elf_reader_t *reader,
                             else if (strcmp(symbol_name, "__gtdf2") == 0) sym_val = (uintptr_t)__gtdf2;
                             else if (strcmp(symbol_name, "__eqdf2") == 0) sym_val = (uintptr_t)__eqdf2;
                             else if (strcmp(symbol_name, "__nedf2") == 0) sym_val = (uintptr_t)__nedf2;
+#endif
                             else {
                                 for (int d = 0; d < s_dyn_sym_count; ++d) {
                                     if (strcmp(symbol_name, s_dyn_syms[d].name) == 0) {

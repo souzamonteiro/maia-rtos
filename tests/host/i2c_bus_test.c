@@ -16,17 +16,20 @@ static void retry_wait_stuck(void *p){(void)p;++retry_waits;}
 maia_i2c_result_t maia_i2c_read_register16_block(const maia_i2c_lines_t *b,uint8_t address,uint16_t reg,uint8_t *out,uint32_t n){
  assert(mask==8&&b==bus.lines&&address==0x55&&reg==0x14&&n==1);++calls;
  if(nested){assert(maia_i2c_bus_close(&bus)==MAIA_ERR_BUSY);nested=0;assert(maia_i2c_bus_read8(&bus,0x34,4,out,n)==MAIA_I2C_BUSY);assert(maia_i2c_bus_write8(&bus,0x34,2,1)==MAIA_I2C_BUSY);assert(maia_i2c_bus_read16_repeated(&bus,0x36,0x3107,out)==MAIA_I2C_BUSY);assert(maia_i2c_bus_write16(&bus,0x36,0x3107,0x52)==MAIA_I2C_BUSY);}
- if(response==MAIA_I2C_OK)*out=42;return response;
+ if(response==MAIA_I2C_OK)*out=42;
+ return response;
 }
 maia_i2c_result_t maia_i2c_read_register16_repeated(const maia_i2c_lines_t *b,uint8_t address,uint16_t reg,uint8_t *out){
  assert(mask==8&&b==bus.lines&&address==0x36&&reg==0x3107&&out);++calls;
- if(response==MAIA_I2C_OK)*out=0xEB;return response;
+ if(response==MAIA_I2C_OK)*out=0xEB;
+ return response;
 }
 maia_i2c_result_t maia_i2c_write_register16(const maia_i2c_lines_t *b,uint8_t address,uint16_t reg,uint8_t value){
  assert(mask==8&&b==bus.lines&&address==0x36&&reg==0x3107&&value==0x52);++calls;return response;
 }
 maia_i2c_result_t maia_i2c_read_register8_block(const maia_i2c_lines_t *b,uint8_t address,uint8_t reg,uint8_t *out,uint32_t n){
- assert(mask==8&&b==bus.lines&&address==0x34&&reg==4&&n==1);++calls;
+ assert(mask==8&&b==bus.lines&&address==0x34&&reg==4&&n==1);
+ ++calls;
  assert(maia_i2c_bus_read16(&bus,0x55,0x14,out,1)==MAIA_I2C_BUSY);
  if(response==MAIA_I2C_OK)*out=43;return response;
 }

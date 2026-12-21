@@ -22,7 +22,8 @@ int main(void) {
   assert((words[8]&~0x003F7F55U)==0);
   assert((words[9]&0x80000000)&&!!(words[9]&0x40000000)==(n==159));
   assert((words[9]&0x7FFFFFFFU)==(n==159?0x40108840U:0x00108840U));
-  for(unsigned i=10;i<16;++i)assert(!words[i]);sum+=(words[4]+1)*8;
+  for(unsigned i=10;i<16;++i)assert(!words[i]);
+  sum+=(words[4]+1)*8;
  }
  assert(sum==p.frame_bytes);
  dsi_dma_tile_request_t r=valid;r.height=8;assert(dsi_dma_tile_encode(&r,0,words)&&words[6]==0&&(words[9]&0xC0000000U)==0xC0000000U);

@@ -10,7 +10,8 @@ maia_psram_result_t maia_psram_mpll_read(uint32_t n,maia_psram_mpll_report_t *r)
 uint32_t maia_psram_test_read(uintptr_t p){
     ++reads;
     for(unsigned i=0;i<9U;++i)if(p==psram_roots[i])return roots[i];
-    if(p==MPLL_POWER)return power;if(p==MPLL_CLOCK)return output;
+    if(p==MPLL_POWER)return power;
+    if(p==MPLL_CLOCK)return output;
     assert((roots[1]&0xC000U)==0xC000U); /* every gated controller read is a failure */
     if(p==PSRAM_MSPI0+0x3CU)return 0x80000000U;
     for(unsigned i=0;i<27U;++i)if(p==psram_address(i))return words[i];

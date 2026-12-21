@@ -82,7 +82,8 @@ int main(void){
         assert(maia_esp32p4_psram_xtal20_start(&r)==MAIA_PSRAM_BUSY&&!writes);
     }
     for(unsigned cycle=0;cycle<2U;++cycle){
-        if(!cycle)setup();writes=0;
+        if(!cycle)setup();
+        writes=0;
         assert(maia_esp32p4_psram_xtal20_start(&r)==MAIA_PSRAM_OK&&r.stage==5&&r.attempts==31U&&!r.restored&&writes==5U);
         assert(roots[1]==0xC00CU&&words[7]==0x10001U&&words[20]==0x10001U);
         unsigned old_reads=reads;assert(maia_esp32p4_psram_xtal20_start(&r)==MAIA_PSRAM_BUSY&&reads==old_reads&&writes==5U);

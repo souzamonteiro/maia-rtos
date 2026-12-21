@@ -593,8 +593,11 @@ static void test_newlib_adapter(void) {
         errno = 0;
     }
     assert(errno == 0 && count == 2);
-    assert(closedir(directory) == 0);
-    assert(closedir(directory) == -1 && errno == EBADF);
+    /* The VFS owns fixed slots. Test repeated close without inheriting
+     * the host libc declaration that assumes a heap deallocation. */
+    int (*volatile close_slot)(DIR *) = closedir;
+    assert(close_slot(directory) == 0);
+    assert(close_slot(directory) == -1 && errno == EBADF);
     assert(opendir(path) == NULL && errno == ENOTDIR);
     assert(_unlink("/sd/Newlib directory") == -1 && errno == EISDIR);
     assert(rmdir(path) == -1 && errno == ENOTDIR);

@@ -49,7 +49,8 @@ maia_dsi_access_result_t maia_lcd_async_finish(void){
  pending=0;++frames;
  if(active&&swap_pending){swap_pending=0;first_frame_pending=1;}
  else if(active&&first_frame_pending){first_frame_pending=0;++presented;}
- if(stop_after_frames&&frames==stop_after_frames)assert(maia_lcd_output_request_stop()==MAIA_OK);return MAIA_DSI_ACCESS_OK;
+ if(stop_after_frames&&frames==stop_after_frames)assert(maia_lcd_output_request_stop()==MAIA_OK);
+ return MAIA_DSI_ACCESS_OK;
 }
 maia_dsi_access_result_t maia_lcd_async_cancel(void){assert(!mask);++cancels;active=paused=pending=0;return MAIA_DSI_ACCESS_OK;}
 maia_dsi_access_result_t maia_lcd_async_stop(void){assert(!mask&&!active);++stops;if(!stop_fails)prepared=paused=0;return stop_fails?MAIA_DSI_ACCESS_VERIFY:MAIA_DSI_ACCESS_OK;}

@@ -62,6 +62,7 @@ static maia_input_api_t s_shell_input_api = {
 
 extern "C" {
 
+#if defined(__riscv)
 void *memset(void *s, int c, size_t n) {
     unsigned char *p = (unsigned char *)s;
     while (n--) *p++ = (unsigned char)c;
@@ -136,7 +137,7 @@ char *strrchr(const char *s, int c) {
     }
     return (c == '\0') ? (char *)s : (char *)last;
 }
-
+#endif
 static MaiaShell s_shell;
 struct ShellLine {
     char buf[MSH_LINE_LEN];

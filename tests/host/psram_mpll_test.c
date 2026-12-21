@@ -11,7 +11,8 @@ static uint32_t *ptr(uintptr_t p){
     const uintptr_t roots[]={MPLL_LPCLK,MPLL_LPRESET,MPLL_POWER,MPLL_CLOCK,MPLL_CAL};
     for(unsigned i=0;i<5;++i)if(p==roots[i])return &root[i];
     assert((root[0]&0x8000000U)&&!(root[1]&0x4000000U));
-    if(p==MPLL_CONF1)return &route[0];if(p==MPLL_CONF2)return &route[1];
+    if(p==MPLL_CONF1)return &route[0];
+    if(p==MPLL_CONF2)return &route[1];
     assert(p==MPLL_ANA||p==MPLL_ANA+4U);return &control;
 }
 uint32_t maia_psram_test_read(uintptr_t p){
