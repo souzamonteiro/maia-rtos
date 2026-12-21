@@ -4,6 +4,19 @@ Date: 2026-12-20
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## 1.0.0-alpha release candidate — 2026-12-20
+
+The owner confirmed real camera output at about one frame per second on
+the Tab5 build from b5c86fc. Repeated photo and clip integrity checks remain
+open. See the [release notes](../releases/1.0.0-alpha.md) and the
+[post-alpha acceleration proposal](MULTIMEDIA_ACCELERATION.md).
+
+A clean export with the three pinned submodules passed the macOS host suite
+(172 tests) and P4 image checks with the alpha version metadata. Linux CI
+now fetches the submodules. The host newlib test uses distinct symbols to
+exercise null argument errors independently of libc declarations. The
+version change has not been flashed to the board.
+
 ## Desktop Camera Studio — 2026-12-20
 
 **HARDWARE-TESTED in part.** The owner confirmed a fast power-on with wallpaper.

@@ -4,11 +4,11 @@
 
 **Independent, bare-metal, SMP-capable real-time operating system** for embedded C and C++ applications. First target: **Espressif ESP32-P4 / M5Stack Tab5**. Future ports are intended.
 
-> **Current checkpoint (2026-11-10):** the restored Tab5 desktop and MaiaScript apps work, but their firmware runs on ESP-IDF/FreeRTOS and does not yet meet R-002. The separate native kernel build is not an equivalent replacement. See the [runtime audit](docs/audits/freertos-dependencies-2026-11-10.md) and [agent handoff](docs/AGENT_HANDOFF.md). The principles below remain the target architecture.
+> **[MaiaRTOS 1.0.0-alpha](docs/releases/1.0.0-alpha.md)** — The native ESP32-P4 build runs the Tab5 desktop, shell, MaiaScript apps and Camera Studio. The companion ESP32-C6 still uses Espressif firmware. See the [release notes and build instructions](docs/releases/1.0.0-alpha.md) and [port checklist](docs/plans/CHECKLIST_P4_NO_FREERTOS.md).
 
 ## Non-negotiable principles
 
-- Zero FreeRTOS source, headers, APIs, binary linkage or runtime dependencies.
+- The native P4 build must remain independent of FreeRTOS headers, APIs, libraries and runtime. Historical reference trees are outside this build.
 - Zero Arduino framework or IDE dependencies.
 - Kernel is independent of MaiaWASMVM and MaiaOS; those are optional downstream consumers.
 - C11 core, RISC-V assembly where necessary; C ABI usable from C++.
@@ -40,7 +40,7 @@ The diagram expresses responsibilities, **not** a strict linear call hierarchy. 
 
 1. Read [Architecture](docs/architecture/OVERVIEW.md), [Requirements](docs/requirements/REQUIREMENTS.md), and [Hardware evidence](docs/hardware/ESP32P4_TAB5.md).
 2. Agents: read [AGENTS.md](AGENTS.md) and your specific [agent playbook](docs/agents/ANTIGRAVITY.md) or [Codex handoff](docs/agents/CODEX.md).
-3. Follow [implementation plan](docs/plans/ROADMAP.md); begin with M0 only.
+3. Review the [roadmap](docs/plans/ROADMAP.md) and [current status](docs/plans/STATUS.md).
 4. Never claim hardware functionality without captured evidence.
 
 ## Build status
