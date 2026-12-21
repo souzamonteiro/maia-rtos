@@ -1,5 +1,50 @@
 # Hardware evidence register
 
+## Camera channel PSRAM extent
+
+**HARDWARE-TESTED on Tab5, 2026-12-21.** Two separate RAM boots
+at the native 200 MHz PSRAM setting gave identical CH2 results.
+Follow the [PSRAM destination audit](../audits/native-psram-dma-write.md)
+with the product linker and the 8 MiB window. Run
+`python3 -B tests/hardware/run_native_scheduler_probe.py --image "$d/maia_sched_probe_ram.bin" --log "$d/frame3.log" --psram-fast 200 --psram-dma-write --capture-seconds 22`
+with the build directory in `d`. This overwrites the exclusive diagnostic
+window. Never run it alongside an application. Use the [clock](../audits/native-psram-clock.md)
+and [array](../audits/native-psram-array.md) preconditions.
+See [ESP32-P4 rev.1.3 TRM pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+§5.7.4 p.343 and §7.3.1 pp.451–454 and the [v5.4.2 CH2 definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L2749-L2770).
+The count interpretation below comes from byte comparisons on this unit.
+
+| Single block, 64-bit items | Bytes verified | Raw STATUS0 |
+| ---: | ---: | ---: |
+| 230,399 | 1,843,192 | 0x383FE |
+| 230,400 | 1,843,200 | 0x383FF |
+| 1 | 8 | 0 |
+
+After the original 450-block write, copy from 0x4BA00080 to 0x4B800080.
+Initialize the destination with the complement of the expected pattern.
+Write back and invalidate both regions before DMA and invalidate after DONE.
+Both runs preserved the source, uncopied tail and four 128-byte guards.
+The last transfer returned the retained count to zero. DMA configuration,
+window pattern, clock roots and controller checks passed. The full-size
+result supports N−1 for memory copies. CSI flow control, output geometry,
+bridge depth and concurrent LCD use remain open under UQ-031.
+
+Run 1 rejected warm x8 adoption and exited before clock restoration.
+Run 2 refused the retained XTAL selector (0xC00C). Display startup failed
+while the USB shell remained usable. A one-off RAM recovery matched all
+nine roots and 27 controller words against run 1 except the selector,
+checked AXI idle and supply, then used the guarded stop to restore 0xD00C.
+It deliberately refused further work after stage 5, restored=1.
+Runs 3 and 4 preserved the inherited MR8=0x0B across both phases.
+The original x16 path received host coverage only in this revision.
+After reset, USB reported desktop launch, LCD and touch tasks and camera idle.
+No flash writes or camera image transfers occurred.
+
+Local archive `maia-rtos-recovery/ch2-psram-alpha2-20261221` contains
+captures, build settings and RAM binary SHA-256
+`6c9c0ef350edc3c83d61e4fcf0f2b37975acf97b532c28bbe909d8545878b158`.
+The diagnostic build retained the RWX LOAD and empty segment warnings.
+
 ## Camera channel SRAM rearm
 
 **HARDWARE-TESTED on Tab5, 2026-12-21, exclusive RAM probe only.**

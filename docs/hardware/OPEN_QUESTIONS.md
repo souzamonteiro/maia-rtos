@@ -1205,12 +1205,18 @@ pipeline. Keep the entry guards unchanged.
   [camera boundary audit](../audits/native-camera-csi-isp-boundary.md);
   [native MIPI gate audit](../audits/native-mipi-gate.md).
 
-- [ ] **UQ-031 (CSI/ISP DMA frame extent and bridge drain):** A Tab5 readback
+- [ ] **UQ-031 (CSI/ISP DMA frame extent and bridge drain):**
+  On 2026-12-21 [CH2 memory copies](EVIDENCE.md#camera-channel-psram-extent)
+  produced raw 0x383FF for an independently verified 1,843,200 bytes.
+  A block eight bytes shorter produced 0x383FE. Check the live CSI destination
+  and bridge independently before changing the capture acceptance rule.
+
+  A prior Tab5 readback
   after an active RAW8→ISP→RGB565 transfer recorded `BLOCK_TS=0x1C1FF`,
   `CTL0=0x221B14` (`SRC_TR_WIDTH=64 bits`), `CTL1=0xF87C0`,
   `STATUS0=0x383FF` (230,399 items), and `STATUS1=0`. The requested RGB565
-  extent is 230,400 64-bit items (1,843,200 bytes); the status-derived value
-  is 1,843,192 bytes. The CSI bridge depth was zero before capture and 961
+  extent is 230,400 64-bit items (1,843,200 bytes); the original direct-count
+  interpretation gave 1,843,192 bytes. The CSI bridge depth was zero before capture and 961
   afterward, so the fail-closed bridge restore did not pass. The runner
   rejected the frame and verified restoration of the original app. These
   observations do not establish whether the remaining uncertainty is in the

@@ -9,10 +9,34 @@ static int array_transfer(unsigned index,void *data,unsigned write){
     field(" restored=",r.restored);field(" attempted=",r.write_attempted);maia_console_puts("\n");
     return result==MAIA_PSRAM_OK&&r.completed==4096U&&r.chunks==64U&&r.restored&&!r.command;
 }
-static int array_mode(unsigned restore){
-    maia_psram_mode_switch_report_t r;maia_psram_result_t result=maia_esp32p4_psram_x8_mode(restore,10000,&r);
-    field("PSRAM_ARRAY_MODE phase=",restore);field(" result=",(uint32_t)result);field(" stage=",r.stage);field(" before=",r.before);field(" after=",r.after);maia_console_puts("\n");
-    return result==MAIA_PSRAM_OK&&r.stage==3U;
+/* Preserve an inherited x8 claim across this exclusive RAM probe.
+ * Only a probe that switched from x16 may switch back to x16. */
+static unsigned initial_mr8, adopted_x8;
+static int probe_mode(const char *label, unsigned restore) {
+    maia_psram_mode_switch_report_t r = {0};
+    maia_psram_result_t result;
+    if (adopted_x8) {
+        maia_psram_mode_report_t mr;
+        result = maia_esp32p4_psram_read_mode(8, 10000, &mr);
+        if (result != MAIA_PSRAM_OK || !mr.restored || mr.stage != 5U ||
+            mr.value != initial_mr8) return 0;
+        r.before = r.after = mr.value;
+        r.stage = 4U;
+    } else {
+        result = maia_esp32p4_psram_x8_mode(restore, 10000, &r);
+    }
+    field(label, restore); field(" result=", (uint32_t)result);
+    field(" stage=", r.stage); field(" before=", r.before); field(" after=", r.after);
+    maia_console_puts("\n");
+    if (result != MAIA_PSRAM_OK || r.before != (restore ? 0x0BU : initial_mr8) ||
+        r.after != (restore ? initial_mr8 : 0x0BU)) return 0;
+    if (initial_mr8 == 0x4BU) return r.stage == 3U;
+    if (r.stage != 4U || initial_mr8 != 0x0BU) return 0;
+    adopted_x8 = 1;
+    return 1;
+}
+static int array_mode(unsigned restore) {
+    return probe_mode("PSRAM_ARRAY_MODE phase=", restore);
 }
 static int psram_array(void){
     if(!array_mode(0))return 0;

@@ -447,7 +447,8 @@ cold boot and safe failure recovery remain pending.
   - [x] On-device verification: per-frame `.crc` checked at each boot and 68 final pixels on the serial. The final 4 pixels tracked the scene in red→blue→red, with `frame_002..004` intact between boots. **HARDWARE-TESTED limited** (dark scene, 3 captures). The old `frame_001` was overwritten outside MaiaRTOS. [Evidence](../hardware/EVIDENCE.md#on-device-sd-frame-verification-and-scene-tracking-tail--2026-12-17).
   - [ ] Export full raw RGB565 frames to the Mac, from both MaiaRTOS and the reference firmware, and run the suite with the monitor (red → blue → red).
   - [x] Qualify STATUS0=N−1 on the camera channel with [66 checked SRAM copies on two boots](../hardware/EVIDENCE.md#camera-channel-sram-rearm), 21/12.
-  - [ ] Confirm the full PSRAM extent and CSI/ISP geometry behind STATUS0=0x383FF. Verify bridge drain before continuous preview.
+  - [x] Distinguish a full synthetic RGB565 block from an eight-byte short copy on CH2 in [200 MHz PSRAM](../hardware/EVIDENCE.md#camera-channel-psram-extent) on two Tab5 boots, 21/12.
+  - [ ] Confirm the live CSI/ISP extent and geometry behind STATUS0=0x383FF. Verify bridge drain before continuous preview.
   - [ ] Validate the extent in the buffer interior, stride and RGB565 format against the working reference, and qualify CSI Bridge draining with the full capture. [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).
   - [ ] Consecutive frames and oriented/rotated preview on the LCD in production, only after UQ-031 accepts a full frame.
   - [ ] Resolve/document the order divergence TRM v1.0 §43.7.1.1 vs. the bridge claim in the ESP-IDF v5.4.2 reference and close UQ-016 for teardown; the existing diagnostic capture does not close these contracts. [UQ-029](../hardware/OPEN_QUESTIONS.md) and [UQ-016](../hardware/OPEN_QUESTIONS.md).

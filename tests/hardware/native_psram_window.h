@@ -6,10 +6,8 @@ static int window_cache_boot(void){
     field("PSRAM_CACHE_BOOT result=",(uint32_t)result);field(" stage=",r.stage);field(" size=",r.size);field(" line=",r.line);field(" ways=",r.ways);maia_console_puts("\n");
     return result==MAIA_PSRAM_OK&&r.stage==3U;
 }
-static int window_mode(unsigned restore){
-    maia_psram_mode_switch_report_t r;maia_psram_result_t result=maia_esp32p4_psram_x8_mode(restore,10000,&r);
-    field("PSRAM_WINDOW_MODE phase=",restore);field(" result=",(uint32_t)result);field(" stage=",r.stage);field(" before=",r.before);field(" after=",r.after);maia_console_puts("\n");
-    return result==MAIA_PSRAM_OK&&r.stage==3U;
+static int window_mode(unsigned restore) {
+    return probe_mode("PSRAM_WINDOW_MODE phase=", restore);
 }
 static int window_raw(unsigned phase,void *data,unsigned write){
     maia_psram_transfer_report_t r;maia_psram_result_t result=maia_esp32p4_psram_boot_transfer(0,data,4096,write,10000,&r);

@@ -49,6 +49,7 @@ static uint8_t psram_dma_write_value(uint32_t index){
 static int psram_dma_cache_range(uint32_t function,uint32_t address,uint32_t bytes){
     return ((int(*)(uint32_t,uint32_t,uint32_t))(uintptr_t)function)(PSRAM_DMA_CACHE_MAP,address,bytes);
 }
+#include "psram_camera_extent.h"
 static int psram_dma_write_frame(uint32_t base,volatile uint8_t *internal_nc,
                                  const uint32_t saved[12],const mipi_snapshot_t *before){
     mipi_snapshot_t preflight;
@@ -204,7 +205,7 @@ static int psram_dma(unsigned training){
         if(!done||!guards||raw!=511U||(status&DMA_FIXTURE_ERRORS)||common)return -1;
     }
 #ifdef MAIA_NATIVE_PROBE_PSRAM_DMA_WRITE
-    if(!training&&!psram_dma_write_frame(base,mem,saved,&before))return -1;
+    if(!training&&(!psram_dma_write_frame(base,mem,saved,&before)||!ch2_extent(&before)))return -1;
 #endif
     unsigned restored=1;
     for(unsigned n=12U;n>0U;--n){unsigned j=n-1U;if(!psram_dma_roots(&before))return -1;

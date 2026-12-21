@@ -10,7 +10,12 @@ The [RAM-only CH2 test](../hardware/EVIDENCE.md#camera-channel-sram-rearm)
 passed twice on Tab5 after extending the active stop probe. The macOS
 host build and `ctest --test-dir build --output-on-failure -j6` passed
 172/172. The parser rejects missing transfers, incorrect status and
-failed restoration. Next check a full RGB565-sized PSRAM block on CH2.
+failed restoration. The [PSRAM follow-up](../hardware/EVIDENCE.md#camera-channel-psram-extent)
+passed twice on warm x8 boots. CH2 produced 0x383FF for 1,843,200 verified
+bytes and 0x383FE for eight fewer. The same host suite passed 172/172
+including rejection of inconsistent mode, extent and training records.
+Next verify CSI output independently of the count and qualify bridge drain.
+The desktop firmware and preview speed are unchanged.
 
 ## Alpha.2 development — preview performance — 2026-12-21
 

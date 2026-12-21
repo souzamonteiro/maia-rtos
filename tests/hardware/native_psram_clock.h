@@ -11,8 +11,15 @@ static void psram_clock(const maia_psram_snapshot_t *before){
     if(result!=MAIA_PSRAM_OK){maia_console_puts("MAIA_NATIVE_PSRAM_CLOCK_FAIL start\n");return;}
     maia_psram_snapshot_t active;
     if(maia_esp32p4_psram_snapshot(&active)!=MAIA_PSRAM_OK){maia_console_puts("MAIA_NATIVE_PSRAM_CLOCK_FAIL snapshot\n");return;}
-    psram_identity(&active);
+    int initial_mode = psram_identity(&active);
+    if (!initial_mode) {
+        /* No array or mapping has started. Let the guarded stop verify idle. */
+        result = maia_esp32p4_psram_xtal20_stop(&r);
+        clock_report(1, result, &r);
+        return;
+    }
 #ifdef MAIA_NATIVE_PROBE_PSRAM_ARRAY
+    initial_mr8 = initial_mode;
     if(!psram_array()){maia_console_puts("MAIA_NATIVE_PSRAM_ARRAY_FAIL transfer-or-data\n");return;}
     maia_console_puts("MAIA_NATIVE_PSRAM_ARRAY_PASS\n");
 #ifdef MAIA_NATIVE_PROBE_PSRAM_WINDOW

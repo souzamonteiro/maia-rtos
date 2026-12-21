@@ -1112,8 +1112,21 @@ for a,b in [('burst=00000010','burst=0000000f'),('matched=00001000','matched=000
     assert not runner.evaluate_psram_dma(dma_capture.replace(a,b)),(a,b)
 assert not runner.evaluate_psram_dma(dma_capture+dma_records)
 dma_write_record='PSRAM_DMA_WRITE blocks=000001c2 bytes=001c2000 matched=001c2000 guards=00000001 source_kept=00000001 cache_prepared=00000001 cache_invalidated=00000001 restore_words=00070840 restore_cache=00000001 raw=000001ff status=00000000 common=00000000 rate=000000c8\n'
+ch2_records = (
+    'PSRAM_DMA_CH2 items=000383ff raw=000383fe matched=001c1ff8 tail=00000001 guards=00000001 source=00000001\n'
+    'PSRAM_DMA_CH2 items=00038400 raw=000383ff matched=001c2000 tail=00000001 guards=00000001 source=00000001\n'
+    'PSRAM_DMA_CH2 items=00000001 raw=00000000 matched=00000008 tail=00000001 guards=00000001 source=00000001\n')
+dma_write_record += ch2_records
 dma_write_capture=dma_capture.replace(dma_final,dma_write_record+dma_final)
 assert runner.evaluate_psram_dma(dma_write_capture,write=True)
+for original, replacement in [(ch2_records, ''), (ch2_records, ch2_records * 2),
+                              ('raw=000383ff', 'raw=00038400'),
+                              ('matched=001c1ff8', 'matched=001c2000'),
+                              ('tail=00000001', 'tail=00000000'),
+                              ('guards=00000001', 'guards=00000000'),
+                              ('source=00000001', 'source=00000000')]:
+    bad = dma_write_capture.replace(ch2_records, ch2_records.replace(original, replacement, 1))
+    assert not runner.evaluate_psram_dma(bad,write=True)
 assert not runner.evaluate_psram_dma(dma_write_capture)
 assert not runner.evaluate_psram_dma(dma_capture,write=True)
 assert not runner.evaluate_psram_dma(dma_capture.replace('PSRAM_WINDOW_DATA words=',
@@ -1126,7 +1139,7 @@ for a,b in [('blocks=000001c2','blocks=000001c1'),('matched=001c2000','matched=0
 
 # Operational clock proof includes read-only four-phase DMA qualification.
 for rate in (100,200):
-    tune_reference='PSRAM_TUNE_REFERENCE result=00000000 matched=00100000 restored=00000001\n'
+    tune_reference='PSRAM_TUNE_REFERENCE result=00000000 matched=00200000 restored=00000001\n'
     fast_start=f'PSRAM_FAST_START result=00000000 rate={rate:08x} stage=00000005 attempts=0000001f polls=00000004 mpll=00000190 div=00000099 repeat=00000099 restored=00000001 power=01000000 clock=10000000 cal=00000300 peri=0000d00c bus0={0x30103 if rate==100 else 0x10001:08x} bus1={0x30103 if rate==100 else 0x10001:08x} dll0=00000021 dll1=00000021\n'
     phases=''.join(f'PSRAM_TUNE_PHASE phase={i:08x} result=00000000 copies={9 if i else 7:08x} matched={36864 if i else 36000:08x} restored=00000001\n' for i in range(4))+'PSRAM_TUNE_SELECT mask=0000000e best=00000001\n'
     fast_stop='PSRAM_FAST_STOP result=00000000 stage=00000005 attempts=0000001f restored=00000001 peri=0000c00c bus0=00010001 bus1=00010001 dll0=00000001 dll1=00000001\n'
@@ -1144,3 +1157,15 @@ for rate in (100,200):
         assert runner.evaluate_psram_fast(fast_write_capture,rate,write=True)
         assert not runner.evaluate_psram_fast(fast_write_capture,rate)
         assert not runner.evaluate_psram_fast(fast_write_capture,100,write=True)
+        warm = (fast_write_capture.replace('value=0000004b restored=', 'value=0000000b restored=')
+                .replace('x16=00000001', 'x16=00000000')
+                .replace('stage=00000003 before=0000004b after=0000000b',
+                         'stage=00000004 before=0000000b after=0000000b')
+                .replace('stage=00000003 before=0000000b after=0000004b',
+                         'stage=00000004 before=0000000b after=0000000b'))
+        assert runner.evaluate_psram_fast(warm, 200, write=True)
+        for old, new in [('value=0000000b restored=', 'value=0000004b restored='),
+                         ('x16=00000000', 'x16=00000001'),
+                         ('stage=00000004 before=0000000b', 'stage=00000003 before=0000000b'),
+                         ('matched=00200000', 'matched=00100000')]:
+            assert not runner.evaluate_psram_fast(warm.replace(old, new, 1), 200, write=True)

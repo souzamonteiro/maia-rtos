@@ -1443,8 +1443,8 @@ def evaluate_psram_identity(output,allow_clock=False,allow_array=False,allow_win
             if w['read']!=n or w['index']!=i or w['configured']!=((w['before']&~mask)|value):return False
         if n:
             if any(words[n*10+i]['before']!=words[i]['before'] for i in range(10)):return False
-    if not((read[0]['value']>>8)&31==13 and read[1]['value']&7==7 and (read[1]['value']>>3)&3==3 and (read[1]['value']>>5)&7==6 and read[3]['value']&64):return False
-    if restore[0]!=dict(result=0,roots=1,words=1,vendor=13,density=7,device=3,kgd=6,x16=1):return False
+    if not((read[0]['value']>>8)&31==13 and read[1]['value']&7==7 and (read[1]['value']>>3)&3==3 and (read[1]['value']>>5)&7==6 and read[3]['value'] in ((0x4b, 0x0b) if allow_array else (0x4b,))):return False
+    if restore[0]!=dict(result=0,roots=1,words=1,vendor=13,density=7,device=3,kgd=6,x16=int(read[3]['value']==0x4b)):return False
     pos=[i for i,l in enumerate(lines) if l.startswith(('PSRAM_ID ', 'PSRAM_ID_WORD ', 'PSRAM_ID_RESTORE '))]
     return ([lines[i].split()[0] for i in pos]==(['PSRAM_ID']+['PSRAM_ID_WORD']*10)*8+['PSRAM_ID_RESTORE'] and
             lines.index('MAIA_NATIVE_PSRAM_STATE_OBSERVED')<pos[0] and pos[-1]<lines.index('MAIA_NATIVE_PSRAM_ID_PASS'))
@@ -1491,6 +1491,15 @@ def evaluate_psram_clock(output,allow_array=False,allow_window=False):
             lines.index('MAIA_NATIVE_PSRAM_ID_PASS')<positions['PSRAM_CLOCK phase=00000001']<positions['PSRAM_CLOCK_FINAL']<lines.index('MAIA_NATIVE_PSRAM_CLOCK_PASS'))
 
 
+def expected_psram_modes(lines):
+    # The identity evaluator already verified both MR8 reads and x16.
+    if any(line.startswith('PSRAM_ID_RESTORE ') and line.endswith(' x16=00000000')
+           for line in lines):
+        return [dict(phase=i, result=0, stage=4, before=0x0b, after=0x0b) for i in range(2)]
+    return [dict(phase=0, result=0, stage=3, before=0x4b, after=0x0b),
+            dict(phase=1, result=0, stage=3, before=0x0b, after=0x4b)]
+
+
 def evaluate_psram_array(output,allow_window=False):
     if not evaluate_psram_clock(output,allow_array=True,allow_window=allow_window):return False
     lines=output.replace('\r','').splitlines()
@@ -1505,7 +1514,7 @@ def evaluate_psram_array(output,allow_window=False):
     patterns=rows('PSRAM_ARRAY_PATTERN','index matched expected actual'.split(),4)
     restore=rows('PSRAM_ARRAY_RESTORE','matched before after guards'.split(),1)
     if any(r is None for r in (modes,transfers,patterns,restore)):return False
-    if modes!=[dict(phase=0,result=0,stage=3,before=0x4b,after=0x0b),dict(phase=1,result=0,stage=3,before=0x0b,after=0x4b)]:return False
+    if modes != expected_psram_modes(lines):return False
     for i,t in enumerate(transfers):
         write=int(i%2==1)
         if not(t['index']==i and t['write']==write and t['result']==0 and t['completed']==4096 and t['chunks']==64 and
@@ -1545,7 +1554,7 @@ def evaluate_psram_window(output):
     if any(r is None for r in (cache,modes,raw,window,mmu,data,direct,restore)):return False
     c=cache[0]
     if not(c['result']==0 and c['stage']==3 and c['size'] in (131072,262144,524288) and c['line'] in (64,128) and c['ways'] in (4,8)):return False
-    if modes!=[dict(phase=0,result=0,stage=3,before=0x4b,after=0x0b),dict(phase=1,result=0,stage=3,before=0x0b,after=0x4b)]:return False
+    if modes != expected_psram_modes(lines):return False
     if any(t!=dict(phase=i,result=0,write=int(i==2),completed=4096,chunks=64,restored=1) for i,t in enumerate(raw)):return False
     for i,w in enumerate(window):
         if not(w['phase']==i and w['result']==0 and w['stage']==(4,5,6)[i] and w['vaddr']==0x4b800000 and
@@ -1571,7 +1580,7 @@ def evaluate_psram_dma(output,write=False):
     lines=output.replace('\r','').splitlines()
     dma=[l for l in lines if l.startswith('PSRAM_DMA')]
     clean='\n'.join(l for l in lines if not l.startswith('PSRAM_DMA'))+'\n'
-    expected_count=11 if write else 10
+    expected_count=14 if write else 10
     if not evaluate_psram_window(clean) or len(dma)!=expected_count:return False
     keys='index offset bytes burst done polls matched guards raw status common us'.split()
     for i,line in enumerate(dma[:9]):
@@ -1591,7 +1600,12 @@ def evaluate_psram_dma(output,write=False):
                a['guards']==a['source_kept']==a['cache_prepared']==a['cache_invalidated']==1 and
                a['restore_words']==460864 and a['restore_cache']==1 and
                a['raw']==511 and not(a['status']&0x023f7fe0) and not a['common'] and a['rate']==200):return False
-        final_index=10
+        for index, items in enumerate((230399, 230400, 1), start=10):
+            expected = (f'PSRAM_DMA_CH2 items={items:08x} raw={items-1:08x} '
+                        f'matched={items*8:08x} tail=00000001 guards=00000001 source=00000001')
+            if dma[index] != expected:
+                return False
+        final_index=13
     if dma[final_index]!='PSRAM_DMA_FINAL cfg=00000000 channels=00000000 fifo=00000000 restored=00000001 preserved=00000001':return False
     positions=[i for i,l in enumerate(lines) if l.startswith('PSRAM_DMA')]
     before=next(i for i,l in enumerate(lines) if l.startswith('PSRAM_WINDOW_DATA '))
@@ -1604,7 +1618,7 @@ def evaluate_psram_fast(output,rate,write=False):
     lines=output.replace('\r','').splitlines();fast=[l for l in lines if l.startswith('PSRAM_FAST')]
     if len(fast)!=2:return False
     tune=[l for l in lines if l.startswith('PSRAM_TUNE')]
-    if len(tune)!=6 or tune[0]!='PSRAM_TUNE_REFERENCE result=00000000 matched=00100000 restored=00000001':return False
+    if len(tune)!=6 or tune[0]!='PSRAM_TUNE_REFERENCE result=00000000 matched=00200000 restored=00000001':return False
     mask=0
     for i,line in enumerate(tune[1:5]):
         p=re.fullmatch(r'PSRAM_TUNE_PHASE phase=([0-9a-f]{8}) result=00000000 copies=([0-9a-f]{8}) matched=([0-9a-f]{8}) restored=00000001',line)
