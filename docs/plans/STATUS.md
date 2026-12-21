@@ -1,8 +1,16 @@
 # Project status
 
-Date: 2026-12-20
+Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Release priorities — 2026-12-21
+
+[1.0.0-alpha](https://github.com/souzamonteiro/maia-rtos/releases/tag/v1.0.0-alpha)
+is published. The [release sequence](ROADMAP.md#maiartos-100-release-sequence)
+continues with alpha.2 and the [camera and multimedia plan](MULTIMEDIA_ACCELERATION.md).
+The owner deferred [MaiaScript WASM and VM work](MAIASCRIPT_WASM.md) until
+after 1.0.0 final. The host prototype remains separate from MaiaRTOS.
 
 ## 1.0.0-alpha release candidate — 2026-12-20
 

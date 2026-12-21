@@ -472,7 +472,6 @@ Items that do not block the port. They are recorded to be handled before
 or during F10, after the drivers are integrated.
 
 **Application work after Camera Studio (owner priorities, 2026-12-20)**
-- [ ] Define a portable MaiaScript execution target and test the same programs on macOS, Linux and Windows.
 - [ ] Inventory and expose all LVGL widgets, controls and events to MaiaScript.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
@@ -516,6 +515,10 @@ or during F10, after the drivers are integrated.
 - [ ] Documentation updated
 - [ ] ESP-IDF build retired
 - [ ] Functional equivalence with the old firmware confirmed 👀
+
+## After 1.0.0 final — portable MaiaScript
+
+- [ ] Resume the [WebAssembly backend and optional VM](MAIASCRIPT_WASM.md) after the [native release series](ROADMAP.md#maiartos-100-release-sequence). Validate portable execution on macOS, Linux and Windows, then evaluate embedded resource use.
 
 ## Later project — ESP32-C6
 
