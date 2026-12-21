@@ -5,6 +5,12 @@
 
 /* Private CPU staging area. The media service serializes all access. */
 extern uint16_t __maia_camera_frame[1280 * 720];
-/* Core 0 camera owner only. Zero means stop using this session. */
-int tab5_capture_frame(maia_esp32p4_camera_csi_report_t *dphy, uint32_t *stage);
+/* Worker writes during a grab. The caller reads after the response semaphore. */
+typedef struct {
+    uint32_t wait_us, copy_us, short_count, all_changed, bridge_busy;
+} tab5_camera_sample_t;
+/* Core 0 camera owner only. Zero means stop using this session.
+ * A non-null sample selects a packed preview. NULL keeps the full frame. */
+int tab5_capture_frame(maia_esp32p4_camera_csi_report_t *dphy, uint32_t *stage,
+                       tab5_camera_sample_t *preview);
 #endif

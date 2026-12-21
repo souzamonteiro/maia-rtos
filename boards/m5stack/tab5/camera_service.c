@@ -12,7 +12,10 @@
  * A failed transaction never authorizes a reset of the shared display PHY. */
 static maia_sem_t request, response;
 static unsigned busy;
-static int running, initialized, failed, capture, result;
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW };
+static enum request_kind capture;
+static tab5_camera_sample_t sample;
+static int running, initialized, failed, result;
 static uint32_t stage;
 static maia_esp32p4_camera_csi_report_t dphy;
 static uint8_t stack[8192] __attribute__((aligned(16)));
@@ -49,7 +52,9 @@ static void worker(void *arg) {
     for (;;) {
         if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) continue;
         result = prepare();
-        if (!result && capture && !tab5_capture_frame(&dphy, &stage)) result = -7;
+        if (!result && capture != INIT &&
+            !tab5_capture_frame(&dphy, &stage, capture == GRAB_PREVIEW ? &sample : NULL))
+            result = -7;
         if (result <= -5) {
             failed = 1;
             (void)maia_esp32p4_mipi_owner_quarantine(MAIA_ESP32P4_MIPI_OWNER_CAMERA);
@@ -68,15 +73,30 @@ int tab5_camera_service_start(void) {
     return 0;
 }
 
-static int send_request(int take_frame) {
+static int send_request(enum request_kind take_frame) {
     if (!running || failed) return -1;
     capture = take_frame;
     if (maia_sem_post(&request) != MAIA_OK ||
         maia_sem_wait(&response, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) return -1;
     return result;
 }
+/* Record only the last successful preview. No per-frame console traffic. */
+static struct preview_stats {
+    unsigned frames, elapsed_ms, grab_us, wait_us, copy_us, short_count, all_changed, bridge_busy;
+} preview;
+static const uint16_t *preview_grab(void) {
+    uint64_t start = maia_time_us();
+    if (send_request(GRAB_PREVIEW) != 0) return NULL;
+    preview.grab_us += (unsigned)(maia_time_us() - start);
+    preview.wait_us += sample.wait_us;
+    preview.copy_us += sample.copy_us;
+    preview.short_count += sample.short_count;
+    preview.all_changed += sample.all_changed;
+    preview.bridge_busy += sample.bridge_busy;
+    return __maia_camera_frame;
+}
 static const uint16_t *grab(void) {
-    return send_request(1) == 0 ? __maia_camera_frame : NULL;
+    return send_request(GRAB_FULL) == 0 ? __maia_camera_frame : NULL;
 }
 static int enter(void) { return !__atomic_exchange_n(&busy, 1U, __ATOMIC_ACQUIRE); }
 static int leave(int rc) { __atomic_store_n(&busy, 0U, __ATOMIC_RELEASE); return rc; }
@@ -84,13 +104,20 @@ static int leave(int rc) { __atomic_store_n(&busy, 0U, __ATOMIC_RELEASE); return
 int32_t host_camera_status(char *buf, size_t len) {
     if (!buf || !len) return -1;
     if (!enter()) { snprintf(buf, len, "Camera busy"); return -1; }
-    snprintf(buf, len, "Camera %s (result %d, stage %u)", !running ? "unavailable" :
+    int used = snprintf(buf, len, "Camera %s (result %d, stage %u)", !running ? "unavailable" :
              failed ? "faulted until reset" : initialized ? "ready" : "idle", result, (unsigned)stage);
+    unsigned n = preview.frames;
+    if (n && used > 0 && (size_t)used < len) {
+        snprintf(buf + used, len - used,
+                 "\nPreview %u frames/%u ms, avg us: grab=%u wait=%u copy=%u\nN-1=%u tail8=%u bridgeBusy=%u",
+                 n, preview.elapsed_ms, preview.grab_us / n, preview.wait_us / n,
+                 preview.copy_us / n, preview.short_count, preview.all_changed, preview.bridge_busy);
+    }
     return leave(running && !failed ? 0 : -1);
 }
 int32_t host_camera_init(void) {
     if (!enter()) return -8;
-    return leave(send_request(0));
+    return leave(send_request(INIT));
 }
 int32_t host_camera_snap(const char *path) {
     if (!path || !enter()) return -8;
@@ -98,7 +125,14 @@ int32_t host_camera_snap(const char *path) {
 }
 int32_t host_camera_view(uint32_t seconds) {
     if (!seconds || !enter()) return -8;
-    return leave(camera_media_capture(NULL, seconds, 0, grab));
+    preview = (struct preview_stats){0};
+    uint64_t start = maia_time_us();
+    int rc = camera_media_capture(NULL, seconds, 0, preview_grab);
+    if (rc > 0) {
+        preview.frames = (unsigned)rc;
+        preview.elapsed_ms = (unsigned)((maia_time_us() - start) / 1000U);
+    }
+    return leave(rc);
 }
 int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
     if (!path || !seconds || !enter()) return -8;

@@ -4,6 +4,26 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — preview performance — 2026-12-21
+
+[Tab5 measurements](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail)
+show 5.07 fps versus 1.98 fps for the instrumented original path. Preview
+samples 640 × 360 into staging after DMA synchronization. The last sampled
+row is 718. The full-resolution path remains in use for photos and recording.
+Preview and playback rotate in 16-row strips. Preview uses color lookup
+tables and preserves the original white balance sampling coordinates.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 172/172. The
+media test checks all 230400 rotated preview pixels, bounds, invalid
+lengths and flat input. Both the native product and the separate RAW8
+MJPEG diagnostic passed the `maia_m0_image` build and structure check.
+Only the product was installed. It retains the published alpha version
+string during development. No alpha.2 release has been tagged.
+
+Next, qualify per-channel transfer counts and stop/rearm before enabling
+continuous acquisition. Preserve the current short-tail policy meanwhile.
+
 ## Release priorities — 2026-12-21
 
 [1.0.0-alpha](https://github.com/souzamonteiro/maia-rtos/releases/tag/v1.0.0-alpha)

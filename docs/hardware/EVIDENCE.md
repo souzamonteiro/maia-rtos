@@ -1,5 +1,59 @@
 # Hardware evidence register
 
+## Tab5 preview timing and DMA tail
+
+**2026-12-21 · HARDWARE-TESTED · Single captures only.** Same Tab5 and USB
+shell, desktop active. No captured media stored or transferred. Native P4
+product with the [existing CSI/ISP configuration](../audits/native-camera-csi-isp-boundary.md).
+No MMIO changes. Backed up the factory partition and verified the previous
+image prefix in `../maia-rtos-recovery/camera-alpha2-20261221/`.
+
+With a suitable scene, run `camera init`, then `camera view 5` twice
+and `camera view 7` once. Read `camera status` after each preview. The
+preview can cover the desktop until redraw. Initialize first to measure
+steady operation. No per-frame logging occurs during preview.
+
+| Build | Frames | Duration (ms) | Mean grab (µs) | Mean wait (µs) | Mean copy (µs) |
+|---|---:|---:|---:|---:|---:|
+| Installed before update, USB wall time | 9 | 5396 | — | — | — |
+| Installed before update, USB wall time | 9 | 5399 | — | — | — |
+| Instrumented original path | 10 | 5059 | 255949 | 54134 | 125833 |
+| Instrumented original path | 10 | 5059 | 255950 | 53806 | 125424 |
+| Optimized, final | 26 | 5162 | 166102 | 53883 | 32259 |
+| Optimized, final | 26 | 5119 | 164348 | 53960 | 32477 |
+| Optimized, final | 36 | 7090 | 164584 | 53937 | 32008 |
+
+Instrumented durations use the board clock. Grab includes the worker
+round trip, including wait (stream enable through DMA polling) and copy
+(sample and stage after synchronization). The remaining time includes
+white balance, LCD access, rotation and flushing. The timers overlap.
+The preview finishes the current frame at the deadline.
+
+Final firmware SHA-256
+`e09262fee2105d97f3eaeb8075560d1f53f2e9c5e788ab541604ae291cdbe0c2`.
+Flash hash verified. The final runs measured 88 frames in 17.371 s
+(5.07 fps), compared with 20 in 10.118 s (1.98 fps) with the original
+instrumented path. After reset the desktop and USB link started, the camera
+was idle and the allocator reported 160268 bytes free.
+
+Each preview varies the pre-DMA marker per frame. The following are
+frame counts. `N-1` counts reports of 230399 items rather than 230400.
+`tail8` counts frames where all eight final bytes differ from their
+respective markers. `bridgeBusy` counts nonzero bridge depth at the
+post-DMA sample before stream-off.
+
+| Frames | N-1 | tail8 | bridgeBusy |
+|---:|---:|---:|---:|
+| 26 | 26 | 25 | 0 |
+| 26 | 26 | 26 | 0 |
+| 36 | 36 | 35 | 0 |
+
+Coincidental byte matches are possible. These samples show writes beyond
+the count-derived extent but cannot establish exact counter semantics,
+pixel validity or safe rearm. UQ-016, UQ-031 and UQ-032 remain open.
+No continuous streaming, physical recording or visual acceptance test
+was performed in this run.
+
 ## Desktop Camera Studio — 2026-12-20
 
 Tab5, native P4 flash product, SD and USB shell. The pre-update partition

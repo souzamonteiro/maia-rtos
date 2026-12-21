@@ -372,6 +372,8 @@ cold boot and safe failure recovery remain pending.
 
 ## F8 — Camera and video
 
+- [x] Measure and optimize the native single-frame preview on Tab5. [88 frames in 17.371 seconds and DMA tail counters](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail), 21/12. Continuous capture remains open.
+
 - [ ] Follow the [portable multimedia acceleration proposal](MULTIMEDIA_ACCELERATION.md) after the alpha. Start with continuous acquisition and validate buffer ownership before codec work.
 
 - [x] Connect [Camera Studio](STATUS.md#desktop-camera-studio--2026-12-20) to the native capture service. Standby and playback passed on Tab5. Generated frames passed preview, JPEG and AVI storage tests on Tab5.

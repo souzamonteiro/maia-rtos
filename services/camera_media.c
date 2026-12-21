@@ -1,6 +1,7 @@
 /* Native Tab5 media path. One serialized caller, thread context only.
  * Preview and playback use the same 640 x 360 region inside Camera Studio. */
 #include "camera_media.h"
+#include "preview_rgb565.h"
 #include <maia/kernel.h>
 #include <maia/services/avi_mjpeg.h>
 #include <maia/services/image_awb.h>
@@ -11,7 +12,7 @@
 #include <string.h>
 #include "tjpgd.h"
 
-enum { WIDTH = 640, HEIGHT = 360, MAX_FRAMES = 64, MAX_SECONDS = 30,
+enum { WIDTH = CAMERA_PREVIEW_WIDTH, HEIGHT = CAMERA_PREVIEW_HEIGHT, MAX_FRAMES = 64, MAX_SECONDS = 30,
        MAX_JPEG = 1024 * 1024, PREVIEW_X = 320, PREVIEW_Y = 120 };
 
 static int suffix(const char *path, const char *extension) {
@@ -74,16 +75,24 @@ static unsigned gain(unsigned value, unsigned q8, unsigned limit) {
 static int show(const uint16_t *frame, const uint16_t *gains) {
     uint16_t *lcd;
     if (maia_lcd_output_direct_begin(&lcd) != MAIA_OK) return -1;
-    for (unsigned x = 0; x < WIDTH; ++x) {
-        uint16_t *dst = lcd + (1279 - PREVIEW_X - x) * 720 + PREVIEW_Y;
-        for (unsigned y = 0; y < HEIGHT; ++y) {
-            if (!gains) {
-                dst[y] = frame[y * WIDTH + x];
-                continue;
+    /* Rotate in strips so adjacent columns share cached source lines.
+     * The full-height column walk evicts those lines before reuse. */
+    uint16_t red[32], green[64], blue[32];
+    if (gains) {
+        for (unsigned i = 0; i < 32; ++i) {
+            red[i] = gain(i, gains[0], 31) << 11;
+            blue[i] = gain(i, gains[2], 31);
+        }
+        for (unsigned i = 0; i < 64; ++i) green[i] = gain(i, gains[1], 63) << 5;
+    }
+    for (unsigned y0 = 0; y0 < HEIGHT; y0 += 16) {
+        unsigned end = y0 + 16 < HEIGHT ? y0 + 16 : HEIGHT;
+        for (unsigned x = 0; x < WIDTH; ++x) {
+            uint16_t *dst = lcd + (1279 - PREVIEW_X - x) * 720 + PREVIEW_Y;
+            for (unsigned y = y0; y < end; ++y) {
+                uint16_t v = frame[y * WIDTH + x];
+                dst[y] = gains ? red[v >> 11] | green[(v >> 5) & 63] | blue[v & 31] : v;
             }
-            uint16_t v = frame[y * 2 * 1280 + 2 * x];
-            dst[y] = (uint16_t)((gain(v >> 11, gains[0], 31) << 11) |
-                (gain((v >> 5) & 63, gains[1], 63) << 5) | gain(v & 31, gains[2], 31));
         }
     }
     maia_status_t rc = maia_lcd_output_direct_flush(PREVIEW_Y,
@@ -170,8 +179,10 @@ int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camer
         if (!count) {
             first = last;
             uint32_t samples;
-            (void)maia_awb_grayworld_rgb565((const uint8_t *)frame, 1280, 720, 2560,
-                                             4, gains, &samples);
+            unsigned scale = path ? 2 : 1;
+            (void)maia_awb_grayworld_rgb565((const uint8_t *)frame,
+                WIDTH * scale, HEIGHT * scale, WIDTH * scale * 2,
+                2 * scale, gains, &samples);
         }
         if (path && encode(fd, encoder, frame, gains, seconds ? &clip : NULL)) goto done;
         if (!path && show(frame, gains)) { rc = -9; goto done; }

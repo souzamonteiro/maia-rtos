@@ -18,6 +18,7 @@
 #include "raw8_frame_plan.h"
 #ifdef MAIA_TAB5_CAMERA_APP
 #include "camera_frame.h"
+#include "preview_rgb565.h"
 #endif
 #include "psram_dma_owner.h"
 #include "mipi_owner_runtime_internal.h"
@@ -1488,6 +1489,9 @@ static void camera_visual_show(uint16_t *pixels) {
 static
 #endif
 int maia_camera_raw8_capture_probe(
+#ifdef MAIA_TAB5_CAMERA_APP
+    tab5_camera_sample_t *preview,
+#endif
     maia_esp32p4_camera_csi_report_t *dphy_report,
     uint32_t *dma_intstatus_out, uint32_t *bytes_out, uint32_t *crc_out,
     uint32_t *range_out, uint32_t *stage_out, uint32_t *config_offset_out,
@@ -1584,6 +1588,16 @@ int maia_camera_raw8_capture_probe(
     uint8_t tail_saved[CAMERA_DMA_TAIL_PATTERN_BYTES];
     uint32_t tail_pattern_seed = 0U;
     camera_tail_pattern_fill(tail_pattern, &tail_pattern_seed);
+#ifdef MAIA_TAB5_CAMERA_APP
+    /* Vary the marker on consecutive previews. A match may also be a
+     * coincidentally equal pixel byte. Never use this to approve DMA reuse. */
+    if (preview) {
+        static uint8_t sequence;
+        ++sequence;
+        for (unsigned i = 0; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i)
+            tail_pattern[i] ^= sequence;
+    }
+#endif
     uint8_t *tail = (uint8_t *)pixels + CAMERA_FRAME_BYTES -
                     CAMERA_DMA_TAIL_PATTERN_BYTES;
 #ifdef MAIA_DIAGNOSTIC_CAMERA_VISUAL
@@ -1640,6 +1654,9 @@ int maia_camera_raw8_capture_probe(
     int isp_started = camera_isp_start(&isp_saved);
     *stage_out = isp_started ? CAMERA_CAPTURE_STAGE_ISP_STARTED
                              : CAMERA_CAPTURE_STAGE_ISP_START_FAILED;
+#ifdef MAIA_TAB5_CAMERA_APP
+    uint64_t start_wait = maia_time_us();
+#endif
     maia_i2c_result_t stream_on = MAIA_I2C_INVALID;
     if (isp_started) {
         stream_on = maia_tab5_camera_stream_set(camera_delay_ms, 1);
@@ -1683,6 +1700,9 @@ int maia_camera_raw8_capture_probe(
     }
 #ifdef MAIA_DIAGNOSTIC_CAMERA_TAIL_SWEEP
     camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
+#endif
+#ifdef MAIA_TAB5_CAMERA_APP
+    if (preview) preview->wait_us = (uint32_t)(maia_time_us() - start_wait);
 #endif
     /* Sample the live registers without delaying teardown on console output. */
     uint32_t csi_values[sizeof(camera_csi_snapshot) /
@@ -1958,18 +1978,31 @@ int maia_camera_raw8_capture_probe(
         (completed || dma_completed_items == CAMERA_DMA_EXPECTED_OUTPUT_ITEMS - 1U);
     if (valid) {
         unsigned count = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM / 2U;
-        uint16_t lo = UINT16_MAX, hi = 0;
-        for (unsigned i = 0; i < count; ++i) {
-            uint16_t v = pixels[i];
-            __maia_camera_frame[i] = v;
-            if (v < lo) lo = v;
-            if (v > hi) hi = v;
+        if (preview) {
+            preview->short_count = !completed;
+            preview->bridge_busy = !!(bridge_flow_after_dma_done & CSI_BRIDGE_FLOW_DEPTH_MASK);
+            preview->all_changed = 1;
+            for (unsigned i = CAMERA_DMA_TAIL_PATTERN_BYTES - CAMERA_DMA_TRANSFER_BYTES_PER_ITEM;
+                 i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i) {
+                if (tail[i] == tail_pattern[i]) preview->all_changed = 0;
+            }
+            uint64_t start_copy = maia_time_us();
+            valid = camera_preview_sample(pixels, count, __maia_camera_frame);
+            preview->copy_us = (uint32_t)(maia_time_us() - start_copy);
+        } else {
+            uint16_t lo = UINT16_MAX, hi = 0;
+            for (unsigned i = 0; i < count; ++i) {
+                uint16_t v = pixels[i];
+                __maia_camera_frame[i] = v;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            }
+            while (count < CAMERA_FRAME_BYTES / 2U) {
+                __maia_camera_frame[count] = __maia_camera_frame[count - 1U];
+                ++count;
+            }
+            valid = lo != hi;
         }
-        while (count < CAMERA_FRAME_BYTES / 2U) {
-            __maia_camera_frame[count] = __maia_camera_frame[count - 1U];
-            ++count;
-        }
-        valid = lo != hi;
     }
     if (maia_lcd_output_edit_abort() != MAIA_OK || !valid ||
         !camera_stopstate_ready()) return 0;
@@ -2105,9 +2138,10 @@ int maia_camera_raw8_capture_probe(
 }
 
 #ifdef MAIA_TAB5_CAMERA_APP
-int tab5_capture_frame(maia_esp32p4_camera_csi_report_t *dphy, uint32_t *stage) {
+int tab5_capture_frame(maia_esp32p4_camera_csi_report_t *dphy, uint32_t *stage,
+                       tab5_camera_sample_t *preview) {
     uint32_t status, bytes, crc, range, offset, expected, actual;
-    return maia_camera_raw8_capture_probe(dphy, &status, &bytes, &crc,
+    return maia_camera_raw8_capture_probe(preview, dphy, &status, &bytes, &crc,
                                           &range, stage, &offset, &expected, &actual);
 }
 #endif

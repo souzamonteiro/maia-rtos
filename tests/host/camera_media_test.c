@@ -7,6 +7,8 @@
 #include <maia/services/vfs.h>
 #include <maia/services/lcd_output.h>
 #include "camera_media.h"
+#include "preview_rgb565.h"
+#include <maia/services/image_awb.h>
 
 static uint16_t frame[1280*720], lcd[1280*720];
 static uint8_t file[1024*1024];
@@ -20,6 +22,41 @@ static const uint16_t *grab(void) {
     ++grabbed;
     now += 800000;
     return frame;
+}
+static uint16_t preview[640 * 360 + 1];
+static const uint16_t *preview_grab(void) {
+    assert(camera_preview_sample(grab(), 1280 * 720 - 4, preview));
+    return preview;
+}
+static unsigned corrected(unsigned v, unsigned g, unsigned max) {
+    unsigned q = (v * g + 128) / 256;
+    return q < max ? q : max;
+}
+static void test_preview(void) {
+    unsigned count = 1280 * 720;
+    preview[640 * 360] = 0xabcd;
+    memset(frame, 0, sizeof(frame));
+    assert(!camera_preview_sample(frame, count, preview));
+    for (unsigned i = 0; i < count; ++i) frame[i] = (i * 103U + i / 1280) & 0x7fff;
+    assert(!camera_preview_sample(frame, count - 5, preview));
+    assert(!camera_preview_sample(frame, count + 1, preview));
+    assert(camera_preview_sample(frame, count, preview));
+    uint16_t g[3];
+    uint32_t samples;
+    assert(maia_awb_grayworld_rgb565((const uint8_t *)frame, 1280, 720, 2560,
+                                     4, g, &samples) == MAIA_AWB_OK);
+    assert(camera_media_capture(NULL, 1, 0, preview_grab) == 2 && shown == 2);
+    assert(preview[640 * 360] == 0xabcd);
+    for (unsigned y = 0; y < 360; ++y) {
+        for (unsigned x = 0; x < 640; ++x) {
+            uint16_t v = frame[y * 2560 + x * 2];
+            assert(preview[y * 640 + x] == v);
+            unsigned expected = (corrected(v >> 11, g[0], 31) << 11) |
+                (corrected((v >> 5) & 63, g[1], 63) << 5) | corrected(v & 31, g[2], 31);
+            assert(lcd[(959 - x) * 720 + 120 + y] == expected);
+        }
+    }
+    assert(!lcd[320 * 720 + 119] && !lcd[959 * 720 + 480]);
 }
 static const uint16_t *fail(void) { return NULL; }
 maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels) {
@@ -105,7 +142,8 @@ int main(int argc,char **argv) {
     if (argc==3) save(argv[1]);
     assert(camera_media_capture(photo,0,0,grab)==-17 && size);
     size = 0;
-    assert(camera_media_capture(NULL,1,0,grab)==2 && shown==2);
+    test_preview();
+    for (unsigned i=0;i<1280*720;++i) frame[i] = i%1280<640 ? 0xf800 : 0x001f;
     assert(camera_media_capture(clip,5,0,grab)==7 && !opened);
     if (argc==3) save(argv[2]);
     assert(camera_media_play(clip,0,frame)==7 && shown==9 && !opened);
