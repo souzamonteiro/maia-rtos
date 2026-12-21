@@ -163,10 +163,105 @@ static int restore_channel_config(
            (saved_signal & DMA_CAMERA_SIGNAL_RW);
 }
 
+/* After the active stop, prove natural completion on the same channel.
+ * Use the 64-bit M2M control word already qualified by native_vdma_count_probe.
+ * Keep global CFG enabled between blocks. Never rearm on an ambiguous stop. */
+static void qualify_rearm(uint32_t begin, volatile unsigned char *memory,
+                          const uint32_t *saved_config, uint32_t saved_signal,
+                          const mipi_snapshot_t *before) {
+    static const unsigned sizes[] = {1, 8, 255, 256, 257, 4095, 4096, 9};
+    const uintptr_t base = DMA_CAMERA_CHANNEL_BASE;
+    const uint32_t source = begin + DMA_FIXTURE_GUARD;
+    const uint32_t target = source + DMA_FIXTURE_SPAN;
+    volatile unsigned char *dst = memory + DMA_FIXTURE_SPAN + DMA_FIXTURE_GUARD;
+    if (!dma_fixture_configure_channel(base, source, target,
+                                       DMA_FIXTURE_BYTES, read32, write32))
+        halt("rearm-config");
+    write32(base + 0x18U, 0x1B05U);
+    if (read32(base + 0x18U) != 0x1B05U) halt("rearm-width");
+    write32(DMA_CAMERA_CFG, 1U);
+    /* STATUS0 is read-only and retains the previous completed count.
+     * End with a one-item copy to recover the original zero observation. */
+    for (unsigned sample = 0; sample < 33; ++sample) {
+        unsigned items = sizes[sample % (sizeof sizes / sizeof *sizes)];
+        unsigned bytes = items * 8U;
+        if (bytes > DMA_FIXTURE_BYTES || read32(DMA_CAMERA_CFG) != 1U ||
+            read32(DMA_CAMERA_CHEN0) || read32(DMA_CAMERA_ABORT) ||
+            read32(DMA_CAMERA_CHANNEL_STATUS0) || read32(DMA_CAMERA_CHANNEL_STATUS1) ||
+            read32(DMA_CAMERA_COMMON_STATUS) || read32(DMA_CAMERA_GLOBAL_INTSTATUS0) ||
+            (read32(DMA_CAMERA_FIFO) & 0x7FFFU)) halt("rearm-busy");
+        fill(memory, sample);
+        write32(base, source);
+        write32(base + 8U, target);
+        write32(base + 0x10U, items - 1U);
+        if (read32(base) != source || read32(base + 8U) != target ||
+            read32(base + 0x10U) != items - 1U) halt("rearm-readback");
+        write32(DMA_CAMERA_CHEN0, DMA_CAMERA_CHEN_ENABLE);
+        uint32_t status = 0;
+        unsigned polls = 0;
+        for (; polls < DMA_CAMERA_ACTIVE_POLL_LIMIT; ++polls) {
+            status = read32(DMA_CAMERA_CHANNEL_STATUS0);
+            if (status & (DMA_FIXTURE_ERRORS | DMA_FIXTURE_DISABLED)) break;
+            if ((status & DMA_FIXTURE_DONE) && !read32(DMA_CAMERA_CHEN0)) break;
+        }
+        if (polls == DMA_CAMERA_ACTIVE_POLL_LIMIT ||
+            status != DMA_FIXTURE_DONE ||
+            read32(DMA_CAMERA_CHEN0) || read32(DMA_CAMERA_ABORT) ||
+            read32(DMA_CAMERA_CHANNEL_STATUS1) || read32(DMA_CAMERA_COMMON_STATUS) ||
+            (read32(DMA_CAMERA_FIFO) & 0x7FFFU)) {
+            field("DMA_CAMERA_FAULT status=", status);
+            maia_console_puts("\n");
+            halt("rearm-incomplete");
+        }
+        fence_io();
+        uint32_t raw = read32(base + 0x30U);
+        unsigned matched = 0, tail = 1;
+        for (unsigned i = 0; i < bytes; ++i)
+            if (dst[i] == dma_fixture_pattern(i, sample)) ++matched;
+        for (unsigned i = bytes; i < DMA_FIXTURE_BYTES; ++i)
+            if (dst[i]) tail = 0;
+        int guards = guards_intact(memory, sample);
+        field("DMA_CAMERA_COUNT index=", sample);
+        field(" items=", items);
+        field(" raw=", raw);
+        field(" status=", status);
+        field(" matched=", matched);
+        field(" tail=", tail);
+        field(" guards=", (unsigned)guards);
+        maia_console_puts("\n");
+        if (matched != bytes || !tail || !guards || raw != items - 1U)
+            halt("rearm-data");
+        write32(DMA_CAMERA_CLEAR, status);
+        if (read32(DMA_CAMERA_CHANNEL_STATUS0) || read32(base + 0x30U) != raw)
+            halt("rearm-count-retention");
+    }
+    write32(DMA_CAMERA_CFG, 0U);
+    mipi_snapshot_t after;
+    if (read32(DMA_CAMERA_CFG) || read32(DMA_CAMERA_CHEN0) || read32(DMA_CAMERA_ABORT) ||
+        read32(DMA_CAMERA_CHANNEL_STATUS0) || read32(DMA_CAMERA_CHANNEL_STATUS1) ||
+        read32(DMA_CAMERA_COMMON_STATUS) || read32(DMA_CAMERA_GLOBAL_INTSTATUS0) ||
+        (read32(DMA_CAMERA_FIFO) & 0x7FFFU)) halt("rearm-idle");
+    if (!restore_channel_config(saved_config, saved_signal)) halt("rearm-config-restore");
+    if (!mipi_snapshot(&after, read32)) halt("rearm-snapshot");
+    if (!same_snapshot(before, &after)) {
+        for (unsigned c = 0; c < 4; ++c)
+            for (unsigned i = 0; i < 7; ++i)
+                if (before->channel[c][i] != after.channel[c][i]) {
+                    field("DMA_CAMERA_DIFF channel=", c);
+                    field(" field=", i);
+                    field(" before=", before->channel[c][i]);
+                    field(" after=", after.channel[c][i]);
+                    maia_console_puts("\n");
+                }
+        halt("rearm-restore");
+    }
+    maia_console_puts("DMA_CAMERA_REARM blocks=00000021 restored=00000001\n");
+}
+
 void maia_boot_main(void) {
     maia_console_puts("MAIA_VDMA_CAMERA_CHANNEL_STOP_BOOT\n");
     maia_console_puts(
-        "MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=1 owned-sram channel=1\n");
+        "MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=2 owned-sram channel=1\n");
     uint32_t hart = 0U;
     uint32_t mstatus = 0U;
     __asm__ volatile("csrr %0, mhartid" : "=r"(hart));
@@ -186,7 +281,7 @@ void maia_boot_main(void) {
     if (!mipi_snapshot(&before, read32) ||
         (before.valid & MIPI_DMA) == 0U ||
         before.dma[0] != 0U || before.dma[1] != 0U ||
-        before.dma[2] != 0U ||
+        before.dma[2] != 0U || before.channel[DMA_FIXTURE_CAMERA_CHANNEL][2] != 0U ||
         (read32(DMA_CAMERA_CHEN0) & DMA_CAMERA_ALL_CHEN_MASK) != 0U ||
         (read32(DMA_CAMERA_ABORT) & 0xFU) != 0U ||
         (read32(DMA_CAMERA_RESET) & 1U) != 0U ||
@@ -396,6 +491,7 @@ void maia_boot_main(void) {
         stop_status != DMA_FIXTURE_DISABLED) {
         halt("verification");
     }
+    qualify_rearm(begin, memory, saved_config, saved_signal, &before);
     maia_console_puts("MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS\n");
     for (;;) __asm__ volatile("wfi");
 }

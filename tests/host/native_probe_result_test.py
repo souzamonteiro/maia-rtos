@@ -428,15 +428,30 @@ assert not runner.evaluate_vdma_transfer(transfer+transfer)
 assert not runner.evaluate_vdma_transfer(transfer.replace('DMA_COPY matched','DMA_UNKNOWN matched'))
 print('PASS: DMA transfer evidence requires bounded memory, copy, active stop and partial stable result')
 
-camera_stop = """MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=1 owned-sram channel=1
+camera_stop = """MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=2 owned-sram channel=1
 DMA_CAMERA_MEMORY start=4ff08000 end=4ff18200 alias=8ff08000 bytes=00008000 cache_line=00000040 prepared=00000001
 DMA_CAMERA_STOP active=00000001 requested=00000002 polls=00000002 status=40000000 chen0_before=00000002 abort_before=00000000 status_before=00000000 chen0_after=00000000 abort_after=00000000
 DMA_CAMERA_VERIFY copied=00000400 bad=00000000 guards=00000001 stable=00000001 preserved=00000001 restored=00000001 cfg=00000000 channels=00000000 abort=00000000 fifo=00000000 status0=00000000 status1=00000000 common=00000000
+"""
+for index, items in enumerate((1, 8, 255, 256, 257, 4095, 4096, 9) * 4 + (1,)):
+    camera_stop += (f'DMA_CAMERA_COUNT index={index:08x} items={items:08x} '
+                    f'raw={items-1:08x} status=00000002 matched={8*items:08x} '
+                    'tail=00000001 guards=00000001\n')
+camera_stop += """DMA_CAMERA_REARM blocks=00000021 restored=00000001
 MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS
 """
 assert runner.evaluate_vdma_camera_stop(camera_stop)
 assert not runner.evaluate_vdma_transfer(camera_stop)
 for old, new in [
+        ('schema=2', 'schema=1'),
+        ('index=0000001f', 'index=0000001e'),
+        ('raw=000000ff', 'raw=00000100'),
+        ('items=00000101', 'items=00000100'),
+        ('matched=00008000', 'matched=00007fff'),
+        ('status=00000002', 'status=00000001'),
+        ('status=00000002', 'status=40000002'),
+        ('tail=00000001', 'tail=00000000'),
+        ('blocks=00000021 restored=00000001', 'blocks=00000021 restored=00000000'),
         ('active=00000001', 'active=00000000'),
         ('requested=00000002', 'requested=00000001'),
         ('status=40000000', 'status=00000000'),
@@ -454,7 +469,11 @@ assert not runner.evaluate_vdma_camera_stop(camera_stop + camera_stop)
 assert not runner.evaluate_vdma_camera_stop(
     camera_stop.replace('MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS',
                         'MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_FAIL'))
-print('PASS: camera-channel DMA stop evidence requires active CHEN, exact ACK, partial copy and restored state')
+assert not runner.evaluate_vdma_camera_stop('\n'.join(
+    line for line in camera_stop.splitlines() if 'index=00000020' not in line))
+assert not runner.evaluate_vdma_camera_stop(camera_stop.replace(
+    'tail=00000001 guards=00000001', 'tail=00000001 guards=00000000', 1))
+print('PASS: camera channel requires active stop, 33 exact SRAM copies and restoration')
 
 park = """MIPI_PARK_SETUP sys_before=0c0d5678 sys_ready=0c0d5e78 dsi_phy=00000002 csi_phy=00000001 armed=0000000f live=00000000
 MIPI_PARK result=00000000 stage=00000004 attempted=0000000f dsi_bridge=00000000 csi_bridge=00000000 dsi_phy=00000000 csi_phy=00000000 preserved=00000001 duplicate_busy=00000001

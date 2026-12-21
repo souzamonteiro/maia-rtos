@@ -1724,9 +1724,9 @@ def evaluate_vdma_transfer(output):
 
 
 def evaluate_vdma_camera_stop(output):
-    """Require an active channel-1 transfer, exact disable ACK, and restoration."""
+    """Require an active stop, 33 byte-exact channel-1 completions and restoration."""
     lines = output.replace('\r', '').splitlines()
-    header = 'MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=1 owned-sram channel=1'
+    header = 'MAIA_VDMA_CAMERA_CHANNEL_STOP_PROBE schema=2 owned-sram channel=1'
     passed = 'MAIA_NATIVE_VDMA_CAMERA_CHANNEL_STOP_PASS'
     if (lines.count(header) != 1 or lines.count(passed) != 1 or
             any(word in output for word in ('FAIL', 'FATAL', 'MAIA_STACK_FAULT'))):
@@ -1738,8 +1738,29 @@ def evaluate_vdma_camera_stop(output):
         'DMA_CAMERA_VERIFY': ('copied bad guards stable preserved restored cfg channels '
                               'abort fifo status0 status1 common').split(),
     }
+    counts = []
+    restored = 'DMA_CAMERA_REARM blocks=00000021 restored=00000001'
+    if lines.count(restored) != 1:
+        return False
+    sizes = (1, 8, 255, 256, 257, 4095, 4096, 9) * 4 + (1,)
     rows = {}
-    for line in lines:
+    for position, line in enumerate(lines):
+        if line == restored:
+            continue
+        if line.startswith('DMA_CAMERA_COUNT '):
+            match = re.fullmatch(
+                r'DMA_CAMERA_COUNT index=([0-9a-f]{8}) items=([0-9a-f]{8}) '
+                r'raw=([0-9a-f]{8}) status=([0-9a-f]{8}) matched=([0-9a-f]{8}) '
+                r'tail=00000001 guards=00000001', line)
+            if not match:
+                return False
+            index, items, raw, status, matched = (int(v, 16) for v in match.groups())
+            if (index != len(counts) or index >= len(sizes) or items != sizes[index]
+                    or raw != items - 1 or matched != 8 * items
+                    or status != 2):
+                return False
+            counts.append(position)
+            continue
         if not line.startswith('DMA_CAMERA_'):
             continue
         kind = line.split()[0]
@@ -1782,6 +1803,10 @@ def evaluate_vdma_camera_stop(output):
     positions.extend(lines.index(next(line for line in lines
                                      if line.startswith(kind + ' ')))
                     for kind in schemas)
+    if len(counts) != len(sizes):
+        return False
+    positions.extend(counts)
+    positions.append(lines.index(restored))
     positions.append(lines.index(passed))
     return positions == sorted(positions)
 

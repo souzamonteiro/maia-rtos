@@ -1,5 +1,41 @@
 # Hardware evidence register
 
+## Camera channel SRAM rearm
+
+**HARDWARE-TESTED on Tab5, 2026-12-21, exclusive RAM probe only.**
+The [camera-channel stop audit](../audits/native-vdma-camera-channel-stop.md)
+gives the build and USB runner commands. The same profile now requires
+schema 2. See the [ESP32-P4 rev.1.3 TRM, pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+§5.5.7 pp.337–338, §5.7.4 p.343, and the [pinned v5.4.2 register definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L2749-L2770).
+CH2 STATUS0 at offset 0x230 is read-only. Its observed encoding below is
+an experimental result. The 64-bit memory control matches the existing
+channel-0 count probe.
+
+After the active disable and restoration check, run four cycles of
+1, 8, 255, 256, 257, 4095, 4096 and 9 eight-byte items on Maia channel 1
+(DW-GDMA CH2), then one more single-item copy. Keep global DMA enabled
+between these copies. Change the source pattern and zero the destination
+before each block. Require exact DONE, idle channel and abort state,
+empty FIFO, no common errors, matching source and destination, untouched
+tail and intact guards. Clear the interrupt and check count retention.
+
+The first two runs ended after 32 blocks and failed final state comparison.
+The second isolated the sole difference to CH2 STATUS0, 0 initially and
+8 after the final nine-item copy. The final design requires initial zero and
+a checked one-item copy at the end. It preserves the full snapshot check.
+
+Runs 3 and 4 each stopped an active transfer after a 1056-byte prefix,
+observed CH_DISABLED in three polls, then passed all 33 natural completions
+with INTSTATUS0=2, STATUS0=N−1 including after interrupt clear, and full
+restoration. The raw counter alone cannot identify a fresh completion.
+RAM image SHA-256
+`452eaea26e88a23bdec7e4a615d479270dae9ba5eee5a41312cc33157e1f228b`.
+Logs and final artifacts are in `../maia-rtos-recovery/ch2-alpha2-20261221/`.
+The RAM build passed its native dependency gate and emitted existing RWX
+and empty segment warnings. The runner reset to the installed application.
+No flash writes, sensor activation or image transfers. The results cover
+SRAM M2M only. CSI geometry and bridge drain remain open.
+
 ## Tab5 preview timing and DMA tail
 
 **2026-12-21 · HARDWARE-TESTED · Single captures only.** Same Tab5 and USB

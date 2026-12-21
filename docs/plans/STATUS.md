@@ -4,6 +4,14 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — camera channel count — 2026-12-21
+
+The [RAM-only CH2 test](../hardware/EVIDENCE.md#camera-channel-sram-rearm)
+passed twice on Tab5 after extending the active stop probe. The macOS
+host build and `ctest --test-dir build --output-on-failure -j6` passed
+172/172. The parser rejects missing transfers, incorrect status and
+failed restoration. Next check a full RGB565-sized PSRAM block on CH2.
+
 ## Alpha.2 development — preview performance — 2026-12-21
 
 [Tab5 measurements](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail)
