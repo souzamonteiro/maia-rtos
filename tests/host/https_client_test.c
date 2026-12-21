@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #define LWIP_SOL_SOCKET 0x0fff
+#define LWIP_SO_ERROR 0x1007
 
 int lwip_socket(int domain, int type, int protocol);
 int lwip_ioctl(int socket_fd, long command, void *argument);
@@ -102,7 +103,15 @@ int lwip_ioctl(int socket_fd, long command, void *argument) {
 int lwip_connect(int socket_fd, const struct sockaddr *address,
                  socklen_t address_length) {
     struct sockaddr_in native_address;
+    /* lwIP uses BSD's one-byte length and family. Linux uses a
+     * two-byte family at offset zero. Port and IPv4 offsets agree. */
+    if (address_length != sizeof(native_address) ||
+        ((const unsigned char *)address)[1] != AF_INET) {
+        errno = EINVAL;
+        return -1;
+    }
     memcpy(&native_address, address, sizeof(native_address));
+    native_address.sin_family = AF_INET;
 #if defined(__APPLE__)
     native_address.sin_len = (uint8_t)address_length;
 #endif
@@ -113,7 +122,10 @@ int lwip_connect(int socket_fd, const struct sockaddr *address,
 
 int lwip_getsockopt(int socket_fd, int level, int option, void *value,
                     socklen_t *length) {
-    if (level == LWIP_SOL_SOCKET) level = SOL_SOCKET;
+    if (level == LWIP_SOL_SOCKET) {
+        level = SOL_SOCKET;
+        if (option == LWIP_SO_ERROR) option = SO_ERROR;
+    }
     return getsockopt(socket_fd, level, option, value, length);
 }
 
