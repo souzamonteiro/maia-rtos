@@ -31,7 +31,8 @@ maia_i2c_result_t maia_i2c_read_register8_block(const maia_i2c_lines_t *b,uint8_
  assert(mask==8&&b==bus.lines&&address==0x34&&reg==4&&n==1);
  ++calls;
  assert(maia_i2c_bus_read16(&bus,0x55,0x14,out,1)==MAIA_I2C_BUSY);
- if(response==MAIA_I2C_OK)*out=43;return response;
+ if(response==MAIA_I2C_OK)*out=43;
+ return response;
 }
 maia_i2c_result_t maia_i2c_write_register8(const maia_i2c_lines_t *b,uint8_t address,uint8_t reg,uint8_t value){
  assert(mask==8&&b==bus.lines&&address==0x34&&reg==2&&value==1);++calls;return response;
