@@ -18,6 +18,10 @@ int32_t host_camera_status(char *buf, size_t len);
 int32_t host_camera_snap(const char *path);
 int32_t host_camera_view(uint32_t seconds);
 int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps);
+/* Foreground task only. Preview with NULL, record to a new path, or play
+ * with playback=1. Zero limit_ms disables the deadline.
+ * Returns frames, zero for rollover, or a negative error. */
+int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_ms);
 /* Console only. NULL selects timed live view in seconds. Otherwise value
  * is the playback fps override. Restore the foreground pixels before return. */
 int32_t tab5_console_video(const char *path, uint32_t value);

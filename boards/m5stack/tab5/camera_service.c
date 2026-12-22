@@ -3,6 +3,8 @@
 #include <maia/boards/tab5_camera.h>
 #include <maia/kernel.h>
 #include <maia/services/lcd_output.h>
+#include <maia/services/touch_input.h>
+#include <maia/soc/esp32p4_board_io.h>
 #include "camera_frame.h"
 #include "media_clock_snapshot.h"
 #include "camera_media.h"
@@ -298,16 +300,16 @@ int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
     return leave(camera_media_record_packed(path, seconds, fps, grab_video));
 #endif
 }
-static int play_locked(const char *path, uint32_t fps) {
+static int play_locked(const char *path, uint32_t fps, camera_stop_fn stop) {
     const camera_present_t *display = NULL;
 #ifdef MAIA_PRODUCT_SMP
     if (running) display = &presenter;
 #endif
-    return camera_media_play(path, fps, __maia_camera_frame, sizeof __maia_camera_frame, display);
+    return camera_media_play_until(path, fps, __maia_camera_frame, sizeof __maia_camera_frame, display, stop);
 }
 int32_t host_video_play(const char *path, uint32_t fps) {
     if (!path || !enter()) return -8;
-    return leave(play_locked(path, fps));
+    return leave(play_locked(path, fps, NULL));
 }
 
 int32_t tab5_console_video(const char *path, uint32_t value) {
@@ -316,8 +318,41 @@ int32_t tab5_console_video(const char *path, uint32_t value) {
     if ((!path && !value) || !enter()) return -8;
     if (camera_media_overlay(__maia_overlay_first, __maia_overlay_second, 0))
         return leave(-9);
-    int rc = path ? play_locked(path, value) : view_locked(value);
+    int rc = path ? play_locked(path, value, NULL) : view_locked(value);
     if (response_lost || camera_media_overlay(__maia_overlay_first, __maia_overlay_second, 1))
         rc = -9;
     return leave(rc);
 }
+
+#ifndef MAIA_CAMERA_BURST_TEST
+/* The touch task counts contact starts even if a tap ends during encoding.
+ * The launch contact is already included in the initial count. */
+static uint32_t initial_downs;
+static uint64_t stop_at;
+static int stream_stop(void) {
+    if (stop_at && maia_time_us() >= stop_at) return 1;
+    maia_touch_snapshot_t touch;
+    (void)maia_touch_input_snapshot(&touch);
+    if (touch.downs != initial_downs) return 1;
+    int key = maia_tab5_keyboard_getc_nonblocking();
+    return key == 27 || key == ' ';
+}
+
+int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_ms) {
+    if (playback > 1 || (playback && !path) || !enter()) return -8;
+    maia_touch_snapshot_t touch;
+    (void)maia_touch_input_snapshot(&touch);
+    initial_downs = touch.downs;
+    stop_at = limit_ms ? maia_time_us() + (uint64_t)limit_ms * 1000 : 0;
+    if (playback) return leave(play_locked(path, 0, stream_stop));
+    if (path) return leave(camera_media_stream(path, grab_video, stream_stop));
+    preview = (struct preview_stats){0};
+    uint64_t start = maia_time_us();
+    int rc = camera_media_stream(NULL, preview_grab, stream_stop);
+    if (rc > 0) {
+        preview.frames = (unsigned)rc;
+        preview.elapsed_ms = (unsigned)((maia_time_us() - start) / 1000U);
+    }
+    return leave(rc);
+}
+#endif

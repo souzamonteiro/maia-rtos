@@ -4,11 +4,7 @@
 /* The native camera service draws its 640 x 360 image at (320,120). */
 enum { VIEW, PHOTO, RECORD, PLAY, ACTIONS };
 enum { LEFT = 320, TOP = 120, BUTTON_Y = 546, STEP = 163, BUTTON_W = 151 };
-static const char *labels[ACTIONS] = {"PREVIEW", "PHOTO", "FILM 5s", "PLAY"};
-static const char *progress[ACTIONS] = {
-    "Previewing for 5 seconds...", "Capturing JPEG...",
-    "Recording MJPEG to SD...", "Playing the last clip..."
-};
+static const char *labels[ACTIONS] = {"PREVIEW", "PHOTO", "RECORD", "PLAY"};
 static unsigned photo_index, clip_index;
 static char last_clip[32];
 
@@ -19,17 +15,29 @@ static void status(const char *message, uint16_t color) {
     gui_sync();
 }
 
+static void controls(bool active) {
+    gui_fill_rect(LEFT, BUTTON_Y, 640, 78, COLOR_WIN_BG);
+    if (active) {
+        gui_draw_button(LEFT, BUTTON_Y, 640, 46, "STOP",
+                        0xa084, COLOR_WHITE, COLOR_RED, false);
+        gui_draw_str(LEFT, 603, "Tap anywhere or press Esc / Space to stop",
+                     COLOR_WHITE, COLOR_WIN_BG, true);
+        return;
+    }
+    for (int i = 0; i < ACTIONS; ++i)
+        gui_draw_button(LEFT + STEP*i, BUTTON_Y, BUTTON_W, 46, labels[i],
+                        0x1946, COLOR_WHITE, COLOR_CYAN, false);
+    gui_draw_str(LEFT, 603, "V  Preview      P  Photo      R  Record      L  Play      Esc  Close",
+                 COLOR_WHITE, COLOR_WIN_BG, true);
+}
+
 static void window(void) {
     gui_draw_window_frame(280, 70, 720, 558, "Camera Studio", COLOR_MAGENTA);
     gui_fill_rect(LEFT, TOP, 640, 360, COLOR_BLACK);
     gui_draw_rect(LEFT - 1, TOP - 1, 642, 362, COLOR_WIN_BD);
     gui_draw_str_2x(432, 249, "SC2356  /  1280 x 720 JPEG", COLOR_WHITE, 0, true);
     gui_draw_str_2x(472, 303, "640 x 360 MJPEG AVI", COLOR_CYAN, 0, true);
-    for (int i = 0; i < ACTIONS; ++i)
-        gui_draw_button(LEFT + STEP*i, BUTTON_Y, BUTTON_W, 46, labels[i],
-                        0x1946, COLOR_WHITE, COLOR_CYAN, false);
-    gui_draw_str(LEFT, 603, "V  Preview      P  Photo      R  Record      L  Play      Esc  Close",
-                 COLOR_WHITE, COLOR_WIN_BG, true);
+    controls(false);
     status("Ready   /sd/DCIM", COLOR_WHITE);
 }
 
@@ -75,27 +83,46 @@ static void scan(const maia_host_api_v1 *host) {
 
 static int action(const maia_host_api_v1 *host, int which) {
     if (which < 0 || which >= ACTIONS) return -1;
-    status(progress[which], COLOR_CYAN);
     int result = -1;
+    if (which != PHOTO && (host->struct_size < offsetof(maia_host_api_v1, camera_stream) + sizeof(host->camera_stream) || !host->camera_stream)) {
+        status("Update firmware for continuous video", COLOR_RED);
+        return -1;
+    }
+    if (which == PLAY && !last_clip[0]) {
+        status("Record a clip first", COLOR_RED);
+        return -1;
+    }
+    if (which != PHOTO) controls(true);
     if (which == VIEW || which == PLAY) {
-        if (which == VIEW && host->camera_view) result = host->camera_view(5);
-        if (which == PLAY && last_clip[0] && host->video_play)
-            result = host->video_play(last_clip, 0);
-        if (result > 0) status(which == VIEW ? "Preview finished" : last_clip, COLOR_GREEN);
+        status(which == VIEW ? "Live preview" : "Playing last clip", COLOR_CYAN);
+        result = host->camera_stream(which == PLAY ? last_clip : NULL, which == PLAY, 0);
+        controls(false);
+        if (result > 0) status(which == VIEW ? "Preview stopped" : last_clip, COLOR_GREEN);
         else status(which == VIEW ? "Preview failed. Check camera status." :
-                    last_clip[0] ? "Cannot play clip" : "Record a clip first", COLOR_RED);
+                    "Cannot play clip", COLOR_RED);
         return result;
     }
     int video = which == RECORD;
     unsigned *index = video ? &clip_index : &photo_index;
     char path[32];
+    if (!video) status("Capturing JPEG...", COLOR_CYAN);
     for (unsigned attempt = 0; attempt < 1000; ++attempt) {
         path_for(path, video, *index % 1000);
-        if (video && host->video_record) result = host->video_record(path, 5, 0);
-        if (!video && host->camera_snap) result = host->camera_snap(path);
+        if (video) {
+            char message[32] = "REC  ";
+            memcpy(message + 5, path, 20);
+            status(message, COLOR_RED);
+            result = host->camera_stream(path, 0, 0);
+            if (result == 0) {
+                /* A full AVI segment is already closed and playable. */
+                memcpy(last_clip, path, 20);
+                result = -17;
+            }
+        } else if (host->camera_snap) result = host->camera_snap(path);
         if (result != -17) break;
         ++*index;
     }
+    if (video) controls(false);
     if (video ? result > 0 : result == 0) {
         ++*index;
         if (video) memcpy(last_clip, path, 20);
@@ -132,7 +159,10 @@ int maia_module_main(const maia_module_context_t *ctx) {
             }
             held = pressed;
         }
-        if (which >= 0) action(host, which);
+        if (which >= 0) {
+            action(host, which);
+            held = true; /* Consume the stop contact until release. */
+        }
         if (host->sleep_ms(20) < 0) break;
     }
     return 0;

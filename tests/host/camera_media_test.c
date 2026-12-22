@@ -14,7 +14,11 @@
 #include <maia/services/image_awb.h>
 
 static uint16_t frame[1280*720], lcd[1280*720];
+#ifdef MAIA_TEST_FULL_AVI
+static uint8_t file[32*1024*1024];
+#else
 static uint8_t file[1024*1024];
+#endif
 static unsigned pos, size, opened, shown, grabbed, fail_write, busy, fail_read_at;
 static uint64_t now;
 
@@ -309,6 +313,38 @@ static void test_video(const char *clip) {
     assert(sent == 1 && drained == 1 && !borrowed && !opened && !v->frames);
 }
 
+static unsigned remaining;
+static int stop_after(void) { assert(remaining); return --remaining == 0; }
+static const uint16_t *lost_camera(void) { return remaining == 1 ? NULL : packed_grab(); }
+
+static void test_stream(const char *clip) {
+    size = grabbed = shown = 0;
+    assert(camera_media_stream(NULL, packed_grab, NULL) < 0 && !grabbed);
+    remaining = 80;
+    assert(camera_media_stream(NULL, packed_grab, stop_after) == 80 && shown == 80);
+    remaining = 85;
+    assert(camera_media_stream(clip, packed_grab, stop_after) == 85 && shown == 165);
+    assert(!opened && camera_media_stats()->source_us == 400000);
+    assert(camera_media_stream(clip, packed_grab, stop_after) == -17);
+    assert(camera_media_play(clip, 0, frame, sizeof frame, NULL) == 85);
+    assert(!opened && shown == 250);
+    remaining = 3;
+    assert(camera_media_play_until(clip, 0, frame, sizeof frame, NULL, stop_after) == 3);
+    assert(!opened && shown == 253);
+    size = 0;
+    remaining = 4;
+    assert(camera_media_stream(clip, lost_camera, stop_after) == -7 && !opened);
+    assert(camera_media_play(clip, 0, frame, sizeof frame, NULL) == 3);
+#ifdef MAIA_TEST_FULL_AVI
+    size = 0;
+    remaining = CAMERA_SEGMENT_FRAMES + 1;
+    assert(camera_media_stream(clip, packed_grab, stop_after) == 0);
+    assert(!opened && remaining == 1);
+    assert(camera_media_play(clip, 0, frame, sizeof frame, NULL) == CAMERA_SEGMENT_FRAMES);
+    printf("Full segment passed (%u frames, %u bytes)\n", CAMERA_SEGMENT_FRAMES, size);
+#endif
+}
+
 int main(int argc,char **argv) {
     test_preview_extent();
     const char *photo = "/sd/DCIM/photo.jpg", *clip = "/sd/DCIM/video.avi";
@@ -336,6 +372,7 @@ int main(int argc,char **argv) {
     --size;
     assert(camera_media_play(clip,0,frame,sizeof frame,NULL)<0 && !opened);
     test_video(clip);
+    test_stream(clip);
     test_overlay();
     return 0;
 }

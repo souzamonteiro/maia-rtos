@@ -10,6 +10,16 @@ Date: 2026-12-22
 is recorded as an unscheduled design item. No firmware changes or power
 measurements are included.
 
+## Alpha.2 development — Camera Studio stop controls — 2026-12-22
+
+PREVIEW and RECORD run until stopped. Tap anywhere, including STOP, or
+press Esc or Space between frames. PLAY also accepts these controls.
+The first stop returns to the app. Esc closes the idle app. Recordings
+continue in numbered AVI files. PLAY opens the last completed file.
+[Device and host tests](../hardware/EVIDENCE.md#camera-studio-stop-controls)
+covered 84 recorded and replayed frames on Tab5 and a full 4096-frame
+segment on the host. Physical stop controls still need confirmation.
+
 ## Alpha.2 development — Desktop first frame — 2026-12-22
 
 Installed the updated SD desktop with one display acquisition, first

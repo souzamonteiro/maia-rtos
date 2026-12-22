@@ -10,7 +10,7 @@ extern "C" {
 typedef uint32_t maia_handle_t;
 
 #define MAIA_HOST_ABI_MAJOR 1
-#define MAIA_HOST_ABI_MINOR 4
+#define MAIA_HOST_ABI_MINOR 5
 
 /**
  * @brief Directory entry structure for VFS navigation.
@@ -92,6 +92,12 @@ typedef struct maia_host_api_v1 {
     int32_t (*camera_view)(uint32_t duration_sec);
     int32_t (*video_record)(const char *path, uint32_t duration_sec, uint32_t fps);
     int32_t (*video_play)(const char *path, uint32_t fps);
+    /* Optional since 1.5. Foreground task only. NULL path previews,
+     * a new path records, playback=1 plays a file. Tap, Esc or Space stops.
+     * Optional limit_ms is checked between frames. Zero has no deadline.
+     * Positive frame count on completion, zero for a closed recording
+     * segment needing a new path, negative error. Never retains path. */
+    int32_t (*camera_stream)(const char *path, uint32_t playback, uint32_t limit_ms);
 } maia_host_api_v1;
 
 /**

@@ -1,5 +1,59 @@
 # Hardware evidence register
 
+## Camera Studio stop controls
+
+**2026-12-22.** The optional MNM host ABI 1.5 tail callback
+`camera_stream(path, playback, limit_ms)` runs synchronously in the
+foreground task. The app checks table size and callback availability.
+A null path selects preview. An unused AVI path records unless playback
+is requested. A zero deadline is interactive. Timed console commands
+retain their previous capture limits. The normal Tab5 build checks the
+touch service's cumulative contact-start count, Esc and Space between
+frames. A short tap can finish during JPEG encoding and still be counted.
+The shell cannot process USB commands while inside the callback.
+
+A recording shows live video and uses a 16 KiB index. It closes and
+returns zero at 4096 frames or when the video payload reaches 1 GiB.
+Camera Studio continues in the next available VID000–VID999 slot under
+`/sd/DCIM` using exclusive creation. Existing files are skipped.
+A file transition can introduce a gap. A positive return is a frame
+count. On camera or display failure after a complete frame the recorder
+tries to finalize prior frames. A write failure can lose the current
+segment. A power loss before finalization can leave an incomplete file.
+There is no automatic deletion of earlier recordings.
+
+**HOST-TESTED.** Build with `make -C examples/modules/camera` and
+`cmake --build build -j8`. The macOS suite passed 178/178 with
+`ctest --test-dir build --output-on-failure -j6`. The app test covers
+an older host, held contact, rollover and name collisions. The media
+test covers preview past 64 frames, recording and replay of 85 frames,
+early playback stop and a simulated camera failure. For the extended
+host test, compile the same camera_media_test sources with
+`-DMAIA_TEST_FULL_AVI -O2` and run the executable. A simulated 4096-frame
+segment returned rollover and replayed all frames (17686760 bytes).
+
+**HARDWARE-TESTED with a deadline.** Backed up the previous application
+partition and Camera Studio module, verified the native SMP firmware
+write and compared all 11908 installed module bytes. SHA-256 values follow.
+
+- Firmware `05e2a9e31b98c2a36d2b35f2cd168c1c37466b2b87bf38b2d65f03d4451cc0ec`
+- Camera Studio `2ffdeb095fc742e9d7d57a3b7d04ba3cca528920762659dc9f2b65192ee5f49a`
+
+With explicit permission, a suitable scene and an unused temporary path,
+run a native test module calling `camera_stream(NULL, 0, 8000)`,
+`camera_stream(path, 0, 34000)` and `camera_stream(path, 1, 39000)`.
+The Tab5 reported 40, 84 and 84 frames respectively. The 1909490-byte
+file reported 404777 microseconds per frame and played in 33625 ms.
+Only counters and metadata were collected. The clip and test module
+were removed and the desktop was restarted.
+
+**NOT RUN on hardware.** With a suitable scene and permission, open
+Camera Studio, start PREVIEW, wait over five seconds and tap STOP.
+Start RECORD and press Esc after at least 30 seconds. Confirm the file
+opens in PLAY and Space stops playback. Repeat with a short tap during
+encoding and hold STOP across release of the camera service. Verify
+separate playable files across a real rollover and check SD exhaustion.
+
 ## Tab5 desktop first frame
 
 **2026-12-22.** The owner saw the boot text without an error or a visible

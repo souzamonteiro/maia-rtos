@@ -16,6 +16,11 @@ void camera_media_clear_stats(void);
 /* The packed recorder consumes the same 640x360 samples as preview. */
 int camera_media_record_packed(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab);
 int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab);
+/* Synchronous UI sessions. Poll stop between frames. A zero recording
+ * result means the segment was finalized and the caller should roll over. */
+typedef int (*camera_stop_fn)(void);
+enum { CAMERA_SEGMENT_FRAMES = 4096 };
+int camera_media_stream(const char *path, camera_grab_fn grab, camera_stop_fn stop);
 /* Single outstanding presentation. A successful submit borrows the pixels
  * until finish returns, including on a display error. No callbacks in ISRs. */
 typedef struct {
@@ -27,6 +32,8 @@ typedef struct {
 enum { CAMERA_OVERLAY_HALF = 640 * 360 / 2 };
 int camera_media_overlay(uint16_t *first, uint16_t *second, int restore);
 int camera_media_show(const uint16_t *pixels);
+int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
+                            const camera_present_t *present, camera_stop_fn stop);
 int camera_media_play(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
                       const camera_present_t *present);
 #endif
