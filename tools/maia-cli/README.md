@@ -37,3 +37,20 @@ void reportValue(i32 value) {
 Declare `printf` only if the imported libraries do not already declare it.
 The loader checks complete arguments after the module name. Each invocation
 has independent arguments. The flag does not change ordinary `printf` calls.
+
+## Desktop startup diagnostics
+
+Before resetting a board that stayed at the shell, run the following from
+the repository root with the USB cable connected.
+
+```sh
+python3 tools/maia-cli/maia.py exec bootlog -t 6
+python3 tools/maia-cli/maia.py exec mem
+```
+
+The first read freezes the current boot log. Resetting the board loses
+that evidence. The CLI adds a separate echo marker for the exact
+`bootlog` command because the captured text may contain older prompts.
+Look for SDMMC initialization, FatFs mount, `[INIT]` messages and the
+desktop module entry point in that order. The desktop also services USB
+commands, so a USB prompt alone does not identify the foreground app.

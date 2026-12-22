@@ -107,6 +107,27 @@ def make_client(fake_serial):
 
 
 class MaiaCliTransferTests(unittest.TestCase):
+    def test_bootlog_waits_for_live_prompt(self):
+        fake = FakeSerial()
+        history = "SD mounted\r\nmsh> mem\r\n" + "x" * 350 + "\r\nlast line"
+
+        def reply(data):
+            command = data.decode().strip()
+            self.assertTrue(command.startswith("bootlog; echo MAIA_END_"))
+            marker = command.split()[-1]
+            fake.input.extend(f"{command}\r\n{history}\r\n{marker}\r\n".encode())
+            if not fake.suppress_prompt:
+                fake.input.extend(b"msh> ")
+
+        fake.write = reply
+        client = make_client(fake)
+        self.assertEqual(client.execute_command("bootlog"), history)
+        self.assertFalse(fake.input)
+        fake.suppress_prompt = True
+        with self.assertRaises(TimeoutError):
+            client.execute_command("bootlog", timeout=0.03)
+
+
     def test_debug_stream_handles_split_prompt(self):
         fake = FakeSerial()
         chunks = iter([b"test\r\n", b"", b"[Alarm] fired\r\nm", b"sh> "])

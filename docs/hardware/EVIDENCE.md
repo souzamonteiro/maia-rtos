@@ -1,5 +1,42 @@
 # Hardware evidence register
 
+## Tab5 desktop startup lookup and boot log
+
+**2026-12-22.** The owner reported the desktop absent after a power-button
+restart. The available log contained the preceding USB test commands and
+the owner confirmed the desktop was open at inspection time. The failed
+boot was unavailable. Keep [UQ-034](OPEN_QUESTIONS.md#uq-034) open.
+
+**Reproducible failure modes.** The SD startup check used a single
+nonblocking VFS lookup. USB storage attachment can hold the same lock
+during mount. A busy result previously skipped the script just like a
+missing file. Lookup now waits up to 500 ticks per path on busy only.
+Only a missing script selects the alternate path. A later open or execution
+failure is logged without replaying any script. No SD power or clock
+settings changed. Contention during the reported failure is unconfirmed.
+
+The previous CLI stopped reading at a historical prompt in the boot log.
+On Tab5 it returned 5012 characters and subsequent commands received old
+video test output. The [updated CLI](../../tools/maia-cli/README.md#desktop-startup-diagnostics)
+returned 6579 characters from the same frozen history. Separate
+`mem`, `pwd` and `ticks` replies followed.
+
+**HOST-TESTED, macOS.** Configure with `cmake -S . -B build`, then run
+`cmake --build build -j8` and `ctest --test-dir build --output-on-failure -j6`.
+178/178 passed, including busy recovery and exhaustion, missing file,
+I/O error, embedded prompt and missing live prompt cases.
+
+**HARDWARE-TESTED, USB reset.** Saved the current log and app partition,
+matched the previous image, then flashed the native SMP product and
+verified the write (SHA-256
+`d46a772fa945d839e8f936867c5daa4dcd104b97ae5fc5efb88018283844606f`).
+`bootlog` showed SDMMC ready, FatFs mounted, `[INIT] Running /sd/.shrc`,
+`Loading: /sd/desktop.mobj (27692 bytes)` and module entry.
+`mem` showed 160300 bytes free and `pwd` returned `/sd`.
+Power-button acceptance and live lock contention on this image are
+**NOT RUN**. On a subsequent natural occurrence, capture the log before
+any reset using the CLI procedure above and compare those milestones.
+
 ## Tab5 console video cleanup
 
 **2026-12-22, native SMP product.** Console playback over the desktop

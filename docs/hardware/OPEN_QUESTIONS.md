@@ -1427,3 +1427,6 @@ pipeline. Keep the entry guards unchanged.
   the desktop also polls the shell. On recurrence preserve the boot log,
   check SD mount and startup script execution, and compare touch response
   with USB `mem` before resetting. See [console cleanup](EVIDENCE.md#tab5-console-video-cleanup).
+  The owner identified power-button restart as the trigger. The
+  [startup lookup and CLI changes](EVIDENCE.md#tab5-desktop-startup-lookup-and-boot-log)
+  passed USB reset. A failing power-on log is still needed.

@@ -125,18 +125,26 @@ class MaiaSerialClient:
         if not cmd:
             raise ValueError("Cannot execute an empty shell command")
         self.flush_input()
-        self.ser.write((cmd + "\n").encode("utf-8"))
+        # A replayed boot log can contain entire previous shell sessions.
+        # Only the prompt after this command's separate echo ends the reply.
+        marker = "MAIA_END_" + os.urandom(8).hex() if cmd == "bootlog" else None
+        wire = f"{cmd}; echo {marker}" if marker else cmd
+        self.ser.write((wire + "\n").encode("utf-8"))
         buf = ""
         t0 = time.time()
         while (time.time() - t0) < timeout:
             chunk = self.ser.read(256).decode("utf-8", errors="ignore")
             if chunk:
                 buf += chunk
-                if "msh> " in buf:
+                if marker:
+                    end = buf.find("\n" + marker + "\r\n")
+                    if end >= 0 and "msh> " in buf[end:]:
+                        return buf[:end].removeprefix(wire + "\r\n").rstrip("\r\n")
+                elif "msh> " in buf:
                     break
             else:
                 time.sleep(0.01)
-        if "msh> " not in buf:
+        if marker or "msh> " not in buf:
             raise TimeoutError(f"Timed out waiting for shell prompt after: {cmd}")
         # Strip echo command and prompt from output
         lines = buf.splitlines()

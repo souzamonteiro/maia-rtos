@@ -841,15 +841,34 @@ cleanup:
 
 
 #if defined(MAIA_PRODUCT_FATFS) && !defined(MAIA_DIAGNOSTIC_VFS_SHELL) && !defined(MAIA_DIAGNOSTIC_VFS_STRESS)
+#include "startup_lookup.h"
+
+static int startup_check(const char *path) {
+    maia_vfs_result_t result = startup_lookup(path);
+    if (result == MAIA_VFS_OK) return 1;
+    if (result == MAIA_VFS_NOT_FOUND) return 0;
+    maia_console_puts("[INIT] Lookup failed for ");
+    maia_console_puts(path);
+    maia_console_puts(" (VFS error=-");
+    print_u32((uint32_t)(-result));
+    maia_console_puts(")\n");
+    return -1;
+}
+
 /* As the legacy Tab5 firmware (bf044d3 app_main.cpp:3873,3894-3903): work
  * in /sd and run /sd/.shrc, else /sd/init.sh, once after boot. */
 static void run_startup_script(void) {
     static const char *const scripts[] = { "/sd/.shrc", "/sd/init.sh" };
-    if (!maia_fatfs_is_mounted()) return;
+    if (!maia_fatfs_is_mounted()) {
+        maia_console_puts("[INIT] Skipping startup scripts because SD is not mounted\n");
+        return;
+    }
+    if (startup_check("/sd") != 1) return;
     (void)maia_shell_engine_eval_line("cd /sd");
     for (size_t i = 0U; i < sizeof(scripts) / sizeof(scripts[0]); ++i) {
-        maia_vfs_info_t info;
-        if (maia_vfs_stat(scripts[i], &info) != MAIA_VFS_OK) continue;
+        int found = startup_check(scripts[i]);
+        if (found < 0) return;
+        if (!found) continue;
         maia_console_puts("[INIT] Running ");
         maia_console_puts(scripts[i]);
         maia_console_puts("\n");
@@ -857,9 +876,11 @@ static void run_startup_script(void) {
         size_t n = 2U;
         for (const char *c = scripts[i]; *c != '\0' && n + 1U < sizeof(line); ++c) line[n++] = *c;
         line[n] = '\0';
-        (void)maia_shell_engine_eval_line(line);
+        if (maia_shell_engine_eval_line(line) != 0)
+            maia_console_puts("[INIT] Startup script returned an error\n");
         return;
     }
+    maia_console_puts("[INIT] No startup script found on SD\n");
 }
 #endif
 

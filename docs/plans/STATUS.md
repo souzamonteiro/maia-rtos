@@ -4,6 +4,13 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — Tab5 startup diagnostics — 2026-12-22
+
+The native shell now retries busy startup lookups and reports SD and
+script failures. USB boot log retrieval tolerates historical prompts.
+[178 host tests and USB boot passed](../hardware/EVIDENCE.md#tab5-desktop-startup-lookup-and-boot-log).
+The power-button failure remains open under [UQ-034](../hardware/OPEN_QUESTIONS.md#uq-034).
+
 ## Alpha.2 development — Tab5 console video cleanup — 2026-12-22
 
 The native shell restores the covered LCD area after timed preview or AVI
