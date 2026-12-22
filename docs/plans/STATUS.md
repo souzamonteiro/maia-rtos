@@ -4,6 +4,20 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — CH2 interrupt rearm — 2026-12-22
+
+[IRQ timing and preview](../hardware/EVIDENCE.md#ch2-interrupt-rearm)
+on Tab5 confirmed that CH2 signal enable must precede channel enable
+in this path. Seven two-buffer bursts accepted 203 IRQ completions
+after seven polled starts. The CPU rendered 70 frames in 8.483 s,
+essentially unchanged from polling. Next measure cache handoff, color
+setup, rotation and front flush separately before changing the renderer.
+Production streaming remains open.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 175/175 including
+missing IRQ, failed attach, bad completion, rearm and detach failures.
+
 ## Alpha.2 development — overlapped preview — 2026-12-22
 
 The [opt-in polling diagnostic](../hardware/EVIDENCE.md#overlapping-csi-capture-and-preview)

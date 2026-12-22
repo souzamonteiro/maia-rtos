@@ -1,0 +1,90 @@
+/* Core 0 only. The shared LCD IRQ route stays claimed throughout.
+ * Only the worker can release a reader. The callback can reserve a new
+ * reader or drop a completion, but never touches pixels or cache state. */
+#include "dw_dma_irq.h"
+
+typedef struct {
+    camera_burst_t *burst;
+    uint64_t start;
+    uint32_t destination;
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    overlap_t *overlap;
+#endif
+} preview_irq_t;
+
+/* Published and revoked with local IRQs off, even on detach failure. */
+static preview_irq_t *active_preview;
+
+static void preview_irq_complete(preview_irq_t *s, uint32_t status) {
+    camera_burst_t *b = s->burst;
+    if (!camera_burst_check(b, s->start, status)) return;
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    overlap_t *o = s->overlap;
+    if (!preview_pair_complete(&o->pair)) { b->fault = 3; return; }
+    s->destination = o->address[o->pair.dma];
+#endif
+    if (b->done < BURST_LIMIT && !camera_burst_rearm(b, s->destination)) b->fault = 2;
+}
+
+static void preview_irq_callback(void *arg) {
+    (void)arg;
+    camera_write(CAMERA_DMA_SIGNAL, 0);
+    preview_irq_t *s = active_preview;
+    if (!s || s->burst->fault || s->burst->done >= BURST_LIMIT) return;
+    ++s->burst->dispatched;
+    preview_irq_complete(s, camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0));
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    if (s->burst->fault || s->burst->done == BURST_LIMIT) s->overlap->running = 0;
+#endif
+}
+
+static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
+    camera_burst_t *b = s->burst;
+    uintptr_t irq = maia_arch_irq_save_local();
+    camera_write(CAMERA_DMA_SIGNAL, 0);
+    if (!maia_dw_irq_attach(CAMERA_DMA_CHANNEL, preview_irq_callback, NULL)) {
+        b->fault = 5;
+        maia_arch_irq_restore_local(irq);
+        return first;
+    }
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    overlap_t *o = s->overlap;
+    o->burst = b;
+    o->running = 1;
+#endif
+    active_preview = s;
+    preview_irq_complete(s, first);
+    maia_arch_irq_restore_local(irq);
+
+    unsigned fault = 0;
+    for (unsigned step = 0; step < 10000; ++step) {
+        irq = maia_arch_irq_save_local();
+        int stop = b->fault || b->done == BURST_LIMIT;
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+        int render = o->pair.busy && b->done < BURST_LIMIT - 1U;
+#endif
+        maia_arch_irq_restore_local(irq);
+        if (stop || maia_time_us() - s->start > 2000000U) break;
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+        if (render) {
+            if (!overlap_step(o)) { fault = 4; break; }
+            continue;
+        }
+#endif
+        maia_task_delay_ticks(1);
+    }
+
+    irq = maia_arch_irq_save_local();
+    active_preview = NULL;
+    camera_write(CAMERA_DMA_SIGNAL, 0);
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    o->running = 0;
+#endif
+    if (fault) b->fault = fault;
+    if (!b->fault && (b->done != BURST_LIMIT || b->dispatched != BURST_LIMIT - 1U))
+        b->fault = 6;
+    if (!maia_dw_irq_detach(CAMERA_DMA_CHANNEL)) b->fault = 7;
+    uint32_t status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
+    maia_arch_irq_restore_local(irq);
+    return status;
+}

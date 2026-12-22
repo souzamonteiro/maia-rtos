@@ -1,5 +1,65 @@
 # Hardware evidence register
 
+## CH2 interrupt rearm
+
+**HARDWARE-TESTED diagnostic on Tab5, 2026-12-22.** With the existing
+[shared DW-GDMA route](../audits/native-camera-csi-isp-boundary.md#channel-local-lcd-stream-and-shared-dw-gdma-irq--2026-12-10),
+enable and read back CH2 signaling **before** starting the channel.
+See ESP-IDF v5.4.2 revision f5c3654
+[CH2 signal enable](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3431-L3449),
+[channel enable](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L57-L137)
+and the [burst references](#native-csi-burst-rearm). The order constraint
+is an observation on this board and configuration.
+
+A temporary single-buffer probe alternated enabling DONE before and
+after channel start. The worker polled completion regardless of dispatch.
+Across three 30-transfer runs the before group read back enabled, saw
+global CH2 pending and entered the callback 45/45 times. The after group
+observed 0/42 for each counter. All transfers completed. This explains
+the prior prototype timeout. The comparison patch against 5d0b1fa and
+binary are archived locally as order.patch and burst.bin.
+
+In the corrected diagnostic the worker polls the first completion,
+attaches the callback and starts the second transfer. The core 0 callback
+masks CH2, validates completion, selects the destination and rearms until
+completion 30. It does no cache maintenance or rendering. The worker
+releases the reader with local interrupts masked. It revokes the session
+pointer before detach, including on timeout. Require 29 IRQ completions,
+29 rearms, 30 validated transfers, fault 0 and ready stage 16.
+
+Build the [native product](../releases/1.0.0-alpha.md) separately with
+`-DMAIA_CAMERA_PREVIEW_EXTENT=ON -DMAIA_CAMERA_BURST_TEST=ON -DMAIA_CAMERA_IRQ_TEST=ON`.
+Add `-DMAIA_CAMERA_OVERLAP_TEST=ON` for two buffers. Back up the app.
+With a suitable scene run `camera init` once per boot and `camera view N`
+then `camera status` for each row. No image was saved or transferred.
+
+| Targets | Boot/run | N | Last burst µs | Renders | Total ms |
+|---|---|---:|---:|---:|---:|
+| 1 | 1/1 | 1 | 1020317 | 1 | 1343 |
+| 2 | 1/1 | 1 | 1020294 | 10 | 1219 |
+| 2 | 1/2 | 1 | 1020623 | 10 | 1209 |
+| 2 | 1/3 | 3 | 1020304 | 30 | 3628 |
+| 2 | 1/4 | 1 | 1020301 | 10 | 1219 |
+| 2 | 2/1 | 1 | 1020313 | 10 | 1208 |
+
+All rows passed. Last-burst status was 10, raw count 230399, bridge 32
+and depth 0. Each reported two-target burst rendered nine frames during
+capture and one after, dropping 20. The three-second command checked
+three full bursts internally and reported details for its last burst.
+Two-target throughput was 70/8.483 = 8.25 CPU renders/s versus 8.24/s
+with polling. Visual quality, extended operation, active stop and fault
+recovery on hardware remain **NOT RUN**. UQ-031 and UQ-032 remain open.
+
+Local archive `../maia-rtos-recovery/camera-csi-irq-20261222/` includes
+counts.log, flash.log, factory.bin, readback.bin and diagnostic images.
+SHA-256 for single.bin was
+`13582878e97c83d607c76dd65051c9c636a8b33bf0eaccd2f9c588e9a2f378e0`
+and for dual.bin
+`c0ea2747333497bfa395f2619776cf08bc92d9ab74f3bbed01ae98c372442509`.
+Default build reproduced the original hash in the burst evidence.
+The restored partition matched the backup byte for byte. Desktop boot,
+USB camera idle and 160268 free L2 bytes were verified.
+
 ## Overlapping CSI capture and preview
 
 **HARDWARE-TESTED diagnostic on Tab5, 2026-12-22.** The core 0 camera

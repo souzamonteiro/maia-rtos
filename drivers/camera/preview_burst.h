@@ -9,6 +9,9 @@ enum { BURST_LIMIT = 30 };
 typedef struct {
     unsigned done, rearmed, elapsed_us, first_us, min_us, max_us;
     unsigned status, raw, bridge, depth, fault;
+#ifdef MAIA_CAMERA_IRQ_TEST
+    unsigned dispatched;
+#endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     unsigned rendered, dropped, concurrent;
 #endif

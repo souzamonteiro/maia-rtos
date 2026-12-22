@@ -1323,7 +1323,7 @@ static int camera_configure_dma(uint32_t destination,
 
 #ifdef MAIA_CAMERA_BURST_TEST
 /* Follow the pinned esp_cam_ctlr_csi.c single-block reconfiguration order.
- * Core 0 worker only. Keep CH2 signaling masked throughout the burst.
+ * Core 0 only. The IRQ probe enables CH2 signaling before CHEN.
  * On any failure fall through to the existing bounded stop and quarantine. */
 static int camera_burst_rearm(camera_burst_t *b, uint32_t destination) {
     if (b->fault || b->done != b->rearmed + 1U || b->done >= BURST_LIMIT) return 0;
@@ -1339,6 +1339,13 @@ static int camera_burst_rearm(camera_burst_t *b, uint32_t destination) {
     int ready = !camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0) &&
                 !(camera_read(CSI_BRIDGE_BUF_FLOW_CTL) & CSI_BRIDGE_FLOW_DEPTH_MASK) &&
                 !(camera_read(CSI_BRIDGE_INT_RAW) & ~0x20U);
+#ifdef MAIA_CAMERA_IRQ_TEST
+    if (ready) {
+        camera_write(CAMERA_DMA_SIGNAL, CAMERA_DMA_DONE | CAMERA_DMA_ERRORS);
+        ready = (camera_read(CAMERA_DMA_SIGNAL) & (CAMERA_DMA_DONE | CAMERA_DMA_ERRORS))
+                == (CAMERA_DMA_DONE | CAMERA_DMA_ERRORS);
+    }
+#endif
     if (ready) camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_ENABLE);
     int armed = ready && (camera_read(CAMERA_DMA_CHEN0) & CAMERA_DMA_CHANNEL_BIT);
     maia_arch_irq_restore_local(irq);
@@ -1361,7 +1368,10 @@ static int camera_burst_check(camera_burst_t *b, uint64_t start, uint32_t status
 
 #ifdef MAIA_CAMERA_OVERLAP_TEST
 #include "preview_overlap_p4.h"
-#else
+#endif
+#ifdef MAIA_CAMERA_IRQ_TEST
+#include "preview_irq_p4.h"
+#elif !defined(MAIA_CAMERA_OVERLAP_TEST)
 static uint32_t camera_burst_run(camera_burst_t *b, uint32_t destination,
                                   uint64_t start, uint32_t status) {
     for (unsigned i = 0; i < BURST_LIMIT; ++i) {
@@ -1797,7 +1807,14 @@ int maia_camera_raw8_capture_probe(
 #ifdef MAIA_TAB5_CAMERA_APP
 #ifdef MAIA_CAMERA_BURST_TEST
     if (preview && stream_started) {
+#ifdef MAIA_CAMERA_IRQ_TEST
+        preview_irq_t session = {.burst = &preview->burst, .start = start_wait,
+                                 .destination = destination};
 #ifdef MAIA_CAMERA_OVERLAP_TEST
+        session.overlap = &overlap;
+#endif
+        status = preview_irq_run(&session, status);
+#elif defined(MAIA_CAMERA_OVERLAP_TEST)
         status = overlap_run(&overlap, &preview->burst, start_wait);
 #else
         status = camera_burst_run(&preview->burst, destination, start_wait, status);

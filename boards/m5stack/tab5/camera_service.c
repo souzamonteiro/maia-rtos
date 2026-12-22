@@ -133,7 +133,19 @@ int32_t host_camera_status(char *buf, size_t len) {
     if (capture == GRAB_PREVIEW && used > 0 && (size_t)used < len) {
         const camera_burst_t *b = &sample.burst;
         snprintf(buf + used, len - used,
+#ifdef MAIA_CAMERA_IRQ_TEST
+                 "\nIRQ done=%u rearm=%u irq=%u us=%u fault=%u status=%u raw=%u bridge=%u depth=%u"
+                 " views=%u ms=%u"
 #ifdef MAIA_CAMERA_OVERLAP_TEST
+                 " rendered=%u during=%u dropped=%u"
+#endif
+                 , b->done, b->rearmed, b->dispatched, b->elapsed_us, b->fault, b->status,
+                 b->raw, b->bridge, b->depth, n, preview.elapsed_ms
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+                 , b->rendered, b->concurrent, b->dropped
+#endif
+                 );
+#elif defined(MAIA_CAMERA_OVERLAP_TEST)
                  "\nPreview views=%u ms=%u last done=%u rearm=%u us=%u rendered=%u during=%u dropped=%u"
                  " fault=%u status=%u raw=%u bridge=%u depth=%u",
                  n, preview.elapsed_ms, b->done, b->rearmed, b->elapsed_us, b->rendered,

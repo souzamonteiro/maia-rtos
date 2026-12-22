@@ -1,5 +1,5 @@
 /* Included only by raw8_capture.c in the native Tab5 overlap diagnostic.
- * One worker owns all state and cache operations. No ISR pixel access. */
+ * Only the worker touches pixels and performs cache operations. */
 #include "preview_overlap.h"
 
 typedef struct {
@@ -68,17 +68,25 @@ static int overlap_step(overlap_t *o) {
     case 3:
         o->phase = 4;
         break;
-    case 4:
+    case 4: {
+#ifdef MAIA_CAMERA_IRQ_TEST
+        uintptr_t irq = maia_arch_irq_save_local();
+#endif
         ++o->pair.rendered;
         if (o->running) ++o->burst->concurrent;
         o->phase = 0;
         o->pair.busy = 0;
+#ifdef MAIA_CAMERA_IRQ_TEST
+        maia_arch_irq_restore_local(irq);
+#endif
         break;
+    }
     default: return 0;
     }
     return 1;
 }
 
+#ifndef MAIA_CAMERA_IRQ_TEST
 static uint32_t overlap_run(overlap_t *o, camera_burst_t *b, uint64_t start) {
     o->burst = b;
     o->running = 1;
@@ -98,3 +106,4 @@ static uint32_t overlap_run(overlap_t *o, camera_burst_t *b, uint64_t start) {
     o->running = 0;
     return camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
 }
+#endif
