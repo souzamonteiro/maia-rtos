@@ -4,6 +4,12 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Future release planning — 2026-12-22
+
+[System suspend and resume](ROADMAP.md#future-release--suspend-and-resume)
+is recorded as an unscheduled design item. No firmware changes or power
+measurements are included.
+
 ## Alpha.2 development — Desktop first frame — 2026-12-22
 
 Installed the updated SD desktop with one display acquisition, first

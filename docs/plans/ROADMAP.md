@@ -32,6 +32,23 @@ and [P4 checklist](CHECKLIST_P4_NO_FREERTOS.md) remain in effect.
 | M7 | Diagnostics, latency, robustness and release | Reproducible build, measured results, regression suite |
 | M8 | After 1.0.0 final, optional external MaiaWASMVM integration | WASM app on MaiaRTOS without kernel changes |
 
+## Future release — suspend and resume
+
+**DESIGN, unscheduled.** Allow a user to suspend MaiaRTOS and return to
+the same desktop session with open applications and unsaved edits intact.
+Keep the current 1.0.0 release gates unchanged.
+
+- Define a portable suspend and resume contract. Verify supported power
+  states, memory retention and wake sources per board, starting with Tab5.
+  Evaluate the power button and scheduled alarms as wake sources.
+- Coordinate both cores and drivers before sleep. Finish pending storage
+  writes and DMA transfers or defer suspension safely. Recover the active
+  session if a driver cannot suspend.
+- On wake, account for elapsed time, restore the display and input, and
+  recheck removable media and the C6 connection before resuming their use.
+- Measure idle and suspended current and wake latency. Test repeated cycles
+  with unsaved notes, a running timer and a USB drive removed during sleep.
+
 ## Future optional POSIX subset — DESIGN
 
 After the equivalent functional system runs without FreeRTOS, evaluate an

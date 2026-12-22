@@ -532,6 +532,10 @@ or during F10, after the drivers are integrated.
 - [ ] ESP-IDF build retired
 - [ ] Functional equivalence with the old firmware confirmed 👀
 
+## Future release — power management
+
+- [ ] Evaluate [system suspend and resume](ROADMAP.md#future-release--suspend-and-resume) on Tab5. Verify session retention, safe storage handling, wake sources, current consumption and wake latency.
+
 ## After 1.0.0 final — portable MaiaScript
 
 - [ ] Resume the [WebAssembly backend and optional VM](MAIASCRIPT_WASM.md) after the [native release series](ROADMAP.md#maiartos-100-release-sequence). Validate portable execution on macOS, Linux and Windows, then evaluate embedded resource use.
