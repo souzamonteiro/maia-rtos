@@ -156,6 +156,14 @@ int32_t host_camera_status(char *buf, size_t len) {
                  b->done, b->rearmed, b->elapsed_us, b->first_us, b->min_us, b->max_us,
                  b->fault, b->status, b->raw, b->bridge, b->depth, n, preview.max_unchanged);
 #endif
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+        used = (int)strlen(buf);
+        if ((size_t)used < len)
+            snprintf(buf + used, len - used,
+                     "\nBurst us sync=%u awb=%u draw=%u flush=%u release=%u",
+                     b->phase_us[PREVIEW_SYNC], b->phase_us[PREVIEW_AWB], b->phase_us[PREVIEW_DRAW],
+                     b->phase_us[PREVIEW_FLUSH], b->phase_us[PREVIEW_RELEASE]);
+#endif
     }
 #else
     if (n && used > 0 && (size_t)used < len) {

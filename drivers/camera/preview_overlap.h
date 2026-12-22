@@ -22,7 +22,7 @@ static inline int preview_pair_complete(preview_pair_t *p) {
 }
 
 typedef struct {
-    unsigned row;
+    unsigned column;
     uint16_t red[32], green[64], blue[32];
 } preview_strip_t;
 
@@ -46,17 +46,21 @@ static inline void preview_colors(preview_strip_t *s, const uint16_t *src) {
         s->green[i] = preview_scale(i, gain[1], 63) << 5;
 }
 
+/* Each source row contributes 32 samples from one aligned 128-byte
+ * span. Walk the same 32 LCD rows for the whole strip so each output
+ * line can be filled before moving to the next group of rows. */
+enum { PREVIEW_COLUMNS = 32, PREVIEW_STRIPS = 640 / PREVIEW_COLUMNS };
 static inline int preview_strip(preview_strip_t *s, const uint16_t *src, uint16_t *lcd) {
-    unsigned end = s->row + 16;
-    if (end > 360) end = 360;
-    for (unsigned x = 0; x < 640; ++x) {
-        uint16_t *dst = lcd + (959 - x) * 720 + 120;
-        for (unsigned y = s->row; y < end; ++y) {
-            uint16_t v = src[y * 2560 + x * 2];
-            dst[y] = s->red[v >> 11] | s->green[(v >> 5) & 63] | s->blue[v & 31];
+    unsigned x = s->column;
+    for (unsigned y = 0; y < 360; ++y) {
+        const uint16_t *row = src + y * 2560 + x * 2;
+        uint16_t *dst = lcd + (959 - x) * 720 + 120 + y;
+        for (unsigned i = 0; i < PREVIEW_COLUMNS; ++i) {
+            uint16_t v = row[i * 2];
+            *(dst - i * 720) = s->red[v >> 11] | s->green[(v >> 5) & 63] | s->blue[v & 31];
         }
     }
-    s->row = end;
-    return end == 360;
+    s->column += PREVIEW_COLUMNS;
+    return s->column == 640;
 }
 #endif

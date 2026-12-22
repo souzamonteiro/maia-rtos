@@ -6,7 +6,8 @@ typedef struct {
     preview_pair_t pair;
     preview_strip_t strip;
     uint32_t address[2], front, sequence;
-    unsigned phase, offset, running;
+    unsigned phase, offset;
+    volatile unsigned running;
     camera_burst_t *burst;
 } overlap_t;
 
@@ -32,49 +33,61 @@ static int overlap_sync(const overlap_t *o, unsigned slot) {
            preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0);
 }
 
-/* One step between completion polls. Keep the CPU reader reserved until
- * its final flush and return to DMA ownership have both succeeded. */
-static int overlap_step(overlap_t *o) {
+/* The pinned LCD front is independent of both capture targets. Finish
+ * flushing it before drawing another frame, even if no reader is queued. */
+static int overlap_pending(const overlap_t *o) {
+    return o->phase == PREVIEW_FLUSH || o->pair.busy;
+}
+
+static int overlap_chunk(overlap_t *o, uint32_t base, uint32_t size) {
+    if (o->offset >= size) return 0;
+    uint32_t n = size - o->offset;
+    /* Keep each cache operation within a single MMU page. */
+    uint32_t room = 65536U - ((base + o->offset) & 65535U);
+    if (n > room) n = room;
+    if (!maia_psram_window_preview_chunk(base, o->offset, n)) return 0;
+    o->offset += n;
+    if (o->offset == size) o->offset = 0;
+    return 1;
+}
+
+static int overlap_advance(overlap_t *o) {
+    if (o->phase == PREVIEW_FLUSH) {
+        if (!overlap_chunk(o, o->front + 320U * 1440U, 640U * 1440U)) return 0;
+        if (!o->offset) {
+            ++o->pair.rendered;
+            if (o->running) ++o->burst->concurrent;
+            o->phase = PREVIEW_SYNC;
+        }
+        return 1;
+    }
     unsigned slot = o->pair.reading;
     if (!o->pair.busy || slot == o->pair.dma) return 0;
     const uint16_t *src = (const uint16_t *)(uintptr_t)o->address[slot];
     uint32_t base = o->address[slot] - DSI_FB_GUARD;
-    if (o->phase == 0 || o->phase == 3 || o->phase == 4) {
-        uint32_t size = OVERLAP_RANGE;
-        if (o->phase == 3) {
-            base = o->front + 320U * 1440U;
-            size = 640U * 1440U;
-        }
-        uint32_t n = size - o->offset;
-        if (n > 65536U) n = 65536U;
-        if (!maia_psram_window_preview_chunk(base, o->offset, n)) return 0;
-        o->offset += n;
-        if (o->offset < size) return 1;
-        o->offset = 0;
+    if (o->phase == PREVIEW_SYNC || o->phase == PREVIEW_RELEASE) {
+        if (!overlap_chunk(o, base, OVERLAP_RANGE)) return 0;
+        if (o->offset) return 1;
     }
     switch (o->phase) {
-    case 0:
+    case PREVIEW_SYNC:
         if (!preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
-        o->strip.row = 0;
-        o->phase = o->pair.rendered ? 2 : 1;
+        o->strip.column = 0;
+        o->phase = o->pair.rendered ? PREVIEW_DRAW : PREVIEW_AWB;
         break;
-    case 1:
+    case PREVIEW_AWB:
         preview_colors(&o->strip, src);
-        o->phase = 2;
+        o->phase = PREVIEW_DRAW;
         break;
-    case 2:
-        if (preview_strip(&o->strip, src, (uint16_t *)(uintptr_t)o->front)) o->phase = 3;
+    case PREVIEW_DRAW:
+        if (preview_strip(&o->strip, src, (uint16_t *)(uintptr_t)o->front)) o->phase = PREVIEW_RELEASE;
         break;
-    case 3:
-        o->phase = 4;
-        break;
-    case 4: {
+    case PREVIEW_RELEASE: {
 #ifdef MAIA_CAMERA_IRQ_TEST
         uintptr_t irq = maia_arch_irq_save_local();
 #endif
-        ++o->pair.rendered;
-        if (o->running) ++o->burst->concurrent;
-        o->phase = 0;
+        /* No further source accesses after the cache handoff. */
+        o->phase = PREVIEW_FLUSH;
         o->pair.busy = 0;
 #ifdef MAIA_CAMERA_IRQ_TEST
         maia_arch_irq_restore_local(irq);
@@ -84,6 +97,17 @@ static int overlap_step(overlap_t *o) {
     default: return 0;
     }
     return 1;
+}
+
+/* Charge each chunk to its entry phase. Exclude time waiting between
+ * steps, including the sensor shutdown before finishing the last reader. */
+static int overlap_step(overlap_t *o) {
+    unsigned phase = o->phase;
+    if (phase >= PREVIEW_PHASES) return 0;
+    uint32_t start = (uint32_t)maia_time_us();
+    int ok = overlap_advance(o);
+    o->burst->phase_us[phase] += (uint32_t)maia_time_us() - start;
+    return ok;
 }
 
 #ifndef MAIA_CAMERA_IRQ_TEST
@@ -99,7 +123,7 @@ static uint32_t overlap_run(overlap_t *o, camera_burst_t *b, uint64_t start) {
             if (b->done == BURST_LIMIT) break;
             if (!camera_burst_rearm(b, o->address[o->pair.dma])) { b->fault = 2; break; }
         } else if (maia_time_us() - start > 2000000U) break;
-        else if (!o->pair.busy || b->done >= BURST_LIMIT - 1U) maia_task_delay_ticks(1);
+        else if (!overlap_pending(o) || b->done >= BURST_LIMIT - 1U) maia_task_delay_ticks(1);
         else if (!overlap_step(o)) { b->fault = 4; break; }
     }
     if (!b->fault && b->done != BURST_LIMIT) b->fault = 6;

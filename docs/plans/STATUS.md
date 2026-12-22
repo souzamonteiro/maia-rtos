@@ -4,6 +4,20 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — CPU preview timing — 2026-12-22
+
+[Profiling the IRQ preview](../hardware/EVIDENCE.md#preview-phase-timings)
+led to 32-column strips, page-bounded cache calls and earlier capture
+buffer reuse. Eight bursts across two Tab5 boots rendered 110 frames
+in 9.674 seconds (11.37/s). The CPU transform still accounts for 81%
+of measured step time. Next evaluate PPA rotation and scaling with the
+same RGB565 geometry and color requirements. Production streaming is open.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 176/176.
+Coverage includes full-range RGB565, untouched LCD margins, handoff
+during front flush, a wrapping timer and cache failures.
+
 ## Alpha.2 development — CH2 interrupt rearm — 2026-12-22
 
 [IRQ timing and preview](../hardware/EVIDENCE.md#ch2-interrupt-rearm)

@@ -2114,12 +2114,13 @@ int maia_camera_raw8_capture_probe(
             (void)maia_lcd_output_edit_abort();
             return 0;
         }
-        /* At most 29 + 15 + 29 cache chunks, color setup and 23 strips. */
-        for (unsigned i = 0; i < 97 && overlap.pair.busy; ++i)
+        /* A prior flush (16 chunks) and one reader can still be pending.
+         * Allow 30 chunks per source pass, one color setup and a final flush. */
+        for (unsigned i = 0; i < 93 + PREVIEW_STRIPS && overlap_pending(&overlap); ++i)
             if (!overlap_step(&overlap)) return 0;
         preview->burst.rendered = overlap.pair.rendered;
         preview->burst.dropped = overlap.pair.dropped;
-        if (overlap.pair.busy || !overlap.pair.rendered ||
+        if (overlap_pending(&overlap) || !overlap.pair.rendered ||
             overlap.pair.rendered + overlap.pair.dropped != BURST_LIMIT) return 0;
     } else
 #endif

@@ -53,8 +53,8 @@ static void test_preview(void) {
     static uint16_t direct[1280*720];
     preview_strip_t strip = {0};
     preview_colors(&strip, frame);
-    for (unsigned i = 0; i < 23; ++i)
-        assert(preview_strip(&strip, frame, direct) == (i == 22));
+    for (unsigned i = 0; i < PREVIEW_STRIPS; ++i)
+        assert(preview_strip(&strip, frame, direct) == (i + 1 == PREVIEW_STRIPS));
     assert(!memcmp(direct, lcd, sizeof lcd));
     for (unsigned y = 0; y < 360; ++y) {
         for (unsigned x = 0; x < 640; ++x) {
@@ -66,6 +66,28 @@ static void test_preview(void) {
         }
     }
     assert(!lcd[320 * 720 + 119] && !lcd[959 * 720 + 480]);
+
+    /* Reuse the strip and cover both red MSB values and both edges
+     * of each output strip. Check every pixel outside the preview as well. */
+    memset(direct, 0xa5, sizeof direct);
+    for (unsigned i = 0; i < count; ++i) frame[i] = (uint16_t)(i * 103U + i / 1280);
+    strip.column = 0;
+    preview_colors(&strip, frame);
+    assert(maia_awb_grayworld_rgb565((const uint8_t *)frame, 1280, 720, 2560,
+                                     4, g, &samples) == MAIA_AWB_OK);
+    for (unsigned i = 0; i < PREVIEW_STRIPS; ++i)
+        assert(preview_strip(&strip, frame, direct) == (i + 1 == PREVIEW_STRIPS));
+    for (unsigned r = 0; r < 1280; ++r) {
+        for (unsigned c = 0; c < 720; ++c) {
+            unsigned expected = 0xa5a5;
+            if (r >= 320 && r < 960 && c >= 120 && c < 480) {
+                uint16_t v = frame[(c - 120) * 2560 + (959 - r) * 2];
+                expected = (corrected(v >> 11, g[0], 31) << 11) |
+                    (corrected((v >> 5) & 63, g[1], 63) << 5) | corrected(v & 31, g[2], 31);
+            }
+            assert(direct[r * 720 + c] == expected);
+        }
+    }
 }
 static const uint16_t *fail(void) { return NULL; }
 maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels) {

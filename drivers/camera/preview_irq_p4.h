@@ -61,7 +61,7 @@ static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
         irq = maia_arch_irq_save_local();
         int stop = b->fault || b->done == BURST_LIMIT;
 #ifdef MAIA_CAMERA_OVERLAP_TEST
-        int render = o->pair.busy && b->done < BURST_LIMIT - 1U;
+        int render = overlap_pending(o) && b->done < BURST_LIMIT - 1U;
 #endif
         maia_arch_irq_restore_local(irq);
         if (stop || maia_time_us() - s->start > 2000000U) break;

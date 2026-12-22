@@ -1,5 +1,79 @@
 # Hardware evidence register
 
+## Preview phase timings
+
+**HARDWARE-TESTED diagnostic, Tab5, 2026-12-22.** Use the
+[CH2 interrupt build and procedure](#ch2-interrupt-rearm) with all four
+diagnostic options enabled. The [mapped PSRAM window](../audits/native-psram-window.md#8-mib-extension--2026-12-18)
+and [capture geometry](#overlapping-csi-capture-and-preview) are unchanged.
+No new register access. The core 0 worker measures elapsed microseconds
+around each step with `maia_time_us()`. The counters include preemption
+inside a step and exclude gaps between steps. They overlap DMA activity.
+They cannot measure the instant a pixel becomes visible on the panel.
+
+`camera status` reports phase totals for the **last burst** only. Sync
+covers cache synchronization and guard checks. AWB builds the color
+tables once per burst. Draw covers sampling, RGB565 lookup, rotation and
+LCD writes together. Release prepares the read-only source for DMA reuse.
+Flush writes back the pinned LCD rows. The full command includes setup,
+waits, teardown and completion of outstanding work.
+
+| IRQ variant | Commands | Renders | Total ms | Renders/s |
+|---|---:|---:|---:|---:|
+| Original order with timers | 3 | 30 | 3641 | 8.24 |
+| 32-column strips | 1 | 10 | 1186 | 8.43 |
+| Paired output stores, rejected | 1 | 10 | 1202 | 8.32 |
+| Strips and page-bounded cache calls | 4 | 49 | 4890 | 10.02 |
+| Also release the source before the front flush | 6 | 110 | 9674 | 11.37 |
+
+Each cache call now stops at a 64 KiB page boundary so consecutive chunks
+avoid rechecking a shared page. Every touched mapping is still checked
+before and after the call. Only after all source cache operations succeed
+may the IRQ reserve the next reader during the independent LCD flush.
+The worker finishes that flush before drawing again. Teardown allows one
+outstanding flush and one queued reader. A failed handoff retains the reader.
+
+| Phase | Original ms | Final ms | Unit |
+|---|---:|---:|---|
+| Sync | 5.68 | 3.89 | per render |
+| AWB | 21.01 | 19.28 | per burst |
+| Draw | 58.55 | 54.57 | per render |
+| Release | 5.48 | 3.87 | per render |
+| Flush | 5.17 | 3.59 | per render |
+
+These averages use the three baseline and six final last-burst reports,
+covering 30 and 82 renders respectively. Draw accounts for 81% of the
+final measured step time. The improvement in full command throughput
+also reflects fewer dropped frames. Further work should evaluate PPA
+rotation and scaling against the exact CPU reference and preserve color
+correction. This test used the CPU only for the transform.
+
+Run `camera init` once per boot, then `camera view N` followed by
+`camera status` for each row. The first four variants used N=1 throughout.
+The final image produced the following results.
+
+| Boot/run | N | Renders | Total ms | Last burst renders / drops |
+|---|---:|---:|---:|---:|
+| 1/1 | 1 | 14 | 1220 | 14 / 16 |
+| 1/2 | 1 | 14 | 1225 | 14 / 16 |
+| 1/3 | 1 | 13 | 1175 | 13 / 17 |
+| 1/4 | 1 | 13 | 1209 | 13 / 17 |
+| 2/1 | 1 | 14 | 1209 | 14 / 16 |
+| 2/2 | 3 | 42 | 3636 | 14 / 16 |
+
+All eight final bursts passed the 30-transfer and 29-IRQ gates. Every
+command returned ready at stage 16, fault 0 and depth 0. No image was
+saved or transferred. Physical quality and tearing checks remain **NOT
+RUN**. Observe motion, color and margins during a timed preview before
+desktop integration. The polling configuration built but was not run.
+
+Local archive `../maia-rtos-recovery/camera-csi-prof-20261222/` contains
+counts.log, flash.log, the backup, readback and test binaries. Final
+early.bin SHA-256 was
+`454ba90f62aded47b7b55758caf21fe43e1f7490897e565c042210ac9a84a22b`.
+The default build reproduced the original image. The entire restored
+partition matched its backup. Desktop boot and USB camera idle were verified.
+
 ## CH2 interrupt rearm
 
 **HARDWARE-TESTED diagnostic on Tab5, 2026-12-22.** With the existing

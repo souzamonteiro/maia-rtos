@@ -6,6 +6,11 @@
 /* Single-target mode discards intermediate transfers under one cache
  * handoff. Overlap mode synchronizes each reader separately. */
 enum { BURST_LIMIT = 30 };
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+enum preview_phase {
+    PREVIEW_SYNC, PREVIEW_AWB, PREVIEW_DRAW, PREVIEW_FLUSH, PREVIEW_RELEASE, PREVIEW_PHASES
+};
+#endif
 typedef struct {
     unsigned done, rearmed, elapsed_us, first_us, min_us, max_us;
     unsigned status, raw, bridge, depth, fault;
@@ -14,6 +19,8 @@ typedef struct {
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     unsigned rendered, dropped, concurrent;
+    /* Worker wall time per phase, summed over the current burst. */
+    unsigned phase_us[PREVIEW_PHASES];
 #endif
 } camera_burst_t;
 
