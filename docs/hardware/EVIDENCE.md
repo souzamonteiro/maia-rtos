@@ -47,12 +47,16 @@ file reported 404777 microseconds per frame and played in 33625 ms.
 Only counters and metadata were collected. The clip and test module
 were removed and the desktop was restarted.
 
-**NOT RUN on hardware.** With a suitable scene and permission, open
-Camera Studio, start PREVIEW, wait over five seconds and tap STOP.
-Start RECORD and press Esc after at least 30 seconds. Confirm the file
-opens in PLAY and Space stops playback. Repeat with a short tap during
-encoding and hold STOP across release of the camera service. Verify
-separate playable files across a real rollover and check SD exhaustion.
+**HARDWARE-TESTED by the owner on Tab5, 2026-12-22.** In Camera Studio,
+PREVIEW, RECORD and PLAY each continued until the owner tapped STOP.
+This confirms the on-screen control in all three modes.
+
+**Remaining hardware checks.** With a suitable scene and permission,
+start RECORD and press Esc after at least 30 seconds. Open the file
+in PLAY and press Space. Check both keys in PREVIEW. Repeat with a
+short tap during encoding and hold STOP across release of the camera
+service. Verify separate playable files across a real rollover and
+check SD exhaustion.
 
 ## Tab5 desktop first frame
 

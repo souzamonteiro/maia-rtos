@@ -18,7 +18,9 @@ The first stop returns to the app. Esc closes the idle app. Recordings
 continue in numbered AVI files. PLAY opens the last completed file.
 [Device and host tests](../hardware/EVIDENCE.md#camera-studio-stop-controls)
 covered 84 recorded and replayed frames on Tab5 and a full 4096-frame
-segment on the host. Physical stop controls still need confirmation.
+segment on the host. The owner confirmed on-screen STOP during
+preview, recording and playback on Tab5. Keyboard shortcuts and hardware
+rollover remain open.
 
 ## Alpha.2 development — Desktop first frame — 2026-12-22
 

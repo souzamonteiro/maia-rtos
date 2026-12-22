@@ -380,7 +380,8 @@ cold boot and safe failure recovery remain pending.
 - [x] Restore the foreground after native Tab5 console video commands. [Host pixel comparison and device error path](../hardware/EVIDENCE.md#tab5-console-video-cleanup) passed.
 - [ ] Verify visual recovery after successful console playback and investigate [intermittent startup and USB response](../hardware/OPEN_QUESTIONS.md#uq-034).
 - [x] Add [continuous preview and segmented recording](../hardware/EVIDENCE.md#camera-studio-stop-controls) to Camera Studio with stop controls. Timed hardware probe and host tests passed.
-- [ ] Confirm physical tap and keyboard stop during preview, recording and playback, including across a file boundary.
+- [x] Confirm [on-screen STOP](../hardware/EVIDENCE.md#camera-studio-stop-controls) during preview, recording and playback. Owner verified all three on Tab5.
+- [ ] Verify Esc and Space, short and held taps, file rollover and SD exhaustion on Tab5.
 - [ ] Validate repeated real-scene preview, photo, recording and playback through the desktop, including return to the wallpaper and shell.
 
 - [x] Native SCCB transport: read with a 16-bit register address and repeated START, plus byte write; serialized I2C service. HOST-TESTED.
