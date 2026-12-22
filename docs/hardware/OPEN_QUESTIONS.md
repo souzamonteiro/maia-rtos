@@ -1344,7 +1344,11 @@ pipeline. Keep the entry guards unchanged.
   [Guarded burst results](EVIDENCE.md#native-csi-burst-rearm) on 2026-12-21
   establish 30 consecutive CH2 completions per stream-on with task polling.
   The worker discards intermediate output under a single exclusive lease.
-  Still verify IRQ-driven buffer handoff, bounded consumer backpressure,
+  [Two-buffer polling](EVIDENCE.md#overlapping-csi-capture-and-preview)
+  verified bounded drops during rendering on 2026-12-22. An IRQ prototype
+  timed out after its first rearm. Trace CH2 signal enable, global pending
+  and shared dispatch counts in a capture-only burst before retrying.
+  Still verify IRQ-driven buffer handoff, prolonged backpressure,
   layout, active stop and safe restoration before production streaming.
 
   The native MJPEG probe currently starts and stops sensor streaming, ISP and

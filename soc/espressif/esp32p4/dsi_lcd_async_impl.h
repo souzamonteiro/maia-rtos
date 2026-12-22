@@ -156,6 +156,15 @@ uint16_t *maia_lcd_async_edit_begin(void){
     if(maia_psram_window_edit_begin(first,DSI_FB_BYTES+2U*DSI_FB_GUARD)!=first)return 0;
     async_editing=1;return (uint16_t *)(uintptr_t)source;
 }
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+uint16_t *maia_lcd_async_pinned_front(const uint16_t *back) {
+    if (!dsi_context() || !async_editing || async_direct || async_swap_pending ||
+        !async_video_active || async_phase != ASYNC_ACTIVE || async_pause_requested ||
+        (uintptr_t)back != async_back_source || async_source == async_back_source)
+        return 0;
+    return (uint16_t *)(uintptr_t)async_source;
+}
+#endif
 int maia_lcd_async_edit_preserve(void){
     if(!async_editing||!async_source||!async_back_source||async_source==async_back_source)return 0;
     maia_lcd_async_box_t b=async_stale;

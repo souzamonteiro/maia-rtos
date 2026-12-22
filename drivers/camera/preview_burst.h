@@ -3,12 +3,15 @@
 #include <stdint.h>
 #include "native_camera_dma_stop_gate.h"
 
-/* Exclusive diagnostic. Discard intermediate transfers under one cache
- * handoff. No consumer may read the buffer until the final stop and sync. */
+/* Single-target mode discards intermediate transfers under one cache
+ * handoff. Overlap mode synchronizes each reader separately. */
 enum { BURST_LIMIT = 30 };
 typedef struct {
     unsigned done, rearmed, elapsed_us, first_us, min_us, max_us;
     unsigned status, raw, bridge, depth, fault;
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    unsigned rendered, dropped, concurrent;
+#endif
 } camera_burst_t;
 
 /* The observed completion includes DONE and optionally SRC_TRAN.

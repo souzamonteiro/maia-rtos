@@ -758,7 +758,15 @@ int main(void) {
   assert(frame_cfg==3U&&frame_channels&&!maia_lcd_async_is_paused());
   assert(maia_lcd_async_finish()==MAIA_DSI_ACCESS_OK);
  }
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+ uint16_t *front=(uint16_t *)(uintptr_t)DSI_FB_SOURCE;
+ uint16_t *back=(uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE;
+ assert(!maia_lcd_async_pinned_front(back));
+#endif
  assert(maia_lcd_async_edit_begin()==(uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE&&fb_lease==2);
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+ assert(maia_lcd_async_pinned_front(back)==front && !maia_lcd_async_pinned_front(front));
+#endif
  assert(!maia_lcd_async_edit_begin()&&maia_lcd_async_start()==MAIA_DSI_ACCESS_BUSY&&maia_lcd_async_stop()==MAIA_DSI_ACCESS_BUSY);
  assert(maia_lcd_async_edit_publish()==MAIA_DSI_ACCESS_OK&&fb_lease==1&&!maia_lcd_async_is_paused());
  assert(maia_lcd_async_edit_publish()==MAIA_DSI_ACCESS_BUSY);

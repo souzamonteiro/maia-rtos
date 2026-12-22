@@ -10,6 +10,7 @@
 #include "preview_rgb565.h"
 #include "preview_extent.h"
 #include "preview_burst.h"
+#include "preview_overlap.h"
 #include <maia/services/image_awb.h>
 
 static uint16_t frame[1280*720], lcd[1280*720];
@@ -49,6 +50,12 @@ static void test_preview(void) {
                                      4, g, &samples) == MAIA_AWB_OK);
     assert(camera_media_capture(NULL, 1, 0, preview_grab) == 2 && shown == 2);
     assert(preview[640 * 360] == 0xabcd);
+    static uint16_t direct[1280*720];
+    preview_strip_t strip = {0};
+    preview_colors(&strip, frame);
+    for (unsigned i = 0; i < 23; ++i)
+        assert(preview_strip(&strip, frame, direct) == (i == 22));
+    assert(!memcmp(direct, lcd, sizeof lcd));
     for (unsigned y = 0; y < 360; ++y) {
         for (unsigned x = 0; x < 640; ++x) {
             uint16_t v = frame[y * 2560 + x * 2];
@@ -130,6 +137,16 @@ static void save(const char *path) {
     assert(f && fwrite(file,1,size,f)==size && !fclose(f));
 }
 static void test_burst(void) {
+    preview_pair_t pair = {0};
+    assert(preview_pair_complete(&pair) && pair.busy && pair.reading == 0 && pair.dma == 1);
+    for (unsigned i = 1; i < 30; ++i) {
+        assert(preview_pair_complete(&pair));
+        assert(pair.dropped == i && pair.reading == 0 && pair.dma == 1);
+    }
+    pair.busy = 0;
+    assert(preview_pair_complete(&pair) && pair.reading == 1 && pair.dma == 0);
+    pair.dma = pair.reading;
+    assert(!preview_pair_complete(&pair));
     camera_burst_t ok = {.status = 10, .raw = 230399, .bridge = 32};
     for (unsigned i = 0; i < BURST_LIMIT; ++i) {
         ok.rearmed = i;

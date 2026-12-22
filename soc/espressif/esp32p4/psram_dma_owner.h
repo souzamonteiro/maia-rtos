@@ -24,6 +24,11 @@ int maia_psram_window_edit_sync_dma_write(uint32_t source,uint32_t bytes);
 /* Write back CPU edits and return the range to DMA ownership. This does not
  * schedule a display swap; the LCD owner controls presentation separately. */
 int maia_psram_window_edit_publish(uint32_t source,uint32_t bytes);
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+/* Core 0 replace owner only. Sync one chunk of a guarded target or pinned front rows with
+ * the edit lease held. Never publish or release either DMA target here. */
+int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes);
+#endif
 /* Direct scanout drawing: write back [address,address+bytes) of the DMA-owned
  * window (64-byte aligned outward). Any hart; the caller serializes ROM cache
  * operations (kernel lock). Zero on refusal/ROM failure; no state change. */

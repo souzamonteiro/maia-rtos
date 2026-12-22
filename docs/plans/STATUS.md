@@ -1,8 +1,21 @@
 # Project status
 
-Date: 2026-12-21
+Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Alpha.2 development — overlapped preview — 2026-12-22
+
+The [opt-in polling diagnostic](../hardware/EVIDENCE.md#overlapping-csi-capture-and-preview)
+rendered 70 frames in 8.497 seconds across seven guarded bursts on two
+Tab5 boots. The worker skips new frames while the previous reader is busy.
+The default image was reproduced and the original firmware restored.
+Shared IRQ delivery timed out in a separate experiment. Next isolate CH2
+signal delivery without rendering. Continuous production preview is open.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 174/174 including
+renderer equivalence, buffer reuse, LCD ownership and MMU fault rejection.
 
 ## Alpha.2 development — continuous capture timing — 2026-12-21
 

@@ -5,6 +5,7 @@
 #include <maia/services/lcd_output.h>
 #include "camera_frame.h"
 #include "camera_media.h"
+#include <maia/console.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -90,6 +91,7 @@ static struct preview_stats {
     unsigned max_unchanged, peak[PREVIEW_DEPTH_SAMPLES];
 #endif
 } preview;
+#ifndef MAIA_CAMERA_OVERLAP_TEST
 static const uint16_t *preview_grab(void) {
     uint64_t start = maia_time_us();
 #ifdef MAIA_CAMERA_BURST_TEST
@@ -114,6 +116,7 @@ static const uint16_t *preview_grab(void) {
 #endif
     return __maia_camera_frame;
 }
+#endif
 static const uint16_t *grab(void) {
     return send_request(GRAB_FULL) == 0 ? __maia_camera_frame : NULL;
 }
@@ -130,10 +133,17 @@ int32_t host_camera_status(char *buf, size_t len) {
     if (capture == GRAB_PREVIEW && used > 0 && (size_t)used < len) {
         const camera_burst_t *b = &sample.burst;
         snprintf(buf + used, len - used,
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+                 "\nPreview views=%u ms=%u last done=%u rearm=%u us=%u rendered=%u during=%u dropped=%u"
+                 " fault=%u status=%u raw=%u bridge=%u depth=%u",
+                 n, preview.elapsed_ms, b->done, b->rearmed, b->elapsed_us, b->rendered,
+                 b->concurrent, b->dropped, b->fault, b->status, b->raw, b->bridge, b->depth);
+#else
                  "\nLast burst done=%u rearm=%u us=%u first=%u min=%u max=%u fault=%u"
                  " status=%u raw=%u bridge=%u depth=%u views=%u unchanged=%u",
                  b->done, b->rearmed, b->elapsed_us, b->first_us, b->min_us, b->max_us,
                  b->fault, b->status, b->raw, b->bridge, b->depth, n, preview.max_unchanged);
+#endif
     }
 #else
     if (n && used > 0 && (size_t)used < len) {
@@ -168,7 +178,27 @@ int32_t host_camera_view(uint32_t seconds) {
     if (!seconds || !enter()) return -8;
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    if (seconds > 30) return leave(-1);
+    int rc = 0;
+    do {
+        sample = (tab5_camera_sample_t){0};
+        if (send_request(GRAB_PREVIEW)) {
+            const camera_burst_t *b = &sample.burst;
+            char line[224];
+            snprintf(line, sizeof line,
+                     "Preview stopped stage=%u done=%u rearm=%u fault=%u status=%u raw=%u"
+                     " bridge=%u depth=%u during=%u us=%u\n",
+                     (unsigned)stage, b->done, b->rearmed, b->fault, b->status, b->raw,
+                     b->bridge, b->depth, b->concurrent, b->elapsed_us);
+            maia_console_puts(line);
+            return leave(-7);
+        }
+        rc += (int)sample.burst.rendered;
+    } while (maia_time_us() - start < (uint64_t)seconds * 1000000U);
+#else
     int rc = camera_media_capture(NULL, seconds, 0, preview_grab);
+#endif
     if (rc > 0) {
         preview.frames = (unsigned)rc;
         preview.elapsed_ms = (unsigned)((maia_time_us() - start) / 1000U);

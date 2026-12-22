@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "lcd_frame_layout.h"
 #include <string.h>
 #include "psram_window_internal.h"
 void maia_psram_window_test_reset(void);
@@ -54,7 +55,7 @@ int maia_psram_window_test_rom(unsigned op,void *arg){
                r->bytes==MAIA_PSRAM_WINDOW_BYTES);
         if(op==4U){assert((reg[0][0x3C/4]&0x80000001U)==1U);if(sync_busy)busy=1;}
     }
-    if(op==6U){maia_psram_cache_range_test_t *r=arg;assert(r&&r->address>=MAIA_PSRAM_WINDOW_VADDR+128U&&(r->bytes==921600U||r->bytes==1843200U));}
+    if(op==6U){maia_psram_cache_range_test_t *r=arg;assert(r&&r->address>=MAIA_PSRAM_WINDOW_VADDR+128U&&(r->bytes==921600U||r->bytes==1843200U||r->bytes==65536U));}
     return 0;
 }
 static void setup(void){
@@ -96,16 +97,32 @@ int main(void){
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_OK&&r.stage==6&&r.restored);unchanged();
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;reg[0][0x50/4]=reg[1][0x14/4]=0x10001;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
-    assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);
+    assert(maia_psram_window_dma_acquire()==DSI_FB_SOURCE);
     dma_active=1;
     root[2]^=(1U<<27U)|(1U<<28U);
     assert(maia_psram_window_dma_live());
     root[2]^=1U<<23U; /* Dual MSPI AXI reset is not a camera field. */
     assert(!maia_psram_window_dma_live());
     root[2]^=1U<<23U;
-    uint32_t back=MAIA_PSRAM_WINDOW_VADDR+128U+1843200U;
+    uint32_t back=DSI_FB_BACK_SOURCE;
     unsigned calls=rom_calls;assert(!maia_psram_window_edit_prepare_dma_write(back,1843200U)&&rom_calls==calls);
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    uint32_t staging = MAIA_PSRAM_WINDOW_VADDR + 0x600000U;
+    assert(!maia_psram_window_preview_chunk(staging, 0, 65536U));
+#endif
     assert(maia_psram_window_edit_begin(back,1843200U)==back&&maia_psram_window_dma_live());
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    assert(!maia_psram_window_preview_chunk(staging, 1, 128));
+    assert(!maia_psram_window_preview_chunk(staging, UINT32_MAX - 127, 128));
+    assert(!maia_psram_window_preview_chunk(staging, DSI_FB_BYTES, 384));
+    assert(!maia_psram_window_preview_chunk(staging, 0, 65536U + 128));
+    assert(!maia_psram_window_preview_chunk(staging - 128, 0, 128));
+    assert(rom_calls == calls);
+    assert(maia_psram_window_preview_chunk(staging, 128, 65536U));
+    assert(maia_psram_window_preview_chunk(back - DSI_FB_GUARD, 0, 65536U));
+    assert(maia_psram_window_preview_chunk(DSI_FB_SOURCE + 320U * 1440U, 0, 65536U));
+    assert(rom_calls == calls + 3);
+#endif
     calls=rom_calls;assert(maia_psram_window_edit_prepare_dma_write(back,1843200U)&&rom_calls==calls+1U);
     calls=rom_calls;assert(maia_psram_window_edit_sync_dma_write(back,921600U)&&rom_calls==calls+1U);
     root[2]^=1U<<29U;
@@ -117,13 +134,13 @@ int main(void){
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_OK);
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;reg[0][0x50/4]=reg[1][0x14/4]=0x10001;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
-    assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);
+    assert(maia_psram_window_dma_acquire()==DSI_FB_SOURCE);
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;reg[0][0x50/4]=reg[1][0x14/4]=0x10001;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
-    assert(maia_psram_window_dma_acquire()==MAIA_PSRAM_WINDOW_VADDR+128U);dma_active=1;
-    assert(maia_psram_window_edit_begin(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
-    rom_fail=6;assert(!maia_psram_window_edit_prepare_dma_write(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
-    assert(!maia_psram_window_edit_publish(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
+    assert(maia_psram_window_dma_acquire()==DSI_FB_SOURCE);dma_active=1;
+    assert(maia_psram_window_edit_begin(DSI_FB_BACK_SOURCE,1843200U));
+    rom_fail=6;assert(!maia_psram_window_edit_prepare_dma_write(DSI_FB_BACK_SOURCE,1843200U));
+    assert(!maia_psram_window_edit_publish(DSI_FB_BACK_SOURCE,1843200U));
     assert(!maia_psram_window_dma_release());sticky();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_FAILED);
     for(unsigned i=0;i<4U;++i){setup();rom_fail=i;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_IO);n=reads;assert(maia_esp32p4_psram_cache_boot(&c)==MAIA_PSRAM_FAILED&&reads==n);}
@@ -165,12 +182,12 @@ int main(void){
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK);
     dma_active=1;assert(!maia_psram_window_dma_acquire());dma_active=0;
-    assert(maia_psram_window_dma_acquire()==0x4B800080U&&maia_psram_window_dma_live());
+    assert(maia_psram_window_dma_acquire()==0x4B800080U+DSI_FB_GUARD&&maia_psram_window_dma_live());
     n=reads;assert(!maia_psram_window_dma_acquire()&&reads==n);
     assert(maia_esp32p4_psram_window_sync(3,&r)==MAIA_PSRAM_BUSY&&reads==n);
     assert(maia_esp32p4_psram_window_stop(3,&r)==MAIA_PSRAM_BUSY&&reads==n);
     unsigned before_sync=rom_calls;
-    uint32_t retry_back=MAIA_PSRAM_WINDOW_VADDR+128U+1843200U;
+    uint32_t retry_back=DSI_FB_BACK_SOURCE;
     dma_active=1;
     assert(maia_psram_window_edit_begin(retry_back,1843200U)==retry_back&&maia_psram_window_dma_live());
     assert(maia_psram_window_edit_prepare_dma_write(retry_back,1843200U));
@@ -188,13 +205,22 @@ int main(void){
     dma_active=1;assert(!maia_psram_window_dma_release());sticky();
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK&&maia_psram_window_dma_acquire());
-    dma_active=1;assert(maia_psram_window_edit_begin(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));rom_fail=6;
-    assert(!maia_psram_window_edit_prepare_dma_write(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));
+    dma_active=1;assert(maia_psram_window_edit_begin(DSI_FB_BACK_SOURCE,1843200U));rom_fail=6;
+    assert(!maia_psram_window_edit_prepare_dma_write(DSI_FB_BACK_SOURCE,1843200U));
     assert(!maia_psram_window_dma_release());sticky();
+#ifdef MAIA_CAMERA_OVERLAP_TEST
     setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;cache_ready();
     assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK&&maia_psram_window_dma_acquire());
-    dma_active=1;assert(maia_psram_window_edit_begin(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,1843200U));rom_fail=6;
-    assert(!maia_psram_window_edit_sync_dma_write(MAIA_PSRAM_WINDOW_VADDR+128U+1843200U,921600U));
+    dma_active=1;assert(maia_psram_window_edit_begin(DSI_FB_BACK_SOURCE,1843200U));
+    mmu[896+97] ^= 1U; /* Second page touched by the unaligned chunk. */
+    calls = rom_calls;
+    assert(!maia_psram_window_preview_chunk(staging, 128, 65536U) && rom_calls == calls);
+    assert(!maia_psram_window_dma_release());sticky();
+#endif
+    setup();clock_rate=200;root[0]|=0x2000U;root[1]=0xD00CU;cache_ready();
+    assert(maia_esp32p4_psram_window_start(3,&r)==MAIA_PSRAM_OK&&maia_psram_window_dma_acquire());
+    dma_active=1;assert(maia_psram_window_edit_begin(DSI_FB_BACK_SOURCE,1843200U));rom_fail=6;
+    assert(!maia_psram_window_edit_sync_dma_write(DSI_FB_BACK_SOURCE,921600U));
     assert(!maia_psram_window_dma_release());sticky();
     return 0;
 }

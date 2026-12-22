@@ -281,6 +281,40 @@ int maia_psram_window_edit_sync_dma_write(uint32_t source,uint32_t bytes){
 #endif
     return 1;
 }
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+/* The edit lease freezes the mapping. Check every touched page on both
+ * sides of each cache call. Full-window checks still bracket the burst. */
+static int preview_pages(uint32_t addr, uint32_t bytes) {
+    unsigned first = (addr - MAIA_PSRAM_WINDOW_VADDR) >> 16;
+    unsigned last = (addr + bytes - 1U - MAIA_PSRAM_WINDOW_VADDR) >> 16;
+    for (unsigned i = first; i <= last; ++i)
+        if (i >= WINDOW_MMU_PAGES || !select_entry(i) ||
+            psram_read(WINDOW_MMU_CONTENT) != 0xC00U + i) return 0;
+    return 1;
+}
+int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes) {
+    if (!psram_core0_context() || window_state != DMA_EDIT_OWNED ||
+        !bytes || bytes > 65536U || ((base | offset | bytes) & 127U)) return 0;
+    uint32_t size;
+    if (base == DSI_FB_SOURCE - DSI_FB_GUARD || base == DSI_FB_BACK_SOURCE - DSI_FB_GUARD ||
+        base == MAIA_PSRAM_WINDOW_VADDR + 0x600000U)
+        size = DSI_FB_BYTES + 2U * DSI_FB_GUARD;
+    else if (base == DSI_FB_SOURCE + 320U * 1440U || base == DSI_FB_BACK_SOURCE + 320U * 1440U)
+        size = 640U * 1440U;
+    else return 0;
+    if (offset >= size || bytes > size - offset ||
+        base + size > MAIA_PSRAM_WINDOW_VADDR + MAIA_PSRAM_WINDOW_BYTES) return 0;
+    uint32_t addr = base + offset;
+    if (!preview_pages(addr, bytes) || cache_range(addr, bytes) || !preview_pages(addr, bytes)) {
+        window_state = FAULTED;
+        return 0;
+    }
+#ifndef MAIA_PSRAM_TEST
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+#endif
+    return 1;
+}
+#endif
 int maia_psram_window_edit_publish(uint32_t source,uint32_t bytes){
     if(!psram_core0_context()||window_state!=DMA_EDIT_OWNED||!bytes||(source&127U)||(bytes&127U)||
        source<MAIA_PSRAM_WINDOW_VADDR+128U||source>MAIA_PSRAM_WINDOW_VADDR+MAIA_PSRAM_WINDOW_BYTES||

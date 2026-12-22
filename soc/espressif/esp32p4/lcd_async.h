@@ -34,6 +34,10 @@ uint16_t *maia_lcd_async_edit_begin(void);
 /* While an edit lease is active, preserve the current scanout image in the
  * leased backbuffer. DMA reads the front while the owner copies it. */
 int maia_lcd_async_edit_preserve(void);
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+/* Only the replace client, until abort. No swap or direct client allowed. */
+uint16_t *maia_lcd_async_pinned_front(const uint16_t *back);
+#endif
 maia_dsi_access_result_t maia_lcd_async_edit_publish(void);
 /* Discard a backbuffer edit. On failure, marks the stream terminal; the PSRAM
  * owner remains quarantined if its edit ownership cannot be returned. */

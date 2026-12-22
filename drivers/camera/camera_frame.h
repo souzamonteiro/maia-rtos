@@ -10,7 +10,11 @@
 #include "mipi_owner_runtime_internal.h"
 
 /* Private CPU staging area. The media service serializes all access. */
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+extern uint16_t __maia_camera_frame[1280 * 720 + 128];
+#else
 extern uint16_t __maia_camera_frame[1280 * 720];
+#endif
 /* Worker writes during a grab. The caller reads after the response semaphore. */
 typedef struct {
     uint32_t wait_us, copy_us, short_count, all_changed, bridge_busy;

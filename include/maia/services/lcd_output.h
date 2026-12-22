@@ -61,6 +61,11 @@ maia_status_t maia_lcd_output_edit_publish_region(uint32_t x0,uint32_t y0,uint32
  * update/presentation: OK; BUSY on timeout; PERM for IRQ-off/owner callers;
  * INVALID if not running or already held by the caller. flush/end: INVALID if
  * the caller does not hold the lease; flush BUSY on a cache failure. */
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+/* Core 0 replace owner only. Draw into scanout until edit_abort, never
+ * publish or retain this pointer. Tearing is possible. NULL on refusal. */
+uint16_t *maia_lcd_output_pinned_front(const uint16_t *back);
+#endif
 maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels);
 maia_status_t maia_lcd_output_direct_flush(uint32_t x0,uint32_t y0,uint32_t x1,uint32_t y1);
 maia_status_t maia_lcd_output_direct_end(void);

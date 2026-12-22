@@ -1346,19 +1346,26 @@ static int camera_burst_rearm(camera_burst_t *b, uint32_t destination) {
     return armed;
 }
 
+static int camera_burst_check(camera_burst_t *b, uint64_t start, uint32_t status) {
+    b->status = status;
+    b->raw = camera_read(CAMERA_DMA_COMPLETED_ITEMS) & CAMERA_DMA_COMPLETED_ITEMS_MASK;
+    b->bridge = camera_read(CSI_BRIDGE_INT_RAW);
+    b->depth = (camera_read(CSI_BRIDGE_BUF_FLOW_CTL) & CSI_BRIDGE_FLOW_DEPTH_MASK) >> 16;
+    int active = camera_channel_state_active(camera_read(CAMERA_DMA_CHEN0),
+                                             camera_read(CAMERA_DMA_ABORT));
+    return burst_accept(b, (unsigned)(maia_time_us() - start),
+                      CAMERA_DMA_EXPECTED_OUTPUT_ITEMS, active,
+                      camera_read(CAMERA_DMA_FIFO) & CAMERA_DMA_FIFO_REMAINING_MASK,
+                      camera_read(CAMERA_DMA_CHANNEL_INTSTATUS1));
+}
+
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+#include "preview_overlap_p4.h"
+#else
 static uint32_t camera_burst_run(camera_burst_t *b, uint32_t destination,
                                   uint64_t start, uint32_t status) {
     for (unsigned i = 0; i < BURST_LIMIT; ++i) {
-        b->status = status;
-        b->raw = camera_read(CAMERA_DMA_COMPLETED_ITEMS) & CAMERA_DMA_COMPLETED_ITEMS_MASK;
-        b->bridge = camera_read(CSI_BRIDGE_INT_RAW);
-        b->depth = (camera_read(CSI_BRIDGE_BUF_FLOW_CTL) & CSI_BRIDGE_FLOW_DEPTH_MASK) >> 16;
-        int active = camera_channel_state_active(camera_read(CAMERA_DMA_CHEN0),
-                                                 camera_read(CAMERA_DMA_ABORT));
-        if (!burst_accept(b, (unsigned)(maia_time_us() - start),
-                          CAMERA_DMA_EXPECTED_OUTPUT_ITEMS, active,
-                          camera_read(CAMERA_DMA_FIFO) & CAMERA_DMA_FIFO_REMAINING_MASK,
-                          camera_read(CAMERA_DMA_CHANNEL_INTSTATUS1))) break;
+        if (!camera_burst_check(b, start, status)) break;
         if (b->done == BURST_LIMIT) break;
         if (!camera_burst_rearm(b, destination)) {
             b->fault = 2;
@@ -1372,6 +1379,7 @@ static uint32_t camera_burst_run(camera_burst_t *b, uint32_t destination,
     }
     return status;
 }
+#endif
 #endif
 
 /* esp_isp_new_processor + esp_isp_enable order (isp_core.c, isp_ll.h). */
@@ -1684,8 +1692,16 @@ int maia_camera_raw8_capture_probe(
             tail_pattern[i] = tail[i];
     }
 #endif
-    if (!maia_psram_window_edit_prepare_dma_write(
-            sync_start, sync_bytes)) {
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    overlap_t overlap;
+    overlap = (overlap_t){0};
+    int overlap_ready = !preview || overlap_begin(&overlap, pixels, marker_sequence);
+#endif
+    if (
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+        !overlap_ready ||
+#endif
+        !maia_psram_window_edit_prepare_dma_write(sync_start, sync_bytes)) {
         /* Do not touch or publish the marked buffer after a failed handoff. */
         *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
         int bridge_restored =
@@ -1780,8 +1796,13 @@ int maia_camera_raw8_capture_probe(
 #endif
 #ifdef MAIA_TAB5_CAMERA_APP
 #ifdef MAIA_CAMERA_BURST_TEST
-    if (preview && stream_started)
+    if (preview && stream_started) {
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+        status = overlap_run(&overlap, &preview->burst, start_wait);
+#else
         status = camera_burst_run(&preview->burst, destination, start_wait, status);
+#endif
+    }
 #endif
     if (preview) preview->wait_us = (uint32_t)(maia_time_us() - start_wait);
 #endif
@@ -2068,6 +2089,22 @@ int maia_camera_raw8_capture_probe(
     if (preview && (preview->burst.fault || preview->burst.done != BURST_LIMIT ||
                     preview->burst.rearmed != BURST_LIMIT - 1U ||
                     (camera_read(CSI_BRIDGE_INT_RAW) & ~0x20U))) valid = 0;
+#endif
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+    if (preview) {
+        if (!overlap_sync(&overlap, 1)) return 0;
+        if (!valid) {
+            (void)maia_lcd_output_edit_abort();
+            return 0;
+        }
+        /* At most 29 + 15 + 29 cache chunks, color setup and 23 strips. */
+        for (unsigned i = 0; i < 97 && overlap.pair.busy; ++i)
+            if (!overlap_step(&overlap)) return 0;
+        preview->burst.rendered = overlap.pair.rendered;
+        preview->burst.dropped = overlap.pair.dropped;
+        if (overlap.pair.busy || !overlap.pair.rendered ||
+            overlap.pair.rendered + overlap.pair.dropped != BURST_LIMIT) return 0;
+    } else
 #endif
     if (valid) {
         unsigned count = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM / 2U;

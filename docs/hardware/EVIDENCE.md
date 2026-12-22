@@ -1,5 +1,64 @@
 # Hardware evidence register
 
+## Overlapping CSI capture and preview
+
+**HARDWARE-TESTED diagnostic on Tab5, 2026-12-22.** The core 0 camera
+worker polls between cache chunks and rendering steps. It alternates
+between the leased LCD backbuffer and the guarded staging reservation
+at PSRAM offset 6 MiB. A busy CPU reader keeps its buffer until cache
+handoff completes. The worker counts intervening completions as
+drops and reuses only the unread target. The LCD front stays pinned during
+the edit lease. The CPU applies first-frame gray-world gains per burst
+and rotates and downsamples RGB565 into the center of the live scanout.
+No channel, byte or bit reversal is applied. Scanout may tear.
+
+Use the [CH2 and bridge references below](#native-csi-burst-rearm),
+[ESP-IDF v5.4.2 P4 MMU LL](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/mmu_ll.h)
+and the [native PSRAM audit](../audits/native-psram-window.md#8-mib-extension--2026-12-18).
+Full mapping checks bracket each burst. During the exclusive lease, check
+roots and all pages touched before and after each aligned ROM cache
+operation of at most 64 KiB. Check guard lines before sampling and again
+at teardown. The renderer skips the final source row. UQ-031 remains open.
+
+Build the native product as below with the additional CMake option
+`-DMAIA_CAMERA_OVERLAP_TEST=ON`. Back up the app. Run `camera init` once
+per boot, then `camera view N` and `camera status` for each row. The deadline
+is checked between whole bursts. The counters after “last” cover the last
+burst only. No image was saved or transferred.
+
+| Boot/run | N | Rendered | Total ms | Last burst µs | Rendered during / after | Dropped in last burst |
+|---|---:|---:|---:|---:|---:|---:|
+| 1/1 | 1 | 10 | 1216 | 1020318 | 9 / 1 | 20 |
+| 1/2 | 1 | 10 | 1208 | 1020769 | 9 / 1 | 20 |
+| 1/3 | 3 | 30 | 3658 | 1021258 | 9 / 1 | 20 |
+| 1/4 | 1 | 10 | 1208 | 1020471 | 9 / 1 | 20 |
+| 2/1 | 1 | 10 | 1207 | 1020352 | 9 / 1 | 20 |
+
+All seven bursts passed the 30-completion, 29-rearm gate. Each command
+returned ready at stage 16 with fault 0, status 10, raw 230399, bridge
+32 and depth 0. Total throughput was 70 renders in 8.497 s (8.24/s).
+This includes setup and teardown. The earlier single-frame run measured
+5.07/s over a different interval. The counters measure completed CPU
+renders and cache handoffs. Physical presentation and visual quality
+were **NOT RUN**. Check motion, margins and tearing on the display
+during a timed preview before considering desktop integration.
+
+Two rejected approaches exposed recovery risks. Long work between polls
+led to bridge raw 36 and depth 961 after three accepted completions.
+An experimental shared interrupt path timed out after one accepted
+completion and one rearm. USB commands then timed out and the board
+was reset. The cause of missing interrupt delivery is unresolved.
+The diagnostic uses polling only. Test IRQ routing in isolation before
+retrying it. No active-stop or fault recovery qualification is implied.
+
+The diagnostic SHA-256 was
+`55935ef7313e063e28222cab3b50004b2e612c856bc3a233e462ab14efffe5e9`.
+The default build reproduced the original image hash below. The complete
+restored app partition matched its backup byte for byte. Desktop boot,
+USB camera idle and 160268 free L2 bytes were verified. Local evidence
+is in `../maia-rtos-recovery/camera-csi-overlap-20261222/` (counts.log,
+flash.log, chunk1.bin, factory.bin and readback.bin).
+
 ## Native CSI burst rearm
 
 **HARDWARE-TESTED diagnostic, Tab5, 2026-12-21.** During a single

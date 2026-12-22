@@ -123,6 +123,19 @@ static maia_status_t edit_publish(unsigned boxed,uint32_t x0,uint32_t y0,uint32_
     if(result!=MAIA_OK)return result;
     return edit_wait(EDIT_COMPLETE,client,0);
 }
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+uint16_t *maia_lcd_output_pinned_front(const uint16_t *back) {
+    maia_task_id_t client = maia_task_current_id();
+    uintptr_t irq = maia_arch_irq_save();
+    uint16_t *front = 0;
+    if (irq && client >= 0 && client == edit_client && edit_state == EDIT_ACTIVE &&
+        edit_replace && edit_pixels == back && direct_client < 0 && running &&
+        !stats.stopped && !stats.stop_requested)
+        front = maia_lcd_async_pinned_front(back);
+    maia_arch_irq_restore(irq);
+    return front;
+}
+#endif
 maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels){
     if(!pixels)return MAIA_ERR_INVALID;
     *pixels=0;
