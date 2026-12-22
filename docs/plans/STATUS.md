@@ -4,6 +4,14 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — Desktop first frame — 2026-12-22
+
+Installed the updated SD desktop with one display acquisition, first
+paint before input and bounded keyboard polling. [Host and warm reset
+tests](../hardware/EVIDENCE.md#tab5-desktop-first-frame) passed with no
+serial reader during startup. Power-button startup remains under
+[UQ-034](../hardware/OPEN_QUESTIONS.md#uq-034).
+
 ## Alpha.2 development — Tab5 startup diagnostics — 2026-12-22
 
 The native shell now retries busy startup lookups and reports SD and

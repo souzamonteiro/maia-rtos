@@ -1,5 +1,44 @@
 # Hardware evidence register
 
+## Tab5 desktop first frame
+
+**2026-12-22.** The owner saw the boot text without an error or a visible
+`msh>` prompt on repeated power-button starts. The shell prints the prompt
+after the startup script returns. A foreground desktop keeps the script
+active, and exclusive LCD mode suppresses further terminal text. The last
+visible line does not identify the blocked operation.
+
+The SD module now uses the single exclusive acquisition in `gui_init`,
+renders the full desktop before polling touch or keys, and consumes at
+most 16 keys per iteration. Four one-time `[DESKTOP]` messages mark the
+manifest scan, canvas drawing, sync request and sync return. The sync
+callback has no return value. Check for native display errors as well.
+If startup stalls before the input loop, USB commands may be unavailable
+because the module services the shell when it polls the keyboard.
+
+**HOST-TESTED.** `make -C examples/modules/desktop` produced a 28528-byte
+RV32 module. `cmake --build build --target desktop_apps_test` and
+`ctest --test-dir build --output-on-failure -j6` passed 178/178 on macOS.
+The desktop test feeds a continuous key stream and asserts one display
+acquisition and release, first sync before key polling and a yield after
+16 keys. No continuous stream was observed on the affected board.
+
+**HARDWARE-TESTED, warm reset without a reader.** Backed up the SD
+module and staged its replacement. The active module was write-locked.
+Verified both files, saved the app partition and temporarily booted the
+native product with `MAIA_DIAGNOSTIC_VFS_SHELL=ON`. Copied the staged
+module to `/sd/desktop.mobj`, verified all bytes (SHA-256
+`44d3c3f5d1275ffbc30f37bb69f2607e1c66351213e4b430872eb20f981de8e8`),
+removed the staging file and restored the saved product partition with
+flash verification. No startup script changes.
+
+Pulse RTS via `run_f0_flash_probe.capture(port, 0, log)`, close the port
+and wait ten seconds before opening the [CLI](../../tools/maia-cli/README.md#desktop-startup-diagnostics).
+The captured `bootlog` included all four desktop markers in order and
+no graphics error. `mem` returned 159820 bytes free. `pwd` returned
+`/sd`. Visual confirmation and power-button acceptance on this module
+are **NOT RUN**. See [UQ-034](OPEN_QUESTIONS.md#uq-034).
+
 ## Tab5 desktop startup lookup and boot log
 
 **2026-12-22.** The owner reported the desktop absent after a power-button

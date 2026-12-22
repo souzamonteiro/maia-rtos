@@ -60,6 +60,22 @@ static int32_t repaint(const char *path) {
     return 0;
 }
 
+static int acquired, released, synced, keys, slept;
+static int32_t acquire(void) { ++acquired; return 0; }
+static int32_t release(void) { ++released; return 0; }
+static void sync_frame(void) { ++synced; }
+static int32_t continuous_keys(void) {
+    assert(synced == 1 && keys < 16);
+    ++keys;
+    return 27;
+}
+static int32_t end_frame(uint32_t delay) {
+    assert(delay == 20 && keys == 16);
+    ++slept;
+    g_running = false;
+    return 0;
+}
+
 int main(void) {
     const maia_host_api_v1 host = {
         .shell_exec = start_app, .apply_wallpaper = repaint,
@@ -92,6 +108,17 @@ int main(void) {
     ed_load_file(g_ed_filepath);
     ed_save_file(g_ed_filepath);
     assert(writes == 2 && g_ed_status_col == COLOR_RED);
+    const maia_display_api_t display = {
+        .acquire_exclusive = acquire, .release_exclusive = release, .sync = sync_frame
+    };
+    const maia_input_api_t input = {.read_key = continuous_keys};
+    maia_host_api_v1 boot = host;
+    boot.display = &display;
+    boot.input = &input;
+    boot.sleep_ms = end_frame;
+    const maia_module_context_t startup = {.host = &boot};
+    assert(desktop_entry(&startup) == 0);
+    assert(acquired == 1 && released == 1 && synced == 1 && slept == 1);
     refresh_status(&ctx);
     assert(strstr(g_wifi_status_msg, "IPv4 192.0.2.1"));
     return 0;

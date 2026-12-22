@@ -1430,3 +1430,7 @@ pipeline. Keep the entry guards unchanged.
   The owner identified power-button restart as the trigger. The
   [startup lookup and CLI changes](EVIDENCE.md#tab5-desktop-startup-lookup-and-boot-log)
   passed USB reset. A failing power-on log is still needed.
+  Repeated failures showed no visible prompt or error. The SD desktop
+  now [draws before polling input](EVIDENCE.md#tab5-desktop-first-frame).
+  A reader-free warm reset reached first sync. A missing LCD prompt
+  alone cannot establish that the shell has regained control.

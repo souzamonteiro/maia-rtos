@@ -620,22 +620,74 @@ static void handle_touch(int tx, int ty) {
     }
 }
 
-int maia_module_main(const maia_module_context_t *ctx) {
-    if (!ctx || !ctx->host) return 1;
-    gui_init(ctx);
+/* Keep one-time milestones in the USB boot log while the LCD is exclusive. */
+static void startup_log(const char *msg) {
+    if (g_gui_ctx->host->write_fd) {
+        uint32_t n = 0;
+        while (msg[n]) ++n;
+        g_gui_ctx->host->write_fd(2, msg, n);
+    }
+}
 
-    if (ctx->host->display && ctx->host->display->acquire_exclusive) {
-        ctx->host->display->acquire_exclusive();
+static void render_desktop(uint64_t now_us, bool first) {
+    uint32_t sec = (uint32_t)(now_us / 1000000ULL);
+    /* Render */
+    bool need_sync = false;
+    if (g_dirty_canvas) {
+        render_canvas_background();
+        g_dirty_taskbar = true;
+        g_dirty_term_chrome  = true;
+        g_dirty_term_content = true;
+        g_dirty_canvas  = false;
+        need_sync = true;
     }
 
+    if (g_dirty_taskbar) {
+        render_taskbar_chrome();
+        render_taskbar_clock(now_us);
+        g_dirty_taskbar = false;
+        g_prev_sec = sec;
+        need_sync = true;
+    } else if (sec != g_prev_sec) {
+        render_taskbar_clock(now_us);
+        g_prev_sec = sec;
+        need_sync = true;
+    }
+
+    if (g_active_win == WIN_TERM) {
+        if (g_dirty_term_chrome) {
+            render_term_chrome();
+            g_dirty_term_chrome = false;
+            need_sync = true;
+        }
+        if (g_dirty_term_content) {
+            render_term_content();
+            g_dirty_term_content = false;
+            need_sync = true;
+        }
+    }
+
+    if (need_sync) {
+        if (first) startup_log("[DESKTOP] First sync requested\n");
+        gui_sync();
+        if (first) startup_log("[DESKTOP] First sync returned\n");
+    }
+}
+
+int maia_module_main(const maia_module_context_t *ctx) {
+    if (!ctx || !ctx->host) return 1;
+    gui_init(ctx); /* Acquires exclusive display access once. */
+    startup_log("[DESKTOP] Reading manifests\n");
     scan_manifests();
+    startup_log("[DESKTOP] Drawing canvas\n");
+    g_dirty_canvas = true;
+    render_desktop(ctx->host->get_time_us ? ctx->host->get_time_us() : 0, true);
 
     g_running = true;
     bool was_pressed = false;
 
     while (g_running) {
         uint64_t now_us = (ctx->host->get_time_us) ? ctx->host->get_time_us() : 0;
-        uint32_t sec = (uint32_t)(now_us / 1000000ULL);
 
         /* Touch */
         int32_t tx = 0, ty = 0;
@@ -649,9 +701,10 @@ int maia_module_main(const maia_module_context_t *ctx) {
             }
         }
 
-        /* Keyboard */
-        int32_t k = gui_poll_key();
-        while (k >= 0) {
+        /* Leave queued keys for the next frame when input is continuous. */
+        for (unsigned i_key = 0; i_key < 16; ++i_key) {
+            int32_t k = gui_poll_key();
+            if (k < 0) break;
             if (k == 27) { /* ESC: close active window, never exit Desktop */
                 if (g_active_win != WIN_NONE) {
                     g_active_win = WIN_NONE;
@@ -711,7 +764,6 @@ int maia_module_main(const maia_module_context_t *ctx) {
                             break;
                         }
                     }
-                    k = gui_poll_key();
                     continue;
                 }
                 for (int i = 0; i < g_app_count; ++i) {
@@ -721,48 +773,9 @@ int maia_module_main(const maia_module_context_t *ctx) {
                     }
                 }
             }
-            k = gui_poll_key();
         }
 
-        /* Render */
-        bool need_sync = false;
-        if (g_dirty_canvas) {
-            render_canvas_background();
-            g_dirty_taskbar = true;
-            g_dirty_term_chrome  = true;
-            g_dirty_term_content = true;
-            g_dirty_canvas  = false;
-            need_sync = true;
-        }
-
-        if (g_dirty_taskbar) {
-            render_taskbar_chrome();
-            render_taskbar_clock(now_us);
-            g_dirty_taskbar = false;
-            g_prev_sec = sec;
-            need_sync = true;
-        } else if (sec != g_prev_sec) {
-            render_taskbar_clock(now_us);
-            g_prev_sec = sec;
-            need_sync = true;
-        }
-
-        if (g_active_win == WIN_TERM) {
-            if (g_dirty_term_chrome) {
-                render_term_chrome();
-                g_dirty_term_chrome = false;
-                need_sync = true;
-            }
-            if (g_dirty_term_content) {
-                render_term_content();
-                g_dirty_term_content = false;
-                need_sync = true;
-            }
-        }
-
-        if (need_sync) {
-            gui_sync();
-        }
+        render_desktop(now_us, false);
 
         if (ctx->host->sleep_ms) {
             ctx->host->sleep_ms(20);
