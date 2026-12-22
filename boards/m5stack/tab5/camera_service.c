@@ -4,6 +4,7 @@
 #include <maia/kernel.h>
 #include <maia/services/lcd_output.h>
 #include "camera_frame.h"
+#include "media_clock_snapshot.h"
 #include "camera_media.h"
 #include <maia/console.h>
 #include <stdio.h>
@@ -13,11 +14,39 @@
  * for its lifetime. Requests use semaphores, separate from LCD notifications.
  * A failed transaction never authorizes a reset of the shared display PHY. */
 static maia_sem_t request, response;
-static unsigned busy;
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW };
-static enum request_kind capture;
-static tab5_camera_sample_t sample;
+static unsigned busy, response_lost;
 static int running, initialized, failed, result;
+
+/* Losing the response leaves ownership of staging uncertain. Retain busy
+ * until reset so no subsequent capture can overwrite a live reader. */
+static int await_response(void) {
+    if (maia_sem_wait(&response, MAIA_TASK_WAIT_FOREVER) == MAIA_OK) return 0;
+    response_lost = 1;
+    return -1;
+}
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, PRESENT };
+static enum request_kind capture;
+#ifdef MAIA_PRODUCT_SMP
+/* Media service holds busy until the last response. The request and
+ * response semaphores publish the pointer and completion across cores. */
+static const uint16_t *display_pixels;
+static unsigned display_us;
+static int display_rc;
+
+static int submit(const uint16_t *pixels) {
+    if (!running || !pixels) return -1;
+    display_pixels = pixels;
+    capture = PRESENT;
+    return maia_sem_post(&request) == MAIA_OK ? 0 : -1;
+}
+static int finish(unsigned *elapsed) {
+    if (await_response()) return -1;
+    *elapsed = display_us;
+    return display_rc;
+}
+static const camera_present_t presenter = {submit, finish};
+#endif
+static tab5_camera_sample_t sample;
 static uint32_t stage;
 static maia_esp32p4_camera_csi_report_t dphy;
 static uint8_t stack[8192] __attribute__((aligned(16)));
@@ -53,6 +82,15 @@ static void worker(void *arg) {
     (void)arg;
     for (;;) {
         if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) continue;
+#ifdef MAIA_PRODUCT_SMP
+        if (capture == PRESENT) {
+            uint64_t start = maia_time_us();
+            display_rc = camera_media_show(display_pixels);
+            display_us = (unsigned)(maia_time_us() - start);
+            (void)maia_sem_post(&response);
+            continue;
+        }
+#endif
         result = prepare();
         if (!result && capture != INIT &&
             !tab5_capture_frame(&dphy, &stage, capture == GRAB_PREVIEW ? &sample : NULL))
@@ -79,7 +117,7 @@ static int send_request(enum request_kind take_frame) {
     if (!running || failed) return -1;
     capture = take_frame;
     if (maia_sem_post(&request) != MAIA_OK ||
-        maia_sem_wait(&response, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) return -1;
+        await_response()) return -1;
     return result;
 }
 /* Record only the last successful preview. No per-frame console traffic. */
@@ -121,14 +159,31 @@ static const uint16_t *grab(void) {
     return send_request(GRAB_FULL) == 0 ? __maia_camera_frame : NULL;
 }
 static int enter(void) { return !__atomic_exchange_n(&busy, 1U, __ATOMIC_ACQUIRE); }
-static int leave(int rc) { __atomic_store_n(&busy, 0U, __ATOMIC_RELEASE); return rc; }
+static int leave(int rc) {
+    if (!response_lost) __atomic_store_n(&busy, 0U, __ATOMIC_RELEASE);
+    return rc;
+}
 
 int32_t host_camera_status(char *buf, size_t len) {
     if (!buf || !len) return -1;
     if (!enter()) { snprintf(buf, len, "Camera busy"); return -1; }
     int used = snprintf(buf, len, "Camera %s (result %d, stage %u)", !running ? "unavailable" :
              failed ? "faulted until reset" : initialized ? "ready" : "idle", result, (unsigned)stage);
+    const camera_video_stats_t *v = camera_media_stats();
+    if (v->frames && used > 0 && (size_t)used < len) {
+        unsigned n = v->frames;
+        snprintf(buf + used, len - used,
+                 "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u",
+                 v->playback ? "Play" : "Record", n, v->total_ms, v->source_us,
+                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n);
+        return leave(running && !failed ? 0 : -1);
+    }
     unsigned n = preview.frames;
+    if (!n && used > 0 && (size_t)used < len) {
+        maia_media_clocks_t m = maia_media_clocks();
+        snprintf(buf + used, len - used, "\nP4 JPEG/DMA2D/PPA clk=%u reset=%u force=%u",
+                 m.clock, m.reset, m.force);
+    }
 #ifdef MAIA_CAMERA_BURST_TEST
     if (capture == GRAB_PREVIEW && used > 0 && (size_t)used < len) {
         const camera_burst_t *b = &sample.burst;
@@ -196,6 +251,7 @@ int32_t host_camera_snap(const char *path) {
 }
 int32_t host_camera_view(uint32_t seconds) {
     if (!seconds || !enter()) return -8;
+    camera_media_clear_stats();
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
 #ifdef MAIA_CAMERA_OVERLAP_TEST
@@ -225,11 +281,25 @@ int32_t host_camera_view(uint32_t seconds) {
     }
     return leave(rc);
 }
+#ifndef MAIA_CAMERA_BURST_TEST
+static const uint16_t *grab_video(void) {
+    return send_request(GRAB_PREVIEW) == 0 ? __maia_camera_frame : NULL;
+}
+#endif
 int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
     if (!path || !seconds || !enter()) return -8;
+#ifdef MAIA_CAMERA_BURST_TEST
+    /* A burst owns the staging buffer until all consumers have drained. */
     return leave(camera_media_capture(path, seconds, fps, grab));
+#else
+    return leave(camera_media_record_packed(path, seconds, fps, grab_video));
+#endif
 }
 int32_t host_video_play(const char *path, uint32_t fps) {
     if (!path || !enter()) return -8;
-    return leave(camera_media_play(path, fps, __maia_camera_frame));
+    const camera_present_t *display = NULL;
+#ifdef MAIA_PRODUCT_SMP
+    if (running) display = &presenter;
+#endif
+    return leave(camera_media_play(path, fps, __maia_camera_frame, sizeof __maia_camera_frame, display));
 }

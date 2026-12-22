@@ -15,7 +15,7 @@
 
 static uint16_t frame[1280*720], lcd[1280*720];
 static uint8_t file[1024*1024];
-static unsigned pos, size, opened, shown, grabbed, fail_write, busy;
+static unsigned pos, size, opened, shown, grabbed, fail_write, busy, fail_read_at;
 static uint64_t now;
 
 uint64_t maia_time_us(void) { return now; }
@@ -121,6 +121,7 @@ maia_vfs_result_t maia_vfs_open(const char *path,uint32_t flags,maia_vfs_fd_t *f
 }
 maia_vfs_result_t maia_vfs_read(maia_vfs_fd_t fd,void *p,uint32_t n,uint32_t *done) {
     assert(fd && opened && pos <= size);
+    if (fail_read_at && pos >= fail_read_at) return MAIA_VFS_IO_ERROR;
     if (n > size-pos) n = size-pos;
     if (n > 100) n = 100;
     memcpy(p,file+pos,n);
@@ -223,6 +224,75 @@ static void test_preview_extent(void) {
     assert(guarded[0] == 0xabcd && guarded[1280 * 720 + 1] == 0xabcd);
 }
 
+static unsigned sent, drained, reject_submit, reject_finish;
+static const uint16_t *borrowed;
+static const uint16_t *packed_grab(void) {
+    now += 400000;
+    ++grabbed;
+    for (unsigned i = 0; i < 640 * 360; ++i)
+        preview[i] = (grabbed & 1) ? 0xf800 : 0x001f;
+    return preview;
+}
+static int submit(const uint16_t *pixels) {
+    assert(!borrowed && pixels == frame + (sent & 1) * 640 * 368);
+    if (reject_submit) return -1;
+    borrowed = pixels;
+    ++sent;
+    return 0;
+}
+static int finish(unsigned *elapsed) {
+    assert(borrowed);
+    /* The next decode must not overwrite a frame still held by the LCD. */
+    unsigned v = borrowed[640 * 360 - 1];
+    if (sent & 1) assert((v >> 11) > (v & 31));
+    else assert((v >> 11) < (v & 31));
+    borrowed = NULL;
+    ++drained;
+    *elapsed = 42;
+    return reject_finish ? -1 : 0;
+}
+static void test_video(const char *clip) {
+    const camera_present_t display = {submit, finish};
+    size = grabbed = 0;
+    assert(camera_media_record_packed(NULL, 2, 0, packed_grab) < 0);
+    assert(camera_media_record_packed(clip, 0, 0, packed_grab) < 0);
+    assert(camera_media_record_packed(clip, 2, 0, packed_grab) == 5);
+    const camera_video_stats_t *v = camera_media_stats();
+    assert(v->frames == 5 && !v->playback && v->source_us == 400000 && v->grab_us == 2000000);
+    assert(camera_media_play(clip, 0, frame, sizeof frame, &display) == 5);
+    assert(!borrowed && sent == 5 && drained == 5 && !opened);
+    assert(v->playback && v->source_us == 400000 && v->wait_us == 1600000 && v->show_us == 210);
+    sent = drained = 0;
+    assert(camera_media_play(clip, 10, frame, sizeof frame, &display) == 5);
+    assert(v->wait_us == 400000 && v->source_us == 400000);
+    sent = drained = 0;
+    assert(camera_media_play(clip, 0, frame, 640*368*2-1, &display) < 0 && !opened);
+    assert(camera_media_play(clip, 0, frame, 640*368*2, &display) < 0 && !opened);
+    assert(camera_media_play(clip, 0, frame, 640*368*4, &display) == 5 && !sent);
+    reject_submit = 1;
+    assert(camera_media_play(clip, 0, frame, sizeof frame, &display) == -8 && !borrowed && !opened);
+    reject_submit = 0;
+    reject_finish = 1;
+    assert(camera_media_play(clip, 0, frame, sizeof frame, &display) == -8 && !borrowed && !opened);
+    assert(sent == 1 && drained == 1 && !v->frames);
+    sent = drained = reject_finish = 0;
+    unsigned n = file[228] | ((unsigned)file[229] << 8);
+    unsigned second = 232 + n + (n & 1U);
+    assert(second < size && !memcmp(file + second, "00dc", 4));
+    fail_read_at = second + 8;
+    assert(camera_media_play(clip, 0, frame, sizeof frame, &display) == -6);
+    assert(sent == 1 && drained == 1 && !borrowed && !opened);
+    sent = drained = fail_read_at = 0;
+    /* The second compressed frame fails after the first submit. */
+    memset(file + second + 8, 0, n);
+    assert(camera_media_play(clip, 0, frame, sizeof frame, &display) < -20);
+    assert(sent == 1 && drained == 1 && !borrowed && !opened);
+    sent = drained = 0;
+    file[second] = 'X';
+    assert(camera_media_play(clip, 0, frame, sizeof frame, &display) < 0);
+    assert(sent == 1 && drained == 1 && !borrowed && !opened && !v->frames);
+}
+
 int main(int argc,char **argv) {
     test_preview_extent();
     const char *photo = "/sd/DCIM/photo.jpg", *clip = "/sd/DCIM/video.avi";
@@ -243,11 +313,12 @@ int main(int argc,char **argv) {
     for (unsigned i=0;i<1280*720;++i) frame[i] = i%1280<640 ? 0xf800 : 0x001f;
     assert(camera_media_capture(clip,5,0,grab)==7 && !opened);
     if (argc==3) save(argv[2]);
-    assert(camera_media_play(clip,0,frame)==7 && shown==9 && !opened);
+    assert(camera_media_play(clip,0,frame,sizeof frame,NULL)==7 && shown==9 && !opened);
     assert((frame[0] & 0xf800) > (frame[639] & 0xf800));
     file[228]=file[229]=file[230]=file[231]=255;
-    assert(camera_media_play(clip,0,frame)<0 && !opened && shown==9);
+    assert(camera_media_play(clip,0,frame,sizeof frame,NULL)<0 && !opened && shown==9);
     --size;
-    assert(camera_media_play(clip,0,frame)<0 && !opened);
+    assert(camera_media_play(clip,0,frame,sizeof frame,NULL)<0 && !opened);
+    test_video(clip);
     return 0;
 }

@@ -1406,3 +1406,14 @@ pipeline. Keep the entry guards unchanged.
   quarantined and fails closed. This closes only the stranded LCD edit-lease
   edge, not camera teardown. The teardown/owner limits are recorded in the
   [source trace](../audits/native-camera-csi-isp-boundary.md#existing-native-diagnostic-capture-owner-and-teardown-trace--2026-12-19).
+
+### UQ-033
+
+- [ ] **Native JPEG and DMA2D ownership on ESP32-P4.** The
+  [read-only snapshot](EVIDENCE.md#camera-studio-video-timing-and-p4-playback)
+  observed all three engine clock bits clear. Determine the shared clock,
+  reset, channel allocation, cache and interrupt preconditions for a
+  [single guarded JPEG transaction](../plans/MULTIMEDIA_ACCELERATION.md#native-p4-video-path)
+  without disturbing the display or storage. Verify idle, safe abort,
+  handling of a partial MCU row and readback before returning any buffer.
+  A successful software playback test cannot establish those properties.

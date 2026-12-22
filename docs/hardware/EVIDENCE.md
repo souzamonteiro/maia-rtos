@@ -1,5 +1,77 @@
 # Hardware evidence register
 
+## Camera Studio video timing and P4 playback
+
+**HARDWARE-TESTED, Tab5, 2026-12-22.** The native 360 MHz SMP product
+booted with shell affinity 2. The shell decodes MJPEG while the existing
+core 0 camera worker presents the preceding frame. A request publishes
+one borrowed RGB565 slot. Its response releases that slot. Playback
+drains outstanding work on end, error and transition to one slot. A lost
+response blocks reuse until reset. Playback bypasses sensor initialization.
+The normal recording path takes even-coordinate 640×360 RGB565 samples
+from the synchronized camera source, then encodes without a second resize.
+This replaces the previous four-pixel average and may increase aliasing
+or noise. Stills retain their full-resolution path. Burst diagnostics
+retain the previous recorder because they reuse staging for capture.
+
+**Reproduction.** Build the [native product](../releases/1.0.0-alpha.md)
+with the camera diagnostics off. Back up the app partition before flashing.
+Use an authorized local AVI with the layout produced by Camera Studio.
+Run `vidplay /sd/DCIM/VID001.AVI 30`, then repeat without the final
+argument and again with 30. Read `camera status` after each command.
+The override requests a short period to measure throughput. Camera Studio
+uses the AVI period. Neither mode interpolates or drops frames. The LCD
+retains the last frame until the caller draws again. Elapsed time ends
+after presenting the final frame and closing the file, without waiting
+an additional frame period. The synthetic control was generated with
+`build/camera_media_test /private/tmp/mv22.jpg /private/tmp/mv22.avi`.
+
+| Clip and build | Frames | Requested 30 fps, ms | File timing, ms |
+|---|---:|---:|---:|
+| Synthetic bars, instrumented baseline | 7 | 733, 754 | 4824 |
+| Synthetic bars, SMP presentation | 7 | 662, 657 | 4829 |
+| VID001, instrumented baseline | 9 | 1245, 1242 | 4727 |
+| VID001, SMP presentation | 9 | 1075, 1069 | 4733 |
+
+The first 64 bytes of VID000 and VID001 each reported nine frames.
+Periods were 590124 and 588124 µs respectively. VID001 processing rose
+from 7.24 to 8.40 frames/s across the two fast runs per build. After
+reboot the same test took 1074 ms. At file timing, the new build averaged
+93.4 ms decoding, 22.8 ms transferring bytes, 29.6 ms drawing and 406.6 ms
+waiting per frame. Drawing overlaps other work. The codec counter includes
+conversion and the recording path also includes initial white balance and
+chunk bookkeeping. IO measures VFS byte transfers, excluding seeks.
+
+With permission and a suitable scene, run `camera init`, then
+`vidrec /sd/DCIM/MP22REC.AVI 4 0` with an unused name, followed by
+`vidplay` on that file with and without the override. The new recording
+completed 11 frames in 4074 ms, period 369698 µs (2.70 fps). Average
+grab, encode and transfer times were 158529, 157242 and 54892 µs.
+Playback completed all 11 frames in 3725 ms at file timing and 1543 ms
+with the override. Camera ready, stage 16. The scene differed from earlier
+clips, so recording rates are observational. Only timing and metadata left
+the board for the real videos. The temporary recording and synthetic test
+AVI were removed and the two existing clips remained on SD.
+
+**Read-only clock check.** Two boots reported zero for the three masked
+fields in `camera status` before camera init. Bit positions 0, 1 and 2
+in each reported mask denote JPEG, DMA2D and PPA. No accelerator register
+was accessed and no clock was changed. These values do not prove the
+engines are free. Primary sources at ESP-IDF v5.4.2 revision f5c3654
+are [SOC_CLK_CTRL1](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h#L373-L446),
+[HP_RST_EN0 and HP_RST_EN1](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h#L3275-L3301)
+and [HP_FORCE_NORST0](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h#L3700-L3829).
+See [codec integration plan](../plans/MULTIMEDIA_ACCELERATION.md#native-p4-video-path).
+Hardware JPEG, PPA, long recordings and visual quality checks remain
+**NOT RUN**. Compare edges, color, motion and desktop return using
+Record and Play in Camera Studio.
+
+Local archive `../maia-rtos-recovery/camera-csi-play-20261222/` holds
+the baseline patch, timing log, boot logs, app backup and readback.
+The installed product matched smp.bin SHA-256
+`7c425e67bb7c2355bc5bb576c684d5384bc4df18c3bb67bc7307050a1a210ac3`.
+Desktop boot and USB playback passed. L2 had 160300 bytes free.
+
 ## Preview phase timings
 
 **HARDWARE-TESTED diagnostic, Tab5, 2026-12-22.** Use the

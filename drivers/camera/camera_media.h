@@ -5,6 +5,24 @@
  * valid until the next grab. Preview (NULL path) takes packed 640x360
  * RGB565. Photo and recording take 1280x720 RGB565. NULL indicates a hardware failure. */
 typedef const uint16_t *(*camera_grab_fn)(void);
+/* Last successful video operation. Same serialization as capture/play.
+ * Per-stage totals exclude file I/O charged to io_us. */
+typedef struct {
+    unsigned frames, playback, source_us, total_ms;
+    unsigned grab_us, codec_us, io_us, show_us, wait_us;
+} camera_video_stats_t;
+const camera_video_stats_t *camera_media_stats(void);
+void camera_media_clear_stats(void);
+/* The packed recorder consumes the same 640x360 samples as preview. */
+int camera_media_record_packed(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab);
 int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab);
-int camera_media_play(const char *path, unsigned fps, uint16_t *scratch);
+/* Single outstanding presentation. A successful submit borrows the pixels
+ * until finish returns, including on a display error. No callbacks in ISRs. */
+typedef struct {
+    int (*submit)(const uint16_t *pixels);
+    int (*finish)(unsigned *elapsed_us);
+} camera_present_t;
+int camera_media_show(const uint16_t *pixels);
+int camera_media_play(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
+                      const camera_present_t *present);
 #endif

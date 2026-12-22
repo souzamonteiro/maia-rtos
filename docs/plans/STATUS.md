@@ -4,6 +4,22 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — Camera Studio video — 2026-12-22
+
+[Tab5 results](../hardware/EVIDENCE.md#camera-studio-video-timing-and-p4-playback).
+The native product uses packed 640×360 recording, staged JPEG input and
+two-core presentation. A new four-second clip recorded at 2.70 fps.
+The same existing clip processed at 7.24 then 8.40 fps with the playback
+override. Normal playback retains the original 1.70 fps. The product
+was left installed after flash readback and reboot verification. No
+preview burst options are enabled. Hardware JPEG and PPA remain open.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 177/177, including
+timer pacing, source sampling, one-slot fallback, display drain on read
+and decode failures, and P4 clock masks. The diagnostic IRQ preview
+also built. Next verify [JPEG and DMA2D ownership](MULTIMEDIA_ACCELERATION.md#native-p4-video-path).
+
 ## Alpha.2 development — CPU preview timing — 2026-12-22
 
 [Profiling the IRQ preview](../hardware/EVIDENCE.md#preview-phase-timings)

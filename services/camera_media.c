@@ -15,6 +15,10 @@
 enum { WIDTH = CAMERA_PREVIEW_WIDTH, HEIGHT = CAMERA_PREVIEW_HEIGHT, MAX_FRAMES = 64, MAX_SECONDS = 30,
        MAX_JPEG = 1024 * 1024, PREVIEW_X = 320, PREVIEW_Y = 120 };
 
+static camera_video_stats_t stats;
+const camera_video_stats_t *camera_media_stats(void) { return &stats; }
+void camera_media_clear_stats(void) { stats = (camera_video_stats_t){0}; }
+
 static int suffix(const char *path, const char *extension) {
     size_t len = strlen(path);
     if (len <= 4) return 0;
@@ -34,7 +38,7 @@ static int retry(maia_vfs_result_t rc, unsigned *left) {
     return 1;
 }
 
-static int transfer(maia_vfs_fd_t fd, void *buf, uint32_t n, int writing) {
+static int transfer_bytes(maia_vfs_fd_t fd, void *buf, uint32_t n, int writing) {
     unsigned budget = 1000;
     uint8_t *p = buf;
     while (n) {
@@ -47,6 +51,13 @@ static int transfer(maia_vfs_fd_t fd, void *buf, uint32_t n, int writing) {
         p += done;
     }
     return 0;
+}
+
+static int transfer(maia_vfs_fd_t fd, void *buf, uint32_t n, int writing) {
+    uint64_t start = maia_time_us();
+    int rc = transfer_bytes(fd, buf, n, writing);
+    stats.io_us += (unsigned)(maia_time_us() - start);
+    return rc;
 }
 
 static int write_jpeg(void *ctx, const uint8_t *bytes, uint32_t length) {
@@ -100,6 +111,10 @@ static int show(const uint16_t *frame, const uint16_t *gains) {
     return maia_lcd_output_direct_end() == MAIA_OK && rc == MAIA_OK ? 0 : -1;
 }
 
+int camera_media_show(const uint16_t *pixels) {
+    return pixels ? show(pixels, NULL) : -1;
+}
+
 typedef struct clip {
     maia_avi_mjpeg_info_t info;
     uint32_t sizes[MAX_FRAMES];
@@ -125,12 +140,13 @@ static int finish_clip(maia_vfs_fd_t fd, clip_t *clip) {
 }
 
 static int encode(maia_vfs_fd_t fd, maia_jpeg_encoder_t *encoder,
-                  const uint16_t *frame, uint16_t gains[3], clip_t *clip) {
+                  const uint16_t *frame, uint16_t gains[3], clip_t *clip, unsigned packed) {
     uint8_t chunk[MAIA_AVI_CHUNK_HEADER_BYTES] = {0};
     if (clip && transfer(fd, chunk, sizeof(chunk), 1)) return -1;
     uint32_t size = 0;
-    if (maia_jpeg_encode_rgb565_scaled(encoder, (const uint8_t *)frame, 1280, 720,
-        2560, clip ? 1 : 0, clip ? 80 : 85, gains, write_jpeg, &fd, &size) != MAIA_JPEG_OK ||
+    unsigned scale = packed ? 1 : 2;
+    if (maia_jpeg_encode_rgb565_scaled(encoder, (const uint8_t *)frame, WIDTH * scale, HEIGHT * scale,
+        WIDTH * scale * 2, clip && !packed, clip ? 80 : 85, gains, write_jpeg, &fd, &size) != MAIA_JPEG_OK ||
         !size) return -1;
     if (!clip) return 0;
     if (size > MAX_JPEG) return -1;
@@ -151,9 +167,11 @@ static void wait_until(uint64_t deadline) {
     if (deadline > now) maia_task_delay_ticks((uint32_t)((deadline - now + 999) / 1000));
 }
 
-int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab) {
+static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab,
+                   unsigned packed) {
     if (!grab || seconds > MAX_SECONDS || fps > 30 || (!path && !seconds) ||
         (path && !suffix(path, seconds ? ".avi" : ".jpg"))) return -1;
+    stats = (camera_video_stats_t){0};
     maia_vfs_fd_t fd = 0;
     maia_jpeg_encoder_t *encoder = NULL;
     clip_t clip = {.info = {WIDTH, HEIGHT, 1000000, 0, 0, 0}};
@@ -173,21 +191,29 @@ int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camer
     unsigned count = 0;
     uint16_t gains[3] = {256, 256, 256};
     do {
+        uint64_t before = maia_time_us();
         const uint16_t *frame = grab();
         if (!frame) { rc = -7; goto done; }
         last = maia_time_us();
+        stats.grab_us += (unsigned)(last - before);
+        unsigned prior_io = stats.io_us;
         if (!count) {
             first = last;
             uint32_t samples;
-            unsigned scale = path ? 2 : 1;
+            unsigned scale = path && !packed ? 2 : 1;
             (void)maia_awb_grayworld_rgb565((const uint8_t *)frame,
                 WIDTH * scale, HEIGHT * scale, WIDTH * scale * 2,
                 2 * scale, gains, &samples);
         }
-        if (path && encode(fd, encoder, frame, gains, seconds ? &clip : NULL)) goto done;
+        if (path && encode(fd, encoder, frame, gains, seconds ? &clip : NULL, packed)) goto done;
+        stats.codec_us += (unsigned)(maia_time_us() - last) - (stats.io_us - prior_io);
         if (!path && show(frame, gains)) { rc = -9; goto done; }
         ++count;
-        if (fps && seconds) wait_until(start + (uint64_t)count * 1000000 / fps);
+        if (fps && seconds) {
+            before = maia_time_us();
+            wait_until(start + (uint64_t)count * 1000000 / fps);
+            stats.wait_us += (unsigned)(maia_time_us() - before);
+        }
     } while (seconds && count < MAX_FRAMES &&
              maia_time_us() - start < (uint64_t)seconds * 1000000);
     if (path && seconds) {
@@ -201,7 +227,21 @@ done:
         if (close_file(fd)) return -10;
         if (rc < 0) (void)maia_vfs_unlink(path);
     }
+    if (rc > 0 && path) {
+        stats.frames = count;
+        stats.source_us = clip.info.us_per_frame;
+        stats.total_ms = (unsigned)((maia_time_us() - start) / 1000);
+    }
     return rc;
+}
+
+int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab) {
+    return capture(path, seconds, fps, grab, 0);
+}
+
+int camera_media_record_packed(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab) {
+    if (!path || !seconds) return -1;
+    return capture(path, seconds, fps, grab, 1);
 }
 
 typedef struct decoder {
@@ -210,19 +250,14 @@ typedef struct decoder {
     uint16_t *pixels;
     maia_vfs_fd_t fd;
     uint32_t left;
+    const uint8_t *cursor;
 } decoder_t;
 
 static size_t input(JDEC *jd, uint8_t *dst, size_t n) {
     decoder_t *d = jd->device;
     if (n > d->left) n = d->left;
-    uint8_t skip[64];
-    size_t used = 0;
-    while (used < n) {
-        size_t len = n - used;
-        if (!dst && len > sizeof(skip)) len = sizeof(skip);
-        if (transfer(d->fd, dst ? dst + used : skip, (uint32_t)len, 0)) return 0;
-        used += len;
-    }
+    if (dst) memcpy(dst, d->cursor, n);
+    d->cursor += n;
     d->left -= (uint32_t)n;
     return n;
 }
@@ -244,7 +279,23 @@ static uint32_t le32(const uint8_t *p) {
 
 /* Accept the single stream layout written by this service. Bound every
  * decoder read by its chunk, including the final partial input block. */
-int camera_media_play(const char *path, unsigned fps, uint16_t *scratch) {
+static int finish_display(const camera_present_t *present, int *pending) {
+    if (!*pending) return 0;
+    unsigned elapsed = 0;
+    *pending = 0;
+    int rc = present->finish(&elapsed);
+    stats.show_us += elapsed;
+    return rc;
+}
+
+int camera_media_play(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
+                      const camera_present_t *present) {
+    /* Reserve whole 16-line MCU rows for 4:2:0. The software decoder
+     * writes only the visible 360 lines. Keep the compressed frame separate. */
+    const unsigned offset_bytes = WIDTH * ((HEIGHT + 15U) & ~15U) * 2U;
+    stats = (camera_video_stats_t){.playback = 1};
+    if (bytes < offset_bytes || (present && (!present->submit || !present->finish))) return -1;
+    int pending = 0;
     maia_vfs_info_t info;
     if (!path || !scratch || fps > 30 || !suffix(path, ".avi") ||
         maia_vfs_stat(path, &info) != MAIA_VFS_OK || info.is_directory) return -1;
@@ -263,31 +314,64 @@ int camera_media_play(const char *path, unsigned fps, uint16_t *scratch) {
     rc = -5;
     uint32_t count = le32(h + 48), period = fps ? 1000000 / fps : le32(h + 32);
     if (!count || count > MAX_FRAMES || !period || period > 5000000) goto done;
+    stats.source_us = le32(h + 32);
     uint32_t offset = sizeof(h);
     uint64_t start = maia_time_us();
-    d->pixels = scratch;
     for (unsigned i = 0; i < count; ++i) {
         rc = -6;
         if (seek_to(d->fd, offset) || transfer(d->fd, h, 8, 0) || memcmp(h, "00dc", 4)) goto done;
         d->left = le32(h + 4);
-        if (!d->left || d->left > MAX_JPEG) goto done;
+        if (!d->left || d->left > MAX_JPEG || d->left > bytes - offset_bytes) goto done;
         offset += maia_avi_chunk_bytes(d->left);
         if (offset > info.size) goto done;
+        /* Large frames still fit the one-buffer path. Drain before changing
+         * the layout, since the compressed input can overlap slot one. */
+        if (present && bytes - offset_bytes - d->left < offset_bytes) {
+            if (finish_display(present, &pending)) { rc = -8; goto done; }
+            present = NULL;
+        }
+        unsigned slot = present ? i & 1U : 0;
+        d->pixels = scratch + slot * (offset_bytes / sizeof(*scratch));
+        uint8_t *compressed = (uint8_t *)scratch + (present ? 2U : 1U) * offset_bytes;
+        d->cursor = compressed;
+        for (unsigned pos = 0; pos < d->left;) {
+            unsigned n = d->left - pos;
+            if (n > 16384U) n = 16384U;
+            if (transfer(d->fd, compressed + pos, n, 0)) goto done;
+            pos += n;
+        }
+        uint64_t before = maia_time_us();
         JRESULT decoded = jd_prepare(&d->jpeg, input, d->pool, sizeof(d->pool), d);
         if (decoded != JDR_OK) { rc = -20 - (int)decoded; goto done; }
         if (d->jpeg.width != WIDTH || d->jpeg.height != HEIGHT) { rc = -7; goto done; }
         decoded = jd_decomp(&d->jpeg, output, 0);
         if (decoded != JDR_OK) { rc = -30 - (int)decoded; goto done; }
         rc = -8;
+        stats.codec_us += (unsigned)(maia_time_us() - before);
+        if (finish_display(present, &pending)) goto done;
+        before = maia_time_us();
         wait_until(start + (uint64_t)i * period);
-        if (show(scratch, NULL)) goto done;
+        stats.wait_us += (unsigned)(maia_time_us() - before);
+        if (present) {
+            if (present->submit(d->pixels)) goto done;
+            pending = 1;
+        } else {
+            before = maia_time_us();
+            if (camera_media_show(d->pixels)) goto done;
+            stats.show_us += (unsigned)(maia_time_us() - before);
+        }
     }
     rc = -9;
     if (offset + 8 + count * 16 != info.size || seek_to(d->fd, offset) ||
         transfer(d->fd, h, 8, 0) || memcmp(h, "idx1", 4) || le32(h + 4) != count * 16) goto done;
     rc = (int)count;
 done:
+    if (finish_display(present, &pending)) rc = -8;
     if (close_file(d->fd)) rc = -1;
     free(d);
+    if (rc > 0) {
+        stats.frames = count;
+        stats.total_ms = (unsigned)((maia_time_us() - start) / 1000);
+    }
     return rc;
 }

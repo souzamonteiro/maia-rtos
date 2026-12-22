@@ -9,6 +9,44 @@ and storage. Measure the desktop path separately. The current driver starts
 and stops the stream for each frame, so a faster JPEG encoder alone cannot
 resolve preview latency.
 
+## Native P4 video path
+
+**2026-12-22.** [Measured on Tab5](../hardware/EVIDENCE.md#camera-studio-video-timing-and-p4-playback).
+The normal build now overlaps software decoding and display across the
+two CPU cores. Two RGB565 slots each reserve 640 × 368 × 2 = 471040
+bytes. The visible height stays 360. The remaining 901120 bytes of
+camera staging hold a compressed frame read in blocks of up to 16 KiB.
+A larger frame drains the display worker and switches to one slot for
+the rest of the clip. The existing compressed frame limit is 1 MiB.
+These CPU-only ranges have no DMA lease.
+
+**Hardware codec design.** Espressif's [P4 JPEG guide, v5.4.2](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/peripherals/jpeg.html)
+describes baseline JPEG, RGB565 and a shared encode/decode engine.
+Serialize codec ownership. Keep the software backend for unsupported
+images and devices. At ESP-IDF revision f5c3654, study
+[encoder input and descriptor setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_encode.c#L159-L242),
+[decoder header processing](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_parse_marker.c#L95-L139),
+[DMA2D decoder setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_decode.c#L359-L476)
+and [block parameters](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_param.c#L42-L61).
+These Apache-2.0 sources are references only. No IDF queue, allocator,
+clock manager or cache runtime is linked.
+
+1. Establish exclusive JPEG and DMA2D clock/reset ownership and verified
+   stop with the LCD and SD active. DMA2D is separate from CSI DW-GDMA.
+2. Start with one generated 640×360 baseline 4:2:0 JPEG. Validate marker
+   bounds and tables, then submit the scan and a guarded RGB565 output
+   via a native DMA2D channel pair. For 16×16 MCUs expect 23 rows of
+   blocks. Verify 368 lines of storage, crop the last eight, and compare
+   color order and edge pixels against software. Reject faults before
+   returning memory to the CPU. No automatic retry on a live DMA range.
+3. For recording, validate a guarded RGB565 input, white balance and
+   encoder handling of the final partial MCU row. Bound output including
+   header and EOI. Reuse the AVI writer and measured frame period.
+4. Evaluate [PPA scaling and rotation](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/peripherals/ppa.html)
+   independently. Measure end-to-end throughput, including SD and waits,
+   before enabling hardware in Camera Studio. UQ-031 and UQ-032 still
+   constrain continuous recording.
+
 ## Portable contract
 
 Applications request a stream format, a preview surface, a still or a recording.
