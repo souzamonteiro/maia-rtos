@@ -4,6 +4,18 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — aggregate color counters — 2026-12-21
+
+[Two short bright red tests](../hardware/EVIDENCE.md#bright-red-preview-counters)
+on Tab5 measured no high-bit pixels in 28 frames. Red dominance was rare.
+Investigate the reference sensor mode, exposure and Bayer order before
+assuming a packing defect. No production image processing changed.
+The opt-in diagnostic adds aggregate counts to `camera status`.
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 173/173,
+including threshold, primary color and tie cases. P4 image checks passed
+with the option on and off. The normal image reproduced the original hash.
+
 ## Alpha.2 development — guarded preview and layout — 2026-12-21
 
 [Two guarded Tab5 boots](../hardware/EVIDENCE.md#guarded-csi-preview-and-archived-layout-measurements)

@@ -129,6 +129,9 @@ static void save(const char *path) {
     assert(f && fwrite(file,1,size,f)==size && !fclose(f));
 }
 static void test_preview_extent(void) {
+    const uint16_t colors[] = {0, 0xffff, 0xf800, 0x7800, 0x8000, 0x001f, 0x07e0, 0x8410};
+    preview_color_t c = preview_color(colors, sizeof colors / sizeof colors[0]);
+    assert(c.red == 3 && c.high == 4 && c.high_red == 2 && c.max_red == 31);
     static uint16_t region[1280 * 720 + 2 * PREVIEW_GUARD_WORDS];
     preview_guards(region, 1, 1);
     preview_mark(region + PREVIEW_GUARD_WORDS, 1);

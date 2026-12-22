@@ -5397,7 +5397,11 @@ private:
         }
 #endif
         if (argc < 2 || strcmp(argv[1], "status") == 0) {
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+            char st[288];
+#else
             char st[160];
+#endif
             host_camera_status(st, sizeof(st));
             println(st);
             return 0;

@@ -1,5 +1,36 @@
 # Hardware evidence register
 
+## Bright red preview counters
+
+**HARDWARE-TESTED diagnostic, color conclusion inconclusive, 2026-12-21.**
+Follow the [guarded preview procedure](#guarded-csi-preview-and-archived-layout-measurements)
+with owner authorization for aggregate color counts. Use a bright red
+target, `camera init`, then `camera view 5` and `camera status` twice.
+The opt-in build counts pixels before downsampling and software white
+balance. It assumes little-endian RGB565. Compare R/31 strictly against
+G/63 and B/31. A set bit 15 implies R ≥ 16 under that interpretation.
+See [ESP-IDF v5.4.2 ISP output selection](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/isp_ll.h#L394-L412)
+and the [native ISP configuration](../../drivers/camera/raw8_capture.c).
+No camera pixels were exported or saved.
+
+| Run | Frames | Pixels | Red dominant | Bit 15 set | Both | Max R | All tail bytes changed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Initial | 14 | 12902400 | 2524 | 0 | 0 | 12 | 13 |
+| Repeated after owner confirmation | 14 | 12902400 | 2440 | 0 | 0 | 13 | 14 |
+
+Both previews preserved both guards, changed every item, reported N−1
+and had zero bridge depth at every checkpoint. Under 0.02% of pixels
+were red dominant in each run. This is insufficient evidence of a strong
+red input reaching the raw buffer. The physical target, exposure, mosaic
+order and ISP response were not independently measured. No conclusion
+about a stuck bit or an alternative packing follows. Check the sensor and
+ISP settings against the pinned reference before changing color processing.
+
+Diagnostic SHA-256 `13e128ffdaee0607f086437a2e17885d2b5431bbfbd9849f583e2b643df3b501`.
+Explicit unsigned format casts cleared compiler warnings and reproduced
+the exact tested binary. Local archive `../maia-rtos-recovery/camera-csi-red-20261221/`
+contains counts.log, builds and partition evidence. The restored app partition matched the backup byte for byte. The desktop started and USB reported camera idle.
+
 ## Guarded CSI preview and archived layout measurements
 
 **HARDWARE-TESTED, limited, Tab5, 2026-12-21.** Follow the

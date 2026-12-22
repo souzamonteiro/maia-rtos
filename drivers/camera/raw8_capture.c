@@ -2012,6 +2012,7 @@ int maia_camera_raw8_capture_probe(
         if (preview) {
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
             preview->unchanged = preview_unchanged(pixels, marker_sequence);
+            preview->color = preview_color(pixels, CAMERA_FRAME_BYTES / 2U);
             const uint32_t flow[] = {bridge_flow_after_dma_done, bridge_flow_after_stream_off,
                                      bridge_flow_after_dma_stop, bridge_flow_after_bridge_disable,
                                      bridge_flow_after_isp_stop};

@@ -6,6 +6,7 @@
 #include "camera_frame.h"
 #include "camera_media.h"
 #include <stdio.h>
+#include <string.h>
 
 /* The boot task creates this worker with core 0 affinity. It owns MIPI
  * for its lifetime. Requests use semaphores, separate from LCD notifications.
@@ -84,6 +85,8 @@ static int send_request(enum request_kind take_frame) {
 static struct preview_stats {
     unsigned frames, elapsed_ms, grab_us, wait_us, copy_us, short_count, all_changed, bridge_busy;
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    preview_color_t color;
+    unsigned high_frames;
     unsigned max_unchanged, peak[PREVIEW_DEPTH_SAMPLES];
 #endif
 } preview;
@@ -97,6 +100,11 @@ static const uint16_t *preview_grab(void) {
     preview.all_changed += sample.all_changed;
     preview.bridge_busy += sample.bridge_busy;
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    preview.color.high += sample.color.high;
+    preview.color.red += sample.color.red;
+    preview.color.high_red += sample.color.high_red;
+    preview.high_frames += sample.color.high != 0;
+    if (sample.color.max_red > preview.color.max_red) preview.color.max_red = sample.color.max_red;
     if (sample.unchanged > preview.max_unchanged) preview.max_unchanged = sample.unchanged;
     for (unsigned i = 0; i < PREVIEW_DEPTH_SAMPLES; ++i)
         if (sample.depth[i] > preview.peak[i]) preview.peak[i] = sample.depth[i];
@@ -117,6 +125,10 @@ int32_t host_camera_status(char *buf, size_t len) {
     unsigned n = preview.frames;
     if (n && used > 0 && (size_t)used < len) {
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
+        snprintf(buf + used, len - used, "\nRGB red=%u high=%u both=%u maxR=%u frames=%u/%u",
+                 (unsigned)preview.color.red, (unsigned)preview.color.high, (unsigned)preview.color.high_red,
+                 (unsigned)preview.color.max_red, preview.high_frames, n);
+        used = (int)strlen(buf);
         snprintf(buf + used, len - used,
                  "\nCSI n=%u N-1=%u tail8=%u maxUnchanged=%u guards=ok peak=%u/%u/%u/%u/%u",
                  n, preview.short_count, preview.all_changed, preview.max_unchanged,

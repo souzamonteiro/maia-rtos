@@ -12,6 +12,7 @@ extern uint16_t __maia_camera_frame[1280 * 720];
 typedef struct {
     uint32_t wait_us, copy_us, short_count, all_changed, bridge_busy;
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    preview_color_t color;
     uint32_t unchanged, depth[PREVIEW_DEPTH_SAMPLES];
 #endif
 } tab5_camera_sample_t;

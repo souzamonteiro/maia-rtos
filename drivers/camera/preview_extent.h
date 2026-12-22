@@ -48,4 +48,23 @@ static inline int preview_guards(volatile uint16_t *base, unsigned sequence, int
     }
     return 1;
 }
+
+/* No pixel samples leave the camera worker. Compare channel intensities
+ * on a common scale, including the extra green bit. */
+typedef struct {
+    uint32_t high, red, high_red, max_red;
+} preview_color_t;
+
+static inline preview_color_t preview_color(const uint16_t *pixels, unsigned n) {
+    preview_color_t c = {0};
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned v = pixels[i], r = v >> 11, g = (v >> 5) & 63U, b = v & 31U;
+        unsigned red = r > b && r * 63U > g * 31U;
+        c.high += r >> 4;
+        c.red += red;
+        c.high_red += red && r >= 16U;
+        if (r > c.max_red) c.max_red = r;
+    }
+    return c;
+}
 #endif
