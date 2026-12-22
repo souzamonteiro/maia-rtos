@@ -7,6 +7,7 @@
  * Immutable ROM cache API bindings from esp32p4.rom.ld/cache.h; no ROM SPI calls.
  * License: LICENSES/Apache-2.0.txt. */
 #include "psram_window_internal.h"
+#include "lcd_frame_layout.h"
 #include "mipi_clock_fields_internal.h"
 typedef struct {uint32_t size;uint16_t line;uint8_t ways;uint32_t type;} cache_mode;
 enum { FREE,OWNED,FAULTED,DMA_OWNED,DMA_EDIT_OWNED };
@@ -241,7 +242,7 @@ uint32_t maia_psram_window_dma_acquire(void){
     maia_psram_window_report_t r;
     if(maia_esp32p4_psram_window_sync(10000,&r)!=MAIA_PSRAM_OK)return 0;
     if(!dma_idle())return 0;
-    window_state=DMA_OWNED;return MAIA_PSRAM_WINDOW_VADDR+128U;
+    window_state=DMA_OWNED;return DSI_FB_SOURCE;
 }
 int maia_psram_window_dma_live(void){return psram_context()&&(window_state==DMA_OWNED||window_state==DMA_EDIT_OWNED)&&guards();}
 uint32_t maia_psram_window_edit_begin(uint32_t source,uint32_t bytes){

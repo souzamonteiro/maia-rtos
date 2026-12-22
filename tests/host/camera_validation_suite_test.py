@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 try:
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / "tests/hardware/camera"
 sys.path.insert(0, str(SUITE))
 import camframe  # noqa: E402
+import check_layout  # noqa: E402
 
 W, H = 64, 16
 RED, BLUE, FILL = 0xF800, 0x001F, 0xF81F
@@ -43,6 +45,25 @@ def tail(*items, fill=None):
 
 
 with tempfile.TemporaryDirectory() as d:
+    # The spacing search must detect padding, and refuse a tie on flat data.
+    for pitch in (W, W+2):
+        stripes = np.tile(np.arange(pitch, dtype="<u2"), H)
+        assert check_layout.row_spacing(check_layout.channels(stripes), W)["best_bytes"] == pitch*2
+    assert check_layout.row_spacing(np.zeros((3, W*H)), W)["best_bytes"] is None
+    ramp = np.tile((np.arange(1280, dtype="<u2") // 40) << 11, (720, 1))
+    ramp_path = write(d, "ramp.rgb565", ramp)
+    crc_path = ramp_path.with_suffix(".crc")
+    crc_path.write_text(f"{zlib.crc32(ramp_path.read_bytes()):08x}\n")
+    layout = check_layout.analyze(ramp_path)
+    assert layout["spacing"]["best_bytes"] == 2560
+    assert layout["edge_after_pixel"] == 1279
+    assert layout["high_bit_pixels"] > 0
+    crc_path.write_text("bad")
+    try:
+        check_layout.read_checked(ramp_path)
+        raise AssertionError("corrupt sidecar accepted")
+    except ValueError:
+        pass
     r0, b0, r1 = write(d, "r0", frame(RED)), write(d, "b0", frame(BLUE)), write(d, "r1", frame(RED))
     assert tail(("red", r0), ("blue", b0), ("red", r1), fill=FILL) == "TAIL_TRACKS_SCENE"
     stuck = write(d, "stuck", frame(BLUE, tail=RED))

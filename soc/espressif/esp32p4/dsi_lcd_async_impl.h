@@ -101,10 +101,10 @@ maia_dsi_access_result_t maia_lcd_async_prepare(maia_lcd_wake_t fn,void *arg){
     async_phase=ASYNC_ERROR;
     async_report.init_stage=1;
     uint32_t source=maia_psram_window_dma_acquire();
-    if(source!=DSI_FB_SOURCE||source+2U*DSI_FB_BYTES>MAIA_PSRAM_WINDOW_VADDR+MAIA_PSRAM_WINDOW_BYTES)return MAIA_DSI_ACCESS_BUSY;
+    if(source!=DSI_FB_SOURCE||DSI_FB_BACK_SOURCE+DSI_FB_BYTES+DSI_FB_GUARD>MAIA_PSRAM_WINDOW_VADDR+MAIA_PSRAM_WINDOW_BYTES)return MAIA_DSI_ACCESS_BUSY;
     framebuffer_claim=1;lcd_stream_mode=1;
     async_video_active=async_pause_requested=async_pending=async_irq_bad=0;
-    async_source=source;async_back_source=source+DSI_FB_BYTES;async_set_stale(0);
+    async_source=source;async_back_source=DSI_FB_BACK_SOURCE;async_set_stale(0);
     async_editing=async_swap_pending=async_first_frame_pending=async_direct=0;
     async_report.init_stage=2;
     maia_dsi_dma_stage_report_t stage;
@@ -152,7 +152,8 @@ uint16_t *maia_lcd_async_edit_begin(void){
         if(async_video_active||!frame_guard(saved_command_table[0],dpi_staged_phy[3],dpi_staged_phy[4],0)||!stream_dma_quiet())return 0;
     }else if(!async_video_active||async_source==async_back_source)return 0;
     uint32_t source=async_back_source;
-    if(maia_psram_window_edit_begin(source,DSI_FB_BYTES)!=source)return 0;
+    uint32_t first=source-DSI_FB_GUARD;
+    if(maia_psram_window_edit_begin(first,DSI_FB_BYTES+2U*DSI_FB_GUARD)!=first)return 0;
     async_editing=1;return (uint16_t *)(uintptr_t)source;
 }
 int maia_lcd_async_edit_preserve(void){

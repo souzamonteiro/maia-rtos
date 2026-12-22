@@ -19,6 +19,9 @@
 #ifdef MAIA_TAB5_CAMERA_APP
 #include "camera_frame.h"
 #include "preview_rgb565.h"
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+#include "lcd_frame_layout.h"
+#endif
 #endif
 #include "psram_dma_owner.h"
 #include "mipi_owner_runtime_internal.h"
@@ -1575,7 +1578,12 @@ int maia_camera_raw8_capture_probe(
         return 0;
     }
     uint32_t destination = (uint32_t)(uintptr_t)pixels;
-    if ((uintptr_t)pixels > UINT32_MAX || (destination & 127U) != 0U) {
+    uint32_t sync_start = destination, sync_bytes = CAMERA_FRAME_BYTES;
+    if ((uintptr_t)pixels > UINT32_MAX || (destination & 127U) != 0U
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+        || (destination != DSI_FB_SOURCE && destination != DSI_FB_BACK_SOURCE)
+#endif
+        ) {
         if (!camera_restore_pre_enable(
                 0, saved_config, saved_status_enable, saved_signal,
                 global_cfg, chen0, old_frame, old_type, old_flow,
@@ -1613,13 +1621,18 @@ int maia_camera_raw8_capture_probe(
     }
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
     if (preview) {
+        _Static_assert(DSI_FB_GUARD == 2U * PREVIEW_GUARD_WORDS &&
+                       DSI_FB_BYTES == CAMERA_FRAME_BYTES, "guard layout");
+        sync_start -= DSI_FB_GUARD;
+        sync_bytes += 2U * DSI_FB_GUARD;
         preview_mark(pixels, ++marker_sequence);
+        preview_guards((uint16_t *)(uintptr_t)sync_start, marker_sequence, 1);
         for (unsigned i = 0; i < CAMERA_DMA_TAIL_PATTERN_BYTES; ++i)
             tail_pattern[i] = tail[i];
     }
 #endif
     if (!maia_psram_window_edit_prepare_dma_write(
-            destination, CAMERA_FRAME_BYTES)) {
+            sync_start, sync_bytes)) {
         /* Do not touch or publish the marked buffer after a failed handoff. */
         *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
         int bridge_restored =
@@ -1977,11 +1990,18 @@ int maia_camera_raw8_capture_probe(
 
     if (stream_off != MAIA_I2C_OK ||
         !maia_psram_window_edit_sync_dma_write(
-            destination, CAMERA_FRAME_BYTES)) {
+            sync_start, sync_bytes)) {
         return 0;
     }
     *stage_out = CAMERA_CAPTURE_STAGE_CACHE_SYNCED;
 #ifdef MAIA_TAB5_CAMERA_APP
+#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+    /* Quarantine on either boundary mismatch. Never release a suspect lease. */
+    if (preview && !preview_guards((uint16_t *)(uintptr_t)sync_start, marker_sequence, 0)) {
+        *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
+        return 0;
+    }
+#endif
     /* UQ-031: the validated clip path can be one DMA item short. Never
      * encode marker bytes or leftovers from the previous LCD frame. */
     int valid = stream_started && (status & CAMERA_DMA_DONE) &&

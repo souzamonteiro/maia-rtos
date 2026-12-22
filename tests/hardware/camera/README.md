@@ -31,6 +31,22 @@ row-major, RGB565, little-endian (`--byteorder big` is available if the
 reference buffer is proven to differ), exactly 1,843,200 bytes. The last
 4 pixels are the final 8 DMA bytes (UQ-031). Any other file size is rejected.
 
+## Layout check
+
+From the repository root, run the following against the existing native exports.
+
+```sh
+python3 -B tests/hardware/camera/check_layout.py ../maia-rtos-recovery/MCVS/frame_{002,003,004,020}.rgb565
+```
+
+The tool requires exactly 1280 × 720 words and matching CRC sidecars.
+Compare normalized RGB means for little-endian and byte-swapped RGB565
+against known stimuli. The tool scores pixel lags 1272 through 1288 by
+mean absolute channel difference on a common interval. A tie gives null.
+The edge index is zero-based and reports the column before the largest
+mean jump. Both metrics depend on scene content. They do not certify
+packing, sensor orientation or buffer ownership.
+
 ## Procedure
 
 1. Fix the Tab5 on a tripod facing the monitor; the monitor fills the field

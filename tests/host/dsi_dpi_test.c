@@ -69,8 +69,10 @@ static uintptr_t fake_irq_state=8U;
 uintptr_t maia_arch_irq_save(void){uintptr_t saved=fake_irq_state;fake_irq_state=0;return saved;}
 void maia_arch_irq_restore(uintptr_t saved){fake_irq_state=saved;}
 uint32_t maia_psram_window_edit_begin(uint32_t source,uint32_t bytes){
- assert(fb_lease==1&&bytes==DSI_FB_BYTES&&source!=fb_current_source&&
-        (source==DSI_FB_SOURCE||source==DSI_FB_BACK_SOURCE));
+ uint32_t pixels=source+DSI_FB_GUARD;
+ assert(fb_lease==1&&bytes==DSI_FB_BYTES+2U*DSI_FB_GUARD&&pixels!=fb_current_source&&
+        (pixels==DSI_FB_SOURCE||pixels==DSI_FB_BACK_SOURCE));
+ assert(source+bytes<=fb_current_source || source>=fb_current_source+DSI_FB_BYTES);
  assert(frame_cfg==3U||(!frame_cfg&&!frame_channels));
  fb_lease=2;return source;
 }

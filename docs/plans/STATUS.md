@@ -4,6 +4,20 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — guarded preview and layout — 2026-12-21
+
+[Two guarded Tab5 boots](../hardware/EVIDENCE.md#guarded-csi-preview-and-archived-layout-measurements)
+passed all 58 single-frame captures. The full app partition was restored
+and verified. The opt-in build changes LCD spacing only for diagnostics.
+The four archived stimulus frames favor little-endian RGB565 with a
+2560-byte stride. Bit 15 remained clear. Check a brighter controlled
+source and compare with the reference before changing UQ-031 policy.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 173/173.
+Tests cover both LCD layouts, each guard word, a padded row, tied
+spacing, and a corrupt CRC. Both P4 image structure checks passed.
+
 ## Alpha.2 development — live preview coverage — 2026-12-21
 
 [58 live preview frames](../hardware/EVIDENCE.md#live-csi-preview-coverage)

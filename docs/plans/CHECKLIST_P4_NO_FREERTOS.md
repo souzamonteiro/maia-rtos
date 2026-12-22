@@ -449,6 +449,7 @@ cold boot and safe failure recovery remain pending.
   - [x] Qualify STATUS0=N−1 on the camera channel with [66 checked SRAM copies on two boots](../hardware/EVIDENCE.md#camera-channel-sram-rearm), 21/12.
   - [x] Distinguish a full synthetic RGB565 block from an eight-byte short copy on CH2 in [200 MHz PSRAM](../hardware/EVIDENCE.md#camera-channel-psram-extent) on two Tab5 boots, 21/12.
   - [x] Check every 64-bit item and sample bridge depth at five teardown stages in [58 live preview frames](../hardware/EVIDENCE.md#live-csi-preview-coverage) across two Tab5 boots, 21/12.
+  - [x] Check both adjacent 128-byte guard lines in 58 previews and compare RGB565 packing and row spacing on four CRC-verified [native captures](../hardware/EVIDENCE.md#guarded-csi-preview-and-archived-layout-measurements), 21/12.
   - [ ] Confirm the live CSI/ISP extent and geometry behind STATUS0=0x383FF. Verify bridge drain before continuous preview.
   - [ ] Validate the extent in the buffer interior, stride and RGB565 format against the working reference, and qualify CSI Bridge draining with the full capture. [UQ-031](../hardware/OPEN_QUESTIONS.md#uq-031).
   - [ ] Consecutive frames and oriented/rotated preview on the LCD in production, only after UQ-031 accepts a full frame.

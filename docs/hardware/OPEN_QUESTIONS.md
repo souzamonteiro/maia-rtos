@@ -1217,6 +1217,11 @@ pipeline. Keep the entry guards unchanged.
   frames. Verify row boundaries, guard regions and RGB565 content with
   a controlled input. Preserve the existing rejection of residual depth.
 
+  [Guarded follow-up](EVIDENCE.md#guarded-csi-preview-and-archived-layout-measurements)
+  found intact 128-byte boundaries on 58 captures. Four archived stimuli
+  support 2560-byte rows and little-endian RGB565. Check bit 15 under
+  brighter illumination, reference packing and active-stop behavior.
+
   A prior Tab5 readback
   after an active RAW8→ISP→RGB565 transfer recorded `BLOCK_TS=0x1C1FF`,
   `CTL0=0x221B14` (`SRC_TR_WIDTH=64 bits`), `CTL1=0xF87C0`,

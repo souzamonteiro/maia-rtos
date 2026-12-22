@@ -2381,12 +2381,15 @@ else()
       -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME http_download_vfs_failure_test
       COMMAND http_download_vfs_failure_test)
-    add_executable(dsi_lcd_async_test tests/host/dsi_dpi_test.c soc/espressif/esp32p4/soc_dsi_access.c
-      soc/espressif/esp32p4/soc_ldo3_plan.c soc/espressif/esp32p4/soc_ldo3_snapshot.c)
-    target_include_directories(dsi_lcd_async_test PRIVATE include soc/espressif/esp32p4)
-    target_compile_definitions(dsi_lcd_async_test PRIVATE MAIA_DSI_ACCESS_TEST=1 MAIA_LDO3_TEST=1 MAIA_DSI_SPATIAL_PROBE=1 MAIA_DSI_FRAMEBUFFER_PROBE=1 MAIA_DSI_LCD_STREAM=1)
-    target_compile_options(dsi_lcd_async_test PRIVATE -Wall -Wextra -Werror)
-    add_test(NAME dsi_lcd_async_test COMMAND dsi_lcd_async_test)
+    foreach(lcd_test IN ITEMS dsi_lcd_async_test dsi_lcd_guard_test)
+      add_executable(${lcd_test} tests/host/dsi_dpi_test.c soc/espressif/esp32p4/soc_dsi_access.c
+        soc/espressif/esp32p4/soc_ldo3_plan.c soc/espressif/esp32p4/soc_ldo3_snapshot.c)
+      target_include_directories(${lcd_test} PRIVATE include soc/espressif/esp32p4)
+      target_compile_definitions(${lcd_test} PRIVATE MAIA_DSI_ACCESS_TEST=1 MAIA_LDO3_TEST=1 MAIA_DSI_SPATIAL_PROBE=1 MAIA_DSI_FRAMEBUFFER_PROBE=1 MAIA_DSI_LCD_STREAM=1)
+      target_compile_options(${lcd_test} PRIVATE -Wall -Wextra -Werror)
+      add_test(NAME ${lcd_test} COMMAND ${lcd_test})
+    endforeach()
+    target_compile_definitions(dsi_lcd_guard_test PRIVATE MAIA_CAMERA_PREVIEW_EXTENT=1)
     add_executable(dsi_framebuffer_test tests/host/dsi_dpi_test.c soc/espressif/esp32p4/soc_dsi_access.c
       soc/espressif/esp32p4/soc_ldo3_plan.c soc/espressif/esp32p4/soc_ldo3_snapshot.c)
     target_include_directories(dsi_framebuffer_test PRIVATE include soc/espressif/esp32p4)

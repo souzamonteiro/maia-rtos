@@ -118,7 +118,7 @@ int32_t host_camera_status(char *buf, size_t len) {
     if (n && used > 0 && (size_t)used < len) {
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
         snprintf(buf + used, len - used,
-                 "\nCSI n=%u N-1=%u tail8=%u maxUnchanged=%u peak=%u/%u/%u/%u/%u",
+                 "\nCSI n=%u N-1=%u tail8=%u maxUnchanged=%u guards=ok peak=%u/%u/%u/%u/%u",
                  n, preview.short_count, preview.all_changed, preview.max_unchanged,
                  preview.peak[0], preview.peak[1], preview.peak[2], preview.peak[3], preview.peak[4]);
 #else

@@ -31,4 +31,21 @@ static inline unsigned preview_unchanged(const uint16_t *pixels, uint32_t sequen
     }
     return matches;
 }
+
+/* The diagnostic lease includes a separate cache line at either end. */
+enum { PREVIEW_GUARD_WORDS = 64 };
+static inline int preview_guards(volatile uint16_t *base, unsigned sequence, int init) {
+    for (unsigned i = 0; i < PREVIEW_GUARD_WORDS; ++i) {
+        uint16_t value = (uint16_t)preview_marker(sequence, i);
+        uint16_t inverse = (uint16_t)~value;
+        unsigned end = PREVIEW_GUARD_WORDS + PREVIEW_ITEMS * 4U + i;
+        if (init) {
+            base[i] = value;
+            base[end] = inverse;
+        } else if (base[i] != value || base[end] != inverse) {
+            return 0;
+        }
+    }
+    return 1;
+}
 #endif

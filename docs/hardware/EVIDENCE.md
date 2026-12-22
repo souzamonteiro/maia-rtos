@@ -1,5 +1,52 @@
 # Hardware evidence register
 
+## Guarded CSI preview and archived layout measurements
+
+**HARDWARE-TESTED, limited, Tab5, 2026-12-21.** Follow the
+[live preview procedure](#live-csi-preview-coverage) on two boots with
+`MAIA_CAMERA_PREVIEW_EXTENT=ON`. The diagnostic now reserves 128 bytes
+before and after each LCD surface within the lower 4 MiB. Each edit
+lease covers its own guards, separate from active scanout. Cache handoff
+covers the guards and frame together. A changed guard rejects the grab
+and retains the lease until reset. The normal product keeps its original
+placement. See [native PSRAM window](../audits/native-psram-window.md),
+[ESP32-P4 rev.1.3 TRM pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+register 5.27 p.375 and §7.3.1 pp.451–454, and
+[ESP-IDF v5.4.2 bridge depth](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L65-L82).
+The guard layout is a MaiaRTOS diagnostic choice.
+
+On **each** boot, 3 s and 5 s previews returned 11 and 18 frames.
+All 58 frames reported guards=ok, STATUS0=0x383FF, zero unchanged items,
+changes in all eight last bytes and zero depth at all five checkpoints.
+No new images were stored or transferred. The measurement covers these
+adjacent guard lines and sampled instants only. It cannot establish
+continuous operation or cover every possible out-of-range write.
+Diagnostic image SHA-256 `2a0fa5b31d5034b7a8e8ac933baf6f3a744fae067b8360c6c32656330baec33b`.
+The default build matched the previous image SHA-256 `e09262fee2105d97f3eaeb8075560d1f53f2e9c5e788ab541604ae291cdbe0c2`.
+The restored app partition matched the 0x140000-byte backup. Desktop
+launch, camera idle and 160268 free L2 bytes were verified over USB.
+Logs and readbacks are in `../maia-rtos-recovery/camera-csi-guard-20261221/`.
+
+**Offline measurements.** Run the [layout check](../../tests/hardware/camera/README.md#layout-check)
+on the [red/blue/red](#on-device-sd-frame-verification-and-scene-tracking-tail--2026-12-17)
+and [green ramp](#green-ramp-pixel-packing-check--2026-12-17) native captures.
+All four CRC sidecars matched. Values are normalized channel means and
+mean absolute differences for the best and second-best pixel lag.
+
+| Frame | Stimulus | R/G/B | Best stride (bytes) | Best / next error |
+|---|---|---|---:|---|
+| 002 | red | .161/.143/.077 | 2560 | .004883 / .005626 |
+| 003 | blue | .064/.152/.242 | 2560 | .005033 / .006187 |
+| 004 | red | .160/.142/.077 | 2560 | .004878 / .005605 |
+| 020 | green ramp | .070/.130/.070 | 2560 | .004510 / .005017 |
+
+Little-endian RGB565 had the expected dominant channel in all four.
+Byte swapping did so only for blue. The strongest mean jump was after
+column 1279 in the blue and ramp frames and inside both red frames.
+This supports 1280 pixels per row. The search is local and scene dependent.
+No frame exercised bit 15, leaving high-bit packing unresolved. UQ-031
+still requires independent reference comparison and bridge qualification.
+
 ## Live CSI preview coverage
 
 **HARDWARE-TESTED on Tab5, 2026-12-21.** This opt-in test uses the

@@ -129,6 +129,17 @@ static void save(const char *path) {
     assert(f && fwrite(file,1,size,f)==size && !fclose(f));
 }
 static void test_preview_extent(void) {
+    static uint16_t region[1280 * 720 + 2 * PREVIEW_GUARD_WORDS];
+    preview_guards(region, 1, 1);
+    preview_mark(region + PREVIEW_GUARD_WORDS, 1);
+    assert(preview_guards(region, 1, 0));
+    assert(!preview_guards(region, 2, 0));
+    for (unsigned i = 0; i < 2 * PREVIEW_GUARD_WORDS; ++i) {
+        unsigned j = i < PREVIEW_GUARD_WORDS ? i : i + 1280 * 720;
+        region[j] ^= 1;
+        assert(!preview_guards(region, 1, 0));
+        region[j] ^= 1;
+    }
     static uint16_t guarded[1280 * 720 + 2];
     uint16_t *p = guarded + 1;
     guarded[0] = guarded[1280 * 720 + 1] = 0xabcd;
