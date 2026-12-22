@@ -9,6 +9,7 @@
 #include "camera_media.h"
 #include "preview_rgb565.h"
 #include "preview_extent.h"
+#include "preview_burst.h"
 #include <maia/services/image_awb.h>
 
 static uint16_t frame[1280*720], lcd[1280*720];
@@ -128,7 +129,32 @@ static void save(const char *path) {
     FILE *f = fopen(path,"wb");
     assert(f && fwrite(file,1,size,f)==size && !fclose(f));
 }
+static void test_burst(void) {
+    camera_burst_t ok = {.status = 10, .raw = 230399, .bridge = 32};
+    for (unsigned i = 0; i < BURST_LIMIT; ++i) {
+        ok.rearmed = i;
+        assert(burst_accept(&ok, 54000 + 33000*i, 230400, 0, 0, 0));
+        camera_burst_t stale = ok;
+        assert(!burst_accept(&stale, 9999999, 230400, 0, 0, 0));
+    }
+    assert(ok.done == 30 && ok.min_us == 33000 && ok.max_us == 33000);
+    ok.rearmed = ok.done;
+    assert(!burst_accept(&ok, 9999999, 230400, 0, 0, 0));
+    for (unsigned i = 0; i < 10; ++i) {
+        camera_burst_t b = {.status = 2, .raw = 230399};
+        if (i == 0) b.status = 0;
+        if (i == 1) b.status |= CAMERA_DMA_DISABLED;
+        if (i == 2) b.status |= CAMERA_DMA_ERRORS;
+        if (i == 3) --b.raw;
+        if (i == 4) b.bridge = 8;
+        if (i == 5) b.depth = 961;
+        assert(!burst_accept(&b, i == 6 ? 0 : 1, 230400, i == 7, i == 8, i == 9));
+        assert(b.fault && !b.done);
+    }
+}
+
 static void test_preview_extent(void) {
+    test_burst();
     const uint16_t colors[] = {0, 0xffff, 0xf800, 0x7800, 0x8000, 0x001f, 0x07e0, 0x8410};
     preview_color_t c = preview_color(colors, sizeof colors / sizeof colors[0]);
     assert(c.red == 3 && c.high == 4 && c.high_red == 2 && c.max_red == 31);

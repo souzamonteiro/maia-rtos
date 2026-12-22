@@ -240,6 +240,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "DIAGNOSTIC ONLY: report C6 SDIO IRQ route state on rearm failure while retaining polling" OFF)
   option(MAIA_CAMERA_PREVIEW_EXTENT
     "Mark and check each DMA item during Tab5 product preview diagnostics" OFF)
+  option(MAIA_CAMERA_BURST_TEST
+    "Diagnostic only: discard intermediate frames in a guarded CSI burst" OFF)
+  if(MAIA_CAMERA_BURST_TEST AND NOT MAIA_CAMERA_PREVIEW_EXTENT)
+    message(FATAL_ERROR "CSI burst testing requires MAIA_CAMERA_PREVIEW_EXTENT")
+  endif()
   option(MAIA_PRODUCT_HIGH_SRAM
     "Product: reclaim bootloader SRAM and use high L2MEM for stacks and heap (~256 KiB heap)" ON)
   option(MAIA_PRODUCT_SMP
@@ -590,6 +595,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         soc/espressif/esp32p4 platforms/tab5/dependencies/lvgl/src/libs/tjpgd)
       target_compile_definitions(maia_m0.elf PRIVATE
         MAIA_TAB5_CAMERA_APP=1 LV_CONF_SKIP=1 LV_USE_TJPGD=1)
+      if(MAIA_CAMERA_BURST_TEST)
+        target_compile_definitions(maia_m0.elf PRIVATE MAIA_CAMERA_BURST_TEST=1)
+      endif()
       if(MAIA_CAMERA_PREVIEW_EXTENT)
         target_compile_definitions(maia_m0.elf PRIVATE MAIA_CAMERA_PREVIEW_EXTENT=1)
       endif()

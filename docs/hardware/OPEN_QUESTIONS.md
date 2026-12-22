@@ -1341,7 +1341,13 @@ pipeline. Keep the entry guards unchanged.
 ### UQ-032
 
 - [ ] **Native continuous CSI stream and frame-buffer ownership:**
-  the native MJPEG probe currently starts and stops sensor streaming, ISP and
+  [Guarded burst results](EVIDENCE.md#native-csi-burst-rearm) on 2026-12-21
+  establish 30 consecutive CH2 completions per stream-on with task polling.
+  The worker discards intermediate output under a single exclusive lease.
+  Still verify IRQ-driven buffer handoff, bounded consumer backpressure,
+  layout, active stop and safe restoration before production streaming.
+
+  The native MJPEG probe currently starts and stops sensor streaming, ISP and
   bridge around each single-block capture. The preserved camera application
   instead queues two buffers, starts V4L2 streaming once, and dequeues/processes/
   requeues buffers; pinned `esp_video` obtains the next DMA buffer in its

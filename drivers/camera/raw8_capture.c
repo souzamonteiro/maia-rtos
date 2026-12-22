@@ -1321,6 +1321,59 @@ static int camera_configure_dma(uint32_t destination,
     return 1;
 }
 
+#ifdef MAIA_CAMERA_BURST_TEST
+/* Follow the pinned esp_cam_ctlr_csi.c single-block reconfiguration order.
+ * Core 0 worker only. Keep CH2 signaling masked throughout the burst.
+ * On any failure fall through to the existing bounded stop and quarantine. */
+static int camera_burst_rearm(camera_burst_t *b, uint32_t destination) {
+    if (b->fault || b->done != b->rearmed + 1U || b->done >= BURST_LIMIT) return 0;
+    uint32_t offset, expected, actual;
+    camera_write(CAMERA_DMA_CLEAR, b->status);
+    if (camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0) ||
+        camera_read(CAMERA_DMA_CHANNEL_INTSTATUS1) ||
+        (camera_read(CAMERA_DMA_GLOBAL_INTSTATUS0) & CAMERA_DMA_CHANNEL_BIT) ||
+        camera_channel_state_active(camera_read(CAMERA_DMA_CHEN0), camera_read(CAMERA_DMA_ABORT)) ||
+        camera_read(CSI_BRIDGE_ENABLE) != 1U ||
+        !camera_configure_dma(destination, &offset, &expected, &actual)) return 0;
+    uintptr_t irq = maia_arch_irq_save_local();
+    int ready = !camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0) &&
+                !(camera_read(CSI_BRIDGE_BUF_FLOW_CTL) & CSI_BRIDGE_FLOW_DEPTH_MASK) &&
+                !(camera_read(CSI_BRIDGE_INT_RAW) & ~0x20U);
+    if (ready) camera_write(CAMERA_DMA_CHEN0, CAMERA_DMA_CHEN_ENABLE);
+    int armed = ready && (camera_read(CAMERA_DMA_CHEN0) & CAMERA_DMA_CHANNEL_BIT);
+    maia_arch_irq_restore_local(irq);
+    if (armed) ++b->rearmed;
+    return armed;
+}
+
+static uint32_t camera_burst_run(camera_burst_t *b, uint32_t destination,
+                                  uint64_t start, uint32_t status) {
+    for (unsigned i = 0; i < BURST_LIMIT; ++i) {
+        b->status = status;
+        b->raw = camera_read(CAMERA_DMA_COMPLETED_ITEMS) & CAMERA_DMA_COMPLETED_ITEMS_MASK;
+        b->bridge = camera_read(CSI_BRIDGE_INT_RAW);
+        b->depth = (camera_read(CSI_BRIDGE_BUF_FLOW_CTL) & CSI_BRIDGE_FLOW_DEPTH_MASK) >> 16;
+        int active = camera_channel_state_active(camera_read(CAMERA_DMA_CHEN0),
+                                                 camera_read(CAMERA_DMA_ABORT));
+        if (!burst_accept(b, (unsigned)(maia_time_us() - start),
+                          CAMERA_DMA_EXPECTED_OUTPUT_ITEMS, active,
+                          camera_read(CAMERA_DMA_FIFO) & CAMERA_DMA_FIFO_REMAINING_MASK,
+                          camera_read(CAMERA_DMA_CHANNEL_INTSTATUS1))) break;
+        if (b->done == BURST_LIMIT) break;
+        if (!camera_burst_rearm(b, destination)) {
+            b->fault = 2;
+            break;
+        }
+        for (unsigned tick = 0; tick < CAMERA_DMA_WAIT_TICKS; ++tick) {
+            status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
+            if (status & CAMERA_DMA_OBSERVED) break;
+            maia_task_delay_ticks(1U);
+        }
+    }
+    return status;
+}
+#endif
+
 /* esp_isp_new_processor + esp_isp_enable order (isp_core.c, isp_ll.h). */
 static int camera_isp_start(camera_isp_saved_t *saved) {
     saved->ref_clk = camera_read(CLKRST_REF_CLK_CTRL2);
@@ -1726,6 +1779,10 @@ int maia_camera_raw8_capture_probe(
     camera_dma_snapshot(&tail_snapshots[tail_snapshot_count++]);
 #endif
 #ifdef MAIA_TAB5_CAMERA_APP
+#ifdef MAIA_CAMERA_BURST_TEST
+    if (preview && stream_started)
+        status = camera_burst_run(&preview->burst, destination, start_wait, status);
+#endif
     if (preview) preview->wait_us = (uint32_t)(maia_time_us() - start_wait);
 #endif
     /* Sample the live registers without delaying teardown on console output. */
@@ -2007,6 +2064,11 @@ int maia_camera_raw8_capture_probe(
     int valid = stream_started && (status & CAMERA_DMA_DONE) &&
         !(status & CAMERA_DMA_ERRORS) && !dma_fifo_remaining &&
         (completed || dma_completed_items == CAMERA_DMA_EXPECTED_OUTPUT_ITEMS - 1U);
+#ifdef MAIA_CAMERA_BURST_TEST
+    if (preview && (preview->burst.fault || preview->burst.done != BURST_LIMIT ||
+                    preview->burst.rearmed != BURST_LIMIT - 1U ||
+                    (camera_read(CSI_BRIDGE_INT_RAW) & ~0x20U))) valid = 0;
+#endif
     if (valid) {
         unsigned count = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM / 2U;
         if (preview) {

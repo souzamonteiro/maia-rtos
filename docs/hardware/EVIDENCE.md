@@ -1,5 +1,63 @@
 # Hardware evidence register
 
+## Native CSI burst rearm
+
+**HARDWARE-TESTED diagnostic, Tab5, 2026-12-21.** During a single
+stream-on interval, the core 0 worker polls CH2, accepts 30 natural
+completions and rearms the channel 29 times. Sensor, ISP and bridge
+stay enabled. Only the last frame is sampled for display. The entire
+burst holds one guarded LCD edit lease with exclusive DMA ownership.
+Intermediate frames are discarded. There is no CPU access to the pixels
+between the initial cache handoff and the final drain and synchronization.
+
+The native implementation follows the configuration and enable order in
+[ESP-IDF v5.4.2 CSI completion](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_cam/csi/src/esp_cam_ctlr_csi.c#L308-L361).
+See [P4 rev.1.3 TRM pre-release v0.4](https://documentation.espressif.com/esp32-p4-chip-revision-v1.3_technical_reference_manual_en.pdf)
+§5.5.7 pp.337–338, register 5.27 p.375 and §34.5.5 p.1569,
+[CH2 status](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3211-L3242),
+[interrupt clear](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3653-L3684)
+and [bridge flags](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L156-L201).
+No SDK or FreeRTOS runtime code is linked. The N−1 check remains a
+[measured diagnostic condition](#camera-channel-psram-extent).
+
+Require DONE, optional source transaction complete, no other status,
+inactive channel, empty FIFO, raw count 230399, zero bridge depth and
+no bridge flags except configuration update. Before each rearm clear
+the observed completion, verify idle and no pending event, reconfigure
+and read back the channel, then confirm enable. Failures take the
+existing bounded teardown path and quarantine the camera on grab failure.
+Each wait is limited to 500 polls with one tick between polls.
+
+Build the [native product](../releases/1.0.0-alpha.md) in a separate
+directory with `-DMAIA_CAMERA_PREVIEW_EXTENT=ON -DMAIA_CAMERA_BURST_TEST=ON`.
+Back up the app first. With a suitable scene, run `camera init` once per
+boot and `camera view 1` followed by `camera status` for each row.
+The view deadline is checked after a whole burst. Require one displayed
+view and a ready result at stage 16. No images were stored or transferred.
+
+| Boot / run | Completions | Rearms | Start to last (µs) | First (µs) | Min / max interval (µs) |
+|---|---:|---:|---:|---:|---:|
+| 1 / 1 | 30 | 29 | 1021782 | 54786 | 32013 / 34980 |
+| 1 / 2 | 30 | 29 | 1020415 | 53668 | 31993 / 34991 |
+| 1 / 3 | 30 | 29 | 1021117 | 54120 | 32002 / 34981 |
+| 2 / 1 | 30 | 29 | 1021157 | 54163 | 32018 / 34975 |
+
+The 116 intervals from first to last completion averaged 29.99 transfers/s.
+Including stream-on through the last poll gives 29.38/s. These times
+exclude teardown, guard scans, rotation and LCD presentation. All bursts
+ended with status 0xA, bridge raw 0x20, depth zero, guards intact and
+zero unchanged marker items across the burst. This verifies separate
+completion events. It cannot prove each intermediate image was complete
+or distinct. IRQ-driven delivery, slow-consumer protection, active-stop
+recovery and continuous visible preview are untested here.
+
+Diagnostic SHA-256 `0b5e6b76ea1150193a1b734cb8875d235e2c6529e4643c9797d48f5c43bad1d7`.
+The default image reproduced `e09262fee2105d97f3eaeb8075560d1f53f2e9c5e788ab541604ae291cdbe0c2`.
+The restored app partition matched the backup byte for byte. The desktop
+launched and USB reported camera idle and 160268 free L2 bytes.
+Local evidence in `../maia-rtos-recovery/camera-csi-burst-20261221/`
+includes counts.log, flash.log, diagnostic binary and partition readbacks.
+
 ## CSI bridge byte order
 
 **Tab5 native preview HARDWARE-TESTED, 2026-12-21.** All 27 samples with

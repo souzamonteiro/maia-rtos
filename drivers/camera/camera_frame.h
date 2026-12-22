@@ -3,6 +3,9 @@
 #include <stdint.h>
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
 #include "preview_extent.h"
+#ifdef MAIA_CAMERA_BURST_TEST
+#include "preview_burst.h"
+#endif
 #endif
 #include "mipi_owner_runtime_internal.h"
 
@@ -12,6 +15,9 @@ extern uint16_t __maia_camera_frame[1280 * 720];
 typedef struct {
     uint32_t wait_us, copy_us, short_count, all_changed, bridge_busy;
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
+#ifdef MAIA_CAMERA_BURST_TEST
+    camera_burst_t burst;
+#endif
     preview_color_t color;
     uint32_t unchanged, depth[PREVIEW_DEPTH_SAMPLES];
 #endif

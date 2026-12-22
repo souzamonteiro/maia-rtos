@@ -4,6 +4,20 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — continuous capture timing — 2026-12-21
+
+[Four guarded CSI bursts](../hardware/EVIDENCE.md#native-csi-burst-rearm)
+each completed 30 transfers under one sensor start on Tab5. After startup
+the observed rate was 29.99 completions/s. Only the final frame was shown.
+The installed desktop remains unchanged. Next qualify independent capture
+and consumer buffers with bounded dropping and shared IRQ dispatch.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 173/173. The
+camera media test covers the 30-transfer bound, stale events, faults,
+depth, count and timing. Both P4 image checks passed. The test build
+requires both diagnostic options and the normal image hash was unchanged.
+
 ## Alpha.2 development — CSI byte order — 2026-12-21
 
 [Read-only USB-JTAG sampling](../hardware/EVIDENCE.md#csi-bridge-byte-order)

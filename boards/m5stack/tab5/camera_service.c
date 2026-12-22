@@ -92,6 +92,9 @@ static struct preview_stats {
 } preview;
 static const uint16_t *preview_grab(void) {
     uint64_t start = maia_time_us();
+#ifdef MAIA_CAMERA_BURST_TEST
+    sample = (tab5_camera_sample_t){0};
+#endif
     if (send_request(GRAB_PREVIEW) != 0) return NULL;
     preview.grab_us += (unsigned)(maia_time_us() - start);
     preview.wait_us += sample.wait_us;
@@ -123,6 +126,16 @@ int32_t host_camera_status(char *buf, size_t len) {
     int used = snprintf(buf, len, "Camera %s (result %d, stage %u)", !running ? "unavailable" :
              failed ? "faulted until reset" : initialized ? "ready" : "idle", result, (unsigned)stage);
     unsigned n = preview.frames;
+#ifdef MAIA_CAMERA_BURST_TEST
+    if (capture == GRAB_PREVIEW && used > 0 && (size_t)used < len) {
+        const camera_burst_t *b = &sample.burst;
+        snprintf(buf + used, len - used,
+                 "\nLast burst done=%u rearm=%u us=%u first=%u min=%u max=%u fault=%u"
+                 " status=%u raw=%u bridge=%u depth=%u views=%u unchanged=%u",
+                 b->done, b->rearmed, b->elapsed_us, b->first_us, b->min_us, b->max_us,
+                 b->fault, b->status, b->raw, b->bridge, b->depth, n, preview.max_unchanged);
+    }
+#else
     if (n && used > 0 && (size_t)used < len) {
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
         snprintf(buf + used, len - used, "\nRGB red=%u high=%u both=%u maxR=%u frames=%u/%u",
@@ -140,6 +153,7 @@ int32_t host_camera_status(char *buf, size_t len) {
                  preview.copy_us / n, preview.short_count, preview.all_changed, preview.bridge_busy);
 #endif
     }
+#endif
     return leave(running && !failed ? 0 : -1);
 }
 int32_t host_camera_init(void) {
