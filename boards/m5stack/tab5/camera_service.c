@@ -249,13 +249,12 @@ int32_t host_camera_snap(const char *path) {
     if (!path || !enter()) return -8;
     return leave(camera_media_capture(path, 0, 0, grab));
 }
-int32_t host_camera_view(uint32_t seconds) {
-    if (!seconds || !enter()) return -8;
+static int view_locked(uint32_t seconds) {
     camera_media_clear_stats();
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
 #ifdef MAIA_CAMERA_OVERLAP_TEST
-    if (seconds > 30) return leave(-1);
+    if (seconds > 30) return -1;
     int rc = 0;
     do {
         sample = (tab5_camera_sample_t){0};
@@ -268,7 +267,7 @@ int32_t host_camera_view(uint32_t seconds) {
                      (unsigned)stage, b->done, b->rearmed, b->fault, b->status, b->raw,
                      b->bridge, b->depth, b->concurrent, b->elapsed_us);
             maia_console_puts(line);
-            return leave(-7);
+            return -7;
         }
         rc += (int)sample.burst.rendered;
     } while (maia_time_us() - start < (uint64_t)seconds * 1000000U);
@@ -279,7 +278,11 @@ int32_t host_camera_view(uint32_t seconds) {
         preview.frames = (unsigned)rc;
         preview.elapsed_ms = (unsigned)((maia_time_us() - start) / 1000U);
     }
-    return leave(rc);
+    return rc;
+}
+int32_t host_camera_view(uint32_t seconds) {
+    if (!seconds || !enter()) return -8;
+    return leave(view_locked(seconds));
 }
 #ifndef MAIA_CAMERA_BURST_TEST
 static const uint16_t *grab_video(void) {
@@ -295,11 +298,26 @@ int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
     return leave(camera_media_record_packed(path, seconds, fps, grab_video));
 #endif
 }
-int32_t host_video_play(const char *path, uint32_t fps) {
-    if (!path || !enter()) return -8;
+static int play_locked(const char *path, uint32_t fps) {
     const camera_present_t *display = NULL;
 #ifdef MAIA_PRODUCT_SMP
     if (running) display = &presenter;
 #endif
-    return leave(camera_media_play(path, fps, __maia_camera_frame, sizeof __maia_camera_frame, display));
+    return camera_media_play(path, fps, __maia_camera_frame, sizeof __maia_camera_frame, display);
+}
+int32_t host_video_play(const char *path, uint32_t fps) {
+    if (!path || !enter()) return -8;
+    return leave(play_locked(path, fps));
+}
+
+int32_t tab5_console_video(const char *path, uint32_t value) {
+    extern uint16_t __maia_overlay_first[CAMERA_OVERLAY_HALF];
+    extern uint16_t __maia_overlay_second[CAMERA_OVERLAY_HALF];
+    if ((!path && !value) || !enter()) return -8;
+    if (camera_media_overlay(__maia_overlay_first, __maia_overlay_second, 0))
+        return leave(-9);
+    int rc = path ? play_locked(path, value) : view_locked(value);
+    if (response_lost || camera_media_overlay(__maia_overlay_first, __maia_overlay_second, 1))
+        rc = -9;
+    return leave(rc);
 }

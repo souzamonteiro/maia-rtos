@@ -1,5 +1,41 @@
 # Hardware evidence register
 
+## Tab5 console video cleanup
+
+**2026-12-22, native SMP product.** Console playback over the desktop
+left the last video frame visible because it wrote directly to the LCD
+buffer without invalidating the covered desktop area. The native shell
+now saves the rotated 640×360 region before `vidplay` or `camera view`.
+It restores, flushes and compares that region before releasing the
+camera service. A lost worker response prevents safe restoration and
+keeps the service busy until reset. The Camera Studio module still owns
+its own redraws. Two linker-checked 230400-byte regions use spare space
+after the wallpaper cache and guarded camera staging in the existing
+[PSRAM mapping](../audits/native-psram-window.md#8-mib-extension--2026-12-18).
+
+**HOST-TESTED.** On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 177/177.
+`camera_media_test` compares the full framebuffer after drawing and
+restoring a synthetic frame and checks detection of a corrupted pixel.
+The native product and preview profiling images passed image validation.
+
+**HARDWARE-TESTED, error path only.** Backed up and compared the previous
+app partition before flashing. The flash tool verified the native image
+(SHA-256 `614866a82f57e65befe528bbefbeabf9a0a9604979ca34b06b4962767164cad6`).
+USB boot logged `Loading: /sd/desktop.mobj (27692 bytes)`.
+`camera status` reported idle. With the target absent,
+`vidplay /sd/DCIM/absent-test.avi 30` returned the file error (-1).
+An overlay failure would return -9. Both surrounding `mem` calls
+reported 160300 bytes free. This checks buffer access and cleanup
+without displaying another video. Six subsequent USB `mem` queries at
+15-second intervals reported 160284 bytes free each. After closing and
+reopening the port, `mem` and `camera status` still responded.
+
+**NOT RUN on the updated device.** With permission and an idle desktop,
+run `vidplay /sd/DCIM/VID001.AVI 30` and `camera view 2` separately.
+Check the covered area after each command, then open and close a desktop
+app by touch. Track startup separately in [UQ-034](OPEN_QUESTIONS.md#uq-034).
+
 ## Camera Studio video timing and P4 playback
 
 **HARDWARE-TESTED, Tab5, 2026-12-22.** The native 360 MHz SMP product
@@ -20,8 +56,8 @@ Use an authorized local AVI with the layout produced by Camera Studio.
 Run `vidplay /sd/DCIM/VID001.AVI 30`, then repeat without the final
 argument and again with 30. Read `camera status` after each command.
 The override requests a short period to measure throughput. Camera Studio
-uses the AVI period. Neither mode interpolates or drops frames. The LCD
-retains the last frame until the caller draws again. Elapsed time ends
+uses the AVI period. Neither mode interpolates or drops frames. These measurements predate console cleanup. The LCD
+retained the last frame until the caller drew again. Elapsed time ends
 after presenting the final frame and closing the file, without waiting
 an additional frame period. The synthetic control was generated with
 `build/camera_media_test /private/tmp/mv22.jpg /private/tmp/mv22.avi`.

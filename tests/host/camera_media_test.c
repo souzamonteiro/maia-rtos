@@ -94,12 +94,28 @@ maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels) {
     *pixels = lcd;
     return MAIA_OK;
 }
+static unsigned corrupt, ends;
 maia_status_t maia_lcd_output_direct_flush(uint32_t l, uint32_t t, uint32_t r, uint32_t b) {
     assert(l == 120 && r == 480 && t == 320 && b == 960);
     ++shown;
+    if (corrupt) lcd[959 * 720 + 479] ^= 1;
     return MAIA_OK;
 }
-maia_status_t maia_lcd_output_direct_end(void) { return MAIA_OK; }
+maia_status_t maia_lcd_output_direct_end(void) { ++ends; return MAIA_OK; }
+
+static void test_overlay(void) {
+    static uint16_t first[CAMERA_OVERLAY_HALF], second[CAMERA_OVERLAY_HALF];
+    for (unsigned i = 0; i < 1280 * 720; ++i)
+        frame[i] = lcd[i] = (uint16_t)(i * 149 + i / 720);
+    unsigned before = ends;
+    assert(camera_media_overlay(first, first, 0) < 0 && ends == before);
+    assert(!camera_media_overlay(first, second, 0) && ends == before + 1);
+    memset(preview, 0, sizeof preview);
+    assert(!camera_media_show(preview) && memcmp(frame, lcd, sizeof lcd));
+    assert(!camera_media_overlay(first, second, 1) && !memcmp(frame, lcd, sizeof lcd));
+    corrupt = 1;
+    assert(camera_media_overlay(first, second, 1) < 0 && ends == before + 4);
+}
 maia_vfs_result_t maia_vfs_stat(const char *path, maia_vfs_info_t *info) {
     assert(path);
     *info = (maia_vfs_info_t){size,0};
@@ -320,5 +336,6 @@ int main(int argc,char **argv) {
     --size;
     assert(camera_media_play(clip,0,frame,sizeof frame,NULL)<0 && !opened);
     test_video(clip);
+    test_overlay();
     return 0;
 }

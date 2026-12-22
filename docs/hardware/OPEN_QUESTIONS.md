@@ -1417,3 +1417,13 @@ pipeline. Keep the entry guards unchanged.
   without disturbing the display or storage. Verify idle, safe abort,
   handling of a partial MCU row and readback before returning any buffer.
   A successful software playback test cannot establish those properties.
+
+### UQ-034
+
+- [ ] **Intermittent Tab5 shell and desktop startup.** The owner reported
+  a shell screen after restarting. USB commands timed out on the previous
+  build even after a subsequent USB reset had loaded the desktop and
+  initially answered commands. A USB prompt alone is inconclusive since
+  the desktop also polls the shell. On recurrence preserve the boot log,
+  check SD mount and startup script execution, and compare touch response
+  with USB `mem` before resetting. See [console cleanup](EVIDENCE.md#tab5-console-video-cleanup).

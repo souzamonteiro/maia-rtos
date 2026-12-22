@@ -40,6 +40,14 @@ ASSERT(__maia_wallpaper_cache + 1843200 <= __maia_camera_frame &&
        __maia_camera_frame + 1843200 + 256 <= __maia_psram_window_end,
        "Camera copy must fit above wallpaper")
 
+/* The foreground module is paused during a USB video command. Store its
+ * 640x360 RGB565 rectangle in the two gaps above the existing surfaces. */
+__maia_overlay_first = __maia_wallpaper_cache + 1843200;
+__maia_overlay_second = __maia_camera_frame + 1843200 + 256;
+ASSERT(__maia_overlay_first + 230400 <= __maia_camera_frame &&
+       __maia_overlay_second + 230400 <= __maia_psram_window_end,
+       "Camera console overlay exceeds PSRAM gaps")
+
 PHDRS
 {
     flash_text PT_LOAD FLAGS(5);

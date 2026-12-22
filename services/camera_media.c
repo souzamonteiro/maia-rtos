@@ -111,6 +111,31 @@ static int show(const uint16_t *frame, const uint16_t *gains) {
     return maia_lcd_output_direct_end() == MAIA_OK && rc == MAIA_OK ? 0 : -1;
 }
 
+int camera_media_overlay(uint16_t *first, uint16_t *second, int restore) {
+    _Static_assert(CAMERA_OVERLAY_HALF == WIDTH * HEIGHT / 2, "overlay size");
+    uint16_t *lcd;
+    if (!first || !second || first == second ||
+        maia_lcd_output_direct_begin(&lcd) != MAIA_OK) return -1;
+    const unsigned top = 1280 - PREVIEW_X - WIDTH;
+    for (unsigned row = 0; row < WIDTH; ++row) {
+        uint16_t *line = lcd + (top + row) * 720 + PREVIEW_Y;
+        uint16_t *saved = (row < WIDTH / 2 ? first : second) + (row % (WIDTH / 2)) * HEIGHT;
+        if (restore) memcpy(line, saved, HEIGHT * sizeof(*line));
+        else memcpy(saved, line, HEIGHT * sizeof(*line));
+    }
+    maia_status_t rc = MAIA_OK;
+    if (restore) {
+        rc = maia_lcd_output_direct_flush(PREVIEW_Y, top, PREVIEW_Y + HEIGHT, top + WIDTH);
+        for (unsigned row = 0; rc == MAIA_OK && row < WIDTH; ++row) {
+            const uint16_t *line = lcd + (top + row) * 720 + PREVIEW_Y;
+            const uint16_t *saved = (row < WIDTH / 2 ? first : second) +
+                                    (row % (WIDTH / 2)) * HEIGHT;
+            if (memcmp(line, saved, HEIGHT * sizeof(*line))) rc = MAIA_ERR_INVALID;
+        }
+    }
+    return maia_lcd_output_direct_end() == MAIA_OK && rc == MAIA_OK ? 0 : -1;
+}
+
 int camera_media_show(const uint16_t *pixels) {
     return pixels ? show(pixels, NULL) : -1;
 }

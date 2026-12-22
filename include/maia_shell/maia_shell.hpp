@@ -5448,7 +5448,11 @@ private:
         if (strcmp(argv[1], "view") == 0) {
             uint32_t duration = (argc >= 3) ? (uint32_t)strtoul(argv[2], NULL, 10) : 10;
             println("Starting timed camera preview...");
+#ifdef MAIA_TAB5_CAMERA_APP
+            int frames = tab5_console_video(nullptr, duration);
+#else
             int frames = host_camera_view(duration);
+#endif
             char msg[80];
             if (frames < 0) snprintf(msg, sizeof(msg), "camera: preview failed (rc=%d)", frames);
             else snprintf(msg, sizeof(msg), "Camera view finished (%d frames displayed)", frames);
@@ -5510,7 +5514,11 @@ private:
         snprintf(msg, sizeof(msg), "Playing video '%s'...", target);
         println(msg);
 
+#ifdef MAIA_TAB5_CAMERA_APP
+        int frames = tab5_console_video(target, fps);
+#else
         int frames = host_video_play(target, fps);
+#endif
         if (frames >= 0) {
             snprintf(msg, sizeof(msg), "Playback completed (%d frames played)", frames);
             println(msg);

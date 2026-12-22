@@ -377,6 +377,8 @@ cold boot and safe failure recovery remain pending.
 - [ ] Follow the [portable multimedia acceleration proposal](MULTIMEDIA_ACCELERATION.md) after the alpha. Start with continuous acquisition and validate buffer ownership before codec work.
 
 - [x] Connect [Camera Studio](STATUS.md#desktop-camera-studio--2026-12-20) to the native capture service. Standby and playback passed on Tab5. Generated frames passed preview, JPEG and AVI storage tests on Tab5.
+- [x] Restore the foreground after native Tab5 console video commands. [Host pixel comparison and device error path](../hardware/EVIDENCE.md#tab5-console-video-cleanup) passed.
+- [ ] Verify visual recovery after successful console playback and investigate [intermittent startup and USB response](../hardware/OPEN_QUESTIONS.md#uq-034).
 - [ ] Validate repeated real-scene preview, photo, recording and playback through the desktop, including return to the wallpaper and shell.
 
 - [x] Native SCCB transport: read with a 16-bit register address and repeated START, plus byte write; serialized I2C service. HOST-TESTED.

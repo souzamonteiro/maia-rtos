@@ -18,6 +18,9 @@ int32_t host_camera_status(char *buf, size_t len);
 int32_t host_camera_snap(const char *path);
 int32_t host_camera_view(uint32_t seconds);
 int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps);
+/* Console only. NULL selects timed live view in seconds. Otherwise value
+ * is the playback fps override. Restore the foreground pixels before return. */
+int32_t tab5_console_video(const char *path, uint32_t value);
 int32_t host_video_play(const char *path, uint32_t fps);
 #ifdef __cplusplus
 }

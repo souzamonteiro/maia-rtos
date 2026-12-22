@@ -4,6 +4,14 @@ Date: 2026-12-22
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — Tab5 console video cleanup — 2026-12-22
+
+The native shell restores the covered LCD area after timed preview or AVI
+playback. The [host test and device error path](../hardware/EVIDENCE.md#tab5-console-video-cleanup)
+passed. The updated product loaded the desktop module over SD. Visual
+confirmation and the [intermittent shell issue](../hardware/OPEN_QUESTIONS.md#uq-034)
+remain open.
+
 ## Alpha.2 development — Camera Studio video — 2026-12-22
 
 [Tab5 results](../hardware/EVIDENCE.md#camera-studio-video-timing-and-p4-playback).

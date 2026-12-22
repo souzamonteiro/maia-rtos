@@ -22,6 +22,10 @@ typedef struct {
     int (*submit)(const uint16_t *pixels);
     int (*finish)(unsigned *elapsed_us);
 } camera_present_t;
+/* Save or restore the physical video rectangle in two disjoint halves.
+ * Thread only, under the camera service lock. Zero on success. */
+enum { CAMERA_OVERLAY_HALF = 640 * 360 / 2 };
+int camera_media_overlay(uint16_t *first, uint16_t *second, int restore);
 int camera_media_show(const uint16_t *pixels);
 int camera_media_play(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
                       const camera_present_t *present);
