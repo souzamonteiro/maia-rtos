@@ -4,6 +4,15 @@ Date: 2026-12-21
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Alpha.2 development — CSI byte order — 2026-12-21
+
+[Read-only USB-JTAG sampling](../hardware/EVIDENCE.md#csi-bridge-byte-order)
+found byte swap disabled in all 27 enabled samples. The archived reference
+ELF initializes that bit to zero. No byte swap correction is indicated.
+The native preview returned 26 frames in 5134 ms. Python checks verified
+sample indices, both enable reads, endian words and reference instruction
+locations. Documentation only. No firmware or capture policy change.
+
 ## Alpha.2 development — aggregate color counters — 2026-12-21
 
 [Two short bright red tests](../hardware/EVIDENCE.md#bright-red-preview-counters)

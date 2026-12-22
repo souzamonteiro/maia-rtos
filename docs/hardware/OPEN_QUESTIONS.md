@@ -1226,6 +1226,10 @@ pipeline. Keep the entry guards unchanged.
   still did not exercise bit 15. Compare exposure, mosaic order and
   ISP configuration with the working reference. Keep packing open.
 
+  [Native bridge byte order](EVIDENCE.md#csi-bridge-byte-order) matched
+  the archived reference initialization in 27 enabled reads. Leave byte
+  order unchanged while investigating intensity and white balance.
+
   A prior Tab5 readback
   after an active RAW8→ISP→RGB565 transfer recorded `BLOCK_TS=0x1C1FF`,
   `CTL0=0x221B14` (`SRC_TR_WIDTH=64 bits`), `CTL1=0xF87C0`,

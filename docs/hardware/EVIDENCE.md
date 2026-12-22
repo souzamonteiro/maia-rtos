@@ -1,5 +1,64 @@
 # Hardware evidence register
 
+## CSI bridge byte order
+
+**Tab5 native preview HARDWARE-TESTED, 2026-12-21.** All 27 samples with
+the bridge enabled on both sides of the read gave `0x00000000` at
+`CSI_BRG_ENDIAN_MODE_REG` (0x5009F818). These are samples, not distinct
+frames. The camera reported 26 frames in 5134 ms, ready at stage 16,
+N−1 on 26 frames, tail8 on 25 and bridgeBusy on zero. No firmware was
+flashed, no camera registers were written by the debugger and no images
+were saved or transferred.
+
+Register sources at ESP-IDF v5.4.2 commit f5c3654 are
+[base addresses](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/reg_base.h#L9-L62),
+[bridge enable at +0x04](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L26-L36)
+and [byte order at +0x18](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L136-L154).
+Bit 0 selects normal order when clear. The header marks bit 1 N/A.
+Do not infer a supported bit-reversal mode from its name.
+
+On macOS, use the native USB shell with a suitable scene. Run
+`camera init`, then `camera view 5`. After 550 ms start Espressif
+OpenOCD v0.12.0-esp32-20250422 with its bundled scripts,
+`-f board/esp32p4-builtin.cfg` and the following command block.
+Read `camera status` after the preview. Reject disabled or transitioning
+samples and treat an empty result as inconclusive.
+
+```tcl
+gdb port disabled; tcl port disabled; telnet port disabled; init
+riscv set_mem_access sysbus
+for {set i 0} {$i < 100} {incr i} {
+ set en [lindex [read_memory 0x5009f804 32 1] 0]
+ if {$en == 1} {
+  set endian [lindex [read_memory 0x5009f818 32 1] 0]
+  set after [lindex [read_memory 0x5009f804 32 1] 0]
+  echo [format "CSI %d %08x %08x %08x" $i $en $endian $after]
+ }
+ sleep 20
+}
+shutdown
+```
+
+**Reference comparison by disassembly.** The preserved desktop ELF
+SHA-256 `f486955925d7fa85539d4f5b8381ea187a04c9d7bb5df37e175a7260f6f1e45c`
+matches the earlier reference boot. The [reference driver](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L33-L39)
+sets CSI_BYTE_SWAP_EN false and [passes it to the controller](https://github.com/souzamonteiro/maia-rtos/blob/bf044d37e43c3b8db2011d6cbf81c9df2d2e1649/platforms/tab5/components/esp_video/src/device/esp_video_csi_device.c#L305-L309).
+Reproduce with `riscv32-esp-elf-objdump -d --disassemble=SYMBOL` on
+`../maia-rtos-recovery/bf044d3-20261110/platforms/tab5/build/m5stack_tab5.elf`.
+
+- `csi_video_start` at 0x480675C4–DE clears both low flag bits and sets
+  only bit 1 (backup buffer disable), leaving byte swap clear.
+- `esp_cam_new_csi_ctlr` at 0x480753F6–5408 extracts bit 0 into HAL
+  config byte 20.
+- `mipi_csi_hal_init` loads bridge base 0x5009F800 at 0x4809FF7A and
+  updates only bit 0 at offset 24 via 0x480A009E–AC. See the
+  [pinned HAL](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/mipi_csi_hal.c#L68-L74).
+
+The native readings match the reference initialization setting. The
+reference was not booted for a live readback. This does not establish
+downstream pixel packing, intensity or white balance. Keep UQ-031 open.
+Local logs and disassembly are in `../maia-rtos-recovery/camera-endian-20261221/`.
+
 ## Bright red preview counters
 
 **HARDWARE-TESTED diagnostic, color conclusion inconclusive, 2026-12-21.**
