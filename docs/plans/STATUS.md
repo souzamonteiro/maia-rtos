@@ -1,8 +1,15 @@
 # Project status
 
-Date: 2026-12-22
+Date: 2026-12-23
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Camera Studio playback acceleration — 2026-12-23
+
+[Tab5 PPA playback rotation](../hardware/EVIDENCE.md#tab5-ppa-playback-rotation) passed on the
+native SMP build. Mean drawing time fell from 29.69 to 20.28 ms per
+frame on a generated AVI. All 179 host tests passed. Preview, recording
+and JPEG processing are unchanged.
 
 ## Future release planning — 2026-12-22
 

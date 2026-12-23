@@ -336,9 +336,18 @@ static int transfer_clock_valid(uint32_t phy,uint32_t divider) {
     return dpi_clock_state == OWNED ?
         (phy&0xFFF3U) == 0x2A3U && (divider&0x40000000U) : (phy&0x93U) == 3U;
 }
+#ifdef MAIA_TAB5_CAMERA_APP
+#include "ppa_rgb565.h"
+#endif
 static int bus_word_same(uintptr_t address,uint32_t expected,uint32_t camera_fields) {
 #ifdef MAIA_DSI_LCD_STREAM
-    if (lcd_stream_mode) return ((dsi_read(address)^expected)&~camera_fields) == 0U;
+    if (lcd_stream_mode) {
+#ifdef MAIA_TAB5_CAMERA_APP
+        /* Require the exact PPA/DMA2D clock delta only during its lease. */
+        if (address == DSI_SYS) expected |= p4_ppa_owned_clocks();
+#endif
+        return ((dsi_read(address)^expected)&~camera_fields) == 0U;
+    }
 #endif
     (void)camera_fields;
     return dsi_read(address) == expected;

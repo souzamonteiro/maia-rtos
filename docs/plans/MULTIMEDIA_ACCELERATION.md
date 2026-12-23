@@ -11,6 +11,11 @@ resolve preview latency.
 
 ## Native P4 video path
 
+**2026-12-23.** [Tab5 PPA playback rotation](../hardware/EVIDENCE.md#tab5-ppa-playback-rotation)
+now uses DMA2D for two-slot SMP presentation. Only the decoded slot
+being presented and the leased LCD rows participate. A future hardware
+JPEG backend must serialize access with this path before enabling DMA2D.
+
 **2026-12-22.** [Measured on Tab5](../hardware/EVIDENCE.md#camera-studio-video-timing-and-p4-playback).
 The normal build now overlaps software decoding and display across the
 two CPU cores. Two RGB565 slots each reserve 640 × 368 × 2 = 471040
@@ -18,7 +23,7 @@ bytes. The visible height stays 360. The remaining 901120 bytes of
 camera staging hold a compressed frame read in blocks of up to 16 KiB.
 A larger frame drains the display worker and switches to one slot for
 the rest of the clip. The existing compressed frame limit is 1 MiB.
-These CPU-only ranges have no DMA lease.
+This baseline predates the PPA presentation lease.
 
 **Hardware codec design.** Espressif's [P4 JPEG guide, v5.4.2](https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/api-reference/peripherals/jpeg.html)
 describes baseline JPEG, RGB565 and a shared encode/decode engine.

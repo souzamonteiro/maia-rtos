@@ -599,6 +599,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       target_sources(maia_m0.elf PRIVATE
         drivers/camera/raw8_capture.c drivers/camera/raw8_frame_plan.c
         boards/m5stack/tab5/camera_service.c services/camera_media.c
+        soc/espressif/esp32p4/ppa_rgb565.c
         services/jpeg_encoder.c services/image_awb.c services/avi_mjpeg.c
         platforms/tab5/dependencies/lvgl/src/libs/tjpgd/tjpgd.c)
       target_include_directories(maia_m0.elf PRIVATE drivers/camera
@@ -2720,6 +2721,10 @@ else()
       MAIA_CAMERA_PREVIEW_EXTENT=1 MAIA_CAMERA_OVERLAP_TEST=1)
     target_compile_options(camera_overlap_test PRIVATE -Wall -Wextra -Werror)
     add_test(NAME camera_overlap_test COMMAND camera_overlap_test)
+    add_executable(ppa_rgb565_test tests/host/ppa_rgb565_test.c)
+    target_include_directories(ppa_rgb565_test PRIVATE include soc/espressif/esp32p4)
+    target_compile_options(ppa_rgb565_test PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME ppa_rgb565_test COMMAND ppa_rgb565_test)
     add_executable(media_clock_test tests/host/media_clock_test.c)
     target_include_directories(media_clock_test PRIVATE include soc/espressif/esp32p4)
     target_compile_options(media_clock_test PRIVATE -Wall -Wextra -Werror)

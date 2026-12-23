@@ -7,6 +7,7 @@
 #include <maia/soc/esp32p4_board_io.h>
 #include "camera_frame.h"
 #include "media_clock_snapshot.h"
+#include "ppa_rgb565.h"
 #include "camera_media.h"
 #include <maia/console.h>
 #include <stdio.h>
@@ -26,14 +27,32 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, PRESENT };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, PRESENT, TEST_PPA };
 static enum request_kind capture;
+static p4_ppa_report_t ppa_report;
+static unsigned ppa_frames;
 #ifdef MAIA_PRODUCT_SMP
 /* Media service holds busy until the last response. The request and
  * response semaphores publish the pointer and completion across cores. */
 static const uint16_t *display_pixels;
 static unsigned display_us;
 static int display_rc;
+
+static int present_frame(const uint16_t *pixels) {
+    uint16_t *front;
+    if (maia_lcd_output_direct_begin(&front) != MAIA_OK) return -1;
+    int rc = p4_ppa_present(pixels, front);
+    if (rc == P4_PPA_UNDRAINED) {
+        response_lost = 1;
+        return -1;
+    }
+    /* Invalidate the video rows and mark the inactive surface stale. */
+    if (!rc && maia_lcd_output_direct_flush(120, 320, 480, 960) != MAIA_OK) rc = -1;
+    if (maia_lcd_output_direct_end() != MAIA_OK) return -1;
+    if (rc > 0) return camera_media_show(pixels);
+    if (!rc) ++ppa_frames;
+    return rc;
+}
 
 static int submit(const uint16_t *pixels) {
     if (!running || !pixels) return -1;
@@ -87,12 +106,23 @@ static void worker(void *arg) {
 #ifdef MAIA_PRODUCT_SMP
         if (capture == PRESENT) {
             uint64_t start = maia_time_us();
-            display_rc = camera_media_show(display_pixels);
+            display_rc = present_frame(display_pixels);
             display_us = (unsigned)(maia_time_us() - start);
             (void)maia_sem_post(&response);
             continue;
         }
 #endif
+        if (capture == TEST_PPA) {
+            uint16_t *back;
+            result = -14;
+            if (maia_lcd_output_direct_begin(&back) == MAIA_OK) {
+                result = p4_ppa_test(__maia_camera_frame, &ppa_report);
+                if (maia_lcd_output_direct_end() != MAIA_OK) result = -15;
+                if (result) response_lost = 1;
+            }
+            (void)maia_sem_post(&response);
+            continue;
+        }
         result = prepare();
         if (!result && capture != INIT &&
             !tab5_capture_frame(&dphy, &stage, capture == GRAB_PREVIEW ? &sample : NULL))
@@ -175,9 +205,9 @@ int32_t host_camera_status(char *buf, size_t len) {
     if (v->frames && used > 0 && (size_t)used < len) {
         unsigned n = v->frames;
         snprintf(buf + used, len - used,
-                 "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u",
+                 "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u ppa=%u",
                  v->playback ? "Play" : "Record", n, v->total_ms, v->source_us,
-                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n);
+                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n, v->playback ? ppa_frames : 0);
         return leave(running && !failed ? 0 : -1);
     }
     unsigned n = preview.frames;
@@ -301,6 +331,7 @@ int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
 #endif
 }
 static int play_locked(const char *path, uint32_t fps, camera_stop_fn stop) {
+    ppa_frames = 0;
     const camera_present_t *display = NULL;
 #ifdef MAIA_PRODUCT_SMP
     if (running) display = &presenter;
@@ -356,3 +387,14 @@ int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_m
     return leave(rc);
 }
 #endif
+
+int32_t tab5_ppa_test(char *buf, size_t len) {
+    if (!buf || !len || !enter()) return -1;
+    ppa_report = (p4_ppa_report_t){0};
+    int rc = send_request(TEST_PPA);
+    const p4_ppa_report_t *r = &ppa_report;
+    snprintf(buf, len, "PPA rc=%d tx=%x rx=%x sr=%x ts=%x rs=%x desc=%x mismatch=%u total_us=%u prep=%u dma_us=%u",
+             rc, (unsigned)r->tx, (unsigned)r->rx, (unsigned)r->sr, (unsigned)r->ts, (unsigned)r->rs,
+             (unsigned)r->desc, (unsigned)r->mismatch, (unsigned)r->elapsed, (unsigned)r->prep, (unsigned)r->dma_us);
+    return leave(rc);
+}

@@ -13,6 +13,9 @@ int tab5_camera_service_start(void);
  * view/record/play return a frame count. Negative values indicate errors.
  * Recording uses measured frame timing. Existing files return -17.
  * status writes a bounded diagnostic line. */
+/* Thread only. Generated RGB565 rotation, no sensor or files.
+ * Zero on exact match, negative if busy or the test failed. */
+int32_t tab5_ppa_test(char *buf, size_t len);
 int32_t host_camera_init(void);
 int32_t host_camera_status(char *buf, size_t len);
 int32_t host_camera_snap(const char *path);

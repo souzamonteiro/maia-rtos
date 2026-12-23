@@ -1,5 +1,71 @@
 # Hardware evidence register
 
+## Tab5 PPA playback rotation
+
+**2026-12-23.** On the 360 MHz SMP Tab5 build the core 0 display worker
+borrows one of two decoded RGB565 slots. The P4 pixel processing
+accelerator (PPA) rotates 640 × 360 pixels 90 degrees counterclockwise
+at unit scale. DMA2D TX0 and RX0 transfer the result directly into the
+leased LCD front buffer at (120, 320), with a stride of 720 pixels.
+The worker synchronizes caches in page-bounded chunks and marks the
+inactive surface stale. Single-slot playback retains software drawing.
+No additional framebuffer, SDK runtime or FreeRTOS dependency is needed.
+
+**Implementation references.** ESP-IDF v5.4.2, Apache-2.0, pinned below
+to revision f5c3654. These are source sections for the native register path.
+
+- [SRM transaction setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_ppa/src/ppa_srm.c#L44-L164)
+  covers 18 × 18 TX tiles and TX, RX and SRM start order.
+  [Buffer windows](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_ppa/src/ppa_srm.c#L219-L251),
+  [angle definitions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/include/hal/ppa_types.h) and
+  [SRM configuration](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/ppa_ll.h#L27-L232)
+  cover cache extents, direction, color and scale.
+- [DMA2D descriptors](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/include/hal/dma2d_types.h#L20-L76)
+  define ownership and five words per descriptor.
+  [Channel triggers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/include/soc/dma2d_channel.h)
+  select PPA SRM. See [channel setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_hw_support/dma/dma2d.c#L570-L628),
+  [link and idle helpers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dma2d_ll.h)
+  and [abort order](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/dma2d_hal.c#L14-L29).
+- [Peripheral bases](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/reg_base.h) and
+  [HP system clocks](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/hp_sys_clkrst_reg.h) define PPA and DMA2D
+  addresses, SYS_CLK_CTRL1 gates and HP_RST_EN0/1 reset bits.
+  [DMA2D](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dma2d_reg.h) defines channel 0 CONF0, LINK, STATE,
+  INT_RAW, DSCR_PORT_BLK and RST_CONF. [PPA](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/ppa_reg.h) defines
+  SR_COLOR_MODE, SR_SCAL_ROTATE and INT_RAW.
+
+Refuse conflicting clock ownership before submission. Check configuration
+readback, SRM and DMA completion, both channel states and RX descriptor
+writeback. If bounded abort cannot prove drain during presentation,
+retain staging and the LCD lease until reset. The first scratch probe
+rotated correctly but the LCD guard rejected the clock change (rc -15).
+The corrected guard accepts only the owned clock delta under the kernel
+lock. Host fault injection covers refusal, abort and stuck hardware.
+No hardware fault was deliberately injected on the Tab5.
+
+**Device validation.** The installed image SHA-256 is
+`b78c93ed1396f09d8081edaee133e5287a2a2e1fbf30535781f8efaf20451e1e`.
+The app partition was backed up before flashing. Run `camera ppa-test`
+to compare generated pixels in guarded PSRAM with LCD geometry. Before
+and after playback all 230400 pixels, margins and guards passed. Total
+times were 18629 and 19686 µs, including 17280 and 17166 µs in DMA.
+The diagnostic reserves camera staging until reboot on a failed probe.
+
+The same seven-frame synthetic MJPEG AVI on SD was used in both builds.
+Use `vidplay /sd/P23BAR.AVI 30` to remove the original 800 ms frame
+spacing, then read `camera status`. Times below are run means.
+
+| Drawing path | Runs | LCD ms/frame | Elapsed ms/clip |
+| --- | ---: | ---: | ---: |
+| CPU | 2 | 29.686 | 658.5 |
+| PPA | 10 | 20.280 | 591.0 |
+
+Drawing took 31.7% less time and elapsed time fell 10.3%. With the
+original cadence, `vidplay /sd/P23BAR.AVI` took 4819 ms for six intervals
+and the final frame. Each accelerated run reported `ppa=7` (77/77 total).
+Console overlay restoration passed and the byte-verified synthetic clip
+was removed. These timings do not measure live capture, sustained playback
+of camera footage or visual tearing. JPEG remains in software.
+
 ## Camera Studio stop controls
 
 **2026-12-22.** The optional MNM host ABI 1.5 tail callback

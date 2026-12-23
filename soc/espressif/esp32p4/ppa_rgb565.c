@@ -1,0 +1,211 @@
+/* SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-License-Identifier: Apache-2.0
+ * Native fixed RGB565 SRM path adapted from ESP-IDF f5c3654a
+ * esp_driver_ppa/src/ppa_srm.c and hal/dma2d_hal.c and ESP32-P4 LL headers.
+ * No foreign runtime, channel allocator, IRQ handler or interrupt routing. */
+#include "ppa_rgb565.h"
+#include "media_clock_snapshot.h"
+#include "psram_dma_owner.h"
+#include "lcd_frame_layout.h"
+#include <maia/arch/irq.h>
+#include <maia/kernel.h>
+#include <maia/soc/esp32p4_cache.h>
+
+#define DMA(r) MAIA_MMIO32(0x50088000U + (r))
+#define PPA(r) MAIA_MMIO32(0x50087000U + (r))
+#define HP(r) MAIA_MMIO32(MAIA_ESP32P4_HP_SYS_CLKRST_BASE + (r))
+#define BIT(n) (1U << (n))
+enum { W = 640, H = 360, BYTES = W*H*2, GUARD = 128, OUTPUT = 0xc0000, STRIDE = 720, X = 120, OUT_BYTES = STRIDE * W * 2,
+       CLOCKS = BIT(6) | BIT(9), CONFIG = BIT(12) | BIT(11) | (4U<<6) | BIT(2) };
+/* Descriptor words use 14-bit height and width fields. The 18x18
+ * descriptor port tile comes from PPA_LL_SRM_DEFAULT_BLOCK_SIZE.
+ * CONFIG selects page boundaries, descriptor port, 128 byte bursts
+ * and descriptor burst. TX additionally asserts EOF mode. */
+/* DMA2D TX0 and RX0 each get a private cache line in internal SRAM. */
+static uint32_t descriptors[2][32] __attribute__((aligned(128)));
+
+enum { STAGING = MAIA_PSRAM_WINDOW_VADDR + 0x600000U, SLOT = W * 368 * 2,
+       TOP = 320 };
+_Static_assert(OUTPUT >= BYTES + 2*GUARD && OUTPUT + OUT_BYTES + 2*GUARD <= DSI_FB_BYTES,
+               "PPA test surfaces must fit in camera staging");
+_Static_assert((TOP + W) * STRIDE * 2 <= DSI_FB_BYTES && X + H <= STRIDE,
+               "PPA output must fit the LCD");
+
+static uint32_t owned;
+uint32_t p4_ppa_owned_clocks(void) { return owned; }
+
+static void fence(void) {
+#ifdef MAIA_PPA_TEST
+    __asm__ volatile("" ::: "memory");
+#else
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+#endif
+}
+
+static int clocks_on(void) {
+    uintptr_t irq = maia_arch_irq_save();
+    maia_media_clocks_t c = maia_media_clocks();
+    if (c.clock || c.reset || c.force) { maia_arch_irq_restore(irq); return 0; }
+    HP(0x18) |= CLOCKS;
+    fence();
+    int ok = (HP(0x18) & CLOCKS) == CLOCKS;
+    if (ok) {
+        HP(0xc0) |= BIT(31);
+        HP(0xc0) &= ~BIT(31);
+        HP(0xc4) |= BIT(0);
+        HP(0xc4) &= ~BIT(0);
+        fence();
+        c = maia_media_clocks();
+        ok = c.clock == 6 && !c.reset && !c.force;
+    }
+    if (ok) owned = CLOCKS;
+    else HP(0x18) &= ~CLOCKS;
+    maia_arch_irq_restore(irq);
+    return ok;
+}
+
+static int clocks_off(void) {
+    DMA(0xa04) &= ~BIT(2);
+    fence();
+    uintptr_t irq = maia_arch_irq_save();
+    HP(0x18) &= ~CLOCKS;
+    owned = 0;
+    fence();
+    maia_media_clocks_t c = maia_media_clocks();
+    maia_arch_irq_restore(irq);
+    return !(c.clock | c.reset | c.force);
+}
+
+static void descriptor(uint32_t *d, uint32_t addr, int rx) {
+    d[0] = 0xe0000000U | (rx ? (2U << 14) | 2U : (W << 14) | H);
+    d[1] = rx ? (STRIDE << 14) | W : (3U << 28) | (W << 14) | H;
+    d[2] = rx ? X << 14 : 0;
+    d[3] = addr;
+    d[4] = 0;
+}
+
+static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
+#ifdef MAIA_PPA_TEST
+    uint32_t tx = 0x4ff10000U, rx = tx + 128;
+#else
+    uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
+#endif
+    if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
+    descriptor(descriptors[0], src, 0);
+    descriptor(descriptors[1], dst, 1);
+    if (maia_esp32p4_cache_writeback_invalidate(tx, sizeof descriptors)) return -2;
+    if (!clocks_on()) return -3;
+    DMA(0xa04) |= BIT(2);
+    DMA(0x038) = 1;
+    DMA(0x53c) = 1;
+    DMA(0x000) = CONFIG | BIT(1);
+    DMA(0x500) = CONFIG;
+    DMA(0x06c) = 18 | (18 << 14);
+    DMA(0x010) = 0x1fff;
+    DMA(0x510) = 0x3fff;
+    PPA(0x1c) = 5;
+    DMA(0x020) = tx;
+    DMA(0x520) = rx;
+    PPA(0x20) = 0x22;
+    PPA(0x64) = BIT(24) | BIT(12) | BIT(0);
+    fence();
+    if (DMA(0x020) != tx || DMA(0x520) != rx || DMA(8) || DMA(0x508) || PPA(0x18) ||
+        (PPA(0x20) & 0xffU) != 0x22 || PPA(0x64) != (BIT(24) | BIT(12) | BIT(0)) ||
+        DMA(0x06c) != (18 | (18 << 14)) || DMA(0x038) != 1 || DMA(0x53c) != 1) {
+        clocks_off();
+        return -4;
+    }
+    uint64_t start = maia_time_us();
+    DMA(0x01c) = BIT(21);
+    DMA(0x51c) = BIT(22);
+    fence();
+    PPA(0x64) |= BIT(27);
+    int done = 0;
+    for (unsigned n = 0; n < 1000000; ++n) {
+        r->rx = DMA(0x504);
+        r->tx = DMA(4);
+        r->sr = PPA(0x10);
+        r->ts = DMA(0x024);
+        r->rs = DMA(0x524);
+        if ((r->tx & 0x1ff4) || (r->rx & 0x3ffc) || (r->sr & 4)) break;
+        if ((r->sr & 1) && (r->rx & 2) && (r->tx & 8) && !(r->ts & 0xf00000) &&
+            !(r->rs & 0x700000) && DMA(0x528) == rx) { done = 1; break; }
+        if (!(n & 255) && maia_time_us() - start >= 50000U) break;
+    }
+    r->dma_us = (uint32_t)(maia_time_us() - start);
+    if (!done) {
+        /* HAL abort order. Never reuse staging on uncertain completion. */
+        DMA(0) |= BIT(25);
+        DMA(0x500) |= BIT(25);
+        for (unsigned n = 0; n < 100000; ++n) {
+            if ((DMA(0x024) & BIT(24)) && (DMA(0x524) & BIT(23))) {
+                DMA(0) |= BIT(24);
+                DMA(0x500) |= BIT(24);
+                clocks_off();
+                return -5;
+            }
+        }
+        return P4_PPA_UNDRAINED;
+    }
+    fence();
+    if (!clocks_off() || maia_esp32p4_cache_writeback_invalidate(rx,128)) return -7;
+    r->desc = descriptors[1][0];
+    return r->desc == (0x60000000U | (H << 14) | W) ? 0 : -8;
+}
+
+static int sync_range(uint32_t addr, uint32_t bytes) {
+    while (bytes) {
+        unsigned n = 65536U - (addr & 65535U);
+        if (n > bytes) n = bytes;
+        uintptr_t irq = maia_arch_irq_save();
+        int ok = maia_psram_window_direct_flush(addr, n);
+        maia_arch_irq_restore(irq);
+        if (!ok) return 0;
+        addr += n;
+        bytes -= n;
+    }
+    return 1;
+}
+
+/* Decode slots are borrowed from the shell until the worker replies.
+ * A synchronous one-buffer decode continues to use the software renderer. */
+int p4_ppa_present(const uint16_t *pixels, uint16_t *front) {
+    uintptr_t src = (uintptr_t)pixels, lcd = (uintptr_t)front;
+    if (maia_arch_core_id() || (src != STAGING && src != STAGING + SLOT) ||
+        (lcd != DSI_FB_SOURCE && lcd != DSI_FB_BACK_SOURCE)) return 1;
+    uint32_t dst = lcd + TOP * STRIDE * 2;
+    p4_ppa_report_t report = {0};
+    if (!sync_range(src, BYTES) || !sync_range(dst, OUT_BYTES)) return -10;
+    int rc = rotate(src, dst, &report);
+    if (rc == -3) return 1;
+    return rc;
+}
+
+static uint16_t pattern(unsigned i) { return (uint16_t)(i * 149U + i / W); }
+
+int p4_ppa_test(uint16_t *staging, p4_ppa_report_t *r) {
+    uint32_t base = (uintptr_t)staging;
+    if (base != STAGING || maia_arch_core_id() || !r) return -9;
+    uint16_t *src = staging + GUARD/2, *dst = src + OUTPUT/2;
+    for (unsigned i = 0; i < (BYTES+2*GUARD)/2; ++i) staging[i] = 0x5aa5;
+    for (unsigned i = 0; i < (OUT_BYTES+2*GUARD)/2; ++i) staging[OUTPUT/2+i] = 0xa55a;
+    for (unsigned i = 0; i < W*H; ++i) src[i] = pattern(i);
+    uint64_t start = maia_time_us();
+    if (!sync_range(base,BYTES+2*GUARD) || !sync_range(base+OUTPUT,OUT_BYTES+2*GUARD)) return -10;
+    r->prep = (unsigned)(maia_time_us()-start);
+    int rc = rotate((uintptr_t)src,(uintptr_t)dst,r);
+    if (rc) return rc;
+    if (!sync_range(base+OUTPUT,OUT_BYTES+2*GUARD)) return -11;
+    r->elapsed = (unsigned)(maia_time_us()-start);
+    for (unsigned i = 0; i < GUARD/2; ++i)
+        if (staging[i]!=0x5aa5 || src[W*H+i]!=0x5aa5 ||
+            staging[OUTPUT/2+i]!=0xa55a || dst[W*STRIDE+i]!=0xa55a) return -12;
+    for (unsigned y = 0; y < W; ++y)
+        for (unsigned x = 0; x < STRIDE; ++x) {
+            unsigned i = (x-X)*W+W-1-y;
+            if (x < X || x >= X+H) {
+                if (dst[y*STRIDE+x]!=0xa55a) ++r->mismatch;
+            } else if (dst[y*STRIDE+x]!=pattern(i) || src[i]!=pattern(i)) ++r->mismatch;
+        }
+    return r->mismatch ? -13 : 0;
+}

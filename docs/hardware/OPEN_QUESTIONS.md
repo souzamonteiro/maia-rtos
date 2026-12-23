@@ -1409,6 +1409,10 @@ pipeline. Keep the entry guards unchanged.
 
 ### UQ-033
 
+[Playback rotation](EVIDENCE.md#tab5-ppa-playback-rotation) now uses
+DMA2D channel pair 0. Serialize JPEG with PPA and verify the LCD clock
+guard and DMA2D reset policy for JPEG before submitting a scan.
+
 - [ ] **Native JPEG and DMA2D ownership on ESP32-P4.** The
   [read-only snapshot](EVIDENCE.md#camera-studio-video-timing-and-p4-playback)
   observed all three engine clock bits clear. Determine the shared clock,

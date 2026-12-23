@@ -5401,11 +5401,19 @@ private:
             return result == MAIA_TAB5_CAMERA_OK ? 0 : 1;
         }
 #endif
+#ifdef MAIA_TAB5_CAMERA_APP
+        if (argc == 2 && strcmp(argv[1], "ppa-test") == 0) {
+            char msg[180] = "Camera busy";
+            int rc = tab5_ppa_test(msg, sizeof(msg));
+            println(msg);
+            return rc != 0;
+        }
+#endif
         if (argc < 2 || strcmp(argv[1], "status") == 0) {
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
             char st[288];
 #else
-            char st[160];
+            char st[208];
 #endif
             host_camera_status(st, sizeof(st));
             println(st);
