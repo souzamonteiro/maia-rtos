@@ -4,6 +4,13 @@ Date: 2026-12-23
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio preview acceleration — 2026-12-23
+
+[Tab5 PPA preview presentation](../hardware/EVIDENCE.md#tab5-ppa-preview-presentation) passed
+synthetic device tests and 179 host tests. Mean packing plus display
+time fell from 76.16 to 66.80 ms. The production build is installed.
+Live preview timing and visual verification remain open.
+
 ## Camera Studio playback acceleration — 2026-12-23
 
 [Tab5 PPA playback rotation](../hardware/EVIDENCE.md#tab5-ppa-playback-rotation) passed on the

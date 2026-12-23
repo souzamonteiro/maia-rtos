@@ -11,6 +11,11 @@ resolve preview latency.
 
 ## Native P4 video path
 
+**2026-12-23.** [Tab5 PPA preview presentation](../hardware/EVIDENCE.md#tab5-ppa-preview-presentation)
+uses the same display worker after color correction during packing.
+The synthetic comparison isolates processing costs. Capture still
+starts and stops per frame. Continuous acquisition remains open.
+
 **2026-12-23.** [Tab5 PPA playback rotation](../hardware/EVIDENCE.md#tab5-ppa-playback-rotation)
 now uses DMA2D for two-slot SMP presentation. Only the decoded slot
 being presented and the leased LCD rows participate. A future hardware

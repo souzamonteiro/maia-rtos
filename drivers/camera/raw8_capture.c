@@ -2145,7 +2145,8 @@ int maia_camera_raw8_capture_probe(
                 if (tail[i] == tail_pattern[i]) preview->all_changed = 0;
             }
             uint64_t start_copy = maia_time_us();
-            valid = camera_preview_sample(pixels, count, __maia_camera_frame);
+            valid = camera_preview_pack(pixels, count, __maia_camera_frame,
+                                        preview->colors, preview->first_frame);
             preview->copy_us = (uint32_t)(maia_time_us() - start_copy);
         } else {
             uint16_t lo = UINT16_MAX, hi = 0;

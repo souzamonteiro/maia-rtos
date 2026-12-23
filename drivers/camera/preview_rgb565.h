@@ -2,6 +2,8 @@
 #define MAIA_CAMERA_PREVIEW_RGB565_H
 
 #include <stdint.h>
+#include <stddef.h>
+#include "preview_overlap.h"
 
 enum { CAMERA_PREVIEW_WIDTH = 640, CAMERA_PREVIEW_HEIGHT = 360 };
 
@@ -9,10 +11,13 @@ enum { CAMERA_PREVIEW_WIDTH = 640, CAMERA_PREVIEW_HEIGHT = 360 };
  * and an independent 640x360 staging buffer. Sample even coordinates, as
  * Camera Studio does. The last sampled row is 718, before the DMA tail.
  * Reject shorter transfers and flat previews. */
-static inline int camera_preview_sample(const uint16_t *src, unsigned pixels,
-                                        uint16_t *dst) {
+static inline int camera_preview_pack(const uint16_t *src, unsigned pixels,
+                                      uint16_t *dst, preview_strip_t *colors, int first_frame) {
     const unsigned capacity = 1280U * 720U;
     if (!src || !dst || pixels > capacity || pixels < capacity - 4U) return 0;
+    /* Sample the same even coordinates as packed gray-world AWB.
+     * Keep the first frame's gains until the next preview session. */
+    if (colors && first_frame) preview_colors(colors, src);
     unsigned different = 0;
     uint16_t first = src[0];
     for (unsigned y = 0; y < CAMERA_PREVIEW_HEIGHT; ++y) {
@@ -20,9 +25,15 @@ static inline int camera_preview_sample(const uint16_t *src, unsigned pixels,
         for (unsigned x = 0; x < CAMERA_PREVIEW_WIDTH; ++x) {
             uint16_t v = row[2U * x];
             different |= first ^ v;
-            *dst++ = v;
+            *dst++ = colors ? colors->red[v >> 11] | colors->green[(v >> 5) & 63] |
+                              colors->blue[v & 31] : v;
         }
     }
     return different != 0;
+}
+
+static inline int camera_preview_sample(const uint16_t *src, unsigned pixels,
+                                        uint16_t *dst) {
+    return camera_preview_pack(src, pixels, dst, NULL, 0);
 }
 #endif

@@ -27,7 +27,7 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, PRESENT, TEST_PPA };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, TEST_PPA };
 static enum request_kind capture;
 static p4_ppa_report_t ppa_report;
 static unsigned ppa_frames;
@@ -101,6 +101,10 @@ static int prepare(void) {
 
 static void worker(void *arg) {
     (void)arg;
+#if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+    /* Lifetime spans the worker, including a lost response. */
+    preview_strip_t preview_colors_lut = {0};
+#endif
     for (;;) {
         if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) continue;
 #ifdef MAIA_PRODUCT_SMP
@@ -123,9 +127,12 @@ static void worker(void *arg) {
             (void)maia_sem_post(&response);
             continue;
         }
+#if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+        sample.colors = capture == GRAB_BALANCED ? &preview_colors_lut : NULL;
+#endif
         result = prepare();
         if (!result && capture != INIT &&
-            !tab5_capture_frame(&dphy, &stage, capture == GRAB_PREVIEW ? &sample : NULL))
+            !tab5_capture_frame(&dphy, &stage, capture == GRAB_FULL ? NULL : &sample))
             result = -7;
         if (result <= -5) {
             failed = 1;
@@ -154,6 +161,7 @@ static int send_request(enum request_kind take_frame) {
 }
 /* Record only the last successful preview. No per-frame console traffic. */
 static struct preview_stats {
+    unsigned presented, lcd_us;
     unsigned frames, elapsed_ms, grab_us, wait_us, copy_us, short_count, all_changed, bridge_busy;
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
     preview_color_t color;
@@ -167,7 +175,12 @@ static const uint16_t *preview_grab(void) {
 #ifdef MAIA_CAMERA_BURST_TEST
     sample = (tab5_camera_sample_t){0};
 #endif
+#if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+    if (send_request(GRAB_BALANCED) != 0) return NULL;
+#else
     if (send_request(GRAB_PREVIEW) != 0) return NULL;
+#endif
+    sample.first_frame = 0;
     preview.grab_us += (unsigned)(maia_time_us() - start);
     preview.wait_us += sample.wait_us;
     preview.copy_us += sample.copy_us;
@@ -185,6 +198,16 @@ static const uint16_t *preview_grab(void) {
         if (sample.depth[i] > preview.peak[i]) preview.peak[i] = sample.depth[i];
 #endif
     return __maia_camera_frame;
+}
+#endif
+#if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+static int run_preview(unsigned seconds, camera_stop_fn stop) {
+    ppa_frames = 0;
+    sample.first_frame = 1;
+    int rc = camera_media_preview(seconds, preview_grab, stop, &presenter);
+    preview.presented = ppa_frames;
+    preview.lcd_us = camera_media_stats()->show_us;
+    return rc;
 }
 #endif
 static const uint16_t *grab(void) {
@@ -265,9 +288,10 @@ int32_t host_camera_status(char *buf, size_t len) {
                  preview.peak[0], preview.peak[1], preview.peak[2], preview.peak[3], preview.peak[4]);
 #else
         snprintf(buf + used, len - used,
-                 "\nPreview %u frames/%u ms, avg us: grab=%u wait=%u copy=%u\nN-1=%u tail8=%u bridgeBusy=%u",
+                 "\nPreview %u frames/%u ms, avg us: grab=%u wait=%u copy=%u lcd=%u ppa=%u\nN-1=%u tail8=%u bridgeBusy=%u",
                  n, preview.elapsed_ms, preview.grab_us / n, preview.wait_us / n,
-                 preview.copy_us / n, preview.short_count, preview.all_changed, preview.bridge_busy);
+                 preview.copy_us / n, preview.lcd_us / n, preview.presented,
+                 preview.short_count, preview.all_changed, preview.bridge_busy);
 #endif
     }
 #endif
@@ -303,6 +327,8 @@ static int view_locked(uint32_t seconds) {
         }
         rc += (int)sample.burst.rendered;
     } while (maia_time_us() - start < (uint64_t)seconds * 1000000U);
+#elif defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+    int rc = run_preview(seconds, NULL);
 #else
     int rc = camera_media_capture(NULL, seconds, 0, preview_grab);
 #endif
@@ -379,7 +405,11 @@ int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_m
     if (path) return leave(camera_media_stream(path, grab_video, stream_stop));
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
+#ifdef MAIA_PRODUCT_SMP
+    int rc = run_preview(0, stream_stop);
+#else
     int rc = camera_media_stream(NULL, preview_grab, stream_stop);
+#endif
     if (rc > 0) {
         preview.frames = (unsigned)rc;
         preview.elapsed_ms = (unsigned)((maia_time_us() - start) / 1000U);

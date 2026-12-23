@@ -1,6 +1,7 @@
 #ifndef MAIA_CAMERA_FRAME_H
 #define MAIA_CAMERA_FRAME_H
 #include <stdint.h>
+#include "preview_overlap.h"
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
 #include "preview_extent.h"
 #ifdef MAIA_CAMERA_BURST_TEST
@@ -17,6 +18,9 @@ extern uint16_t __maia_camera_frame[1280 * 720];
 #endif
 /* Worker writes during a grab. The caller reads after the response semaphore. */
 typedef struct {
+    /* Optional preview-only correction. Recording always requests raw samples. */
+    preview_strip_t *colors;
+    int first_frame;
     uint32_t wait_us, copy_us, short_count, all_changed, bridge_busy;
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
 #ifdef MAIA_CAMERA_BURST_TEST

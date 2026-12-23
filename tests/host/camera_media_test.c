@@ -71,6 +71,18 @@ static void test_preview(void) {
     }
     assert(!lcd[320 * 720 + 119] && !lcd[959 * 720 + 480]);
 
+    preview_strip_t lut = {0};
+    assert(!camera_preview_pack(frame, count - 5, preview, &lut, 1));
+    assert(camera_preview_pack(frame, count - 4, preview, &lut, 1));
+    for (unsigned y = 0; y < 360; ++y)
+        for (unsigned x = 0; x < 640; ++x)
+            assert(preview[y * 640 + x] == lcd[(959 - x) * 720 + 120 + y]);
+    assert(preview[640 * 360] == 0xabcd);
+    frame[0] = 0xf81f;
+    assert(camera_preview_pack(frame, count, preview, &lut, 0));
+    assert(preview[0] == (strip.red[31] | strip.blue[31]));
+    assert(!memcmp(&lut.red, &strip.red, sizeof lut.red));
+
     /* Reuse the strip and cover both red MSB values and both edges
      * of each output strip. Check every pixel outside the preview as well. */
     memset(direct, 0xa5, sizeof direct);
@@ -317,7 +329,30 @@ static unsigned remaining;
 static int stop_after(void) { assert(remaining); return --remaining == 0; }
 static const uint16_t *lost_camera(void) { return remaining == 1 ? NULL : packed_grab(); }
 
+static int submit_preview(const uint16_t *pixels) {
+    assert(!borrowed && pixels == preview);
+    if (reject_submit) return -1;
+    borrowed = pixels;
+    ++sent;
+    return 0;
+}
+
 static void test_stream(const char *clip) {
+    const camera_present_t display = {submit_preview, finish};
+    sent = drained = grabbed = 0;
+    assert(camera_media_preview(0, packed_grab, NULL, &display) < 0 && !grabbed);
+    remaining = 80;
+    assert(camera_media_preview(0, packed_grab, stop_after, &display) == 80);
+    assert(!borrowed && sent == 80 && drained == 80 && !remaining);
+    reject_submit = 1;
+    assert(camera_media_preview(1, packed_grab, NULL, &display) == -9);
+    assert(!borrowed && drained == 80);
+    reject_submit = 0;
+    reject_finish = 1;
+    grabbed = 0;
+    assert(camera_media_preview(1, packed_grab, NULL, &display) == -9);
+    assert(!borrowed && drained == 81 && grabbed == 1);
+    sent = drained = reject_finish = 0;
     size = grabbed = shown = 0;
     assert(camera_media_stream(NULL, packed_grab, NULL) < 0 && !grabbed);
     remaining = 80;

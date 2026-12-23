@@ -27,6 +27,9 @@ typedef struct {
     int (*submit)(const uint16_t *pixels);
     int (*finish)(unsigned *elapsed_us);
 } camera_present_t;
+/* Pre-balanced preview only. Finish each frame before Stop or the next grab. */
+int camera_media_preview(unsigned seconds, camera_grab_fn grab, camera_stop_fn stop,
+                         const camera_present_t *present);
 /* Save or restore the physical video rectangle in two disjoint halves.
  * Thread only, under the camera service lock. Zero on success. */
 enum { CAMERA_OVERLAY_HALF = 640 * 360 / 2 };

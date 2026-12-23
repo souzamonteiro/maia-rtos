@@ -1,5 +1,59 @@
 # Hardware evidence register
 
+## Tab5 PPA preview presentation
+
+**2026-12-23.** The native SMP preview now shares the
+[playback accelerator and register references](#tab5-ppa-playback-rotation).
+After the existing capture and cache handoff, the worker computes gray-world
+gains once per session. Every fourth source pixel in both axes gives the
+same samples as every second packed pixel. The worker applies the lookup
+tables while packing even coordinates. It tests the original samples for
+flat frames before correction. Recording requests uncorrected samples.
+The presenter finishes before Stop polling and before another grab. A
+refusal before DMA uses the CPU renderer on already corrected data.
+
+**Host.** On macOS, `cmake --build build -j8` followed by
+`ctest --test-dir build --output-on-failure -j6` passed 179/179 with
+local fixture permissions. The media test compares all 230400 packed
+pixels to the original LCD output, checks the tail guard, reuses gains,
+stops after 80 frames and injects submission and completion failures.
+GCC 14.2 with product flags and `-fstack-usage` reported a 432-byte
+worker frame including the lookup table. This excludes nested calls
+and interrupts. The worker stack remains 8192 bytes.
+
+**Synthetic Tab5 comparison.** A temporary 360 MHz SMP diagnostic
+(image SHA-256 `e0dc21b0937fb01c55ac10426df1eb371bcde5e7e2902147aebfb2743594928c`)
+replaced sensor acquisition in the worker with an LCD edit lease,
+filled 1280 × 720 RGB565 words with `(i * 103 + i / 1280) & 0x7fff`,
+packed them and aborted the edit before presentation. Three alternating
+pairs used the same two-second deadline. The CPU case used uncorrected
+packing and the old media renderer. Each console overlay restore passed.
+The camera stayed idle at stage 0.
+
+| Path | Frames per run | Pack µs/frame | LCD µs/frame | PPA frames |
+| --- | --- | --- | --- | --- |
+| CPU | 8, 8, 8 | 44210, 43903, 44176 | 32029, 32068, 32108 | 0 |
+| PPA | 9, 9, 9 | 48597, 48314, 49006 | 18224, 18096, 18162 | 27 |
+
+Mean pack plus LCD time fell from 76.16 to 66.80 ms (12.3%). CPU
+first-frame gain estimation is outside both CPU counters. PPA packing
+includes it. Pattern generation and lease waits are excluded. No live
+frame rate can be inferred.
+
+**Installed build.** The app partition was backed up before each flash.
+The production image SHA-256 is
+`b2a551ab7705873112ba36c3ce31909e7f3ce647e19e5c97f39e41b55d45ccc3`.
+Flash verification passed and boot loaded the desktop. `camera ppa-test`
+returned rc=0, mismatch=0, total_us=19735, dma_us=17173. The clock,
+reset and force masks returned to zero. The diagnostic substitution
+is absent from the installed build.
+
+**Live validation — NOT RUN.** With a suitable scene, run `camera init`,
+then `camera view 5` and `camera status` twice. Compare frame counts
+with `ppa`, check LCD time, verify color and orientation, then use
+Camera Studio Preview and Stop twice. Check the following recording for
+single white balance correction and confirm the desktop repaints.
+
 ## Tab5 PPA playback rotation
 
 **2026-12-23.** On the 360 MHz SMP Tab5 build the core 0 display worker

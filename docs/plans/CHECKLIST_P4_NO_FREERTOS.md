@@ -376,6 +376,8 @@ cold boot and safe failure recovery remain pending.
 
 - [ ] Follow the [portable multimedia acceleration proposal](MULTIMEDIA_ACCELERATION.md) after the alpha. Start with continuous acquisition and validate buffer ownership before codec work.
 
+- [x] Compare [Tab5 PPA preview presentation](../hardware/EVIDENCE.md#tab5-ppa-preview-presentation) with CPU rendering on generated frames.
+- [ ] Verify live preview timing, color, Stop and a subsequent recording after enabling PPA.
 - [x] Verify [Tab5 PPA playback rotation](../hardware/EVIDENCE.md#tab5-ppa-playback-rotation) with guarded pixels, SD playback and original cadence.
 - [x] Connect [Camera Studio](STATUS.md#desktop-camera-studio--2026-12-20) to the native capture service. Standby and playback passed on Tab5. Generated frames passed preview, JPEG and AVI storage tests on Tab5.
 - [x] Restore the foreground after native Tab5 console video commands. [Host pixel comparison and device error path](../hardware/EVIDENCE.md#tab5-console-video-cleanup) passed.

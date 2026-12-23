@@ -195,7 +195,7 @@ static void wait_until(uint64_t deadline) {
 }
 
 static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab,
-                   unsigned packed, camera_stop_fn stop) {
+                   unsigned packed, camera_stop_fn stop, const camera_present_t *present) {
     if (!grab || seconds > MAX_SECONDS || fps > 30 || (!path && !seconds) ||
         (path && !suffix(path, seconds ? ".avi" : ".jpg"))) return -1;
     stats = (camera_video_stats_t){0};
@@ -234,7 +234,7 @@ static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab
         last = maia_time_us();
         stats.grab_us += (unsigned)(last - before);
         unsigned prior_io = stats.io_us;
-        if (!count) {
+        if (!count && !present) {
             first = last;
             uint32_t samples;
             unsigned scale = path && !packed ? 2 : 1;
@@ -247,7 +247,9 @@ static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab
         ++count;
         if (!path || stop) {
             before = maia_time_us();
-            if (show(frame, gains)) {
+            unsigned elapsed;
+            if (present ? (present->submit(frame) || present->finish(&elapsed))
+                        : show(frame, gains)) {
                 if (path) { interrupted = -9; break; }
                 rc = -9;
                 goto done;
@@ -291,18 +293,24 @@ done:
     return rc > 0 && rollover ? 0 : rc;
 }
 
+int camera_media_preview(unsigned seconds, camera_grab_fn grab, camera_stop_fn stop,
+                         const camera_present_t *present) {
+    if (!present || !present->submit || !present->finish) return -1;
+    return capture(NULL, stop ? 1 : seconds, 0, grab, 1, stop, present);
+}
+
 int camera_media_stream(const char *path, camera_grab_fn grab, camera_stop_fn stop) {
     if (!stop) return -1;
-    return capture(path, 1, 0, grab, 1, stop);
+    return capture(path, 1, 0, grab, 1, stop, NULL);
 }
 
 int camera_media_capture(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab) {
-    return capture(path, seconds, fps, grab, 0, NULL);
+    return capture(path, seconds, fps, grab, 0, NULL, NULL);
 }
 
 int camera_media_record_packed(const char *path, unsigned seconds, unsigned fps, camera_grab_fn grab) {
     if (!path || !seconds) return -1;
-    return capture(path, seconds, fps, grab, 1, NULL);
+    return capture(path, seconds, fps, grab, 1, NULL, NULL);
 }
 
 typedef struct decoder {
