@@ -12,11 +12,12 @@
 #include <maia/soc/esp32p4_cache.h>
 
 #define DMA(r) MAIA_MMIO32(0x50088000U + (r))
+#define JPG(r) MAIA_MMIO32(0x50086000U + (r))
 #define PPA(r) MAIA_MMIO32(0x50087000U + (r))
 #define HP(r) MAIA_MMIO32(MAIA_ESP32P4_HP_SYS_CLKRST_BASE + (r))
 #define BIT(n) (1U << (n))
-enum { W = 640, H = 360, BYTES = W*H*2, GUARD = 128, OUTPUT = 0xc0000, STRIDE = 720, X = 120, OUT_BYTES = STRIDE * W * 2,
-       CLOCKS = BIT(6) | BIT(9), CONFIG = BIT(12) | BIT(11) | (4U<<6) | BIT(2) };
+enum { W = 640, H = 360, BYTES = W*H*2, GUARD = JPEG_GUARD, OUTPUT = 0xc0000, STRIDE = 720, X = 120, OUT_BYTES = STRIDE * W * 2,
+       JPEG_CLOCKS = BIT(6) | BIT(8), CLOCKS = BIT(6) | BIT(9), CONFIG = BIT(12) | BIT(11) | (4U<<6) | BIT(2) };
 /* Descriptor words use 14-bit height and width fields. The 18x18
  * descriptor port tile comes from PPA_LL_SRM_DEFAULT_BLOCK_SIZE.
  * CONFIG selects page boundaries, descriptor port, 128 byte bursts
@@ -32,7 +33,7 @@ _Static_assert((TOP + W) * STRIDE * 2 <= DSI_FB_BYTES && X + H <= STRIDE,
                "PPA output must fit the LCD");
 
 static uint32_t owned;
-uint32_t p4_ppa_owned_clocks(void) { return owned; }
+uint32_t p4_media_owned_clocks(void) { return owned; }
 
 static void fence(void) {
 #ifdef MAIA_PPA_TEST
@@ -42,24 +43,30 @@ static void fence(void) {
 #endif
 }
 
-static int clocks_on(void) {
+static int clocks_on(int jpeg) {
+    const unsigned mask = jpeg ? JPEG_CLOCKS : CLOCKS;
     uintptr_t irq = maia_arch_irq_save();
     maia_media_clocks_t c = maia_media_clocks();
     if (c.clock || c.reset || c.force) { maia_arch_irq_restore(irq); return 0; }
-    HP(0x18) |= CLOCKS;
+    HP(0x18) |= mask;
     fence();
-    int ok = (HP(0x18) & CLOCKS) == CLOCKS;
+    int ok = (HP(0x18) & mask) == mask;
     if (ok) {
         HP(0xc0) |= BIT(31);
         HP(0xc0) &= ~BIT(31);
-        HP(0xc4) |= BIT(0);
-        HP(0xc4) &= ~BIT(0);
+        if (jpeg) {
+            HP(0xc0) |= BIT(30);
+            HP(0xc0) &= ~BIT(30);
+        } else {
+            HP(0xc4) |= BIT(0);
+            HP(0xc4) &= ~BIT(0);
+        }
         fence();
         c = maia_media_clocks();
-        ok = c.clock == 6 && !c.reset && !c.force;
+        ok = c.clock == (jpeg ? 3U : 6U) && !c.reset && !c.force;
     }
-    if (ok) owned = CLOCKS;
-    else HP(0x18) &= ~CLOCKS;
+    if (ok) owned = mask;
+    else HP(0x18) &= ~mask;
     maia_arch_irq_restore(irq);
     return ok;
 }
@@ -68,7 +75,7 @@ static int clocks_off(void) {
     DMA(0xa04) &= ~BIT(2);
     fence();
     uintptr_t irq = maia_arch_irq_save();
-    HP(0x18) &= ~CLOCKS;
+    HP(0x18) &= ~owned;
     owned = 0;
     fence();
     maia_media_clocks_t c = maia_media_clocks();
@@ -84,51 +91,27 @@ static void descriptor(uint32_t *d, uint32_t addr, int rx) {
     d[4] = 0;
 }
 
-static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
-#ifdef MAIA_PPA_TEST
-    uint32_t tx = 0x4ff10000U, rx = tx + 128;
-#else
-    uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
-#endif
-    if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
-    descriptor(descriptors[0], src, 0);
-    descriptor(descriptors[1], dst, 1);
-    if (maia_esp32p4_cache_writeback_invalidate(tx, sizeof descriptors)) return -2;
-    if (!clocks_on()) return -3;
-    DMA(0xa04) |= BIT(2);
-    DMA(0x038) = 1;
-    DMA(0x53c) = 1;
-    DMA(0x000) = CONFIG | BIT(1);
-    DMA(0x500) = CONFIG;
-    DMA(0x06c) = 18 | (18 << 14);
-    DMA(0x010) = 0x1fff;
-    DMA(0x510) = 0x3fff;
-    PPA(0x1c) = 5;
-    DMA(0x020) = tx;
-    DMA(0x520) = rx;
-    PPA(0x20) = 0x22;
-    PPA(0x64) = BIT(24) | BIT(12) | BIT(0);
-    fence();
-    if (DMA(0x020) != tx || DMA(0x520) != rx || DMA(8) || DMA(0x508) || PPA(0x18) ||
-        (PPA(0x20) & 0xffU) != 0x22 || PPA(0x64) != (BIT(24) | BIT(12) | BIT(0)) ||
-        DMA(0x06c) != (18 | (18 << 14)) || DMA(0x038) != 1 || DMA(0x53c) != 1) {
-        clocks_off();
-        return -4;
-    }
+/* The camera worker serializes both engines. Preserve the lease on a
+ * failed drain so neither engine can reset or reuse a live channel. */
+static int transfer(uint32_t rx, p4_ppa_report_t *r, int jpeg) {
     uint64_t start = maia_time_us();
     DMA(0x01c) = BIT(21);
     DMA(0x51c) = BIT(22);
     fence();
-    PPA(0x64) |= BIT(27);
+    if (jpeg) JPG(0) |= BIT(1);
+    else PPA(0x64) |= BIT(27);
     int done = 0;
     for (unsigned n = 0; n < 1000000; ++n) {
         r->rx = DMA(0x504);
         r->tx = DMA(4);
-        r->sr = PPA(0x10);
+        r->sr = jpeg ? JPG(0x38) : PPA(0x10);
         r->ts = DMA(0x024);
         r->rs = DMA(0x524);
-        if ((r->tx & 0x1ff4) || (r->rx & 0x3ffc) || (r->sr & 4)) break;
-        if ((r->sr & 1) && (r->rx & 2) && (r->tx & 8) && !(r->ts & 0xf00000) &&
+        if ((r->tx & 0x1ff4) || (r->rx & 0x3ffc) || (r->sr & (jpeg ? 0x1fce1fcU : 4U))) break;
+        /* JPEG TX is a single 1D descriptor without suc_eof. RX EOF
+         * completes the decode. SRM also requires its own EOF and TX total EOF. */
+        int sent = jpeg ? (r->tx & 1) : ((r->sr & 1) && (r->tx & 8));
+        if (sent && (r->rx & 2) && !(r->ts & 0xf00000) &&
             !(r->rs & 0x700000) && DMA(0x528) == rx) { done = 1; break; }
         if (!(n & 255) && maia_time_us() - start >= 50000U) break;
     }
@@ -150,6 +133,42 @@ static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
     fence();
     if (!clocks_off() || maia_esp32p4_cache_writeback_invalidate(rx,128)) return -7;
     r->desc = descriptors[1][0];
+    return 0;
+}
+
+static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
+#ifdef MAIA_PPA_TEST
+    uint32_t tx = 0x4ff10000U, rx = tx + 128;
+#else
+    uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
+#endif
+    if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
+    descriptor(descriptors[0], src, 0);
+    descriptor(descriptors[1], dst, 1);
+    if (maia_esp32p4_cache_writeback_invalidate(tx, sizeof descriptors)) return -2;
+    if (!clocks_on(0)) return -3;
+    DMA(0xa04) |= BIT(2);
+    DMA(0x038) = 1;
+    DMA(0x53c) = 1;
+    DMA(0x000) = CONFIG | BIT(1);
+    DMA(0x500) = CONFIG;
+    DMA(0x06c) = 18 | (18 << 14);
+    DMA(0x010) = 0x1fff;
+    DMA(0x510) = 0x3fff;
+    PPA(0x1c) = 5;
+    DMA(0x020) = tx;
+    DMA(0x520) = rx;
+    PPA(0x20) = 0x22;
+    PPA(0x64) = BIT(24) | BIT(12) | BIT(0);
+    fence();
+    if (DMA(0x020) != tx || DMA(0x520) != rx || DMA(8) || DMA(0x508) || PPA(0x18) ||
+        (PPA(0x20) & 0xffU) != 0x22 || PPA(0x64) != (BIT(24) | BIT(12) | BIT(0)) ||
+        DMA(0x06c) != (18 | (18 << 14)) || DMA(0x038) != 1 || DMA(0x53c) != 1) {
+        clocks_off();
+        return -4;
+    }
+    int rc = transfer(rx, r, 0);
+    if (rc) return rc;
     return r->desc == (0x60000000U | (H << 14) | W) ? 0 : -8;
 }
 
@@ -208,4 +227,126 @@ int p4_ppa_test(uint16_t *staging, p4_ppa_report_t *r) {
             } else if (dst[y*STRIDE+x]!=pattern(i) || src[i]!=pattern(i)) ++r->mismatch;
         }
     return r->mismatch ? -13 : 0;
+}
+
+/* ESP-IDF f5c3654 jpeg_decode.c, jpeg_hal.c, jpeg_ll.h and dma2d_ll.h.
+ * Private fixed-profile diagnostic. No external file input. */
+static void jpeg_huffman(unsigned t, const uint8_t *p) {
+    unsigned code = 0, count = 0;
+    /* Minimum codes are left-aligned in a 16-bit register. */
+    for (unsigned i = 0; i < 16; ++i) {
+        count += p[i];
+        JPG(0x58 + 8*t) = count;
+        JPG(0x78 + 4*t) = p[i] ? code << (15-i) : 0xffff;
+        code = (code + p[i]) << 1;
+    }
+    for (unsigned i = 0; i < (t & 1 ? 256U : 16U); ++i)
+        JPG(0x5c + 8*t) = i < count ? p[16+i] : 0;
+}
+
+/* Accept only our encoder's 640x360 JFIF layout. DMA begins at SOS. */
+enum { SOS = 593 };
+static int jpeg_header(const uint8_t *p, unsigned size) {
+    static const uint8_t sof[] = {255,192,0,17,8,1,104,2,128,3,1,34,0,2,17,1,3,17,1,255,196,1,162};
+    static const uint8_t sos[] = {255,218,0,12,3,1,0,2,17,3,17,0,63,0};
+    if (!p || size <= SOS+16 || size > JPEG_MAX || p[0]!=255 || p[1]!=216 ||
+        p[20]!=255 || p[21]!=219 || p[22] || p[23]!=132 || p[24] || p[89]!=1 ||
+        p[size-2]!=255 || p[size-1]!=217) return 0;
+    for (unsigned i=0; i<sizeof sof; ++i) if (p[154+i]!=sof[i]) return 0;
+    for (unsigned i=0; i<sizeof sos; ++i) if (p[SOS+i]!=sos[i]) return 0;
+    unsigned off = 177;
+    for (unsigned t=0; t<4; ++t) {
+        if (p[off++] != ((t & 1)*16 + t/2)) return 0;
+        unsigned count = 0, room = 1;
+        for (unsigned i=0; i<16; ++i) {
+            unsigned n = p[off++];
+            if (n >= room*2) return 0;
+            room = room*2 - n;
+            count += n;
+        }
+        if (count != (t & 1 ? 162U : 12U)) return 0;
+        off += count;
+    }
+    return off == SOS;
+}
+
+static int jpeg_decode_probe(const uint8_t *p, unsigned size, const uint8_t quant[2][64],
+                             p4_ppa_report_t *r) {
+    if (!jpeg_header(p,size)) return -20;
+    uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
+    if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
+    unsigned n = size-SOS, lo = n & 16383, hi = n >> 14;
+    uint32_t *out = descriptors[0], *in = descriptors[1];
+    out[0] = BIT(31) | (lo<<14) | lo;
+    out[1] = BIT(28) | (hi<<14) | hi;
+    out[2] = out[4] = in[4] = 0;
+    out[3] = (uintptr_t)(p+SOS);
+    in[0] = BIT(31) | BIT(29) | (48<<14) | 16;
+    in[1] = (3U<<28) | (W<<14) | 368;
+    in[2] = BIT(28);
+    in[3] = STAGING + GUARD;
+    if (!sync_range(STAGING,SLOT+2*GUARD) ||
+        !sync_range(STAGING+JPEG_INPUT,JPEG_MAX+2*GUARD) ||
+        maia_esp32p4_cache_writeback_invalidate(tx,sizeof descriptors)) return -2;
+    if (!clocks_on(1)) return -3;
+    DMA(0xa04) |= BIT(2);
+    JPG(0) |= BIT(24);
+    JPG(0) = (JPG(0) & ~BIT(24)) | BIT(31);
+    JPG(4) = 0x03020100U;
+    for (unsigned t=0; t<2; ++t)
+        for (unsigned i=0; i<64; ++i) JPG(0x10+4*t) = quant[t][i];
+    JPG(8) = (W<<16) | 368;
+    JPG(0x20) = (JPG(0x20) & 0xff000000U) | (3U<<16);
+    JPG(0x24) = 0x12200;
+    JPG(0x28) = 0x21101;
+    JPG(0x2c) = 0x31101;
+    unsigned off = 177;
+    for (unsigned t=0; t<4; ++t) {
+        jpeg_huffman(t,p+off+1);
+        off += 17 + (t & 1 ? 162 : 12);
+    }
+    JPG(0x44) = 0x1ffffff;
+    DMA(0x038) = 0;
+    DMA(0x53c) = 0;
+    DMA(0) = (CONFIG & ~BIT(11)) | (3U<<9) | BIT(1);
+    DMA(0x500) = (CONFIG & ~BIT(11)) | (2U<<9) | BIT(16);
+    /* RGB565, BT.601 reset coefficients, native little-endian words. */
+    DMA(0x54c) = 4;
+    DMA(0x550) = 0;
+    DMA(0x010) = 0x1fff;
+    DMA(0x510) = 0x3fff;
+    DMA(0x020) = tx;
+    DMA(0x520) = rx;
+    fence();
+    if (DMA(0x020)!=tx || DMA(0x520)!=rx || DMA(8) || DMA(0x508) || JPG(0x3c) ||
+        JPG(4)!=0x03020100U || JPG(8)!=((W<<16)|368) || DMA(0x54c)!=4 || DMA(0x550)!=0 ||
+        DMA(0x038) || DMA(0x53c) || !(DMA(0x500) & BIT(16))) {
+        clocks_off();
+        return -4;
+    }
+    return transfer(rx,r,1);
+}
+
+int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],
+                  p4_ppa_report_t *r) {
+    if (maia_arch_core_id() || (uintptr_t)staging != STAGING || !quant || !r) return -9;
+    uint8_t *bytes = (uint8_t *)staging;
+    uint8_t *src = bytes + JPEG_INPUT + GUARD;
+    for (unsigned i=0; i<SLOT+2*GUARD; ++i) bytes[i] = 0xa5;
+    for (unsigned i=0; i<GUARD; ++i) {
+        bytes[JPEG_INPUT+i] = 0x5a;
+        src[JPEG_MAX+i] = 0x5a;
+    }
+    uint64_t start = maia_time_us();
+    int rc = jpeg_decode_probe(src,size,quant,r);
+    if (rc) return rc;
+    if (!sync_range(STAGING,SLOT+2*GUARD) ||
+        !sync_range(STAGING+JPEG_INPUT,JPEG_MAX+2*GUARD)) return -11;
+    r->elapsed = maia_time_us()-start;
+    for (unsigned i=0; i<GUARD; ++i)
+        if (bytes[i]!=0xa5 || bytes[SLOT+GUARD+i]!=0xa5 ||
+            bytes[JPEG_INPUT+i]!=0x5a || src[JPEG_MAX+i]!=0x5a) return -12;
+    /* Multi-block RX returns the tile dimensions in word zero. */
+    return r->desc == (0x60000000U | (48U<<14) | 16U) &&
+           descriptors[1][1] == ((3U<<28) | (W<<14) | 368U) ? 0 : -8;
 }

@@ -8,6 +8,7 @@
 #include "camera_frame.h"
 #include "media_clock_snapshot.h"
 #include "ppa_rgb565.h"
+#include <maia/services/jpeg_encoder.h>
 #include "camera_media.h"
 #include <maia/console.h>
 #include <stdio.h>
@@ -27,7 +28,7 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, TEST_PPA };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, TEST_JPEG, TEST_PPA };
 static enum request_kind capture;
 static p4_ppa_report_t ppa_report;
 static unsigned ppa_frames;
@@ -99,6 +100,46 @@ static int prepare(void) {
     return 0;
 }
 
+/* The test uses only the serialized camera staging area. The encoder's
+ * working state is separate from both guarded DMA ranges. */
+struct jpeg_sink { uint8_t *data; unsigned used; };
+static int jpeg_write(void *ctx, const uint8_t *data, uint32_t n) {
+    struct jpeg_sink *sink = ctx;
+    if (n > JPEG_MAX - sink->used) return -1;
+    memcpy(sink->data + sink->used, data, n);
+    sink->used += n;
+    return 0;
+}
+
+static unsigned channel_delta(unsigned a, unsigned b) {
+    return a > b ? a-b : b-a;
+}
+
+static int jpeg_test(void) {
+    static const uint16_t bars[] = {0xf800,0x07e0,0x001f,0xffff,0x0000};
+    uint8_t *base = (uint8_t *)__maia_camera_frame;
+    maia_jpeg_encoder_t *enc = (void *)(base + 0x80000);
+    _Static_assert(640*368*2 + 2*JPEG_GUARD <= 0x80000 &&
+                   0x80000 + sizeof(*enc) <= JPEG_INPUT &&
+                   JPEG_INPUT + JPEG_MAX + 2*JPEG_GUARD <= sizeof __maia_camera_frame,
+                   "Keep both guarded buffers disjoint from encoder state");
+    struct jpeg_sink sink = {base + JPEG_INPUT + JPEG_GUARD, 0};
+    for (unsigned i=0; i<640*360; ++i) __maia_camera_frame[i] = bars[(i%640)/128];
+    if (maia_jpeg_encode_rgb565(enc,base,640,360,1280,90,jpeg_write,&sink,NULL)) return -21;
+    int rc = p4_jpeg_probe(__maia_camera_frame,sink.used,enc->quant,&ppa_report);
+    if (rc) return rc;
+    const uint16_t *pixels = __maia_camera_frame + JPEG_GUARD/2;
+    ppa_report.prep = pixels[64] | ((unsigned)pixels[320]<<16);
+    for (unsigned i=0; i<640*368; ++i) {
+        unsigned v = pixels[i], expected = bars[(i%640)/128];
+        /* Allow one RGB565 level for JPEG rounding in each channel. */
+        if (channel_delta(v>>11, expected>>11) > 1 ||
+            channel_delta((v>>5)&63, (expected>>5)&63) > 1 ||
+            channel_delta(v&31, expected&31) > 1) ++ppa_report.mismatch;
+    }
+    return ppa_report.mismatch ? -13 : 0;
+}
+
 static void worker(void *arg) {
     (void)arg;
 #if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
@@ -116,6 +157,12 @@ static void worker(void *arg) {
             continue;
         }
 #endif
+        if (capture == TEST_JPEG) {
+            result = jpeg_test();
+            if (result == P4_PPA_UNDRAINED || result == -12) response_lost = 1;
+            (void)maia_sem_post(&response);
+            continue;
+        }
         if (capture == TEST_PPA) {
             uint16_t *back;
             result = -14;
@@ -426,5 +473,16 @@ int32_t tab5_ppa_test(char *buf, size_t len) {
     snprintf(buf, len, "PPA rc=%d tx=%x rx=%x sr=%x ts=%x rs=%x desc=%x mismatch=%u total_us=%u prep=%u dma_us=%u",
              rc, (unsigned)r->tx, (unsigned)r->rx, (unsigned)r->sr, (unsigned)r->ts, (unsigned)r->rs,
              (unsigned)r->desc, (unsigned)r->mismatch, (unsigned)r->elapsed, (unsigned)r->prep, (unsigned)r->dma_us);
+    return leave(rc);
+}
+
+int32_t tab5_jpeg_test(char *buf, size_t len) {
+    if (!buf || !len || !enter()) return -1;
+    ppa_report = (p4_ppa_report_t){0};
+    int rc = send_request(TEST_JPEG);
+    const p4_ppa_report_t *r = &ppa_report;
+    snprintf(buf,len,"JPEG rc=%d tx=%x rx=%x raw=%x ts=%x rs=%x desc=%x mismatch=%u total_us=%u br=%x dma_us=%u",
+             rc,(unsigned)r->tx,(unsigned)r->rx,(unsigned)r->sr,(unsigned)r->ts,(unsigned)r->rs,
+             (unsigned)r->desc,(unsigned)r->mismatch,(unsigned)r->elapsed,(unsigned)r->prep,(unsigned)r->dma_us);
     return leave(rc);
 }

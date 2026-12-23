@@ -343,8 +343,8 @@ static int bus_word_same(uintptr_t address,uint32_t expected,uint32_t camera_fie
 #ifdef MAIA_DSI_LCD_STREAM
     if (lcd_stream_mode) {
 #ifdef MAIA_TAB5_CAMERA_APP
-        /* Require the exact PPA/DMA2D clock delta only during its lease. */
-        if (address == DSI_SYS) expected |= p4_ppa_owned_clocks();
+        /* Require the exact JPEG or PPA plus DMA2D clock delta only during its lease. */
+        if (address == DSI_SYS) expected |= p4_media_owned_clocks();
 #endif
         return ((dsi_read(address)^expected)&~camera_fields) == 0U;
     }

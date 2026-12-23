@@ -4,6 +4,12 @@ Date: 2026-12-23
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Native JPEG diagnostic — 2026-12-23
+
+Seven [guarded JPEG decode](../hardware/EVIDENCE.md#tab5-native-jpeg-decode-probe) probes
+passed on Tab5 with generated color bars. The diagnostic shares DMA2D
+with the PPA under the serialized camera worker.
+
 ## Camera Studio preview acceleration — 2026-12-23
 
 [Tab5 PPA preview presentation](../hardware/EVIDENCE.md#tab5-ppa-preview-presentation) passed

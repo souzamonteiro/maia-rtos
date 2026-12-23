@@ -2128,7 +2128,7 @@ private:
         println("  camera mode raw8-720p - Manual register table (24 MHz XCLK required; no CSI)");
 #endif
 #ifdef MAIA_TAB5_CAMERA_APP
-        println("  camera [status|init|snap <file.jpg>|view [s]] - Native camera");
+        println("  camera [status|init|snap <file.jpg>|view [s]|ppa-test|jpeg-test] - Native camera");
         println("  vidrec <file.avi> [s] [max_fps] - Record 640x360 MJPEG");
         println("  vidplay <file.avi> [fps] - Play a Camera Studio clip");
 #else
@@ -5402,9 +5402,10 @@ private:
         }
 #endif
 #ifdef MAIA_TAB5_CAMERA_APP
-        if (argc == 2 && strcmp(argv[1], "ppa-test") == 0) {
+        if (argc == 2 && (!strcmp(argv[1], "ppa-test") || !strcmp(argv[1], "jpeg-test"))) {
             char msg[180] = "Camera busy";
-            int rc = tab5_ppa_test(msg, sizeof(msg));
+            int rc = !strcmp(argv[1], "jpeg-test") ? tab5_jpeg_test(msg, sizeof(msg))
+                                                    : tab5_ppa_test(msg, sizeof(msg));
             println(msg);
             return rc != 0;
         }

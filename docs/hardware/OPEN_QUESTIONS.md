@@ -1409,6 +1409,10 @@ pipeline. Keep the entry guards unchanged.
 
 ### UQ-033
 
+The [guarded decoder](EVIDENCE.md#tab5-native-jpeg-decode-probe)
+passed with generated bars and alternating PPA requests. Verify more
+complex content, software comparison and encoding separately.
+
 [Playback rotation](EVIDENCE.md#tab5-ppa-playback-rotation) now uses
 DMA2D channel pair 0. Serialize JPEG with PPA and verify the LCD clock
 guard and DMA2D reset policy for JPEG before submitting a scan.

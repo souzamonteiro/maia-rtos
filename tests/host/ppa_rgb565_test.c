@@ -9,8 +9,9 @@
 static uint32_t *reg_at(uintptr_t addr);
 #define MAIA_MMIO32(a) (*reg_at(a))
 #include "ppa_rgb565.c"
+#include <maia/services/jpeg_encoder.h>
 
-static uint32_t hp[64], dma[0xb00/4], ppa[0x104/4];
+static uint32_t jpg[64], hp[64], dma[0xb00/4], ppa[0x104/4];
 static unsigned core, locked, synced, cache_fail, launched, fault;
 static uint64_t now;
 uintptr_t maia_arch_irq_save(void) { assert(!locked); locked = 1; return 8; }
@@ -30,11 +31,15 @@ int maia_esp32p4_cache_writeback_invalidate(uint32_t addr, uint32_t length) {
 }
 static uint32_t *reg_at(uintptr_t addr) {
     if (addr >= 0x500e6000 && addr < 0x500e6100) return hp + (addr-0x500e6000)/4;
-    assert((hp[6] & CLOCKS) == CLOCKS);
+    assert((hp[6] & CLOCKS) == CLOCKS || (hp[6] & JPEG_CLOCKS) == JPEG_CLOCKS);
+    if (addr >= 0x50086000 && addr < 0x50086100) {
+        assert(owned == JPEG_CLOCKS);
+        return jpg + (addr-0x50086000)/4;
+    }
     if (addr >= 0x50087000 && addr < 0x50087104) return ppa + (addr-0x50087000)/4;
     assert(addr >= 0x50088000 && addr < 0x50088b00);
     if (addr == 0x50088504 && !launched && (ppa[0x64/4] & BIT(27))) {
-        assert(p4_ppa_owned_clocks() == CLOCKS && !locked);
+        assert(p4_media_owned_clocks() == CLOCKS && !locked);
         assert(dma[0x1c/4] == BIT(21) && dma[0x51c/4] == BIT(22));
         ++launched;
         if (fault == 1) {
@@ -51,6 +56,7 @@ static uint32_t *reg_at(uintptr_t addr) {
     return dma + (addr-0x50088000)/4;
 }
 static void reset(unsigned error) {
+    memset(jpg,0,sizeof jpg);
     memset(hp,0,sizeof hp);
     memset(dma,0,sizeof dma);
     memset(ppa,0,sizeof ppa);
@@ -58,7 +64,51 @@ static void reset(unsigned error) {
     synced = launched = 0;
     fault = error;
 }
+static uint8_t compressed[JPEG_MAX];
+static unsigned used;
+static int emit(void *ctx, const uint8_t *data, uint32_t n) {
+    (void)ctx;
+    assert(n <= JPEG_MAX-used);
+    memcpy(compressed+used,data,n);
+    used += n;
+    return 0;
+}
+static void check_jpeg(void) {
+    static uint16_t pixels[640*360];
+    static maia_jpeg_encoder_t enc;
+    assert(!maia_jpeg_encode_rgb565(&enc,(uint8_t *)pixels,640,360,1280,90,emit,NULL,NULL));
+    assert(jpeg_header(compressed,used));
+    for (unsigned n=0; n<used; ++n) assert(!jpeg_header(compressed,n));
+    assert(!jpeg_header(compressed,JPEG_MAX+1));
+    unsigned offsets[] = {0,24,89,159,162,177,178,SOS,SOS+5,used-1};
+    for (unsigned i=0; i<sizeof offsets/sizeof *offsets; ++i) {
+        compressed[offsets[i]] ^= 0xff;
+        assert(!jpeg_header(compressed,used));
+        compressed[offsets[i]] ^= 0xff;
+    }
+    reset(0);
+    hp[6] |= BIT(9);
+    assert(!clocks_on(1) && !owned);
+    hp[6] &= ~BIT(9);
+    assert(clocks_on(1) && owned == JPEG_CLOCKS && !clocks_on(0));
+    assert(clocks_off() && !owned && hp[6] == BIT(10));
+    for (unsigned fail=0; fail<2; ++fail) {
+        reset(0);
+        assert(clocks_on(1));
+        dma[4/4] = 1; /* JPEG TX descriptor done without SRM total EOF. */
+        dma[0x504/4] = 3;
+        dma[0x528/4] = 0x4ff10080;
+        dma[0x24/4] = BIT(24);
+        dma[0x524/4] = BIT(23);
+        jpg[0x38/4] = fail ? 0x40800 : 0x801;
+        p4_ppa_report_t r = {0};
+        assert(transfer(0x4ff10080,&r,1) == (fail ? -5 : 0));
+        assert(!owned && !locked && hp[6] == BIT(10));
+    }
+}
+
 int main(void) {
+    check_jpeg();
     const uint16_t *src = (void *)(uintptr_t)STAGING;
     uint16_t *dst = (void *)(uintptr_t)DSI_FB_SOURCE;
     reset(0);

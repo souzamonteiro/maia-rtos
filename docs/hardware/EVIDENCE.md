@@ -1,5 +1,62 @@
 # Hardware evidence register
 
+## Tab5 native JPEG decode probe
+
+**2026-12-23.** Run `camera jpeg-test` on the 360 MHz native SMP build.
+The camera worker generates five RGB565 bars in staging and encodes
+640 × 360 baseline 4:2:0 with MaiaRTOS at quality 90. No file or sensor
+is involved. The diagnostic accepts only the local fixed header layout.
+It uses the encoder's natural-order quantization tables. The guarded
+64 KiB input and 640 × 368 output do not overlap the encoder state.
+Check all 235520 words including the replicated edge rows against the
+source bars with one level of tolerance per channel.
+
+**References.** ESP-IDF v5.4.2, Apache-2.0, revision f5c3654. The native
+worker reuses the [DMA2D lease and abort path](#tab5-ppa-playback-rotation).
+The DSI guard permits the exact JPEG plus DMA2D clock delta only during
+its lease. No foreign runtime or interrupt service is linked.
+
+- [JPEG base](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/reg_base.h),
+  [gate, reset and FIFO programming](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/jpeg_ll.h#L85-L378),
+  [JPEG register fields](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/jpeg_reg.h)
+  CONFIG, DQT_INFO, PIC_SIZE, DECODE_CONF, C0–C2, DHT and INT_RAW.
+- [Marker processing](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_parse_marker.c#L60-L187)
+  rounds dimensions to MCU boundaries and includes SOS in DMA input.
+  [Huffman minimum codes](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/jpeg_hal.c#L25-L85) are left-aligned.
+  [Descriptor and engine setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_decode.c#L359-L638)
+  uses single 1D TX and multi-block 2D RX with
+  [48 × 16 tiles](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_param.c#L42-L47).
+- [JPEG triggers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/include/soc/dma2d_channel.h),
+  [conversion and reorder](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dma2d_ll.h#L311-L635),
+  [BT.601 coefficients](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/include/hal/dma2d_types.h),
+  [reset values](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dma2d_struct.h#L1686-L1712)
+  and [DMA2D registers](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dma2d_reg.h)
+  OUT_DONE, IN_SUC_EOF, STATE, IN_COLOR_CONVERT and IN_SCRAMBLE.
+
+**Device results.** The first two attempts reported JPEG raw 0x240020
+and 0x40800. Both drained on abort and restored clock masks. Correcting
+DQT identifiers and Huffman alignment yielded TX=1 RX=3 JPEG=0x801.
+Multi-block RX wrote 0x600c0010 (tile size) in word zero. Word one
+preserved full geometry. Post-scramble 1 gave red 0x00f8 and blue 0x1f00
+with 141312 mismatches. Selection zero returned 0xf800 and 0x001f.
+This observation applies only to decoded JPEG output.
+
+The partition was backed up before each flash. Verified image SHA-256
+`b0549966848766e6cbe939c047772dbe14258e3057add52eca3633e9e153618a`.
+Seven successful probes took 5052–7307 µs including setup and cache
+maintenance, of which 2503–4190 µs were in transfer. All guards passed
+and no pixel exceeded tolerance. Alternate `camera ppa-test` and
+`camera jpeg-test` six times, check `camera status` and `ls /sd` between
+pairs, then repeat the PPA test. All passed. Clock/reset/force masks
+returned to zero and free memory held at 159820 bytes. These times
+exclude encoding, verification, file I/O and display.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 179/179, including
+truncation, marker damage, clock conflicts and simulated decode failure.
+Arbitrary JPEG input, stuck-channel recovery on silicon and hardware
+encoding remain unverified.
+
 ## Tab5 PPA preview presentation
 
 **2026-12-23.** The native SMP preview now shares the

@@ -11,6 +11,10 @@ resolve preview latency.
 
 ## Native P4 video path
 
+**2026-12-23.** The first [guarded JPEG decode](../hardware/EVIDENCE.md#tab5-native-jpeg-decode-probe)
+test passed. JPEG and PPA use channel pair zero in sequence. The camera
+worker owns the shared descriptors and clock transition.
+
 **2026-12-23.** [Tab5 PPA preview presentation](../hardware/EVIDENCE.md#tab5-ppa-preview-presentation)
 uses the same display worker after color correction during packing.
 The synthetic comparison isolates processing costs. Capture still
