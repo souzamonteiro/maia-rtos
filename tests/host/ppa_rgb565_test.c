@@ -169,10 +169,16 @@ int main(void) {
         uint32_t input = i & 2 ? STAGING + DSI_FB_GUARD : back;
         assert(!p4_ppa_preview_half(input, front, &sleep_us) && launched && !owned);
         assert(sleep_us == (i + 1) * 2000U);
-        assert(descriptors[0][0] == (0xe0000000U | (1280U << 14) | 360U));
-        assert(descriptors[0][1] == (0x30000000U | (2560U << 14) | 360U));
+        const unsigned n = MAIA_CAMERA_PPA_ROW_STEP;
+        unsigned rows = descriptors[0][0] & 0x3fff;
+        unsigned pitch = (descriptors[0][1] >> 14) & 0x3fff;
+        assert(rows * n == 720 && pitch == 1280 * n);
+        assert((rows - 1) * pitch + 1280 <= 719 * 1280);
+        assert(descriptors[0][0] == (0xe0000000U | (1280U << 14) | rows));
+        assert(descriptors[0][1] == (0x30000000U | (pitch << 14) | rows));
         assert(descriptors[0][3] == input && descriptors[1][3] == front + 320*1440);
-        assert(ppa[0x64/4] == (BIT(27) | BIT(24) | BIT(12) | (8U << 8)));
+        unsigned y = n == 2 ? 0x1000 : n == 3 ? 0x801000 : 0x2000;
+        assert(ppa[0x64/4] == (BIT(27) | BIT(24) | y | (8U << 8)));
     }
     reset(1);
     assert(p4_ppa_preview_half(DSI_FB_BACK_SOURCE, DSI_FB_SOURCE, &sleep_us) == -5 && !owned);

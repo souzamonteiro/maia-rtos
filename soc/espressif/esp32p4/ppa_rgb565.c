@@ -174,13 +174,22 @@ static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
     if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
     descriptor(descriptors[0], src, 0);
     descriptor(descriptors[1], dst, 1);
-    /* Double the input pitch to skip odd rows. SRM halves X only. */
+    /* DMA2D reads every Nth source row. SRM restores the preview
+     * height with a Y factor of N/2 while halving X. */
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    enum { step = MAIA_CAMERA_PPA_ROW_STEP };
+#else
+    enum { step = 2 };
+#endif
+    enum { rows = 2 * H / step };
+    _Static_assert(step >= 2 && step <= 4 && rows * step == 2 * H &&
+                   (rows - 1) * step < 719, "Exclude the uncertain CSI tail");
     uint32_t transform = BIT(24) | BIT(12) | BIT(0);
     if (half) {
-        uint32_t size = (2U * W << 14) | H;
+        uint32_t size = (2U * W << 14) | rows;
         descriptors[0][0] = 0xe0000000U | size;
-        descriptors[0][1] = (3U << 28) | (4U * W << 14) | H;
-        transform = BIT(24) | BIT(12) | (8U << 8);
+        descriptors[0][1] = (3U << 28) | (2U * W * step << 14) | rows;
+        transform = BIT(24) | ((step / 2U) << 12) | ((step % 2U) << 23) | (8U << 8);
     }
     if (maia_esp32p4_cache_writeback_invalidate(tx, sizeof descriptors)) return -2;
     if (!clocks_on(0)) return -3;

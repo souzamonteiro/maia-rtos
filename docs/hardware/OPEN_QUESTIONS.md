@@ -1351,6 +1351,13 @@ pipeline. Keep the entry guards unchanged.
   and drops across seven two-buffer bursts. Still verify prolonged backpressure,
   layout, active stop and safe restoration before production streaming.
 
+  The [PPA row spacing test](EVIDENCE.md#ppa-preview-row-spacing) verified
+  the reader handoff across 270 completions. A documented full-field
+  640 × 360 RAW8 mode or pre-DMA ISP scaler remains unverified. Obtain
+  a sensor mode table or documented ISP scaling sequence before changing
+  CSI dimensions or transfer length. Verify Bayer order, field of view,
+  frame boundaries and both guards on the hardware.
+
   The native MJPEG probe currently starts and stops sensor streaming, ISP and
   bridge around each single-block capture. The preserved camera application
   instead queues two buffers, starts V4L2 streaming once, and dequeues/processes/

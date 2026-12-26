@@ -1,5 +1,52 @@
 # Hardware evidence register
 
+## PPA preview row spacing
+
+2026-12-26, Tab5, 360 MHz SMP, GCC 14.2.0. The reviewed sources do not
+establish a pre-DMA image scaler. ESP-IDF v5.4.2 revision f5c3654 uses
+[ISP input dimensions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_isp/src/isp_core.c#L137-L155)
+and [CSI bridge frame dimensions and checks](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L103-L143).
+The [SC202CS mode tables](https://github.com/espressif/esp-video-components/blob/035775e81d911ebb6aee57e55fcb969c97331e54/esp_cam_sensor/sensors/sc202cs/private_include/sc202cs_settings.h#L19-L277)
+in esp_cam_sensor 0.7.1 list RAW8 at 1280 × 720 and 1600 × 1200.
+Keep the sensor, ISP, bridge and CSI transfer size unchanged.
+
+Follow [continuous PPA setup and descriptor references](#continuous-csi-with-ppa-presentation).
+Add `-DMAIA_CAMERA_PPA_ROW_STEP=N` at configure time. For N = 2, 3 or 4
+the TX block has 1280 columns, 720/N rows and pitch 1280N pixels.
+SRM scales X by 0.5 and Y by N/2 before rotation. The last source row
+is 720−N. This keeps the output at 640 × 360 and avoids the short DMA tail.
+During the exclusive lease the CPU reads only the two 128-byte guard
+lines for each reader. Both payloads remain DMA-owned between full cache
+handoffs at setup and drain. A CPU pixel reader would require a new
+cache handoff. The CPU preview retains the original full synchronization.
+
+Back up and verify the app before each flash. Run `camera init`, then
+`camera view S` followed by `camera status` for each duration. All five
+runs returned stage 16, fault 0, depth 0 and one fewer IRQ than transfers.
+Only timings and counts were collected. No images were stored or transferred.
+
+| Step | S | Captures | LCD writes | Drops | Total ms | Sync µs | Draw µs | Mean draw ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 5 | 150 | 75 | 75 | 5210 | 16746 | 3064715 | 40.86 |
+| 3 | 2 | 60 | 57 | 3 | 2203 | 12247 | 1670923 | 29.31 |
+| 3 | 5 | 150 | 147 | 3 | 5207 | 31667 | 4337706 | 29.51 |
+| 3 | 9 | 270 | 267 | 3 | 9210 | 57623 | 7895893 | 29.57 |
+| 4 | 5 | 150 | 148 | 2 | 5193 | 31645 | 3341581 | 22.58 |
+
+With step 2, guard-only synchronization reduced mean sync time from
+3.77 to 0.22 ms in the five-second comparison. Draw time still exceeded
+the capture interval. Step 3 produced 28.99 completed writes/s including
+setup and shutdown in the longest test. Step 4 samples 180 rows versus
+240 for step 3. Prefer step 3 for visual assessment. The default diagnostic
+step remains 2. Panel scanout, aliasing, color without CPU white balance,
+interactive Stop and JPEG coexistence remain unverified.
+
+On macOS, `cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 182/182, including both guard failure paths and all three descriptor
+layouts. CMake rejected step 1. The normal build matched the backup
+byte for byte. After verified restoration the desktop loaded, the camera
+was idle and media clock, reset and force masks were zero.
+
 ## Continuous CSI with PPA presentation
 
 2026-12-26, Tab5, native SMP, 360 MHz. Follow the

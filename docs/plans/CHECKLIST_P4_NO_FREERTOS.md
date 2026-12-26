@@ -374,7 +374,8 @@ cold boot and safe failure recovery remain pending.
 
 - [x] Verify [timed continuous CSI preview](../hardware/EVIDENCE.md#timed-continuous-csi-preview) with two guarded targets for 2, 5 and 9 seconds on Tab5.
 - [x] Measure [continuous PPA preview](../hardware/EVIDENCE.md#continuous-csi-with-ppa-presentation) with guarded CSI buffers and scheduler waits.
-- [ ] Validate PPA preview color and orientation and reduce the 40.90 ms drawing time below a capture interval.
+- [x] Reduce mean PPA draw time below one capture interval using [every third source row](../hardware/EVIDENCE.md#ppa-preview-row-spacing).
+- [ ] Compare color, orientation and fine vertical detail between the CPU and PPA previews before choosing a default.
 
 - [ ] Integrate continuous capture with Camera Studio Stop and PPA after resolving staging ownership.
 

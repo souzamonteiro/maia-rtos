@@ -19,6 +19,18 @@ typedef struct {
 } overlap_t;
 
 #define OVERLAP_RANGE (CAMERA_FRAME_BYTES + 2U * DSI_FB_GUARD)
+static int overlap_chunk(overlap_t *o, uint32_t base, uint32_t size) {
+    if (o->offset >= size) return 0;
+    uint32_t n = size - o->offset;
+    /* Keep each cache operation within a single MMU page. */
+    uint32_t room = 65536U - ((base + o->offset) & 65535U);
+    if (n > room) n = room;
+    if (!maia_psram_window_preview_chunk(base, o->offset, n)) return 0;
+    o->offset += n;
+    if (o->offset == size) o->offset = 0;
+    return 1;
+}
+
 static int overlap_begin(overlap_t *o, uint16_t *back, unsigned sequence) {
     uint16_t *front = maia_lcd_output_pinned_front(back);
     if (!front || front == back ||
@@ -33,12 +45,9 @@ static int overlap_begin(overlap_t *o, uint16_t *back, unsigned sequence) {
 #ifdef MAIA_CAMERA_PPA_OVERLAP
     /* Hand the pinned front to DMA2D once. No CPU draws during the lease. */
     uint32_t base = o->front + 320U * 1440U;
-    for (unsigned offset = 0; offset < 640U * 1440U;) {
-        unsigned n = 65536U - ((base + offset) & 65535U);
-        if (n > 640U * 1440U - offset) n = 640U * 1440U - offset;
-        if (!maia_psram_window_preview_chunk(base, offset, n)) return 0;
-        offset += n;
-    }
+    do {
+        if (!overlap_chunk(o, base, 640U * 1440U)) return 0;
+    } while (o->offset);
 #endif
     preview_guards((uint16_t *)staging, sequence + 1U, 1);
     return maia_psram_window_edit_prepare_dma_write(staging, OVERLAP_RANGE);
@@ -56,28 +65,18 @@ static int overlap_pending(const overlap_t *o) {
     return o->phase == PREVIEW_FLUSH || o->pair.busy;
 }
 
-static int overlap_chunk(overlap_t *o, uint32_t base, uint32_t size) {
-    if (o->offset >= size) return 0;
-    uint32_t n = size - o->offset;
-    /* Keep each cache operation within a single MMU page. */
-    uint32_t room = 65536U - ((base + o->offset) & 65535U);
-    if (n > room) n = room;
-    if (!maia_psram_window_preview_chunk(base, o->offset, n)) return 0;
-    o->offset += n;
-    if (o->offset == size) o->offset = 0;
-    return 1;
-}
-
 static int overlap_advance(overlap_t *o) {
 #ifdef MAIA_CAMERA_PPA_OVERLAP
     unsigned slot = o->pair.reading;
     if (!o->pair.busy || slot > 1 || slot == o->pair.dma) return 0;
     uint32_t src = o->address[slot], base = src - DSI_FB_GUARD;
     if (o->phase == PREVIEW_SYNC) {
-        if (!overlap_chunk(o, base, OVERLAP_RANGE)) return 0;
-        if (o->offset) return 1;
-        if (!preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
-        /* Double pitch ends at row 718, before the uncertain CSI tail. */
+        /* CSI and DMA2D share the payload without any intervening CPU
+         * access. Only the two guard lines return to the CPU during the
+         * lease. Full cache synchronization brackets the entire burst. */
+        if (!maia_psram_window_preview_chunk(base, 0, DSI_FB_GUARD) ||
+            !maia_psram_window_preview_chunk(base, OVERLAP_RANGE - DSI_FB_GUARD, DSI_FB_GUARD) ||
+            !preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
         o->phase = PREVIEW_DRAW;
         return 1;
     }

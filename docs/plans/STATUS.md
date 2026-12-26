@@ -4,6 +4,15 @@ Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## PPA row spacing diagnostic — 2026-12-26
+
+[Every third source row](../hardware/EVIDENCE.md#ppa-preview-row-spacing)
+gave 267 completed LCD writes from 270 captures in 9.210 seconds on Tab5.
+Mean draw time was 29.57 ms. The camera still captures 1280 × 720.
+The preview scales 240 sampled rows to 360. Keep this optional until
+visual quality and interactive Stop are verified. Camera Studio and
+recordings are unchanged.
+
 ## Continuous PPA preview diagnostic — 2026-12-26
 
 [Tab5 CSI and PPA measurements](../hardware/EVIDENCE.md#continuous-csi-with-ppa-presentation)
