@@ -93,9 +93,13 @@ static void descriptor(uint32_t *d, uint32_t addr, int rx) {
 
 /* The camera worker serializes both engines. Preserve the lease on a
  * failed drain so neither engine can reset or reuse a live channel. */
-enum { ROTATE, DECODE_JPEG, ENCODE_JPEG };
+enum { ROTATE, DECODE_JPEG, ENCODE_JPEG, HALF };
 static int transfer(uint32_t rx, p4_ppa_report_t *r, int engine) {
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    int jpeg = engine == DECODE_JPEG || engine == ENCODE_JPEG;
+#else
     int jpeg = engine != ROTATE;
+#endif
     unsigned errors = engine == ENCODE_JPEG ? 0x30002U : jpeg ? 0x1fce1fcU : 4U;
     uint64_t start = maia_time_us();
     DMA(0x01c) = BIT(21);
@@ -122,6 +126,17 @@ static int transfer(uint32_t rx, p4_ppa_report_t *r, int engine) {
             done = 1;
             break;
         }
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+        /* Only the continuous preview holds the reader across sleeps.
+         * Other media operations retain their short polling path. */
+        if (engine == HALF) {
+            uint64_t before = maia_time_us();
+            if (before - start >= P4_PREVIEW_TIMEOUT_US) break;
+            maia_task_delay_ticks(1);
+            r->sleep_us += (uint32_t)(maia_time_us() - before);
+            continue;
+        }
+#endif
         if (!(n & 255) && maia_time_us() - start >= 50000U) break;
     }
     r->dma_us = (uint32_t)(maia_time_us() - start);
@@ -145,7 +160,12 @@ static int transfer(uint32_t rx, p4_ppa_report_t *r, int engine) {
     return 0;
 }
 
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+static int rotate_scaled(uint32_t src, uint32_t dst, p4_ppa_report_t *r, int half) {
+#else
 static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
+    enum { half = 0 };
+#endif
 #ifdef MAIA_PPA_TEST
     uint32_t tx = 0x4ff10000U, rx = tx + 128;
 #else
@@ -154,6 +174,14 @@ static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
     if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
     descriptor(descriptors[0], src, 0);
     descriptor(descriptors[1], dst, 1);
+    /* Double the input pitch to skip odd rows. SRM halves X only. */
+    uint32_t transform = BIT(24) | BIT(12) | BIT(0);
+    if (half) {
+        uint32_t size = (2U * W << 14) | H;
+        descriptors[0][0] = 0xe0000000U | size;
+        descriptors[0][1] = (3U << 28) | (4U * W << 14) | H;
+        transform = BIT(24) | BIT(12) | (8U << 8);
+    }
     if (maia_esp32p4_cache_writeback_invalidate(tx, sizeof descriptors)) return -2;
     if (!clocks_on(0)) return -3;
     DMA(0xa04) |= BIT(2);
@@ -168,18 +196,34 @@ static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
     DMA(0x020) = tx;
     DMA(0x520) = rx;
     PPA(0x20) = 0x22;
-    PPA(0x64) = BIT(24) | BIT(12) | BIT(0);
+    PPA(0x64) = transform;
     fence();
     if (DMA(0x020) != tx || DMA(0x520) != rx || DMA(8) || DMA(0x508) || PPA(0x18) ||
-        (PPA(0x20) & 0xffU) != 0x22 || PPA(0x64) != (BIT(24) | BIT(12) | BIT(0)) ||
+        (PPA(0x20) & 0xffU) != 0x22 || PPA(0x64) != transform ||
         DMA(0x06c) != (18 | (18 << 14)) || DMA(0x038) != 1 || DMA(0x53c) != 1) {
         clocks_off();
         return -4;
     }
-    int rc = transfer(rx, r, ROTATE);
+    int rc = transfer(rx, r, half ? HALF : ROTATE);
     if (rc) return rc;
     return r->desc == (0x60000000U | (H << 14) | W) ? 0 : -8;
 }
+
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
+    return rotate_scaled(src, dst, r, 0);
+}
+
+int p4_ppa_preview_half(uint32_t src, uint32_t front, unsigned *sleep_us) {
+    if (!sleep_us || maia_arch_core_id() || (front != DSI_FB_SOURCE && front != DSI_FB_BACK_SOURCE) ||
+        src == front || (src != DSI_FB_SOURCE && src != DSI_FB_BACK_SOURCE &&
+                         src != STAGING + DSI_FB_GUARD)) return -1;
+    p4_ppa_report_t report = {0};
+    int rc = rotate_scaled(src, front + TOP * STRIDE * 2, &report, 1);
+    *sleep_us += report.sleep_us;
+    return rc;
+}
+#endif
 
 static int sync_range(uint32_t addr, uint32_t bytes) {
     while (bytes) {

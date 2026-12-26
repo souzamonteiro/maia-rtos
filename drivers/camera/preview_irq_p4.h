@@ -62,7 +62,13 @@ static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
         unsigned last = b->elapsed_us;
         int stop = b->fault || burst_finished(b);
 #ifdef MAIA_CAMERA_OVERLAP_TEST
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+        /* Leave the worker free for immediate CSI shutdown. A reserved
+         * final reader can still finish after the sensor is parked. */
+        int render = overlap_pending(o) && maia_time_us() - s->start + P4_PREVIEW_TIMEOUT_US < b->duration_us;
+#else
         int render = overlap_pending(o) && (b->duration_us || b->done < BURST_LIMIT - 1U);
+#endif
 #endif
         maia_arch_irq_restore_local(irq);
         uint64_t elapsed = maia_time_us() - s->start;

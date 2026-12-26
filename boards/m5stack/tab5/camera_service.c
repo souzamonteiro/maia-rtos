@@ -382,9 +382,14 @@ int32_t host_camera_status(char *buf, size_t len) {
         used = (int)strlen(buf);
         if ((size_t)used < len)
             snprintf(buf + used, len - used,
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+                     "\nPPA us sync=%u draw=%u sleep=%u",
+                     b->phase_us[PREVIEW_SYNC], b->phase_us[PREVIEW_DRAW], b->sleep_us);
+#else
                      "\nBurst us sync=%u awb=%u draw=%u flush=%u release=%u",
                      b->phase_us[PREVIEW_SYNC], b->phase_us[PREVIEW_AWB], b->phase_us[PREVIEW_DRAW],
                      b->phase_us[PREVIEW_FLUSH], b->phase_us[PREVIEW_RELEASE]);
+#endif
 #endif
     }
 #else

@@ -10,7 +10,7 @@
 
 #define CAMERA_FRAME_BYTES DSI_FB_BYTES
 #define __maia_camera_frame (MAIA_PSRAM_WINDOW_VADDR + 0x600000U)
-static unsigned fail, draws, awb;
+static unsigned fail, draws;
 static uint32_t clock_us = UINT32_MAX;
 static uint32_t maia_time_us(void) { return clock_us++; }
 static uintptr_t maia_arch_irq_save_local(void) { return 1; }
@@ -34,6 +34,18 @@ static int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint3
     assert(((base + offset) & 65535U) + bytes <= 65536U);
     return !fail;
 }
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+#include "ppa_rgb565.h"
+static int dma_error;
+int p4_ppa_preview_half(uint32_t src, uint32_t front, unsigned *sleep_us) {
+    assert(front == DSI_FB_SOURCE);
+    assert(src == (draws ? __maia_camera_frame + DSI_FB_GUARD : DSI_FB_BACK_SOURCE));
+    ++draws;
+    *sleep_us += 1000;
+    return dma_error;
+}
+#else
+static unsigned awb;
 #define preview_colors(s, src) (++awb)
 #define preview_strip(s, src, lcd) fake_draw(src)
 static int fake_draw(const uint16_t *src) {
@@ -41,6 +53,7 @@ static int fake_draw(const uint16_t *src) {
                                                     : __maia_camera_frame + DSI_FB_GUARD));
     return ++draws % PREVIEW_STRIPS == 0;
 }
+#endif
 #include "preview_overlap_p4.h"
 
 int main(void) {
@@ -48,6 +61,22 @@ int main(void) {
     overlap_t o = {.burst = &b, .running = 1};
     assert(overlap_begin(&o, (uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE, 1));
     assert(preview_pair_complete(&o.pair));
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    assert(overlap_sync(&o, 1));
+    for (unsigned i = 0; i < 32 && o.phase == PREVIEW_SYNC; ++i) assert(overlap_step(&o));
+    assert(o.phase == PREVIEW_DRAW && o.pair.busy && !draws);
+    assert(preview_pair_complete(&o.pair) && o.pair.dropped == 1);
+    assert(overlap_step(&o) && !overlap_pending(&o) && o.pair.rendered == 1);
+    assert(b.concurrent == 1 && b.sleep_us == 1000);
+    assert(preview_pair_complete(&o.pair) && o.pair.reading == 1);
+    for (unsigned i = 0; i < 32 && o.phase == PREVIEW_SYNC; ++i) assert(overlap_step(&o));
+    dma_error = P4_PPA_UNDRAINED;
+    assert(!overlap_step(&o) && o.ppa_error == P4_PPA_UNDRAINED);
+    assert(o.pair.busy && o.pair.rendered == 1 && draws == 2);
+    assert(preview_pair_complete(&o.pair) && o.pair.dropped == 2 && !o.pair.dma);
+    fail = 1;
+    assert(!overlap_begin(&o, (uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE, 1));
+#else
     for (unsigned i = 0; i < 100 && o.phase != PREVIEW_RELEASE; ++i)
         assert(overlap_step(&o));
     assert(o.phase == PREVIEW_RELEASE && o.pair.busy);
@@ -71,5 +100,6 @@ int main(void) {
     assert(!overlap_pending(&o) && o.pair.rendered == 2 && awb == 1);
     assert(b.phase_us[PREVIEW_AWB] == 1 && b.phase_us[PREVIEW_DRAW] == 2 * PREVIEW_STRIPS);
     assert(b.phase_us[PREVIEW_SYNC] && b.phase_us[PREVIEW_RELEASE] && b.phase_us[PREVIEW_FLUSH]);
+#endif
     return 0;
 }

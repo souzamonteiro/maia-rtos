@@ -1,10 +1,17 @@
 /* Included only by raw8_capture.c in the native Tab5 overlap diagnostic.
  * Only the worker touches pixels and performs cache operations. */
 #include "preview_overlap.h"
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+#include "ppa_rgb565.h"
+#endif
 
 typedef struct {
     preview_pair_t pair;
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    int ppa_error;
+#else
     preview_strip_t strip;
+#endif
     uint32_t address[2], front, sequence;
     unsigned phase, offset;
     volatile unsigned running;
@@ -23,6 +30,16 @@ static int overlap_begin(overlap_t *o, uint16_t *back, unsigned sequence) {
     o->address[0] = (uint32_t)(uintptr_t)back;
     o->address[1] = (uint32_t)staging + DSI_FB_GUARD;
     o->sequence = sequence;
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    /* Hand the pinned front to DMA2D once. No CPU draws during the lease. */
+    uint32_t base = o->front + 320U * 1440U;
+    for (unsigned offset = 0; offset < 640U * 1440U;) {
+        unsigned n = 65536U - ((base + offset) & 65535U);
+        if (n > 640U * 1440U - offset) n = 640U * 1440U - offset;
+        if (!maia_psram_window_preview_chunk(base, offset, n)) return 0;
+        offset += n;
+    }
+#endif
     preview_guards((uint16_t *)staging, sequence + 1U, 1);
     return maia_psram_window_edit_prepare_dma_write(staging, OVERLAP_RANGE);
 }
@@ -52,6 +69,29 @@ static int overlap_chunk(overlap_t *o, uint32_t base, uint32_t size) {
 }
 
 static int overlap_advance(overlap_t *o) {
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    unsigned slot = o->pair.reading;
+    if (!o->pair.busy || slot > 1 || slot == o->pair.dma) return 0;
+    uint32_t src = o->address[slot], base = src - DSI_FB_GUARD;
+    if (o->phase == PREVIEW_SYNC) {
+        if (!overlap_chunk(o, base, OVERLAP_RANGE)) return 0;
+        if (o->offset) return 1;
+        if (!preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
+        /* Double pitch ends at row 718, before the uncertain CSI tail. */
+        o->phase = PREVIEW_DRAW;
+        return 1;
+    }
+    if (o->phase != PREVIEW_DRAW) return 0;
+    o->ppa_error = p4_ppa_preview_half(src, o->front, &o->burst->sleep_us);
+    if (o->ppa_error) return 0;
+    uintptr_t irq = maia_arch_irq_save_local();
+    ++o->pair.rendered;
+    if (o->running) ++o->burst->concurrent;
+    o->phase = PREVIEW_SYNC;
+    o->pair.busy = 0;
+    maia_arch_irq_restore_local(irq);
+    return 1;
+#else
     if (o->phase == PREVIEW_FLUSH) {
         if (!overlap_chunk(o, o->front + 320U * 1440U, 640U * 1440U)) return 0;
         if (!o->offset) {
@@ -96,6 +136,7 @@ static int overlap_advance(overlap_t *o) {
     }
     default: return 0;
     }
+#endif
     return 1;
 }
 

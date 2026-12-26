@@ -2083,6 +2083,10 @@ int maia_camera_raw8_capture_probe(
     return 0;
 #endif
 
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    /* Do not return either surface to the CPU after a failed DMA2D handoff. */
+    if (overlap.ppa_error) return 0;
+#endif
     if (stream_off != MAIA_I2C_OK ||
         !maia_psram_window_edit_sync_dma_write(
             sync_start, sync_bytes)) {

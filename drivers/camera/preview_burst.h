@@ -19,6 +19,9 @@ typedef struct {
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     unsigned rendered, dropped, concurrent;
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    unsigned sleep_us;
+#endif
     /* Worker wall time per phase, summed over the current burst. */
     unsigned phase_us[PREVIEW_PHASES];
 #endif

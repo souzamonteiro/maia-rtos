@@ -4,6 +4,14 @@ Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Continuous PPA preview diagnostic — 2026-12-26
+
+[Tab5 CSI and PPA measurements](../hardware/EVIDENCE.md#continuous-csi-with-ppa-presentation)
+show 135 completed writes in 9.225 seconds. The worker spent 5.512 seconds
+inside delay calls while DMA2D worked. Drawing still exceeds one capture
+interval. Keep the CPU comparison and default Camera Studio path available.
+Next, measure a smaller source or output before changing the app default.
+
 ## Timed CSI diagnostic — 2026-12-26
 
 [Three continuous Tab5 sessions](../hardware/EVIDENCE.md#timed-continuous-csi-preview)

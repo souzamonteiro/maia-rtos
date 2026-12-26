@@ -1,5 +1,61 @@
 # Hardware evidence register
 
+## Continuous CSI with PPA presentation
+
+2026-12-26, Tab5, native SMP, 360 MHz. Follow the
+[timed CSI procedure](#timed-continuous-csi-preview) with the additional
+`-DMAIA_CAMERA_PPA_OVERLAP=ON`. The owner reported good visual results
+on the previous CPU run. Color and orientation with PPA remain unverified.
+Only counters and timings were collected. No images were saved or transferred.
+
+The camera worker pins the LCD front and hands its output rows to DMA2D
+once per lease. The back and staging alternate as guarded CSI destinations.
+The worker retains the reader across one-tick sleeps until DMA2D parks
+and the RX descriptor confirms 360 × 640. An uncertain transfer keeps
+the lease until reset. Stop launching work within 70 ms of the deadline
+to let the worker park CSI promptly. Finish the last reader after shutdown.
+
+The TX block is 1280 × 360 with a 2560-pixel pitch, covering even rows
+0 through 718. This excludes the uncertain final CSI item. SRM scales X
+by 8/16, keeps Y at unity and rotates 90 degrees counterclockwise.
+See ESP-IDF v5.4.2 revision f5c3654, Apache-2.0,
+[block and picture dimensions](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_ppa/src/ppa_srm.c#L48-L85),
+[scale fields](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/ppa_reg.h#L681-L714),
+[fraction units](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/ppa_ll.h#L84-L110)
+and [DMA2D ownership and completion](#tab5-ppa-playback-rotation).
+
+Scaling both axes hit the 50 ms timeout and fault 7 after two completions.
+With a longer timeout the first two-second session accumulated 1,578,351 µs
+of drawing, 19 concurrent renders and failed at stage 11 before bridge
+restoration completed. The next command timed out. Double pitch and a
+150 ms shutdown margin passed 2/5/9 seconds with 28/73/133 renders.
+The final one-tick wait variant with a 70 ms budget reached stage 16,
+fault 0 and depth 0 on all three runs.
+
+| Requested s | Transfers | IRQs | Renders | Drops | Total ms | Draw µs | Within delay calls µs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 60 | 59 | 30 | 30 | 2216 | 1223785 | 1221898 |
+| 5 | 150 | 149 | 75 | 75 | 5222 | 3059246 | 3054692 |
+| 9 | 270 | 269 | 135 | 135 | 9225 | 5520855 | 5511966 |
+
+The longest run averaged 40.90 ms per PPA draw, exceeding the 33.33 ms
+capture interval. Reader protection still drops every other frame.
+Time inside delay calls includes scheduling and IRQs. It does not measure
+total CPU utilization. Display writes averaged 14.63/s including setup
+and drain, close to the CPU baseline of 14.61/s. This path bypasses
+software white balance and excludes JPEG recording. Interactive Stop,
+visual validation and production integration remain open.
+
+On macOS, `cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 180/180 including bad addresses, stalled DMA and reader retention.
+The tested diagnostic SHA-256 was
+`39afeb61b26c4d8311045de62dace035a16b45516bcbab05cfa4e4d16d0ba237`.
+After isolating the normal rotation entry point only the embedded ELF
+hash and trailing checksum and digest changed in the diagnostic image.
+The default product reproduced the previous binary byte for byte.
+Verified the app partition before each flash and restored the production
+image. Desktop loaded, camera idle, clock/reset/force masks zero.
+
 ## Timed continuous CSI preview
 
 2026-12-26, Tab5, native SMP 360 MHz, high SRAM, GCC 14.2.0. Build

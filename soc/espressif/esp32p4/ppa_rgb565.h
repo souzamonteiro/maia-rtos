@@ -4,16 +4,25 @@
 /* The DSI guard reads this under the same kernel lock as clock changes. */
 uint32_t p4_media_owned_clocks(void);
 /* Private camera worker, core 0 only, serialized by camera_service.
- * Only a held direct LCD lease permits DMA. Negative failure, zero success.
+ * DMA requires a direct lease or the pinned preview lease below. Negative failure, zero success.
  * A fault quarantines camera staging until restart. */
 typedef struct {
     uint32_t tx, rx, sr, ts, rs, desc, mismatch, elapsed, prep, dma_us;
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+    unsigned sleep_us;
+#endif
 } p4_ppa_report_t;
 /* Call only while holding a direct LCD lease. Zero succeeds, positive
  * means untouched and safe for CPU fallback. On P4_PPA_UNDRAINED keep
  * both the lease and staging until hardware reset. */
 enum { P4_PPA_UNDRAINED = -6 };
 int p4_ppa_present(const uint16_t *pixels, uint16_t *front);
+#ifdef MAIA_CAMERA_PPA_OVERLAP
+/* Core 0 only. Caller holds the pinned edit lease and has synchronized
+ * both surfaces. Retain both on any error until reset. */
+enum { P4_PREVIEW_TIMEOUT_US = 70000 };
+int p4_ppa_preview_half(uint32_t src, uint32_t front, unsigned *sleep_us);
+#endif
 int p4_ppa_test(uint16_t *staging, p4_ppa_report_t *report);
 /* Only two-slot playback buffers. A positive result permits software
  * decoding. A negative result stops playback, including on DMA faults. */

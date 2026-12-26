@@ -6,6 +6,8 @@
 #include <string.h>
 
 #define MAIA_PPA_TEST 1
+#define MAIA_CAMERA_PREVIEW_EXTENT 1
+#define MAIA_CAMERA_PPA_OVERLAP 1
 static uint32_t *reg_at(uintptr_t addr);
 #define MAIA_MMIO32(a) (*reg_at(a))
 #include "ppa_rgb565.c"
@@ -14,6 +16,10 @@ static uint32_t *reg_at(uintptr_t addr);
 static uint32_t jpg[64], hp[64], dma[0xb00/4], ppa[0x104/4];
 static unsigned core, locked, synced, cache_fail, launched, fault;
 static uint64_t now;
+void maia_task_delay_ticks(uint32_t ticks) {
+    assert(ticks == 1 && !locked && owned == CLOCKS);
+    now += 1000;
+}
 uintptr_t maia_arch_irq_save(void) { assert(!locked); locked = 1; return 8; }
 void maia_arch_irq_restore(uintptr_t irq) { assert(irq == 8 && locked); locked = 0; }
 uint32_t maia_arch_core_id(void) { return core; }
@@ -148,6 +154,28 @@ static void check_jpeg(void) {
 
 int main(void) {
     check_jpeg();
+    unsigned sleep_us = 0;
+    reset(0);
+    assert(p4_ppa_preview_half(DSI_FB_SOURCE, DSI_FB_SOURCE, &sleep_us) < 0);
+    assert(p4_ppa_preview_half(STAGING, DSI_FB_SOURCE, &sleep_us) < 0);
+    assert(p4_ppa_preview_half(DSI_FB_SOURCE, STAGING, &sleep_us) < 0);
+    core = 1;
+    assert(p4_ppa_preview_half(DSI_FB_BACK_SOURCE, DSI_FB_SOURCE, &sleep_us) < 0 && !launched);
+    core = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        reset(0);
+        uint32_t front = i & 1 ? DSI_FB_SOURCE : DSI_FB_BACK_SOURCE;
+        uint32_t back = i & 1 ? DSI_FB_BACK_SOURCE : DSI_FB_SOURCE;
+        uint32_t input = i & 2 ? STAGING + DSI_FB_GUARD : back;
+        assert(!p4_ppa_preview_half(input, front, &sleep_us) && launched && !owned);
+        assert(sleep_us == (i + 1) * 2000U);
+        assert(descriptors[0][0] == (0xe0000000U | (1280U << 14) | 360U));
+        assert(descriptors[0][1] == (0x30000000U | (2560U << 14) | 360U));
+        assert(descriptors[0][3] == input && descriptors[1][3] == front + 320*1440);
+        assert(ppa[0x64/4] == (BIT(27) | BIT(24) | BIT(12) | (8U << 8)));
+    }
+    reset(1);
+    assert(p4_ppa_preview_half(DSI_FB_BACK_SOURCE, DSI_FB_SOURCE, &sleep_us) == -5 && !owned);
     const uint16_t *src = (void *)(uintptr_t)STAGING;
     uint16_t *dst = (void *)(uintptr_t)DSI_FB_SOURCE;
     reset(0);
@@ -163,6 +191,7 @@ int main(void) {
     for (unsigned slot = 0; slot < 2; ++slot) {
         reset(0);
         assert(!p4_ppa_present(src+slot*SLOT/2,dst));
+        assert(ppa[0x64/4] == (BIT(27) | BIT(24) | BIT(12) | 1));
         assert(dma[0x524/4] == BIT(23));
         assert(launched == 1 && !owned && hp[6] == BIT(10) && synced == BYTES+OUT_BYTES);
         assert(descriptors[0][3] == STAGING+slot*SLOT);

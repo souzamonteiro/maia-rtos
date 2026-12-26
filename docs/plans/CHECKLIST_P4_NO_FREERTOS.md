@@ -373,6 +373,9 @@ cold boot and safe failure recovery remain pending.
 ## F8 — Camera and video
 
 - [x] Verify [timed continuous CSI preview](../hardware/EVIDENCE.md#timed-continuous-csi-preview) with two guarded targets for 2, 5 and 9 seconds on Tab5.
+- [x] Measure [continuous PPA preview](../hardware/EVIDENCE.md#continuous-csi-with-ppa-presentation) with guarded CSI buffers and scheduler waits.
+- [ ] Validate PPA preview color and orientation and reduce the 40.90 ms drawing time below a capture interval.
+
 - [ ] Integrate continuous capture with Camera Studio Stop and PPA after resolving staging ownership.
 
 - [x] Measure and optimize the native single-frame preview on Tab5. [88 frames in 17.371 seconds and DMA tail counters](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail), 21/12. Continuous capture remains open.
