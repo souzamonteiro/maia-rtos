@@ -5,6 +5,7 @@
 #endif
 #include <assert.h>
 #include <stddef.h>
+#define MAIA_CAMERA_STUDIO_PPA 1
 #include "preview_burst.h"
 #include "dw_dma_irq.h"
 
@@ -12,6 +13,7 @@ enum { CAMERA_DMA_SIGNAL, CAMERA_DMA_CHANNEL_INTSTATUS0, CAMERA_DMA_CHANNEL = 1 
 enum { NORMAL, BUSY, LOST, BAD_FRAME, REARM_FAIL, DETACH_FAIL };
 static unsigned scenario, masked, ticks, armed;
 static maia_dw_irq_callback_t callback;
+static camera_burst_t *interactive;
 
 static uintptr_t maia_arch_irq_save_local(void) {
     unsigned old = masked;
@@ -23,6 +25,8 @@ static uint64_t maia_time_us(void) { return ticks * 33000U; }
 static void maia_task_delay_ticks(unsigned n) {
     assert(!masked && n == 1 && armed && callback);
     ++ticks;
+    if (interactive && ticks == 5)
+        __atomic_store_n(&interactive->stop_requested, 1U, __ATOMIC_RELEASE);
     if (scenario == LOST) return;
     masked = 1;
     callback(NULL);
@@ -78,8 +82,21 @@ int main(void) {
         b.rearmed = b.done; /* Even a stray rearm cannot extend the session. */
         assert(!burst_accept(&b, b.elapsed_us + 1, 230400, 0, 0, 0));
     }
+    /* Stop before the first interrupt and during a longer preview. The
+     * channel always finishes the transaction that was already armed. */
+    for (unsigned early = 0; early < 2; ++early) {
+        camera_burst_t b = {.duration_us = 60000000, .stop_requested = early};
+        preview_irq_t session = {.burst = &b, .destination = 128};
+        ticks = 0;
+        interactive = &b;
+        preview_irq_run(&session, CAMERA_DMA_DONE);
+        interactive = NULL;
+        assert(!b.fault && !masked && !active_preview && !armed && !callback);
+        assert(ticks == (early ? 1U : 6U) && b.done == ticks + 1);
+        assert(b.rearmed == ticks && b.dispatched == ticks);
+    }
     scenario = LOST;
-    camera_burst_t stalled = {.duration_us = 30000000};
+    camera_burst_t stalled = {.duration_us = 30000000, .stop_requested = 1};
     preview_irq_t lost = {.burst = &stalled, .destination = 128};
     ticks = 0;
     preview_irq_run(&lost, CAMERA_DMA_DONE);

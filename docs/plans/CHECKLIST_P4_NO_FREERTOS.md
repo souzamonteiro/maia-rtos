@@ -377,7 +377,8 @@ cold boot and safe failure recovery remain pending.
 - [x] Reduce mean PPA draw time below one capture interval using [every third source row](../hardware/EVIDENCE.md#ppa-preview-row-spacing).
 - [ ] Compare color, orientation and fine vertical detail between the CPU and PPA previews before choosing a default.
 
-- [ ] Integrate continuous capture with Camera Studio Stop and PPA after resolving staging ownership.
+- [x] Integrate [continuous PPA preview with Camera Studio](../hardware/EVIDENCE.md#camera-studio-continuous-ppa-preview) behind a build option. Test deadline Stop and subsequent codec access.
+- [ ] Verify physical Stop, renewal after 60 seconds and live recording/playback after the new preview on Tab5.
 
 - [x] Measure and optimize the native single-frame preview on Tab5. [88 frames in 17.371 seconds and DMA tail counters](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail), 21/12. Continuous capture remains open.
 

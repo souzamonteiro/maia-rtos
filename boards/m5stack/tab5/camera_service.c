@@ -191,7 +191,7 @@ static int jpeg_test(void) {
 
 static void worker(void *arg) {
     (void)arg;
-#if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+#if defined(MAIA_PRODUCT_SMP) && (!defined(MAIA_CAMERA_BURST_TEST) || defined(MAIA_CAMERA_STUDIO_PPA))
     /* Lifetime spans the worker, including a lost response. */
     preview_strip_t preview_colors_lut = {0};
 #endif
@@ -239,7 +239,7 @@ static void worker(void *arg) {
             (void)maia_sem_post(&response);
             continue;
         }
-#if defined(MAIA_PRODUCT_SMP) && !defined(MAIA_CAMERA_BURST_TEST)
+#if defined(MAIA_PRODUCT_SMP) && (!defined(MAIA_CAMERA_BURST_TEST) || defined(MAIA_CAMERA_STUDIO_PPA))
         sample.colors = capture == GRAB_BALANCED ? &preview_colors_lut : NULL;
 #endif
         result = prepare();
@@ -422,11 +422,45 @@ int32_t host_camera_snap(const char *path) {
     if (!path || !enter()) return -8;
     return leave(camera_media_capture(path, 0, 0, grab));
 }
+#ifdef MAIA_CAMERA_STUDIO_PPA
+static int stream_stop(void);
+static void stream_begin(uint32_t limit_ms);
+
+/* Keep the caller responsive to Stop while core 0 owns the LCD and CSI.
+ * Bound each session to avoid wrapping per-burst microsecond counters. */
+static int studio_preview(void) {
+    camera_media_clear_stats();
+    unsigned frames = 0;
+    do {
+        if (!running || failed) return -7;
+        sample = (tab5_camera_sample_t){0};
+        sample.burst.duration_us = 60000000U;
+        capture = GRAB_PREVIEW;
+        if (maia_sem_post(&request) != MAIA_OK) return -7;
+        for (;;) {
+            maia_status_t status = maia_sem_wait(&response, 10);
+            if (status == MAIA_OK) break;
+            if (status != MAIA_ERR_TIMEOUT || stream_stop()) {
+                __atomic_store_n(&sample.burst.stop_requested, 1U, __ATOMIC_RELEASE);
+                if (await_response() || status != MAIA_ERR_TIMEOUT) return -7;
+                break;
+            }
+        }
+        if (result) return result;
+        frames += sample.burst.rendered;
+    } while (!sample.burst.stop_requested && !stream_stop());
+    return (int)frames;
+}
+#endif
 static int view_locked(uint32_t seconds) {
     camera_media_clear_stats();
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
-#ifdef MAIA_CAMERA_OVERLAP_TEST
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (seconds > 30) return -1;
+    stream_begin(seconds * 1000U);
+    int rc = studio_preview();
+#elif defined(MAIA_CAMERA_OVERLAP_TEST)
     if (seconds > 30) return -1;
     int rc = 0;
     do {
@@ -462,7 +496,7 @@ int32_t host_camera_view(uint32_t seconds) {
     if (!seconds || !enter()) return -8;
     return leave(view_locked(seconds));
 }
-#ifndef MAIA_CAMERA_BURST_TEST
+#if !defined(MAIA_CAMERA_BURST_TEST) || defined(MAIA_CAMERA_STUDIO_PPA)
 static const uint16_t *grab_video(void) {
 #ifdef MAIA_PRODUCT_SMP
     int rc = send_request(GRAB_BALANCED);
@@ -475,14 +509,19 @@ static const uint16_t *grab_video(void) {
 #ifdef MAIA_PRODUCT_SMP
 static int record_locked(const char *path, unsigned seconds, unsigned fps, camera_stop_fn stop) {
     ppa_frames = jpeg_frames = 0;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    /* Drop the previous preview's burst deadline before borrowing staging. */
+    sample = (tab5_camera_sample_t){.first_frame = 1};
+#else
     sample.first_frame = 1;
+#endif
     return camera_media_record_balanced(path,seconds,fps,grab_video,stop,&presenter);
 }
 #endif
 #endif
 int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
     if (!path || !seconds || !enter()) return -8;
-#ifdef MAIA_CAMERA_BURST_TEST
+#if defined(MAIA_CAMERA_BURST_TEST) && !defined(MAIA_CAMERA_STUDIO_PPA)
     /* A burst owns the staging buffer until all consumers have drained. */
     return leave(camera_media_capture(path, seconds, fps, grab));
 #elif defined(MAIA_PRODUCT_SMP)
@@ -516,11 +555,11 @@ int32_t tab5_console_video(const char *path, uint32_t value) {
     return leave(rc);
 }
 
-#ifndef MAIA_CAMERA_BURST_TEST
+#if !defined(MAIA_CAMERA_BURST_TEST) || defined(MAIA_CAMERA_STUDIO_PPA)
 /* The touch task counts contact starts even if a tap ends during encoding.
  * The launch contact is already included in the initial count. */
-static uint32_t initial_downs;
-static uint64_t stop_at;
+static uint32_t initial_downs CAMERA_DATA;
+static uint64_t stop_at CAMERA_DATA;
 static int stream_stop(void) {
     if (stop_at && maia_time_us() >= stop_at) return 1;
     maia_touch_snapshot_t touch;
@@ -530,12 +569,16 @@ static int stream_stop(void) {
     return key == 27 || key == ' ';
 }
 
-int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_ms) {
-    if (playback > 1 || (playback && !path) || !enter()) return -8;
+static void stream_begin(uint32_t limit_ms) {
     maia_touch_snapshot_t touch;
     (void)maia_touch_input_snapshot(&touch);
     initial_downs = touch.downs;
     stop_at = limit_ms ? maia_time_us() + (uint64_t)limit_ms * 1000 : 0;
+}
+
+int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_ms) {
+    if (playback > 1 || (playback && !path) || !enter()) return -8;
+    stream_begin(limit_ms);
     if (playback) return leave(play_locked(path, 0, stream_stop));
 #ifdef MAIA_PRODUCT_SMP
     if (path) return leave(record_locked(path,1,0,stream_stop));
@@ -544,7 +587,9 @@ int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_m
 #endif
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
-#ifdef MAIA_PRODUCT_SMP
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    int rc = studio_preview();
+#elif defined(MAIA_PRODUCT_SMP)
     int rc = run_preview(0, stream_stop);
 #else
     int rc = camera_media_stream(NULL, preview_grab, stream_stop);

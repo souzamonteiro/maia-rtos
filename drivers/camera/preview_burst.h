@@ -16,6 +16,9 @@ typedef struct {
     unsigned status, raw, bridge, depth, fault;
 #ifdef MAIA_CAMERA_IRQ_TEST
     unsigned dispatched, duration_us;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    unsigned stop_requested;
+#endif
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     unsigned rendered, dropped, concurrent;

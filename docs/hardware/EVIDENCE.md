@@ -1,5 +1,61 @@
 # Hardware evidence register
 
+## Camera Studio continuous PPA preview
+
+2026-12-26, Tab5, ESP32-P4 SMP at 360 MHz, native GCC 14.2.0. Add
+`-DMAIA_CAMERA_STUDIO_PPA=ON` to the high SRAM product configuration
+and build `maia_m0_image`. This selects the [three-row DMA2D setup](#ppa-preview-row-spacing)
+and existing [CSI interrupt and cache handoff](#continuous-csi-with-ppa-presentation).
+No register sequence changed. The shell publishes the existing
+[Camera Studio ABI 1.5 callback](#camera-studio-stop-controls).
+The app binary requires no update. The build includes the instrumented
+preview and size-optimized shell. Low SRAM has 32 bytes left. High SRAM
+reaches its limit. The default build remains byte-identical to the backup.
+
+The foreground waits up to ten ticks at a time for the worker response.
+On a new touch, Escape, Space or deadline it publishes Stop with release
+ordering and waits for the worker to drain. Between PPA operations the
+worker observes Stop with acquire ordering and shortens the deadline to
+one microsecond past the last completion under local IRQ exclusion. The
+next validated completion ends rearming. The worker parks the sensor,
+finishes any pending reader and returns the LCD lease before replying.
+A lost response keeps the service busy. A zero user deadline renews the
+session after each 60-second interval, which may produce a brief pause.
+The snapshot and recording paths remain single-frame. Recording clears
+the burst state before taking the JPEG staging area.
+
+**Tab5 timing.** Backed up the app partition and verified the 1,286,864-byte
+firmware write. Installed SHA-256
+`21883e9acf9d65d0344766ee99e0fb0b5b7f55aa2b6e974f88ef6ce00987c5c9`.
+Desktop loaded. Run `camera init` and then `camera view S` and
+`camera status` on the same boot. These commands exercise the Studio
+preview loop with deadline Stop. All three ended at stage 16 with fault
+0, depth 0 and one fewer IRQ and rearm than validated completions.
+
+| S | Captures | LCD writes | Drops | Total ms | Draw µs | Sleep µs |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 27 | 27 | 0 | 1103 | 790098 | 788711 |
+| 4 | 117 | 115 | 2 | 4107 | 3365816 | 3360611 |
+| 8 | 237 | 236 | 1 | 8110 | 6920171 | 6909430 |
+
+The longest test delivered 29.10 completed writes/s including setup and
+drain. Subsequent `camera encode-test`, `camera jpeg-test` and
+`camera ppa-test` returned zero with zero mismatches on generated pixels.
+No images were saved or transferred.
+
+**Host.** On macOS, `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 183/183.
+Tests cover the foreground callback, deadline, cumulative taps, keyboard,
+session renewal, recording reset, playback dispatch, lost response,
+early Stop, Stop during capture and a missing completion.
+
+**Physical checks pending.** Open Camera Studio, select Preview and tap
+Stop twice in separate sessions. Check color, fine detail, orientation,
+controls and desktop recovery. Cross the one-minute boundary in a longer
+session. With a suitable scene, record a new short clip, stop and replay
+it, then reopen Preview. The PPA preview samples 240 source rows and
+bypasses software white balance. Recording retains its usual correction.
+
 ## PPA preview row spacing
 
 2026-12-26, Tab5, 360 MHz SMP, GCC 14.2.0. The reviewed sources do not

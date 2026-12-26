@@ -61,6 +61,12 @@ static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
         irq = maia_arch_irq_save_local();
         unsigned last = b->elapsed_us;
         int stop = b->fault || burst_finished(b);
+#ifdef MAIA_CAMERA_STUDIO_PPA
+        /* The worker is between PPA transactions. Request the next natural
+         * completion with IRQs masked so the ISR cannot rearm past it. */
+        if (!stop && __atomic_load_n(&b->stop_requested, __ATOMIC_ACQUIRE))
+            b->duration_us = last + 1U;
+#endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
 #ifdef MAIA_CAMERA_PPA_OVERLAP
         /* Leave the worker free for immediate CSI shutdown. A reserved

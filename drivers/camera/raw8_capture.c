@@ -1691,7 +1691,13 @@ int maia_camera_raw8_capture_probe(
         tail[i] = tail_pattern[i];
     }
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
-    if (preview) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    /* Recording packs one corrected frame and owns staging for JPEG. */
+    int burst_preview = preview && preview->burst.duration_us;
+#else
+    int burst_preview = preview != NULL;
+#endif
+    if (burst_preview) {
         _Static_assert(DSI_FB_GUARD == 2U * PREVIEW_GUARD_WORDS &&
                        DSI_FB_BYTES == CAMERA_FRAME_BYTES, "guard layout");
         sync_start -= DSI_FB_GUARD;
@@ -1705,7 +1711,7 @@ int maia_camera_raw8_capture_probe(
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     overlap_t overlap;
     overlap = (overlap_t){0};
-    int overlap_ready = !preview || overlap_begin(&overlap, pixels, marker_sequence);
+    int overlap_ready = !burst_preview || overlap_begin(&overlap, pixels, marker_sequence);
 #endif
     if (
 #ifdef MAIA_CAMERA_OVERLAP_TEST
@@ -1806,7 +1812,7 @@ int maia_camera_raw8_capture_probe(
 #endif
 #ifdef MAIA_TAB5_CAMERA_APP
 #ifdef MAIA_CAMERA_BURST_TEST
-    if (preview && stream_started) {
+    if (burst_preview && stream_started) {
 #ifdef MAIA_CAMERA_IRQ_TEST
         preview_irq_t session = {.burst = &preview->burst, .start = start_wait,
                                  .destination = destination};
@@ -2096,7 +2102,7 @@ int maia_camera_raw8_capture_probe(
 #ifdef MAIA_TAB5_CAMERA_APP
 #ifdef MAIA_CAMERA_PREVIEW_EXTENT
     /* Quarantine on either boundary mismatch. Never release a suspect lease. */
-    if (preview && !preview_guards((uint16_t *)(uintptr_t)sync_start, marker_sequence, 0)) {
+    if (burst_preview && !preview_guards((uint16_t *)(uintptr_t)sync_start, marker_sequence, 0)) {
         *stage_out = CAMERA_CAPTURE_STAGE_SETUP_RESTORE_FAILED;
         return 0;
     }
@@ -2107,12 +2113,12 @@ int maia_camera_raw8_capture_probe(
         !(status & CAMERA_DMA_ERRORS) && !dma_fifo_remaining &&
         (completed || dma_completed_items == CAMERA_DMA_EXPECTED_OUTPUT_ITEMS - 1U);
 #ifdef MAIA_CAMERA_BURST_TEST
-    if (preview && (preview->burst.fault || !burst_finished(&preview->burst) ||
+    if (burst_preview && (preview->burst.fault || !burst_finished(&preview->burst) ||
                     preview->burst.rearmed + 1U != preview->burst.done ||
                     (camera_read(CSI_BRIDGE_INT_RAW) & ~0x20U))) valid = 0;
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
-    if (preview) {
+    if (burst_preview) {
         if (!overlap_sync(&overlap, 1)) return 0;
         if (!valid) {
             (void)maia_lcd_output_edit_abort();
@@ -2131,7 +2137,7 @@ int maia_camera_raw8_capture_probe(
     if (valid) {
         unsigned count = dma_completed_items * CAMERA_DMA_TRANSFER_BYTES_PER_ITEM / 2U;
         if (preview) {
-#ifdef MAIA_CAMERA_PREVIEW_EXTENT
+#if defined(MAIA_CAMERA_PREVIEW_EXTENT) && !defined(MAIA_CAMERA_STUDIO_PPA)
             preview->unchanged = preview_unchanged(pixels, marker_sequence);
             preview->color = preview_color(pixels, CAMERA_FRAME_BYTES / 2U);
             const uint32_t flow[] = {bridge_flow_after_dma_done, bridge_flow_after_stream_off,

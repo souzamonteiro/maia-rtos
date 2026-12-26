@@ -1,0 +1,79 @@
+/* Drive the real foreground service with synchronous worker completions. */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <assert.h>
+#include "../../boards/m5stack/tab5/camera_service.c"
+
+uint16_t __maia_camera_frame[1280 * 720 + 128];
+static unsigned posts, waits, downs, renew, lose, taps;
+static uint64_t now;
+static int key;
+
+uint64_t maia_time_us(void) { return now; }
+void camera_media_clear_stats(void) {}
+int maia_tab5_keyboard_getc_nonblocking(void) { return key; }
+maia_status_t maia_touch_input_snapshot(maia_touch_snapshot_t *s) {
+    s->downs = downs;
+    return MAIA_OK;
+}
+maia_status_t maia_sem_post(maia_sem_t *sem) {
+    assert(sem == &request && busy);
+    ++posts;
+    if (capture == GRAB_PREVIEW) {
+        assert(!sample.burst.stop_requested && !sample.burst.rendered);
+        assert(sample.burst.duration_us == 60000000U);
+    } else {
+        assert(capture == GRAB_BALANCED && sample.first_frame);
+        assert(!sample.burst.duration_us && !sample.burst.stop_requested);
+    }
+    return MAIA_OK;
+}
+maia_status_t maia_sem_wait(maia_sem_t *sem, uint32_t timeout) {
+    assert(sem == &response && busy);
+    if (capture == GRAB_BALANCED) return MAIA_OK;
+    if (timeout == MAIA_TASK_WAIT_FOREVER) {
+        assert(sample.burst.stop_requested);
+        sample.burst.rendered = 12;
+        return lose ? MAIA_ERR_INVALID : MAIA_OK;
+    }
+    assert(timeout == 10 && ++waits < 20);
+    if (renew) {
+        renew = 0;
+        now += 60000000U;
+        sample.burst.rendered = 1700;
+        return MAIA_OK;
+    }
+    now += 10000;
+    if (taps) { ++downs; taps = 0; }
+    return MAIA_ERR_TIMEOUT;
+}
+int camera_media_record_balanced(const char *path, unsigned seconds, unsigned fps,
+                                 camera_grab_fn get, camera_stop_fn stop,
+                                 const camera_present_t *display) {
+    assert(path && seconds == 1 && !fps && stop && display == &presenter);
+    assert(get() == __maia_camera_frame && !sample.first_frame);
+    return 1;
+}
+int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
+                            const camera_present_t *display, camera_stop_fn stop) {
+    assert(path && !fps && scratch == __maia_camera_frame && bytes == sizeof __maia_camera_frame);
+    assert(stop && display == &presenter);
+    return 1;
+}
+int main(void) {
+    running = 1;
+    downs = 4;
+    assert(host_camera_stream(NULL, 0, 25) == 12 && waits == 3 && !busy);
+    renew = taps = 1;
+    assert(host_camera_stream(NULL, 0, 0) == 1712 && posts == 3 && !busy);
+    assert(host_camera_stream("clip", 0, 0) == 1 && posts == 4);
+    assert(host_camera_stream("clip", 1, 0) == 1 && !busy);
+    key = 27;
+    assert(host_camera_stream(NULL, 0, 0) == 12 && !busy);
+    key = ' ';
+    lose = 1;
+    assert(host_camera_stream(NULL, 0, 0) < 0 && busy && response_lost);
+    assert(host_camera_stream("clip", 0, 0) == -8);
+    return 0;
+}

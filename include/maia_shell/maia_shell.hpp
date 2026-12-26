@@ -3078,7 +3078,7 @@ private:
         host_api.camera_view = host_camera_view;
         host_api.video_record = host_video_record;
         host_api.video_play = host_video_play;
-#if defined(MAIA_TAB5_CAMERA_APP) && !defined(MAIA_CAMERA_BURST_TEST)
+#if defined(MAIA_TAB5_CAMERA_APP) && (!defined(MAIA_CAMERA_BURST_TEST) || defined(MAIA_CAMERA_STUDIO_PPA))
         host_api.camera_stream = host_camera_stream;
 #else
         host_api.camera_stream = nullptr;

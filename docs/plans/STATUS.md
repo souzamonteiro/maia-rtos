@@ -4,6 +4,15 @@ Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio continuous preview — 2026-12-26
+
+The [opt-in Studio firmware](../hardware/EVIDENCE.md#camera-studio-continuous-ppa-preview)
+is installed on the Tab5. Build with `-DMAIA_CAMERA_STUDIO_PPA=ON` on the
+SMP high SRAM product. Three deadline stops and subsequent synthetic
+codec and PPA checks passed. The longest run delivered 236 LCD writes
+in 8.110 seconds. Verify manual Stop, image quality, one-minute renewal
+and a recording/playback cycle before enabling it by default.
+
 ## PPA row spacing diagnostic — 2026-12-26
 
 [Every third source row](../hardware/EVIDENCE.md#ppa-preview-row-spacing)
