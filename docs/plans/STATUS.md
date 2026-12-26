@@ -10,7 +10,9 @@ The owner confirmed the accelerated preview looked good. [Playback
 counters](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap)
 showed a 3.55 fps source. Studio now presents RGB565 during SD writes
 after JPEG completion. Synthetic recording and playback passed on Tab5.
-Live recording speed remains unmeasured on this build. Next, separate
+A live test wrote 19 frames in 4.053 seconds at a measured AVI cadence
+of 4.87 fps. Acquisition and packing averaged 179.6 ms per frame.
+Playback presented all 19 frames at source cadence. Next, separate
 CSI buffer ownership from JPEG staging for continuous acquisition.
 
 ## Camera Studio continuous preview — 2026-12-26

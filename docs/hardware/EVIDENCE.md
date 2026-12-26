@@ -30,8 +30,21 @@ and packing, 7147 encoding, 66489 writing and 17615 displaying. Playback
 completed all six frames at the recorded 244398 µs interval in 1238 ms.
 Both runs reported six PPA and six JPEG completions. Removed the temporary
 AVI. The earlier 1655 ms synthetic run also had slower input generation,
-so the difference cannot be attributed solely to overlap. No live clip
-was recorded. Single-frame acquisition remains in use for recording.
+so the difference cannot be attributed solely to overlap.
+
+**Live Tab5 timing.** With owner permission a temporary native module
+called `camera_stream(path, 0, 4000)` on the installed integrated build.
+Read `camera status` after capture and after `vidplay` without an fps
+override. Recording wrote 19 frames in 4053 ms (4.69 fps overall).
+The measured AVI interval was 205387 µs (4.87 fps). Mean acquisition
+and packing took 179591 µs, JPEG 7185 µs, SD I/O 25969 µs and display
+17680 µs. Playback completed 19 frames in 3714 ms with 4140 µs decode,
+20509 µs I/O, 17437 µs display and 169978 µs wait per frame. Both
+operations used hardware JPEG and PPA 19 times and returned stage 16.
+The 3.55 fps observation came from a different clip and cannot serve as
+a controlled comparison. Single-frame acquisition is the largest cost.
+No images left the board. Verified both temporary paths were absent
+before the run and again after removing the clip and module.
 
 Backed up each previous partition and installed the verified Studio build
 (SHA-256 `c3cfe743e1f53b1c51806e318f555736af83f14bedf0a595e6d969908bf62255`).
