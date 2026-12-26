@@ -30,7 +30,8 @@ typedef struct {
      * Positive declines before submission, negative terminates playback. */
     int (*decode)(const uint8_t *src, unsigned size, uint16_t *pixels);
     /* Pre-balanced packed recording only. A successful call returns one
-     * complete JPEG borrowed until the next grab. Positive declines before
+     * complete JPEG borrowed until the next grab. It must remain readable
+     * during presentation of the RGB565 source. Positive declines before
      * submission. Negative terminates recording. */
     int (*encode)(const uint16_t *pixels, const uint8_t **data, uint32_t *size);
 } camera_present_t;

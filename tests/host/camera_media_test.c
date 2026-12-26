@@ -23,6 +23,8 @@ static uint8_t file[1024*1024];
 #endif
 static unsigned pos, size, opened, shown, grabbed, fail_write, busy, fail_read_at;
 static uint64_t now;
+static const uint16_t *borrowed;
+static unsigned overlap_writes, fail_overlap;
 
 uint64_t maia_time_us(void) { return now; }
 void maia_task_delay_ticks(uint32_t n) { now += 1000ULL*n; }
@@ -166,6 +168,10 @@ maia_vfs_result_t maia_vfs_read(maia_vfs_fd_t fd,void *p,uint32_t n,uint32_t *do
 maia_vfs_result_t maia_vfs_write(maia_vfs_fd_t fd,const void *p,uint32_t n,uint32_t *done) {
     assert(fd && opened && pos+n <= sizeof(file));
     if (busy) { --busy; return MAIA_VFS_BUSY; }
+    if (borrowed) {
+        ++overlap_writes;
+        if (fail_overlap) return MAIA_VFS_IO_ERROR;
+    }
     if (fail_write) return MAIA_VFS_IO_ERROR;
     if (n > 123) n = 123;
     memcpy(file+pos,p,n);
@@ -259,8 +265,8 @@ static void test_preview_extent(void) {
 }
 
 static unsigned sent, drained, reject_submit, reject_finish;
-static const uint16_t *borrowed;
 static const uint16_t *packed_grab(void) {
+    assert(!borrowed);
     now += 400000;
     ++grabbed;
     for (unsigned i = 0; i < 640 * 360; ++i)
@@ -383,11 +389,28 @@ static void test_balanced_record(const char *clip) {
     for (encode_mode=0; encode_mode<2; ++encode_mode) {
         size=sent=drained=grabbed=0;
         remaining=3;
+        overlap_writes=0;
         assert(camera_media_record_balanced(clip,1,0,packed_grab,stop_after,&recorder)==3);
         assert(!borrowed && !opened && sent==3 && drained==3);
+        assert(encode_mode ? !overlap_writes : overlap_writes >= 3);
         assert(camera_media_stats()->source_us==400000);
         assert(camera_media_play(clip,30,frame,sizeof frame,NULL)==3 && !opened);
     }
+    encode_mode = 0;
+    for (unsigned failure = 0; failure < 3; ++failure) {
+        size = sent = drained = grabbed = 0;
+        remaining = 3;
+        fail_overlap = failure == 0;
+        reject_submit = failure == 1;
+        reject_finish = failure == 2;
+        int rc = camera_media_record_balanced(clip,1,0,packed_grab,stop_after,&recorder);
+        assert(rc == (fail_overlap ? -10 : -9));
+        assert(!borrowed && !opened && grabbed == 1 && drained == sent);
+        assert(sent == !reject_submit);
+        if (fail_overlap) assert(!size);
+        else assert(camera_media_play(clip,30,frame,sizeof frame,NULL)==1);
+    }
+    fail_overlap = reject_submit = reject_finish = 0;
     encode_mode=2;
     size=sent=drained=grabbed=0;
     remaining=4;

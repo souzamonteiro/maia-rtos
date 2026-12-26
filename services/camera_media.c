@@ -166,9 +166,20 @@ static int finish_clip(maia_vfs_fd_t fd, clip_t *clip) {
     return header(fd, clip);
 }
 
+static int finish_display(const camera_present_t *present, int *pending) {
+    if (!*pending) return 0;
+    unsigned elapsed = 0;
+    *pending = 0;
+    int rc = present->finish(&elapsed);
+    stats.show_us += elapsed;
+    return rc;
+}
+
+enum record_display { DISPLAY_DEFERRED, DISPLAY_PENDING, DISPLAY_REJECTED };
+
 static int encode(maia_vfs_fd_t fd, maia_jpeg_encoder_t *encoder,
                   const uint16_t *frame, uint16_t gains[3], clip_t *clip, unsigned packed,
-                  const camera_present_t *present) {
+                  const camera_present_t *present, enum record_display *display) {
     uint8_t chunk[MAIA_AVI_CHUNK_HEADER_BYTES] = {0};
     uint32_t size = 0;
     unsigned scale = packed ? 1 : 2;
@@ -177,7 +188,12 @@ static int encode(maia_vfs_fd_t fd, maia_jpeg_encoder_t *encoder,
     /* The native scan is complete before any bytes of this chunk are
      * committed, so a codec fault still permits indexing prior frames. */
     if (software < 0 || (!software && (!data || !size || size > MAX_JPEG))) return -2;
-    if (!software) maia_avi_chunk_header(chunk,size);
+    if (!software) {
+        maia_avi_chunk_header(chunk,size);
+        /* DMA2D has finished encoding. The LCD worker borrows RGB565
+         * while this task writes the separate, immutable JPEG scan. */
+        if (display) *display = present->submit(frame) ? DISPLAY_REJECTED : DISPLAY_PENDING;
+    }
     if (clip && transfer(fd,chunk,sizeof(chunk),1)) return -1;
     if (!software) {
         for (unsigned pos=0; pos<size;) {
@@ -257,18 +273,28 @@ static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab
                 WIDTH * scale, HEIGHT * scale, WIDTH * scale * 2,
                 2 * scale, gains, &samples);
         }
+        enum record_display display = DISPLAY_DEFERRED;
+        int display_failed = 0;
         if (path) {
-            int encoded = encode(fd, encoder, frame, gains, seconds ? &clip : NULL, packed, present);
+            int encoded = encode(fd, encoder, frame, gains, seconds ? &clip : NULL,
+                                 packed, present, stop && present ? &display : NULL);
+            stats.codec_us += (unsigned)(maia_time_us() - last) - (stats.io_us - prior_io);
+            /* Drain even on short or failed writes before returning staging.
+             * A display error still permits finalizing the current JPEG. */
+            int pending = display == DISPLAY_PENDING;
+            display_failed = display == DISPLAY_REJECTED || finish_display(present, &pending);
             if (encoded == -2 && count) {
                 interrupted = -10;
                 break;
             }
             if (encoded) goto done;
             if (count) clip.info.us_per_frame = (uint32_t)((last-first)/count);
+        } else {
+            stats.codec_us += (unsigned)(maia_time_us() - last);
         }
-        stats.codec_us += (unsigned)(maia_time_us() - last) - (stats.io_us - prior_io);
         ++count;
-        if (!path || stop) {
+        if (display_failed) { interrupted = -9; break; }
+        if (!path || (stop && display == DISPLAY_DEFERRED)) {
             before = maia_time_us();
             unsigned elapsed;
             if (present ? (present->submit(frame) || present->finish(&elapsed))
@@ -378,15 +404,6 @@ static uint32_t le32(const uint8_t *p) {
 
 /* Accept the single stream layout written by this service. Bound every
  * decoder read by its chunk, including the final partial input block. */
-static int finish_display(const camera_present_t *present, int *pending) {
-    if (!*pending) return 0;
-    unsigned elapsed = 0;
-    *pending = 0;
-    int rc = present->finish(&elapsed);
-    stats.show_us += elapsed;
-    return rc;
-}
-
 int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
                             const camera_present_t *present, camera_stop_fn stop) {
     /* Reserve whole 16-line MCU rows for 4:2:0. The software decoder

@@ -11,6 +11,14 @@ resolve preview latency.
 
 ## Native P4 video path
 
+**2026-12-26.** [Recording display and SD writes](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap)
+now overlap for hardware-encoded Studio clips. The sensor still restarts
+per recorded frame. Continuous preview occupies both the LCD back buffer
+and camera staging. Before extending it to recording, assign separate
+storage for the packed frame and JPEG scan or explicitly transfer ownership
+of a completed reader until both display and storage finish. Preserve
+the measured AVI period and stop at a validated CSI completion.
+
 **2026-12-26.** [Tab5 hardware MJPEG recording](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-recording)
 uses the first-frame preview correction and the serialized encoder.
 The PPA displays the balanced frame after storage in Camera Studio.

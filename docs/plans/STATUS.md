@@ -4,6 +4,15 @@ Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio recording and playback cadence — 2026-12-26
+
+The owner confirmed the accelerated preview looked good. [Playback
+counters](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap)
+showed a 3.55 fps source. Studio now presents RGB565 during SD writes
+after JPEG completion. Synthetic recording and playback passed on Tab5.
+Live recording speed remains unmeasured on this build. Next, separate
+CSI buffer ownership from JPEG staging for continuous acquisition.
+
 ## Camera Studio continuous preview — 2026-12-26
 
 The [opt-in Studio firmware](../hardware/EVIDENCE.md#camera-studio-continuous-ppa-preview)

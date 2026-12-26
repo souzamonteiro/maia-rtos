@@ -1,5 +1,49 @@
 # Hardware evidence register
 
+## Camera Studio recording and SD write overlap
+
+2026-12-26, Tab5, SMP 360 MHz. The owner reported a good live preview
+and slower recording and playback with 77c0f80. Reading only `camera status`
+after playback showed 14 frames, 3683 ms, a source interval of 281953 µs
+(3.55 fps) and 14 uses each of hardware JPEG and PPA. Mean times were
+4726 µs decoding, 27733 µs reading, 17586 µs displaying and 228873 µs
+waiting per frame. Playback schedules the first frame immediately and
+uses the AVI period for subsequent deadlines. The observed cadence is
+consistent with the source interval. The previous recording counters had
+already been replaced by playback counters.
+
+The foreground now submits the RGB565 view after [hardware JPEG
+completion](#tab5-hardware-mjpeg-recording) and before writing the AVI
+chunk. The worker can present the source while the foreground consumes
+the separate JPEG bytes. The two DMA2D engines remain serialized. Drain
+every submitted display, including on write errors, before returning the
+frame. A display failure still permits finalizing the current JPEG.
+Software encoding keeps its original presentation order. LCD and I/O
+times can overlap and must not be added to estimate frame duration.
+
+**Synthetic Tab5 run.** Repeated the generated bars and checkerboard
+procedure from the JPEG test with a temporary build based on the Studio
+configuration. The worker substituted generated input for GRAB_BALANCED.
+The temporary console route called `host_camera_stream(path,0,1500)`.
+Six frames completed in 1485 ms. Mean times in µs were 173581 generating
+and packing, 7147 encoding, 66489 writing and 17615 displaying. Playback
+completed all six frames at the recorded 244398 µs interval in 1238 ms.
+Both runs reported six PPA and six JPEG completions. Removed the temporary
+AVI. The earlier 1655 ms synthetic run also had slower input generation,
+so the difference cannot be attributed solely to overlap. No live clip
+was recorded. Single-frame acquisition remains in use for recording.
+
+Backed up each previous partition and installed the verified Studio build
+(SHA-256 `c3cfe743e1f53b1c51806e318f555736af83f14bedf0a595e6d969908bf62255`).
+Desktop loaded. `camera encode-test`, `camera jpeg-test` and
+`camera ppa-test` passed with zero mismatches. On macOS,
+`cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 183/183. The media test checks hardware overlap, software fallback,
+write failure with a borrowed frame, rejected submission and failed drain.
+Rebuilding the media test with `-DMAIA_TEST_FULL_AVI -O2` passed 4096
+frames (17686760 bytes). For a live comparison, collect `camera status`
+right after stopping recording and again after playing the same clip.
+
 ## Camera Studio continuous PPA preview
 
 2026-12-26, Tab5, ESP32-P4 SMP at 360 MHz, native GCC 14.2.0. Add
