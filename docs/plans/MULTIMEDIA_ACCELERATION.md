@@ -11,6 +11,12 @@ resolve preview latency.
 
 ## Native P4 video path
 
+**2026-12-26.** [Tab5 hardware MJPEG playback](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-playback)
+uses serial JPEG and PPA transactions on the camera worker. Only the
+SD read for the next frame can overlap PPA presentation on this path.
+Use `camera status` after playback to compare `hwjpeg` and `ppa` with
+the frame count. Hardware encoding is still pending.
+
 **2026-12-23.** The first [guarded JPEG decode](../hardware/EVIDENCE.md#tab5-native-jpeg-decode-probe)
 test passed. JPEG and PPA use channel pair zero in sequence. The camera
 worker owns the shared descriptors and clock transition.

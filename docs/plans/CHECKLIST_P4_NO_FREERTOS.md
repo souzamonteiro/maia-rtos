@@ -468,6 +468,7 @@ cold boot and safe failure recovery remain pending.
   - [ ] Close UQ-031: prove the output extent, stride, guards/cache and bridge draining; then qualify teardown/release under UQ-016. The active DMA block was exercised, but the frame was not accepted and the bridge retained depth 961. [Open questions](../hardware/OPEN_QUESTIONS.md).
 - [ ] PPA
 - [x] [Measure native two-core playback and packed recording](../hardware/EVIDENCE.md#camera-studio-video-timing-and-p4-playback) on Tab5, 22/12. Normal timing follows the AVI header. Read-only JPEG/DMA2D/PPA clock snapshot verified.
+- [x] Test [Tab5 hardware MJPEG playback](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-playback) with SD input, pacing and per-frame software fallback.
 - [x] Verify [guarded JPEG decode](../hardware/EVIDENCE.md#tab5-native-jpeg-decode-probe) and alternating PPA transactions on Tab5.
 - [ ] [UQ-033](../hardware/OPEN_QUESTIONS.md#uq-033) Verify JPEG and DMA2D ownership, guarded decode and encode, then compare with the software backend.
 - [x] Native JPEG on Tab5: encode an RGB565 diagnostic capture, save it to SD and automatically copy only the new JPEG to `/usb/Temp`. Check size and CRC at the destination, and open the photo on the Mac at 1280×720. Preserve the SD if USB fails and do not signal a successful export. Done: `photo_000.jpg`, 97.487 bytes, CRC `aaf244d7` identical on SD, USB and Mac. [Evidence](../hardware/EVIDENCE.md#native-jpeg-photo-from-sd-to-usb--2026-12-17).

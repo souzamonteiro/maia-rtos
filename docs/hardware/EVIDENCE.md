@@ -1,5 +1,65 @@
 # Hardware evidence register
 
+## Tab5 hardware MJPEG playback
+
+**2026-12-26.** Camera Studio and console playback now share a native
+SMP decoder for MaiaRTOS 640 × 360 baseline 4:2:0 frames. The worker
+checks marker layout, canonical Huffman tables, nonzero quantizers and
+scan stuffing. Entropy decoding remains the codec's responsibility.
+SD reads can overlap presentation. Drain the previous display request
+before using DMA2D for JPEG. Only the existing two 640 × 368 slots
+and separate compressed input are eligible. Single-slot playback and
+unsupported profiles use software. A negative decoder result stops
+playback. An undrained channel quarantines staging until reset.
+
+**Failure and correction.** The initial build hung during console
+playback. Temporary tracing showed descriptor readback failure on
+frame two in one run and a channel abort followed by a stopped LCD
+service in another. EOF and idle control state could coincide with RX
+reset unavailable. Both JPEG and PPA now require TX and RX descriptor
+parking and reset availability as well as the previous completion checks
+before clock release. This retains the bounded abort path. See the
+[decoder references](#tab5-native-jpeg-decode-probe), ESP-IDF v5.4.2
+[DMA2D channel 0 fields](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dma2d_reg.h)
+OUTLINK_PARK, INLINK_PARK, OUT_RESET_AVAIL and IN_RESET_AVAIL, and
+[RX](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dma2d_ll.h#L400-L414) and
+[TX](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dma2d_ll.h#L925-L937) idle helpers.
+
+**Reproduction.** On macOS build with CMake and run
+`build/camera_media_test still.jpg J23BAR.AVI J26MIX.AVI` in an empty
+output directory using an absolute executable path. Stage only the two
+generated clips on SD at unused paths. Run `vidplay /sd/J23BAR.AVI 30`
+and then `camera status`. The counters report frames decoded by JPEG
+and presented by PPA. Omit 30 to preserve file timing. The production
+image uses SMP at 360 MHz and the high SRAM product linker. The app
+partition was backed up and the verified installed SHA-256 is
+`b11b66b6031fd472ff4596ead30d857bc9df3b860e39b2604136dbeee1e1ae08`.
+Both hardware probes returned zero mismatches after boot.
+
+| Same seven-frame AVI, 30 fps request | Runs | JPEG µs/frame | LCD µs/frame | Total ms |
+| --- | ---: | ---: | ---: | ---: |
+| Software JPEG + PPA | 1 | 73161 | 20734 | 589 |
+| Hardware JPEG + PPA | 20 | 4092 | 17326 | 216.8 |
+
+All 140 frames in the fast series used both engines. Two additional
+file-paced runs took 4816 ms each for six 800 ms intervals and the
+final frame. Both reported `ppa=7 hwjpeg=7`. Free memory before and
+after the series was 159820 bytes. These are synthetic timings including
+pacing. They do not establish sustained rates on camera footage.
+
+Run `vidplay /sd/J26MIX.AVI 30` then `camera status`. The 56970-byte
+first JPEG exercises the high length bits and multiple SD reads. An
+APP1 marker in the middle frame forces software before returning to
+hardware for the last frame. Four runs took 221–225 ms each. Every
+run reported `ppa=3 hwjpeg=2`. Both test clips were generated locally
+and verified byte for byte on SD.
+
+The 179 host tests passed via `ctest --test-dir build --output-on-failure -j6`.
+Coverage includes delayed RX readiness, quantizer order, invalid tables,
+a declined decode and failure without submitting the stale output.
+Visual checks on actual footage, interactive Stop on the new build,
+and hardware JPEG encoding remain open.
+
 ## Tab5 native JPEG decode probe
 
 **2026-12-23.** Run `camera jpeg-test` on the 360 MHz native SMP build.

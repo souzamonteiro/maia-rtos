@@ -26,6 +26,9 @@ int camera_media_stream(const char *path, camera_grab_fn grab, camera_stop_fn st
 typedef struct {
     int (*submit)(const uint16_t *pixels);
     int (*finish)(unsigned *elapsed_us);
+    /* Optional synchronous decode after draining the previous frame.
+     * Positive declines before submission, negative terminates playback. */
+    int (*decode)(const uint8_t *src, unsigned size, uint16_t *pixels);
 } camera_present_t;
 /* Pre-balanced preview only. Finish each frame before Stop or the next grab. */
 int camera_media_preview(unsigned seconds, camera_grab_fn grab, camera_stop_fn stop,

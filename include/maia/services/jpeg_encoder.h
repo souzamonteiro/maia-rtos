@@ -11,6 +11,11 @@
 extern "C" {
 #endif
 
+/* Check the fixed MaiaRTOS JFIF profile for accelerated 640x360 playback.
+ * On success return 1 and copy both quantization tables in natural order.
+ * This does not decode or authenticate entropy data. */
+int maia_jpeg_video_tables(const uint8_t *p, unsigned size, uint8_t quant[2][64]);
+
 typedef enum maia_jpeg_result {
     MAIA_JPEG_OK = 0,
     MAIA_JPEG_INVALID = -1,

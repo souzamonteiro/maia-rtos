@@ -12,6 +12,8 @@
 #include "preview_burst.h"
 #include "preview_overlap.h"
 #include <maia/services/image_awb.h>
+#include <maia/services/avi_mjpeg.h>
+#include <maia/services/jpeg_encoder.h>
 
 static uint16_t frame[1280*720], lcd[1280*720];
 #ifdef MAIA_TEST_FULL_AVI
@@ -283,8 +285,15 @@ static int finish(unsigned *elapsed) {
     *elapsed = 42;
     return reject_finish ? -1 : 0;
 }
+static int decode_mode;
+static int decode_frame(const uint8_t *src, unsigned bytes, uint16_t *pixels) {
+    assert(!borrowed && src == (uint8_t *)frame+2*640*368*2);
+    assert(bytes > 609 && src[0] == 255 && src[1] == 216);
+    if (!decode_mode) pixels[640*360-1] = sent & 1 ? 0x001f : 0xf800;
+    return decode_mode;
+}
 static void test_video(const char *clip) {
-    const camera_present_t display = {submit, finish};
+    const camera_present_t display = {submit, finish, NULL};
     size = grabbed = 0;
     assert(camera_media_record_packed(NULL, 2, 0, packed_grab) < 0);
     assert(camera_media_record_packed(clip, 0, 0, packed_grab) < 0);
@@ -308,6 +317,15 @@ static void test_video(const char *clip) {
     assert(camera_media_play(clip, 0, frame, sizeof frame, &display) == -8 && !borrowed && !opened);
     assert(sent == 1 && drained == 1 && !v->frames);
     sent = drained = reject_finish = 0;
+    const camera_present_t accelerated = {submit, finish, decode_frame};
+    for (decode_mode=0; decode_mode<=1; ++decode_mode) {
+        assert(camera_media_play(clip, 30, frame, sizeof frame, &accelerated) == 5);
+        assert(!borrowed && !opened && sent==5 && drained==5);
+        sent = drained = 0;
+    }
+    decode_mode = -1;
+    assert(camera_media_play(clip, 30, frame, sizeof frame, &accelerated) == -40);
+    assert(!borrowed && !opened && !sent && !drained);
     unsigned n = file[228] | ((unsigned)file[229] << 8);
     unsigned second = 232 + n + (n & 1U);
     assert(second < size && !memcmp(file + second, "00dc", 4));
@@ -338,7 +356,7 @@ static int submit_preview(const uint16_t *pixels) {
 }
 
 static void test_stream(const char *clip) {
-    const camera_present_t display = {submit_preview, finish};
+    const camera_present_t display = {submit_preview, finish, NULL};
     sent = drained = grabbed = 0;
     assert(camera_media_preview(0, packed_grab, NULL, &display) < 0 && !grabbed);
     remaining = 80;
@@ -380,6 +398,54 @@ static void test_stream(const char *clip) {
 #endif
 }
 
+/* Reproduce the device test with hardware, software, hardware transitions.
+ * APP1 in the second frame is skipped by TJpgDec and declines the fixed
+ * JFIF profile. The first scan spans several SD reads and DMA length words. */
+static int emit_mixed(void *ctx, const uint8_t *data, uint32_t n) {
+    (void)ctx;
+    assert(n <= sizeof file - size);
+    memcpy(file+size,data,n);
+    size += n;
+    return 0;
+}
+static void test_mixed(const char *clip, const char *path) {
+    static maia_jpeg_encoder_t enc;
+    maia_avi_mjpeg_info_t info = {640,360,33333,3,0,0};
+    uint32_t lengths[3];
+    size = MAIA_AVI_HEADER_BYTES;
+    for (unsigned i=0; i<3; ++i) {
+        for (unsigned k=0; k<640*360; ++k) {
+            unsigned x=k%640, y=k/640;
+            preview[k] = i ? (i==1 ? 0xf800 : 0x001f) :
+                ((x/16+y/16)%2 ? 0x07e0 : 0x001f) ^ ((x+y*3)&31);
+        }
+        unsigned start = size;
+        size += MAIA_AVI_CHUNK_HEADER_BYTES;
+        uint8_t *p = file+size;
+        assert(!maia_jpeg_encode_rgb565(&enc,(uint8_t *)preview,640,360,1280,82,
+                                         emit_mixed,NULL,&lengths[i]));
+        if (i==1) p[3] = 0xe1;
+        uint8_t quant[2][64];
+        assert(maia_jpeg_video_tables(p,lengths[i],quant) == (i!=1));
+        if (i==0) assert(lengths[i] > 16384);
+        maia_avi_chunk_header(file+start,lengths[i]);
+        if (size & 1) file[size++] = 0;
+        info.movi_bytes += size-start;
+        if (lengths[i] > info.max_frame_bytes) info.max_frame_bytes = lengths[i];
+    }
+    assert(!maia_avi_mjpeg_header(file,&info));
+    maia_avi_index_header(file+size,3);
+    size += MAIA_AVI_INDEX_HEADER_BYTES;
+    unsigned offset=4;
+    for (unsigned i=0; i<3; ++i) {
+        maia_avi_index_entry(file+size,offset,lengths[i]);
+        size += MAIA_AVI_INDEX_ENTRY_BYTES;
+        offset += maia_avi_chunk_bytes(lengths[i]);
+    }
+    assert(camera_media_play(clip,30,frame,sizeof frame,NULL)==3 && !opened);
+    if (path) save(path);
+}
+
 int main(int argc,char **argv) {
     test_preview_extent();
     const char *photo = "/sd/DCIM/photo.jpg", *clip = "/sd/DCIM/video.avi";
@@ -393,13 +459,13 @@ int main(int argc,char **argv) {
     busy = 2;
     assert(camera_media_capture(photo,0,0,grab)==0 && !opened && !busy);
     assert(size>4 && file[0]==255 && file[1]==216 && file[size-1]==217);
-    if (argc==3) save(argv[1]);
+    if (argc==3 || argc==4) save(argv[1]);
     assert(camera_media_capture(photo,0,0,grab)==-17 && size);
     size = 0;
     test_preview();
     for (unsigned i=0;i<1280*720;++i) frame[i] = i%1280<640 ? 0xf800 : 0x001f;
     assert(camera_media_capture(clip,5,0,grab)==7 && !opened);
-    if (argc==3) save(argv[2]);
+    if (argc==3 || argc==4) save(argv[2]);
     assert(camera_media_play(clip,0,frame,sizeof frame,NULL)==7 && shown==9 && !opened);
     assert((frame[0] & 0xf800) > (frame[639] & 0xf800));
     file[228]=file[229]=file[230]=file[231]=255;
@@ -409,5 +475,6 @@ int main(int argc,char **argv) {
     test_video(clip);
     test_stream(clip);
     test_overlay();
+    test_mixed(clip,argc==4 ? argv[3] : NULL);
     return 0;
 }

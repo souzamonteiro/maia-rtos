@@ -92,6 +92,30 @@ static const jpeg_huffman_spec_t k_huffman[4] = {
     {k_ac_chroma_bits, k_ac_chroma_values, 162U, 0x11U},
 };
 
+int maia_jpeg_video_tables(const uint8_t *p, unsigned size, uint8_t quant[2][64]) {
+    static const uint8_t prefix[] = {255,216,255,224,0,16,'J','F','I','F',0};
+    if (!p || !quant || size <= 609 || p[size-2] != 255 || p[size-1] != 217) return 0;
+    for (unsigned i=0; i<sizeof prefix; ++i) if (p[i]!=prefix[i]) return 0;
+    for (unsigned t=0; t<2; ++t) {
+        for (unsigned i=0; i<64; ++i) {
+            uint8_t q = p[25 + t*65 + i];
+            if (!q) return 0;
+            quant[t][k_zigzag[i]] = q;
+        }
+    }
+    unsigned pos = 177;
+    for (unsigned t=0; t<4; ++t) {
+        if (p[pos++] != k_huffman[t].table_class_id) return 0;
+        for (unsigned i=0; i<16; ++i) if (p[pos++] != k_huffman[t].bits[i]) return 0;
+        for (unsigned i=0; i<k_huffman[t].count; ++i)
+            if (p[pos++] != k_huffman[t].values[i]) return 0;
+    }
+    /* Only stuffed FF bytes inside a single scan. */
+    for (unsigned i=607; i<size-2; ++i)
+        if (p[i]==255 && p[++i]!=0) return 0;
+    return pos == 593;
+}
+
 static void jpeg_flush(maia_jpeg_encoder_t *e) {
     if (e->out_used != 0U && !e->failed) {
         if (e->write(e->context, e->out, e->out_used) != 0) {

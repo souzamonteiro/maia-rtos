@@ -28,10 +28,10 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, TEST_JPEG, TEST_PPA };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, TEST_JPEG, TEST_PPA };
 static enum request_kind capture;
 static p4_ppa_report_t ppa_report;
-static unsigned ppa_frames;
+static unsigned ppa_frames, jpeg_frames;
 #ifdef MAIA_PRODUCT_SMP
 /* Media service holds busy until the last response. The request and
  * response semaphores publish the pointer and completion across cores. */
@@ -66,7 +66,17 @@ static int finish(unsigned *elapsed) {
     *elapsed = display_us;
     return display_rc;
 }
-static const camera_present_t presenter = {submit, finish};
+static int send_request(enum request_kind take_frame);
+static const uint8_t *decode_src;
+static uint16_t *decode_dst;
+static unsigned decode_size;
+static int decode(const uint8_t *src, unsigned size, uint16_t *dst) {
+    decode_src = src;
+    decode_dst = dst;
+    decode_size = size;
+    return send_request(DECODE);
+}
+static const camera_present_t presenter = {submit, finish, decode};
 #endif
 static tab5_camera_sample_t sample;
 static uint32_t stage;
@@ -149,6 +159,15 @@ static void worker(void *arg) {
     for (;;) {
         if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) continue;
 #ifdef MAIA_PRODUCT_SMP
+        if (capture == DECODE) {
+            uint8_t quant[2][64];
+            result = maia_jpeg_video_tables(decode_src,decode_size,quant)
+                ? p4_jpeg_play(decode_src,decode_size,decode_dst,quant) : 1;
+            if (result == P4_PPA_UNDRAINED) response_lost = 1;
+            if (!result) ++jpeg_frames;
+            (void)maia_sem_post(&response);
+            continue;
+        }
         if (capture == PRESENT) {
             uint64_t start = maia_time_us();
             display_rc = present_frame(display_pixels);
@@ -275,9 +294,10 @@ int32_t host_camera_status(char *buf, size_t len) {
     if (v->frames && used > 0 && (size_t)used < len) {
         unsigned n = v->frames;
         snprintf(buf + used, len - used,
-                 "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u ppa=%u",
+                 "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u ppa=%u hwjpeg=%u",
                  v->playback ? "Play" : "Record", n, v->total_ms, v->source_us,
-                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n, v->playback ? ppa_frames : 0);
+                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n, v->playback ? ppa_frames : 0,
+                 v->playback ? jpeg_frames : 0);
         return leave(running && !failed ? 0 : -1);
     }
     unsigned n = preview.frames;
@@ -404,7 +424,7 @@ int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
 #endif
 }
 static int play_locked(const char *path, uint32_t fps, camera_stop_fn stop) {
-    ppa_frames = 0;
+    ppa_frames = jpeg_frames = 0;
     const camera_present_t *display = NULL;
 #ifdef MAIA_PRODUCT_SMP
     if (running) display = &presenter;

@@ -15,6 +15,10 @@ typedef struct {
 enum { P4_PPA_UNDRAINED = -6 };
 int p4_ppa_present(const uint16_t *pixels, uint16_t *front);
 int p4_ppa_test(uint16_t *staging, p4_ppa_report_t *report);
+/* Only two-slot playback buffers. A positive result permits software
+ * decoding. A negative result stops playback, including on DMA faults. */
+int p4_jpeg_play(const uint8_t *src, unsigned size, uint16_t *pixels,
+                 const uint8_t quant[2][64]);
 /* Generated 640x360 bars only, never file input. Offsets in bytes. */
 enum { JPEG_INPUT = 0x100000, JPEG_MAX = 65536, JPEG_GUARD = 128 };
 int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],

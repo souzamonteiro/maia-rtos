@@ -53,6 +53,14 @@ static uint32_t *reg_at(uintptr_t addr) {
             dma[0x528/4] = dma[0x520/4];
         }
     }
+    if (addr == 0x50088504 && dma[0x504/4] == 3) {
+        dma[0x1c/4] |= BIT(23);
+        dma[0x51c/4] |= BIT(24);
+        dma[0x24/4] = BIT(24);
+        /* First EOF sample can still have a pending RX write. */
+        if (dma[0x524/4] == 0) dma[0x524/4] = 1;
+        else dma[0x524/4] = BIT(23);
+    }
     return dma + (addr-0x50088000)/4;
 }
 static void reset(unsigned error) {
@@ -79,7 +87,19 @@ static void check_jpeg(void) {
     assert(!maia_jpeg_encode_rgb565(&enc,(uint8_t *)pixels,640,360,1280,90,emit,NULL,NULL));
     assert(jpeg_header(compressed,used));
     for (unsigned n=0; n<used; ++n) assert(!jpeg_header(compressed,n));
-    assert(!jpeg_header(compressed,JPEG_MAX+1));
+    assert(!jpeg_header(compressed,DSI_FB_BYTES-2*SLOT+1));
+    uint8_t quant[2][64];
+    assert(maia_jpeg_video_tables(compressed,used,quant));
+    assert(!memcmp(quant,enc.quant,sizeof quant));
+    unsigned invalid[] = {25, 200, 607};
+    for (unsigned i=0; i<3; ++i) {
+        unsigned pos = invalid[i];
+        uint8_t old = compressed[pos];
+        compressed[pos] = i == 0 ? 0 : 255;
+        assert(!maia_jpeg_video_tables(compressed,used,quant));
+        compressed[pos] = old;
+    }
+    assert(p4_jpeg_play(compressed,used,pixels,quant) > 0);
     unsigned offsets[] = {0,24,89,159,162,177,178,SOS,SOS+5,used-1};
     for (unsigned i=0; i<sizeof offsets/sizeof *offsets; ++i) {
         compressed[offsets[i]] ^= 0xff;
@@ -124,6 +144,7 @@ int main(void) {
     for (unsigned slot = 0; slot < 2; ++slot) {
         reset(0);
         assert(!p4_ppa_present(src+slot*SLOT/2,dst));
+        assert(dma[0x524/4] == BIT(23));
         assert(launched == 1 && !owned && hp[6] == BIT(10) && synced == BYTES+OUT_BYTES);
         assert(descriptors[0][3] == STAGING+slot*SLOT);
         assert(descriptors[1][3] == DSI_FB_SOURCE+320*720*2);

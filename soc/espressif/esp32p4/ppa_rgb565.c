@@ -111,8 +111,14 @@ static int transfer(uint32_t rx, p4_ppa_report_t *r, int jpeg) {
         /* JPEG TX is a single 1D descriptor without suc_eof. RX EOF
          * completes the decode. SRM also requires its own EOF and TX total EOF. */
         int sent = jpeg ? (r->tx & 1) : ((r->sr & 1) && (r->tx & 8));
-        if (sent && (r->rx & 2) && !(r->ts & 0xf00000) &&
-            !(r->rs & 0x700000) && DMA(0x528) == rx) { done = 1; break; }
+        /* EOF can precede RX writeback. Both links must park and both
+         * channels must permit reset before the shared clock is gated. */
+        if (sent && (r->rx & 2) && !(r->ts & 0xf00000) && !(r->rs & 0x700000) &&
+            (r->ts & BIT(24)) && (r->rs & BIT(23)) &&
+            (DMA(0x01c) & BIT(23)) && (DMA(0x51c) & BIT(24)) && DMA(0x528) == rx) {
+            done = 1;
+            break;
+        }
         if (!(n & 255) && maia_time_us() - start >= 50000U) break;
     }
     r->dma_us = (uint32_t)(maia_time_us() - start);
@@ -230,7 +236,7 @@ int p4_ppa_test(uint16_t *staging, p4_ppa_report_t *r) {
 }
 
 /* ESP-IDF f5c3654 jpeg_decode.c, jpeg_hal.c, jpeg_ll.h and dma2d_ll.h.
- * Private fixed-profile diagnostic. No external file input. */
+ * Fixed MaiaRTOS playback profile and generated probe. */
 static void jpeg_huffman(unsigned t, const uint8_t *p) {
     unsigned code = 0, count = 0;
     /* Minimum codes are left-aligned in a 16-bit register. */
@@ -249,7 +255,7 @@ enum { SOS = 593 };
 static int jpeg_header(const uint8_t *p, unsigned size) {
     static const uint8_t sof[] = {255,192,0,17,8,1,104,2,128,3,1,34,0,2,17,1,3,17,1,255,196,1,162};
     static const uint8_t sos[] = {255,218,0,12,3,1,0,2,17,3,17,0,63,0};
-    if (!p || size <= SOS+16 || size > JPEG_MAX || p[0]!=255 || p[1]!=216 ||
+    if (!p || size <= SOS+16 || size > DSI_FB_BYTES-2*SLOT || p[0]!=255 || p[1]!=216 ||
         p[20]!=255 || p[21]!=219 || p[22] || p[23]!=132 || p[24] || p[89]!=1 ||
         p[size-2]!=255 || p[size-1]!=217) return 0;
     for (unsigned i=0; i<sizeof sof; ++i) if (p[154+i]!=sof[i]) return 0;
@@ -270,9 +276,9 @@ static int jpeg_header(const uint8_t *p, unsigned size) {
     return off == SOS;
 }
 
-static int jpeg_decode_probe(const uint8_t *p, unsigned size, const uint8_t quant[2][64],
+static int jpeg_decode(uint32_t dst, const uint8_t *p, unsigned size, const uint8_t quant[2][64],
                              p4_ppa_report_t *r) {
-    if (!jpeg_header(p,size)) return -20;
+    if (!jpeg_header(p,size)) return 1;
     uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
     if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
     unsigned n = size-SOS, lo = n & 16383, hi = n >> 14;
@@ -284,10 +290,8 @@ static int jpeg_decode_probe(const uint8_t *p, unsigned size, const uint8_t quan
     in[0] = BIT(31) | BIT(29) | (48<<14) | 16;
     in[1] = (3U<<28) | (W<<14) | 368;
     in[2] = BIT(28);
-    in[3] = STAGING + GUARD;
-    if (!sync_range(STAGING,SLOT+2*GUARD) ||
-        !sync_range(STAGING+JPEG_INPUT,JPEG_MAX+2*GUARD) ||
-        maia_esp32p4_cache_writeback_invalidate(tx,sizeof descriptors)) return -2;
+    in[3] = dst;
+    if (maia_esp32p4_cache_writeback_invalidate(tx,sizeof descriptors)) return -2;
     if (!clocks_on(1)) return -3;
     DMA(0xa04) |= BIT(2);
     JPG(0) |= BIT(24);
@@ -324,7 +328,25 @@ static int jpeg_decode_probe(const uint8_t *p, unsigned size, const uint8_t quan
         clocks_off();
         return -4;
     }
-    return transfer(rx,r,1);
+    int rc = transfer(rx,r,1);
+    if (rc) return rc;
+    /* Multi-block RX returns the tile dimensions in word zero. */
+    return r->desc == (0x60000000U | (48U<<14) | 16U) &&
+           descriptors[1][1] == ((3U<<28) | (W<<14) | 368U) ? 0 : -8;
+}
+
+int p4_jpeg_play(const uint8_t *src, unsigned size, uint16_t *pixels,
+                 const uint8_t quant[2][64]) {
+    uintptr_t dst = (uintptr_t)pixels;
+    if (maia_arch_core_id() || !quant || (uintptr_t)src != STAGING + 2*SLOT ||
+        (dst != STAGING && dst != STAGING + SLOT) || !size ||
+        size > DSI_FB_BYTES - 2*SLOT) return 1;
+    if (!sync_range(dst,SLOT) || !sync_range((uintptr_t)src,(size+127U)&~127U)) return -10;
+    p4_ppa_report_t report = {0};
+    int rc = jpeg_decode(dst,src,size,quant,&report);
+    if (rc == -3) return 1;
+    if (rc) return rc;
+    return sync_range(dst,SLOT) ? 0 : -11;
 }
 
 int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],
@@ -338,7 +360,9 @@ int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],
         src[JPEG_MAX+i] = 0x5a;
     }
     uint64_t start = maia_time_us();
-    int rc = jpeg_decode_probe(src,size,quant,r);
+    if (size > JPEG_MAX || !sync_range(STAGING,SLOT+2*GUARD) ||
+        !sync_range(STAGING+JPEG_INPUT,JPEG_MAX+2*GUARD)) return -10;
+    int rc = jpeg_decode(STAGING+GUARD,src,size,quant,r);
     if (rc) return rc;
     if (!sync_range(STAGING,SLOT+2*GUARD) ||
         !sync_range(STAGING+JPEG_INPUT,JPEG_MAX+2*GUARD)) return -11;
@@ -346,7 +370,5 @@ int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],
     for (unsigned i=0; i<GUARD; ++i)
         if (bytes[i]!=0xa5 || bytes[SLOT+GUARD+i]!=0xa5 ||
             bytes[JPEG_INPUT+i]!=0x5a || src[JPEG_MAX+i]!=0x5a) return -12;
-    /* Multi-block RX returns the tile dimensions in word zero. */
-    return r->desc == (0x60000000U | (48U<<14) | 16U) &&
-           descriptors[1][1] == ((3U<<28) | (W<<14) | 368U) ? 0 : -8;
+    return 0;
 }

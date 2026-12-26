@@ -1409,6 +1409,10 @@ pipeline. Keep the entry guards unchanged.
 
 ### UQ-033
 
+[Mixed AVI playback](EVIDENCE.md#tab5-hardware-mjpeg-playback)
+verified both decode paths, including a 56970-byte scan container.
+A visual comparison on real material and hardware encoding remain open.
+
 The [guarded decoder](EVIDENCE.md#tab5-native-jpeg-decode-probe)
 passed with generated bars and alternating PPA requests. Verify more
 complex content, software comparison and encoding separately.

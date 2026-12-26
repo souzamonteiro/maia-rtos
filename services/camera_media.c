@@ -375,6 +375,7 @@ int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, u
         return -3;
     }
     int rc = -4;
+    uint64_t start = 0;
     uint8_t h[MAIA_AVI_HEADER_BYTES];
     if (transfer(d->fd, h, sizeof(h), 0) || memcmp(h, "RIFF", 4) ||
         le32(h + 4) != info.size - 8 || memcmp(h + 8, "AVI ", 4) ||
@@ -385,7 +386,7 @@ int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, u
     if (!count || count > CAMERA_SEGMENT_FRAMES || !period || period > 5000000) goto done;
     stats.source_us = le32(h + 32);
     uint32_t offset = sizeof(h);
-    uint64_t start = maia_time_us();
+    start = maia_time_us();
     for (unsigned i = 0; i < count; ++i) {
         rc = -6;
         if (seek_to(d->fd, offset) || transfer(d->fd, h, 8, 0) || memcmp(h, "00dc", 4)) goto done;
@@ -411,11 +412,22 @@ int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, u
             pos += n;
         }
         uint64_t before = maia_time_us();
-        JRESULT decoded = jd_prepare(&d->jpeg, input, d->pool, sizeof(d->pool), d);
-        if (decoded != JDR_OK) { rc = -20 - (int)decoded; goto done; }
-        if (d->jpeg.width != WIDTH || d->jpeg.height != HEIGHT) { rc = -7; goto done; }
-        decoded = jd_decomp(&d->jpeg, output, 0);
-        if (decoded != JDR_OK) { rc = -30 - (int)decoded; goto done; }
+        int software = 1;
+        if (present && present->decode) {
+            /* Reading SD may overlap presentation. The JPEG engine and
+             * display accelerator must never use DMA2D concurrently. */
+            if (finish_display(present, &pending)) { rc = -8; goto done; }
+            before = maia_time_us();
+            software = present->decode(compressed,d->left,d->pixels);
+            if (software < 0) { rc = -40; goto done; }
+        }
+        if (software) {
+            JRESULT decoded = jd_prepare(&d->jpeg, input, d->pool, sizeof(d->pool), d);
+            if (decoded != JDR_OK) { rc = -20 - (int)decoded; goto done; }
+            if (d->jpeg.width != WIDTH || d->jpeg.height != HEIGHT) { rc = -7; goto done; }
+            decoded = jd_decomp(&d->jpeg, output, 0);
+            if (decoded != JDR_OK) { rc = -30 - (int)decoded; goto done; }
+        }
         rc = -8;
         stats.codec_us += (unsigned)(maia_time_us() - before);
         if (finish_display(present, &pending)) goto done;

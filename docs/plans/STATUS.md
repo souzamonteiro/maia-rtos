@@ -1,8 +1,15 @@
 # Project status
 
-Date: 2026-12-23
+Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Camera Studio playback — 2026-12-26
+
+[Tab5 hardware MJPEG playback](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-playback) passed on
+synthetic clips. The seven-frame 30 fps test fell from 589 to 216.8 ms.
+A mixed clip also switched to software and back. Camera footage and
+interactive Stop still need visual confirmation on this build.
 
 ## Native JPEG diagnostic — 2026-12-23
 
