@@ -1,5 +1,44 @@
 # Hardware evidence register
 
+## Timed continuous CSI preview
+
+2026-12-26, Tab5, native SMP 360 MHz, high SRAM, GCC 14.2.0. Build
+`maia_m0_image` with the product flags and all four camera options
+`MAIA_CAMERA_PREVIEW_EXTENT`, `MAIA_CAMERA_BURST_TEST`,
+`MAIA_CAMERA_IRQ_TEST` and `MAIA_CAMERA_OVERLAP_TEST` enabled.
+The diagnostic uses high SRAM for CPU reports, places aligned PPA descriptors
+before the camera stack and builds the shell with `-Os`. Image size was
+1,285,552 bytes. Low SRAM had 32 bytes left and high SRAM reached its limit.
+The register sequence follows ESP-IDF v5.4.2 revision f5c3654
+[CH2 signaling](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3431-L3449)
+and the [native rearm evidence](#native-csi-burst-rearm).
+
+After a verified backup and flash, run `camera init` once, then
+`camera view N` and `camera status` for each row on the same boot.
+Each request held CSI open until the first valid completion at or past
+the deadline. The worker polled the first completion. Each subsequent
+completion used one interrupt. All rows reached stage 16 with fault 0,
+raw 230399, bridge 32, depth 0 and both buffer guards intact.
+
+| N | CSI µs | Transfers | IRQs and rearms each | Rendered | Dropped | Total ms | Rendered/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 2020322 | 60 | 59 | 29 | 31 | 2206 | 13.15 |
+| 5 | 5020405 | 150 | 149 | 75 | 75 | 5237 | 14.32 |
+| 9 | 9020503 | 270 | 269 | 135 | 135 | 9240 | 14.61 |
+
+The worker finished 133 renders during the longest capture and drained
+the rest on exit. CPU drawing took 7,323,995 µs. A busy reader causes an
+intentional drop. Render counts measure completed LCD writes. Panel scans
+and visual quality were not measured. No images were stored or transferred.
+The staging area serves as a second CSI target, so this test excludes JPEG
+recording and PPA presentation. Interactive Stop remains untested here.
+
+On macOS, `cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 179/179 including deadline, missing IRQ and detach failure cases.
+The normal build reproduced the installed 1,308,880-byte image exactly
+(SHA-256 `9d0764bbc8ffa0672eac29bbc9effaf6952fbbc23b3505ea89e876d1c356d975`).
+Restored it with flash verification. Desktop loaded and camera reported idle.
+
 ## Tab5 hardware MJPEG recording
 
 **2026-12-26.** The Tab5 SMP camera worker encodes pre-balanced 640 × 360

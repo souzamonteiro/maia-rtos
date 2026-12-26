@@ -4,6 +4,14 @@ Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Timed CSI diagnostic — 2026-12-26
+
+[Three continuous Tab5 sessions](../hardware/EVIDENCE.md#timed-continuous-csi-preview)
+passed. The longest rendered 135 of 270 frames in 9.240 seconds including
+setup and drain. Camera Studio still uses the production single-frame path.
+Next, resolve the shared staging buffer before combining continuous capture
+with PPA and test interactive Stop before enabling it in the app.
+
 ## Camera Studio recording — 2026-12-26
 
 [Tab5 hardware MJPEG recording](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-recording) now shares

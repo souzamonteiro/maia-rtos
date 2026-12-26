@@ -372,6 +372,9 @@ cold boot and safe failure recovery remain pending.
 
 ## F8 — Camera and video
 
+- [x] Verify [timed continuous CSI preview](../hardware/EVIDENCE.md#timed-continuous-csi-preview) with two guarded targets for 2, 5 and 9 seconds on Tab5.
+- [ ] Integrate continuous capture with Camera Studio Stop and PPA after resolving staging ownership.
+
 - [x] Measure and optimize the native single-frame preview on Tab5. [88 frames in 17.371 seconds and DMA tail counters](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail), 21/12. Continuous capture remains open.
 
 - [ ] Follow the [portable multimedia acceleration proposal](MULTIMEDIA_ACCELERATION.md) after the alpha. Start with continuous acquisition and validate buffer ownership before codec work.

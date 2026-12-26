@@ -15,7 +15,7 @@ typedef struct {
     unsigned done, rearmed, elapsed_us, first_us, min_us, max_us;
     unsigned status, raw, bridge, depth, fault;
 #ifdef MAIA_CAMERA_IRQ_TEST
-    unsigned dispatched;
+    unsigned dispatched, duration_us;
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     unsigned rendered, dropped, concurrent;
@@ -24,12 +24,21 @@ typedef struct {
 #endif
 } camera_burst_t;
 
+/* Timed IRQ sessions stop at the first validated completion at or after
+ * the deadline. Zero retains the original fixed-count diagnostic. */
+static inline int burst_finished(const camera_burst_t *b) {
+#ifdef MAIA_CAMERA_IRQ_TEST
+    if (b->duration_us) return b->elapsed_us >= b->duration_us;
+#endif
+    return b->done >= BURST_LIMIT;
+}
+
 /* The observed completion includes DONE and optionally SRC_TRAN.
  * The bridge may report configuration updated (bit 5). */
 static inline int burst_accept(camera_burst_t *b, unsigned elapsed,
                                unsigned expected, int active, unsigned fifo,
                                unsigned status1) {
-    if (b->fault || b->done != b->rearmed || b->done >= BURST_LIMIT ||
+    if (b->fault || b->done != b->rearmed || burst_finished(b) ||
         !camera_dma_natural_completion(b->status, active) ||
         (b->status & ~0xAU) || fifo || status1 || !expected ||
         b->raw != expected - 1U || (b->bridge & ~0x20U) || b->depth ||

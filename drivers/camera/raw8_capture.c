@@ -1326,7 +1326,7 @@ static int camera_configure_dma(uint32_t destination,
  * Core 0 only. The IRQ probe enables CH2 signaling before CHEN.
  * On any failure fall through to the existing bounded stop and quarantine. */
 static int camera_burst_rearm(camera_burst_t *b, uint32_t destination) {
-    if (b->fault || b->done != b->rearmed + 1U || b->done >= BURST_LIMIT) return 0;
+    if (b->fault || b->done != b->rearmed + 1U || burst_finished(b)) return 0;
     uint32_t offset, expected, actual;
     camera_write(CAMERA_DMA_CLEAR, b->status);
     if (camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0) ||
@@ -2103,8 +2103,8 @@ int maia_camera_raw8_capture_probe(
         !(status & CAMERA_DMA_ERRORS) && !dma_fifo_remaining &&
         (completed || dma_completed_items == CAMERA_DMA_EXPECTED_OUTPUT_ITEMS - 1U);
 #ifdef MAIA_CAMERA_BURST_TEST
-    if (preview && (preview->burst.fault || preview->burst.done != BURST_LIMIT ||
-                    preview->burst.rearmed != BURST_LIMIT - 1U ||
+    if (preview && (preview->burst.fault || !burst_finished(&preview->burst) ||
+                    preview->burst.rearmed + 1U != preview->burst.done ||
                     (camera_read(CSI_BRIDGE_INT_RAW) & ~0x20U))) valid = 0;
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
@@ -2121,7 +2121,7 @@ int maia_camera_raw8_capture_probe(
         preview->burst.rendered = overlap.pair.rendered;
         preview->burst.dropped = overlap.pair.dropped;
         if (overlap_pending(&overlap) || !overlap.pair.rendered ||
-            overlap.pair.rendered + overlap.pair.dropped != BURST_LIMIT) return 0;
+            overlap.pair.rendered + overlap.pair.dropped != preview->burst.done) return 0;
     } else
 #endif
     if (valid) {

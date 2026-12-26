@@ -64,6 +64,27 @@ static int camera_burst_rearm(camera_burst_t *b, uint32_t destination) {
 #include "preview_irq_p4.h"
 
 int main(void) {
+    /* The first frame is polled. A deadline on that frame must never arm
+     * the channel. Longer sessions cross the old 30-frame boundary. */
+    const unsigned durations[] = {1, 990001, 5000000, 30000000};
+    for (unsigned i = 0; i < sizeof durations / sizeof *durations; ++i) {
+        camera_burst_t b = {.duration_us = durations[i]};
+        preview_irq_t session = {.burst = &b, .destination = 128};
+        ticks = 0;
+        preview_irq_run(&session, CAMERA_DMA_DONE);
+        assert(!masked && !active_preview && !armed && !callback && !b.fault);
+        assert(b.elapsed_us >= durations[i] && b.elapsed_us - durations[i] < 33000U);
+        assert(b.done == ticks + 1 && b.rearmed == ticks && b.dispatched == ticks);
+        b.rearmed = b.done; /* Even a stray rearm cannot extend the session. */
+        assert(!burst_accept(&b, b.elapsed_us + 1, 230400, 0, 0, 0));
+    }
+    scenario = LOST;
+    camera_burst_t stalled = {.duration_us = 30000000};
+    preview_irq_t lost = {.burst = &stalled, .destination = 128};
+    ticks = 0;
+    preview_irq_run(&lost, CAMERA_DMA_DONE);
+    assert(stalled.fault == 6 && ticks == 61 && !armed && !callback && !active_preview);
+
     const unsigned expected[] = {0, 5, 6, 1, 2, 7};
     for (scenario = NORMAL; scenario <= DETACH_FAIL; ++scenario) {
         camera_burst_t b = {0};

@@ -598,8 +598,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(MAIA_PRODUCT_HIGH_SRAM AND NOT MAIA_DIAGNOSTIC_CAMERA_OWNER_PREFLIGHT)
       target_sources(maia_m0.elf PRIVATE
         drivers/camera/raw8_capture.c drivers/camera/raw8_frame_plan.c
+        # Align DMA descriptors before the worker stack in the overlap diagnostic.
+        $<$<BOOL:${MAIA_CAMERA_OVERLAP_TEST}>:soc/espressif/esp32p4/ppa_rgb565.c>
         boards/m5stack/tab5/camera_service.c services/camera_media.c
-        soc/espressif/esp32p4/ppa_rgb565.c
+        $<$<NOT:$<BOOL:${MAIA_CAMERA_OVERLAP_TEST}>>:soc/espressif/esp32p4/ppa_rgb565.c>
         services/jpeg_encoder.c services/image_awb.c services/avi_mjpeg.c
         platforms/tab5/dependencies/lvgl/src/libs/tjpgd/tjpgd.c)
       target_include_directories(maia_m0.elf PRIVATE drivers/camera
@@ -610,6 +612,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         target_compile_definitions(maia_m0.elf PRIVATE MAIA_CAMERA_IRQ_TEST=1)
       endif()
       if(MAIA_CAMERA_OVERLAP_TEST)
+        # Fit the instrumented build in the normal app slot while keeping camera code at -O2.
+        set_property(SOURCE shell/maia_shell_engine.cpp APPEND PROPERTY COMPILE_OPTIONS -Os)
         target_compile_definitions(maia_m0.elf PRIVATE MAIA_CAMERA_OVERLAP_TEST=1)
       endif()
       if(MAIA_CAMERA_BURST_TEST)

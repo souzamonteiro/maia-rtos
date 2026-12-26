@@ -17,6 +17,13 @@
 /* The boot task creates this worker with core 0 affinity. It owns MIPI
  * for its lifetime. Requests use semaphores, separate from LCD notifications.
  * A failed transaction never authorizes a reset of the shared display PHY. */
+/* Keep CPU-only state in high SRAM to fit the extended diagnostic reports. */
+#ifdef MAIA_CAMERA_OVERLAP_TEST
+#include <maia/soc/esp32p4_sram.h>
+#define CAMERA_DATA MAIA_SRAM_HIGH_BSS
+#else
+#define CAMERA_DATA
+#endif
 static maia_sem_t request, response;
 static unsigned busy, response_lost;
 static int running, initialized, failed, result;
@@ -30,7 +37,7 @@ static int await_response(void) {
 }
 enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, ENCODE, TEST_ENCODE, TEST_JPEG, TEST_PPA };
 static enum request_kind capture;
-static p4_ppa_report_t ppa_report;
+static p4_ppa_report_t ppa_report CAMERA_DATA;
 static unsigned ppa_frames, jpeg_frames;
 #ifdef MAIA_PRODUCT_SMP
 /* Media service holds busy until the last response. The request and
@@ -87,9 +94,9 @@ static int encode_video(const uint16_t *pixels, const uint8_t **data, uint32_t *
 }
 static const camera_present_t presenter = {submit, finish, decode, encode_video};
 #endif
-static tab5_camera_sample_t sample;
+static tab5_camera_sample_t sample CAMERA_DATA;
 static uint32_t stage;
-static maia_esp32p4_camera_csi_report_t dphy;
+static maia_esp32p4_camera_csi_report_t dphy CAMERA_DATA;
 static uint8_t stack[8192] __attribute__((aligned(16)));
 
 static int prepare(void) {
@@ -273,7 +280,7 @@ static struct preview_stats {
     unsigned high_frames;
     unsigned max_unchanged, peak[PREVIEW_DEPTH_SAMPLES];
 #endif
-} preview;
+} preview CAMERA_DATA;
 #ifndef MAIA_CAMERA_OVERLAP_TEST
 static const uint16_t *preview_grab(void) {
     uint64_t start = maia_time_us();
@@ -419,6 +426,9 @@ static int view_locked(uint32_t seconds) {
     int rc = 0;
     do {
         sample = (tab5_camera_sample_t){0};
+#ifdef MAIA_CAMERA_IRQ_TEST
+        sample.burst.duration_us = seconds * 1000000U;
+#endif
         if (send_request(GRAB_PREVIEW)) {
             const camera_burst_t *b = &sample.burst;
             char line[224];

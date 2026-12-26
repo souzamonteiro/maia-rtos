@@ -23,18 +23,18 @@ static void preview_irq_complete(preview_irq_t *s, uint32_t status) {
     if (!preview_pair_complete(&o->pair)) { b->fault = 3; return; }
     s->destination = o->address[o->pair.dma];
 #endif
-    if (b->done < BURST_LIMIT && !camera_burst_rearm(b, s->destination)) b->fault = 2;
+    if (!burst_finished(b) && !camera_burst_rearm(b, s->destination)) b->fault = 2;
 }
 
 static void preview_irq_callback(void *arg) {
     (void)arg;
     camera_write(CAMERA_DMA_SIGNAL, 0);
     preview_irq_t *s = active_preview;
-    if (!s || s->burst->fault || s->burst->done >= BURST_LIMIT) return;
+    if (!s || s->burst->fault || burst_finished(s->burst)) return;
     ++s->burst->dispatched;
     preview_irq_complete(s, camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0));
 #ifdef MAIA_CAMERA_OVERLAP_TEST
-    if (s->burst->fault || s->burst->done == BURST_LIMIT) s->overlap->running = 0;
+    if (s->burst->fault || burst_finished(s->burst)) s->overlap->running = 0;
 #endif
 }
 
@@ -57,14 +57,16 @@ static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
     maia_arch_irq_restore_local(irq);
 
     unsigned fault = 0;
-    for (unsigned step = 0; step < 10000; ++step) {
+    for (unsigned step = 0; step < 10000U + b->duration_us / 100U; ++step) {
         irq = maia_arch_irq_save_local();
-        int stop = b->fault || b->done == BURST_LIMIT;
+        unsigned last = b->elapsed_us;
+        int stop = b->fault || burst_finished(b);
 #ifdef MAIA_CAMERA_OVERLAP_TEST
-        int render = overlap_pending(o) && b->done < BURST_LIMIT - 1U;
+        int render = overlap_pending(o) && (b->duration_us || b->done < BURST_LIMIT - 1U);
 #endif
         maia_arch_irq_restore_local(irq);
-        if (stop || maia_time_us() - s->start > 2000000U) break;
+        uint64_t elapsed = maia_time_us() - s->start;
+        if (stop || elapsed > b->duration_us + 2000000U || elapsed > last + 2000000U) break;
 #ifdef MAIA_CAMERA_OVERLAP_TEST
         if (render) {
             if (!overlap_step(o)) { fault = 4; break; }
@@ -81,7 +83,7 @@ static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
     o->running = 0;
 #endif
     if (fault) b->fault = fault;
-    if (!b->fault && (b->done != BURST_LIMIT || b->dispatched != BURST_LIMIT - 1U))
+    if (!b->fault && (!burst_finished(b) || b->dispatched + 1U != b->done))
         b->fault = 6;
     if (!maia_dw_irq_detach(CAMERA_DMA_CHANNEL)) b->fault = 7;
     uint32_t status = camera_read(CAMERA_DMA_CHANNEL_INTSTATUS0);
