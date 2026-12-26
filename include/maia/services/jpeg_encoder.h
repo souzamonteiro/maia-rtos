@@ -51,6 +51,11 @@ typedef struct maia_jpeg_encoder {
     void *context;
 } maia_jpeg_encoder_t;
 
+/* Emit the normal 640x360 quality-80 JFIF prefix through SOS into out.
+ * quant holds the corresponding natural-order tables for a native codec. */
+enum { MAIA_VIDEO_JPEG_HEADER = 607 };
+int maia_jpeg_video_header(maia_jpeg_encoder_t *encoder);
+
 /*
  * Encodes one frame of little-endian RGB565 pixels (`stride_bytes` per row,
  * >= 2 * width). Width/height 1..65535; partial MCUs replicate edge pixels.

@@ -29,7 +29,14 @@ typedef struct {
     /* Optional synchronous decode after draining the previous frame.
      * Positive declines before submission, negative terminates playback. */
     int (*decode)(const uint8_t *src, unsigned size, uint16_t *pixels);
+    /* Pre-balanced packed recording only. A successful call returns one
+     * complete JPEG borrowed until the next grab. Positive declines before
+     * submission. Negative terminates recording. */
+    int (*encode)(const uint16_t *pixels, const uint8_t **data, uint32_t *size);
 } camera_present_t;
+int camera_media_record_balanced(const char *path, unsigned seconds, unsigned fps,
+                                 camera_grab_fn grab, camera_stop_fn stop,
+                                 const camera_present_t *present);
 /* Pre-balanced preview only. Finish each frame before Stop or the next grab. */
 int camera_media_preview(unsigned seconds, camera_grab_fn grab, camera_stop_fn stop,
                          const camera_present_t *present);

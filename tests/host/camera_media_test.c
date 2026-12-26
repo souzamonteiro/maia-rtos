@@ -293,7 +293,7 @@ static int decode_frame(const uint8_t *src, unsigned bytes, uint16_t *pixels) {
     return decode_mode;
 }
 static void test_video(const char *clip) {
-    const camera_present_t display = {submit, finish, NULL};
+    const camera_present_t display = {submit, finish, NULL, NULL};
     size = grabbed = 0;
     assert(camera_media_record_packed(NULL, 2, 0, packed_grab) < 0);
     assert(camera_media_record_packed(clip, 0, 0, packed_grab) < 0);
@@ -317,7 +317,7 @@ static void test_video(const char *clip) {
     assert(camera_media_play(clip, 0, frame, sizeof frame, &display) == -8 && !borrowed && !opened);
     assert(sent == 1 && drained == 1 && !v->frames);
     sent = drained = reject_finish = 0;
-    const camera_present_t accelerated = {submit, finish, decode_frame};
+    const camera_present_t accelerated = {submit, finish, decode_frame, NULL};
     for (decode_mode=0; decode_mode<=1; ++decode_mode) {
         assert(camera_media_play(clip, 30, frame, sizeof frame, &accelerated) == 5);
         assert(!borrowed && !opened && sent==5 && drained==5);
@@ -355,8 +355,53 @@ static int submit_preview(const uint16_t *pixels) {
     return 0;
 }
 
+static uint8_t encoded[65536];
+static unsigned encoded_size;
+static int encode_mode;
+static int collect_scan(void *ctx, const uint8_t *data, uint32_t len) {
+    (void)ctx;
+    assert(len <= sizeof encoded - encoded_size);
+    memcpy(encoded+encoded_size,data,len);
+    encoded_size += len;
+    return 0;
+}
+static int encode_frame(const uint16_t *pixels, const uint8_t **data, uint32_t *bytes) {
+    static maia_jpeg_encoder_t enc;
+    assert(pixels==preview && !borrowed);
+    if (encode_mode==2) return grabbed==3 ? -1 : 1;
+    if (encode_mode) return encode_mode;
+    encoded_size=0;
+    assert(!maia_jpeg_encode_rgb565(&enc,(const uint8_t *)pixels,640,360,1280,
+                                     80,collect_scan,NULL,NULL));
+    *data=encoded;
+    *bytes=encoded_size;
+    return 0;
+}
+
+static void test_balanced_record(const char *clip) {
+    const camera_present_t recorder = {submit_preview,finish,NULL,encode_frame};
+    for (encode_mode=0; encode_mode<2; ++encode_mode) {
+        size=sent=drained=grabbed=0;
+        remaining=3;
+        assert(camera_media_record_balanced(clip,1,0,packed_grab,stop_after,&recorder)==3);
+        assert(!borrowed && !opened && sent==3 && drained==3);
+        assert(camera_media_stats()->source_us==400000);
+        assert(camera_media_play(clip,30,frame,sizeof frame,NULL)==3 && !opened);
+    }
+    encode_mode=2;
+    size=sent=drained=grabbed=0;
+    remaining=4;
+    assert(camera_media_record_balanced(clip,1,0,packed_grab,stop_after,&recorder)==-10);
+    assert(!opened && sent==2 && drained==2 && camera_media_stats()->source_us==400000);
+    assert(camera_media_play(clip,30,frame,sizeof frame,NULL)==2);
+    encode_mode=-1;
+    size=sent=drained=grabbed=0;
+    assert(camera_media_record_balanced(clip,1,0,packed_grab,NULL,&recorder)<0);
+    assert(!opened && !size && grabbed==1 && !sent);
+}
+
 static void test_stream(const char *clip) {
-    const camera_present_t display = {submit_preview, finish, NULL};
+    const camera_present_t display = {submit_preview, finish, NULL, NULL};
     sent = drained = grabbed = 0;
     assert(camera_media_preview(0, packed_grab, NULL, &display) < 0 && !grabbed);
     remaining = 80;
@@ -473,6 +518,7 @@ int main(int argc,char **argv) {
     --size;
     assert(camera_media_play(clip,0,frame,sizeof frame,NULL)<0 && !opened);
     test_video(clip);
+    test_balanced_record(clip);
     test_stream(clip);
     test_overlay();
     test_mixed(clip,argc==4 ? argv[3] : NULL);

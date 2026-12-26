@@ -23,4 +23,8 @@ int p4_jpeg_play(const uint8_t *src, unsigned size, uint16_t *pixels,
 enum { JPEG_INPUT = 0x100000, JPEG_MAX = 65536, JPEG_GUARD = 128 };
 int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],
                   p4_ppa_report_t *report);
+/* The worker owns staging until the output has been consumed. */
+enum { JPEG_SCAN = JPEG_INPUT + 768 };
+int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
+                   unsigned *length, p4_ppa_report_t *report);
 #endif

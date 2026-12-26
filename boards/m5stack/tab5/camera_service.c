@@ -28,7 +28,7 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, TEST_JPEG, TEST_PPA };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, ENCODE, TEST_ENCODE, TEST_JPEG, TEST_PPA };
 static enum request_kind capture;
 static p4_ppa_report_t ppa_report;
 static unsigned ppa_frames, jpeg_frames;
@@ -76,7 +76,16 @@ static int decode(const uint8_t *src, unsigned size, uint16_t *dst) {
     decode_size = size;
     return send_request(DECODE);
 }
-static const camera_present_t presenter = {submit, finish, decode};
+static unsigned scan_bytes;
+static int encode_video(const uint16_t *pixels, const uint8_t **data, uint32_t *size) {
+    if (pixels != __maia_camera_frame) return 1;
+    int rc = send_request(ENCODE);
+    if (rc) return rc;
+    *data = (uint8_t *)__maia_camera_frame + JPEG_SCAN - MAIA_VIDEO_JPEG_HEADER;
+    *size = scan_bytes + MAIA_VIDEO_JPEG_HEADER;
+    return 0;
+}
+static const camera_present_t presenter = {submit, finish, decode, encode_video};
 #endif
 static tab5_camera_sample_t sample;
 static uint32_t stage;
@@ -125,6 +134,17 @@ static unsigned channel_delta(unsigned a, unsigned b) {
     return a > b ? a-b : b-a;
 }
 
+/* One aligned entropy scan. Prepend the JFIF header only after the DMA
+ * guard has been checked. Keep the 640x360 view available for the PPA. */
+static int encode_frame(unsigned *length) {
+    uint8_t *base = (uint8_t *)__maia_camera_frame;
+    maia_jpeg_encoder_t *enc = (void *)(base + 0x80000);
+    if (maia_jpeg_video_header(enc)) return -21;
+    int rc = p4_jpeg_encode(__maia_camera_frame,enc->quant,length,&ppa_report);
+    if (!rc) memcpy(base+JPEG_SCAN-MAIA_VIDEO_JPEG_HEADER,enc->out,MAIA_VIDEO_JPEG_HEADER);
+    return rc;
+}
+
 static int jpeg_test(void) {
     static const uint16_t bars[] = {0xf800,0x07e0,0x001f,0xffff,0x0000};
     uint8_t *base = (uint8_t *)__maia_camera_frame;
@@ -135,8 +155,20 @@ static int jpeg_test(void) {
                    "Keep both guarded buffers disjoint from encoder state");
     struct jpeg_sink sink = {base + JPEG_INPUT + JPEG_GUARD, 0};
     for (unsigned i=0; i<640*360; ++i) __maia_camera_frame[i] = bars[(i%640)/128];
-    if (maia_jpeg_encode_rgb565(enc,base,640,360,1280,90,jpeg_write,&sink,NULL)) return -21;
-    int rc = p4_jpeg_probe(__maia_camera_frame,sink.used,enc->quant,&ppa_report);
+    int rc;
+    if (capture == TEST_ENCODE) {
+        unsigned length;
+        rc = encode_frame(&length);
+        if (rc) return rc;
+        if (length > JPEG_MAX-MAIA_VIDEO_JPEG_HEADER) return -23;
+        sink.used = MAIA_VIDEO_JPEG_HEADER+length;
+        memmove(sink.data,base+JPEG_SCAN-MAIA_VIDEO_JPEG_HEADER,sink.used);
+        p4_ppa_report_t decoded = {0};
+        rc = p4_jpeg_probe(__maia_camera_frame,sink.used,enc->quant,&decoded);
+    } else {
+        if (maia_jpeg_encode_rgb565(enc,base,640,360,1280,90,jpeg_write,&sink,NULL)) return -21;
+        rc = p4_jpeg_probe(__maia_camera_frame,sink.used,enc->quant,&ppa_report);
+    }
     if (rc) return rc;
     const uint16_t *pixels = __maia_camera_frame + JPEG_GUARD/2;
     ppa_report.prep = pixels[64] | ((unsigned)pixels[320]<<16);
@@ -159,6 +191,13 @@ static void worker(void *arg) {
     for (;;) {
         if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK) continue;
 #ifdef MAIA_PRODUCT_SMP
+        if (capture == ENCODE) {
+            result = encode_frame(&scan_bytes);
+            if (result == P4_PPA_UNDRAINED || result == -12) response_lost = 1;
+            if (!result) ++jpeg_frames;
+            (void)maia_sem_post(&response);
+            continue;
+        }
         if (capture == DECODE) {
             uint8_t quant[2][64];
             result = maia_jpeg_video_tables(decode_src,decode_size,quant)
@@ -176,7 +215,7 @@ static void worker(void *arg) {
             continue;
         }
 #endif
-        if (capture == TEST_JPEG) {
+        if (capture == TEST_JPEG || capture == TEST_ENCODE) {
             result = jpeg_test();
             if (result == P4_PPA_UNDRAINED || result == -12) response_lost = 1;
             (void)maia_sem_post(&response);
@@ -296,8 +335,7 @@ int32_t host_camera_status(char *buf, size_t len) {
         snprintf(buf + used, len - used,
                  "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u ppa=%u hwjpeg=%u",
                  v->playback ? "Play" : "Record", n, v->total_ms, v->source_us,
-                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n, v->playback ? ppa_frames : 0,
-                 v->playback ? jpeg_frames : 0);
+                 v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n, ppa_frames, jpeg_frames);
         return leave(running && !failed ? 0 : -1);
     }
     unsigned n = preview.frames;
@@ -411,14 +449,29 @@ int32_t host_camera_view(uint32_t seconds) {
 }
 #ifndef MAIA_CAMERA_BURST_TEST
 static const uint16_t *grab_video(void) {
+#ifdef MAIA_PRODUCT_SMP
+    int rc = send_request(GRAB_BALANCED);
+    if (!rc) sample.first_frame = 0;
+    return rc ? NULL : __maia_camera_frame;
+#else
     return send_request(GRAB_PREVIEW) == 0 ? __maia_camera_frame : NULL;
+#endif
 }
+#ifdef MAIA_PRODUCT_SMP
+static int record_locked(const char *path, unsigned seconds, unsigned fps, camera_stop_fn stop) {
+    ppa_frames = jpeg_frames = 0;
+    sample.first_frame = 1;
+    return camera_media_record_balanced(path,seconds,fps,grab_video,stop,&presenter);
+}
+#endif
 #endif
 int32_t host_video_record(const char *path, uint32_t seconds, uint32_t fps) {
     if (!path || !seconds || !enter()) return -8;
 #ifdef MAIA_CAMERA_BURST_TEST
     /* A burst owns the staging buffer until all consumers have drained. */
     return leave(camera_media_capture(path, seconds, fps, grab));
+#elif defined(MAIA_PRODUCT_SMP)
+    return leave(record_locked(path,seconds,fps,NULL));
 #else
     return leave(camera_media_record_packed(path, seconds, fps, grab_video));
 #endif
@@ -469,7 +522,11 @@ int32_t host_camera_stream(const char *path, uint32_t playback, uint32_t limit_m
     initial_downs = touch.downs;
     stop_at = limit_ms ? maia_time_us() + (uint64_t)limit_ms * 1000 : 0;
     if (playback) return leave(play_locked(path, 0, stream_stop));
+#ifdef MAIA_PRODUCT_SMP
+    if (path) return leave(record_locked(path,1,0,stream_stop));
+#else
     if (path) return leave(camera_media_stream(path, grab_video, stream_stop));
+#endif
     preview = (struct preview_stats){0};
     uint64_t start = maia_time_us();
 #ifdef MAIA_PRODUCT_SMP
@@ -496,10 +553,10 @@ int32_t tab5_ppa_test(char *buf, size_t len) {
     return leave(rc);
 }
 
-int32_t tab5_jpeg_test(char *buf, size_t len) {
+int32_t tab5_jpeg_test(char *buf, size_t len, int encode) {
     if (!buf || !len || !enter()) return -1;
     ppa_report = (p4_ppa_report_t){0};
-    int rc = send_request(TEST_JPEG);
+    int rc = send_request(encode ? TEST_ENCODE : TEST_JPEG);
     const p4_ppa_report_t *r = &ppa_report;
     snprintf(buf,len,"JPEG rc=%d tx=%x rx=%x raw=%x ts=%x rs=%x desc=%x mismatch=%u total_us=%u br=%x dma_us=%u",
              rc,(unsigned)r->tx,(unsigned)r->rx,(unsigned)r->sr,(unsigned)r->ts,(unsigned)r->rs,

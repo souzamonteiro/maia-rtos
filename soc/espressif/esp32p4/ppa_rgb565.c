@@ -93,7 +93,10 @@ static void descriptor(uint32_t *d, uint32_t addr, int rx) {
 
 /* The camera worker serializes both engines. Preserve the lease on a
  * failed drain so neither engine can reset or reuse a live channel. */
-static int transfer(uint32_t rx, p4_ppa_report_t *r, int jpeg) {
+enum { ROTATE, DECODE_JPEG, ENCODE_JPEG };
+static int transfer(uint32_t rx, p4_ppa_report_t *r, int engine) {
+    int jpeg = engine != ROTATE;
+    unsigned errors = engine == ENCODE_JPEG ? 0x30002U : jpeg ? 0x1fce1fcU : 4U;
     uint64_t start = maia_time_us();
     DMA(0x01c) = BIT(21);
     DMA(0x51c) = BIT(22);
@@ -107,10 +110,10 @@ static int transfer(uint32_t rx, p4_ppa_report_t *r, int jpeg) {
         r->sr = jpeg ? JPG(0x38) : PPA(0x10);
         r->ts = DMA(0x024);
         r->rs = DMA(0x524);
-        if ((r->tx & 0x1ff4) || (r->rx & 0x3ffc) || (r->sr & (jpeg ? 0x1fce1fcU : 4U))) break;
-        /* JPEG TX is a single 1D descriptor without suc_eof. RX EOF
+        if ((r->tx & 0x1ff4) || (r->rx & 0x3ffc) || (r->sr & errors)) break;
+        /* JPEG decode uses one TX descriptor without suc_eof. RX EOF
          * completes the decode. SRM also requires its own EOF and TX total EOF. */
-        int sent = jpeg ? (r->tx & 1) : ((r->sr & 1) && (r->tx & 8));
+        int sent = engine == DECODE_JPEG ? (r->tx & 1) : ((r->sr & 1) && (r->tx & 8));
         /* EOF can precede RX writeback. Both links must park and both
          * channels must permit reset before the shared clock is gated. */
         if (sent && (r->rx & 2) && !(r->ts & 0xf00000) && !(r->rs & 0x700000) &&
@@ -173,7 +176,7 @@ static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
         clocks_off();
         return -4;
     }
-    int rc = transfer(rx, r, 0);
+    int rc = transfer(rx, r, ROTATE);
     if (rc) return rc;
     return r->desc == (0x60000000U | (H << 14) | W) ? 0 : -8;
 }
@@ -328,7 +331,7 @@ static int jpeg_decode(uint32_t dst, const uint8_t *p, unsigned size, const uint
         clocks_off();
         return -4;
     }
-    int rc = transfer(rx,r,1);
+    int rc = transfer(rx,r,DECODE_JPEG);
     if (rc) return rc;
     /* Multi-block RX returns the tile dimensions in word zero. */
     return r->desc == (0x60000000U | (48U<<14) | 16U) &&
@@ -370,5 +373,82 @@ int p4_jpeg_probe(uint16_t *staging, unsigned size, const uint8_t quant[2][64],
     for (unsigned i=0; i<GUARD; ++i)
         if (bytes[i]!=0xa5 || bytes[SLOT+GUARD+i]!=0xa5 ||
             bytes[JPEG_INPUT+i]!=0x5a || src[JPEG_MAX+i]!=0x5a) return -12;
+    return 0;
+}
+
+/* ESP-IDF f5c3654 jpeg_encode.c and jpeg_hal.c. DMA writes only the
+ * entropy scan and EOI. Reserve a cache line at each end of that range. */
+enum { SCAN_CAPACITY = DSI_FB_BYTES - JPEG_SCAN - GUARD };
+_Static_assert((SCAN_CAPACITY % 128) == 0 && SLOT + GUARD < JPEG_SCAN,
+               "Encoder slots must be disjoint and cache aligned");
+
+static unsigned scan_length(uint32_t w0, uint32_t w1) {
+    if ((w0 >> 28) != 4 || (w0 & 16383) != (SCAN_CAPACITY & 16383) ||
+        (w1 & 16383) != (SCAN_CAPACITY >> 14)) return 0;
+    unsigned n = ((w0 >> 14) & 16383) | (w1 & 0xfffc000U);
+    return n <= SCAN_CAPACITY ? n : 0;
+}
+
+int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
+                   unsigned *length, p4_ppa_report_t *r) {
+    if (maia_arch_core_id() || (uintptr_t)pixels != STAGING || !length || !quant || !r)
+        return 1;
+    *length = 0;
+    uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
+    if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
+    uint64_t start = maia_time_us();
+    uint8_t *scan = (uint8_t *)pixels + JPEG_SCAN;
+    for (unsigned i=0; i<GUARD; ++i) {
+        ((uint8_t *)pixels)[JPEG_SCAN-GUARD+i] = 0x5a;
+        scan[SCAN_CAPACITY+i] = 0xa5;
+    }
+    /* Complete the final MCU row without changing the visible height. */
+    for (unsigned i=W*H; i<W*368; ++i) pixels[i] = pixels[i-W];
+    uint32_t *out = descriptors[0], *in = descriptors[1];
+    out[0] = BIT(31) | BIT(30) | BIT(29) | (48<<14) | 16;
+    out[1] = (3U<<28) | (W<<14) | 368;
+    out[2] = in[2] = BIT(28);
+    out[3] = STAGING;
+    out[4] = in[4] = 0;
+    in[0] = BIT(31) | (SCAN_CAPACITY & 16383);
+    in[1] = BIT(28) | (SCAN_CAPACITY >> 14);
+    in[3] = STAGING + JPEG_SCAN;
+    if (!sync_range(STAGING,SLOT) ||
+        !sync_range(STAGING+JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD) ||
+        maia_esp32p4_cache_writeback_invalidate(tx,sizeof descriptors)) return -2;
+    if (!clocks_on(1)) return 1;
+    DMA(0xa04) |= BIT(2);
+    JPG(0) |= BIT(24);
+    /* Encoder, RGB565, 4:2:0, chroma table 1, FIFO, stuffing and EOI. */
+    JPG(0) = (JPG(0) & ~(BIT(31)|BIT(26)|BIT(24)|0x7f34U)) |
+             BIT(27) | BIT(14) | BIT(11) | BIT(8) | BIT(5) | BIT(3);
+    JPG(8) = (W<<16) | 368;
+    JPG(4) = 0x03020100U;
+    for (unsigned t=0; t<4; ++t)
+        for (unsigned i=0; i<64; ++i) JPG(0x10+4*t) = quant[t&1][i];
+    JPG(0x44) = 0x1ffffff;
+    DMA(0x038) = DMA(0x53c) = 0;
+    DMA(0) = (CONFIG & ~BIT(11)) | (2U<<9) | BIT(16) | BIT(1);
+    DMA(0x500) = (CONFIG & ~BIT(11)) | (3U<<9);
+    DMA(0x010) = 0x1fff;
+    DMA(0x510) = 0x3fff;
+    DMA(0x020) = tx;
+    DMA(0x520) = rx;
+    fence();
+    if (DMA(0x020)!=tx || DMA(0x520)!=rx || DMA(8) || DMA(0x508) || JPG(0x3c) ||
+        JPG(8)!=((W<<16)|368) || DMA(0x038) || DMA(0x53c) || !(DMA(0)&BIT(16))) {
+        clocks_off();
+        return -4;
+    }
+    int rc = transfer(rx,r,ENCODE_JPEG);
+    if (rc) return rc;
+    unsigned n = scan_length(r->desc,in[1]);
+    r->prep = in[1];
+    if (!sync_range(STAGING+JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD)) return -11;
+    for (unsigned i=0; i<GUARD; ++i)
+        if (((uint8_t *)pixels)[JPEG_SCAN-GUARD+i]!=0x5a || scan[SCAN_CAPACITY+i]!=0xa5) return -12;
+    if (n < 3 || scan[n-2]!=255 || scan[n-1]!=217) return -22;
+    *length = n;
+    r->elapsed = maia_time_us()-start;
     return 0;
 }

@@ -1409,28 +1409,21 @@ pipeline. Keep the entry guards unchanged.
 
 ### UQ-033
 
-[Mixed AVI playback](EVIDENCE.md#tab5-hardware-mjpeg-playback)
-verified both decode paths, including a 56970-byte scan container.
-A visual comparison on real material and hardware encoding remain open.
+[Guarded decoding](EVIDENCE.md#tab5-native-jpeg-decode-probe),
+[mixed AVI playback](EVIDENCE.md#tab5-hardware-mjpeg-playback) and
+[hardware recording](EVIDENCE.md#tab5-hardware-mjpeg-recording)
+passed on generated data. Both engines serialize DMA2D ownership.
 
-The [guarded decoder](EVIDENCE.md#tab5-native-jpeg-decode-probe)
-passed with generated bars and alternating PPA requests. Verify more
-complex content, software comparison and encoding separately.
-
-[Playback rotation](EVIDENCE.md#tab5-ppa-playback-rotation) now uses
-DMA2D channel pair 0. Serialize JPEG with PPA and verify the LCD clock
-guard and DMA2D reset policy for JPEG before submitting a scan.
-
-- [ ] **Native JPEG and DMA2D ownership on ESP32-P4.** The
-  [read-only snapshot](EVIDENCE.md#camera-studio-video-timing-and-p4-playback)
-  observed all three engine clock bits clear. Determine the shared clock,
-  reset, channel allocation, cache and interrupt preconditions for a
-  [single guarded JPEG transaction](../plans/MULTIMEDIA_ACCELERATION.md#native-p4-video-path)
-  without disturbing the display or storage. Verify idle, safe abort,
-  handling of a partial MCU row and readback before returning any buffer.
-  A successful software playback test cannot establish those properties.
+- [ ] Compare live recording against the software backend under the
+  same lighting. Measure cadence, check red and blue, inspect the last
+  visible row and verify touch Stop followed by playback and preview.
+  Stuck-channel handling has only been fault-injected on the host.
 
 ### UQ-034
+
+On 2026-12-26 the [encoder build](EVIDENCE.md#tab5-hardware-mjpeg-recording)
+reached desktop execution and C6 link initialization before USB queries
+timed out. One further USB reset restored service. The cause is unknown.
 
 - [ ] **Intermittent Tab5 shell and desktop startup.** The owner reported
   a shell screen after restarting. USB commands timed out on the previous

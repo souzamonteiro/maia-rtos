@@ -324,6 +324,30 @@ static void jpeg_headers(maia_jpeg_encoder_t *e, uint32_t width,
     for (unsigned i = 0U; i < sizeof(sos); ++i) jpeg_byte(e, sos[i]);
 }
 
+static void jpeg_quantize_tables(maia_jpeg_encoder_t *e, unsigned quality) {
+    uint32_t scale = quality < 50U ? 5000U / quality : 200U - quality * 2U;
+    for (unsigned k = 0U; k < 64U; ++k) {
+        uint32_t luma = (k_luma_quant[k] * scale + 50U) / 100U;
+        uint32_t chroma = (k_chroma_quant[k] * scale + 50U) / 100U;
+        e->quant[0][k] = (uint8_t)(luma < 1U ? 1U : luma > 255U ? 255U : luma);
+        e->quant[1][k] =
+            (uint8_t)(chroma < 1U ? 1U : chroma > 255U ? 255U : chroma);
+        for (unsigned t = 0U; t < 2U; ++t) {
+            uint32_t q = e->quant[t][k];
+            e->quant_reciprocal[t][k] = ((1U << 24U) + q - 1U) / q;
+        }
+    }
+}
+
+int maia_jpeg_video_header(maia_jpeg_encoder_t *e) {
+    if (!e) return -1;
+    e->out_used = e->bytes_written = 0;
+    e->failed = 0;
+    jpeg_quantize_tables(e,80);
+    jpeg_headers(e,640,360);
+    return e->out_used == MAIA_VIDEO_JPEG_HEADER ? 0 : -1;
+}
+
 static uint8_t jpeg_gain(uint32_t value, uint32_t gain_q8) {
     uint32_t scaled = (value * gain_q8 + 128U) >> 8U;
     return (uint8_t)(scaled > 255U ? 255U : scaled);
@@ -430,18 +454,7 @@ maia_jpeg_result_t maia_jpeg_encode_rgb565_scaled(
     e->write = write;
     e->context = context;
 
-    uint32_t scale = quality < 50U ? 5000U / quality : 200U - quality * 2U;
-    for (unsigned k = 0U; k < 64U; ++k) {
-        uint32_t luma = (k_luma_quant[k] * scale + 50U) / 100U;
-        uint32_t chroma = (k_chroma_quant[k] * scale + 50U) / 100U;
-        e->quant[0][k] = (uint8_t)(luma < 1U ? 1U : luma > 255U ? 255U : luma);
-        e->quant[1][k] =
-            (uint8_t)(chroma < 1U ? 1U : chroma > 255U ? 255U : chroma);
-        for (unsigned t = 0U; t < 2U; ++t) {
-            uint32_t q = e->quant[t][k];
-            e->quant_reciprocal[t][k] = ((1U << 24U) + q - 1U) / q;
-        }
-    }
+    jpeg_quantize_tables(e, quality);
     jpeg_build_gain_lut(e, gain_q8);
     for (unsigned t = 0U; t < 4U; ++t) jpeg_build_huffman(e, t);
 

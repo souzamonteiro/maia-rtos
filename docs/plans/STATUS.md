@@ -4,6 +4,15 @@ Date: 2026-12-26
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio recording — 2026-12-26
+
+[Tab5 hardware MJPEG recording](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-recording) now shares
+DMA2D with playback and preview. The production build passed 15 device
+probes. Generated AVIs played on Tab5 and the two-frame sample decoded
+with FFmpeg. Live recording and touch Stop on this build remain open.
+The current app partition has 1840 bytes left. Check image size before
+further work. USB startup timed out once and recovered after reset.
+
 ## Camera Studio playback — 2026-12-26
 
 [Tab5 hardware MJPEG playback](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-playback) passed on

@@ -15,7 +15,7 @@ int tab5_camera_service_start(void);
  * status writes a bounded diagnostic line. */
 /* Thread only. Generated RGB565 rotation, no sensor or files.
  * Zero on exact match, negative if busy or the test failed. */
-int32_t tab5_jpeg_test(char *buf, size_t len);
+int32_t tab5_jpeg_test(char *buf, size_t len, int encode);
 int32_t tab5_ppa_test(char *buf, size_t len);
 int32_t host_camera_init(void);
 int32_t host_camera_status(char *buf, size_t len);

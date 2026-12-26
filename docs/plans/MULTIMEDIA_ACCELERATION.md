@@ -11,11 +11,16 @@ resolve preview latency.
 
 ## Native P4 video path
 
+**2026-12-26.** [Tab5 hardware MJPEG recording](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-recording)
+uses the first-frame preview correction and the serialized encoder.
+The PPA displays the balanced frame after storage in Camera Studio.
+Measure the sensor path separately before tuning capture cadence.
+
 **2026-12-26.** [Tab5 hardware MJPEG playback](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-playback)
 uses serial JPEG and PPA transactions on the camera worker. Only the
 SD read for the next frame can overlap PPA presentation on this path.
 Use `camera status` after playback to compare `hwjpeg` and `ppa` with
-the frame count. Hardware encoding is still pending.
+the frame count.
 
 **2026-12-23.** The first [guarded JPEG decode](../hardware/EVIDENCE.md#tab5-native-jpeg-decode-probe)
 test passed. JPEG and PPA use channel pair zero in sequence. The camera

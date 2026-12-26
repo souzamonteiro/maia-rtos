@@ -167,22 +167,37 @@ static int finish_clip(maia_vfs_fd_t fd, clip_t *clip) {
 }
 
 static int encode(maia_vfs_fd_t fd, maia_jpeg_encoder_t *encoder,
-                  const uint16_t *frame, uint16_t gains[3], clip_t *clip, unsigned packed) {
+                  const uint16_t *frame, uint16_t gains[3], clip_t *clip, unsigned packed,
+                  const camera_present_t *present) {
     uint8_t chunk[MAIA_AVI_CHUNK_HEADER_BYTES] = {0};
-    if (clip && transfer(fd, chunk, sizeof(chunk), 1)) return -1;
     uint32_t size = 0;
     unsigned scale = packed ? 1 : 2;
-    if (maia_jpeg_encode_rgb565_scaled(encoder, (const uint8_t *)frame, WIDTH * scale, HEIGHT * scale,
+    const uint8_t *data = NULL;
+    int software = present ? present->encode(frame,&data,&size) : 1;
+    /* The native scan is complete before any bytes of this chunk are
+     * committed, so a codec fault still permits indexing prior frames. */
+    if (software < 0 || (!software && (!data || !size || size > MAX_JPEG))) return -2;
+    if (!software) maia_avi_chunk_header(chunk,size);
+    if (clip && transfer(fd,chunk,sizeof(chunk),1)) return -1;
+    if (!software) {
+        for (unsigned pos=0; pos<size;) {
+            unsigned n = size-pos > 16384 ? 16384 : size-pos;
+            if (write_jpeg(&fd,data+pos,n)) return -1;
+            pos += n;
+        }
+    } else if (maia_jpeg_encode_rgb565_scaled(encoder, (const uint8_t *)frame, WIDTH * scale, HEIGHT * scale,
         WIDTH * scale * 2, clip && !packed, clip ? 80 : 85, gains, write_jpeg, &fd, &size) != MAIA_JPEG_OK ||
         !size) return -1;
     if (!clip) return 0;
     if (size > MAX_JPEG) return -1;
-    uint32_t start = MAIA_AVI_HEADER_BYTES + clip->info.movi_bytes;
-    maia_avi_chunk_header(chunk, size);
+    if (software) {
+        uint32_t start = MAIA_AVI_HEADER_BYTES + clip->info.movi_bytes;
+        maia_avi_chunk_header(chunk,size);
+        if (seek_to(fd,start) || transfer(fd,chunk,sizeof(chunk),1) ||
+            seek_to(fd,start+sizeof(chunk)+size)) return -1;
+    }
     uint8_t pad = 0;
-    if (seek_to(fd, start) || transfer(fd, chunk, sizeof(chunk), 1) ||
-        seek_to(fd, start + sizeof(chunk) + size) ||
-        ((size & 1U) && transfer(fd, &pad, 1, 1))) return -1;
+    if ((size & 1U) && transfer(fd,&pad,1,1)) return -1;
     clip->sizes[clip->info.frames++] = size;
     clip->info.movi_bytes += maia_avi_chunk_bytes(size);
     if (size > clip->info.max_frame_bytes) clip->info.max_frame_bytes = size;
@@ -234,15 +249,23 @@ static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab
         last = maia_time_us();
         stats.grab_us += (unsigned)(last - before);
         unsigned prior_io = stats.io_us;
+        if (!count) first = last;
         if (!count && !present) {
-            first = last;
             uint32_t samples;
             unsigned scale = path && !packed ? 2 : 1;
             (void)maia_awb_grayworld_rgb565((const uint8_t *)frame,
                 WIDTH * scale, HEIGHT * scale, WIDTH * scale * 2,
                 2 * scale, gains, &samples);
         }
-        if (path && encode(fd, encoder, frame, gains, seconds ? &clip : NULL, packed)) goto done;
+        if (path) {
+            int encoded = encode(fd, encoder, frame, gains, seconds ? &clip : NULL, packed, present);
+            if (encoded == -2 && count) {
+                interrupted = -10;
+                break;
+            }
+            if (encoded) goto done;
+            if (count) clip.info.us_per_frame = (uint32_t)((last-first)/count);
+        }
         stats.codec_us += (unsigned)(maia_time_us() - last) - (stats.io_us - prior_io);
         ++count;
         if (!path || stop) {
@@ -273,7 +296,6 @@ static int capture(const char *path, unsigned seconds, unsigned fps, camera_grab
     } while (stop || (seconds && count < MAX_FRAMES &&
              maia_time_us() - start < (uint64_t)seconds * 1000000));
     if (path && seconds) {
-        if (count > 1) clip.info.us_per_frame = (uint32_t)((last - first) / (count - 1));
         if (finish_clip(fd, &clip)) goto done;
     }
     rc = seconds ? (int)count : 0;
@@ -291,6 +313,14 @@ done:
     }
     if (rc > 0 && interrupted) return interrupted;
     return rc > 0 && rollover ? 0 : rc;
+}
+
+int camera_media_record_balanced(const char *path, unsigned seconds, unsigned fps,
+                                 camera_grab_fn grab, camera_stop_fn stop,
+                                 const camera_present_t *present) {
+    if (!path || !seconds || !present || !present->encode ||
+        !present->submit || !present->finish) return -1;
+    return capture(path,seconds,fps,grab,1,stop,present);
 }
 
 int camera_media_preview(unsigned seconds, camera_grab_fn grab, camera_stop_fn stop,

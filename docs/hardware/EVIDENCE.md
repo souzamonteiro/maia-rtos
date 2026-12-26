@@ -1,5 +1,85 @@
 # Hardware evidence register
 
+## Tab5 hardware MJPEG recording
+
+**2026-12-26.** The Tab5 SMP camera worker encodes pre-balanced 640 × 360
+RGB565 frames as baseline 4:2:0 at quality 80. The preview sampler fixes
+white balance on frame one. The worker duplicates row 359 through row
+367 for 16 × 16 MCUs and keeps height 360 in the 607-byte JFIF prefix.
+DMA2D reads the first padded slot and writes an aligned scan between
+128-byte guards. Scan capacity is 793728 bytes (1843200 minus 1049344
+minus 128). The encoder state at offset 0x80000 is outside both ranges.
+After checking DMA ownership, both length fields, guards and EOI, the
+worker prepends the header. The AVI writer knows the chunk length before
+writing and transfers up to 16 KiB at a time. A pre-submission decline
+uses software on the same balanced pixels. A codec failure before writing
+the next chunk allows earlier complete frames to be indexed. Storage
+errors follow the existing write failure path. Photos still use software.
+
+**Reference sections.** ESP-IDF v5.4.2, Apache-2.0, revision f5c3654.
+The native code reuses the [playback DMA2D contract](#tab5-hardware-mjpeg-playback).
+No IDF runtime, allocator or FreeRTOS service is linked.
+
+- [Picture and descriptor setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_encode.c#L158-L279)
+  and [length, reordering, start order and sampling](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_encode.c#L353-L536).
+  [Tile table](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_param.c#L54-L61) selects width 48
+  for RGB565 and 4:2:0. The TX macroblock is 16 × 16 per
+  [DMA2D LL](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/dma2d_ll.h#L852-L873).
+- [Quantization FIFO setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/jpeg_hal.c#L99-L110),
+  [sampling and tail controls](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/jpeg_ll.h#L474-L576),
+  [pixel format](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/esp32p4/include/hal/jpeg_ll.h#L635-L656),
+  [JPEG CONFIG and INT_RAW](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/jpeg_reg.h),
+  [descriptor layout](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/hal/include/hal/dma2d_types.h#L20-L57)
+  and [DMA2D OUT_REORDER_EN and OUT_TOTAL_EOF](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dma2d_reg.h).
+
+The initial probe without TX suc_eof returned raw 0x20800, including
+EN_FRAME_EOF_LACK. It aborted and released the clocks. Marking the sole
+TX descriptor as final produced TX=0xb, RX=3, raw=0x1a01. The encoder
+requires JPEG done, TX total EOF, RX EOF and both parked channels ready
+for reset. A failed drain retains staging until hardware reset.
+
+**Synthetic SD tests.** The temporary test builds substituted generated
+1280 × 720 input for the sensor before the normal packing step. Even
+coordinates carried five equal RGB bars (red, green, blue, white, black)
+above a black/white checkerboard with three-pixel squares at packed row
+288 and below. The sensor stayed idle. No personal media was used.
+
+- A timed two-frame AVI (69504 bytes) played on Tab5. On macOS
+  `ffprobe` reported MJPEG 640 × 360 yuvj420p and 1.007998 seconds.
+  `ffmpeg -v error -xerror -i E26SYN.AVI -pix_fmt rgb24 -f rawvideo -`
+  decoded both frames. Both JPEGs had 34612 bytes, correct SOI and EOI,
+  bar centers within nine levels of each 8-bit reference channel and
+  all 640 green samples in row 359 within 31 levels of the checkerboard.
+- After enabling sequential chunk writes, a diagnostic invoked the
+  Camera Studio stream path with a 1500 ms deadline. Six frames completed
+  in 1655 ms, with `hwjpeg=6 ppa=6`. Mean times in µs were 185458 for
+  generated input and packing, 6734 for encoding, 65876 for I/O and
+  17440 for display. This is not a live capture benchmark. Playback
+  requested at 30 fps used both engines for all six frames in 370 ms.
+
+**Production verification.** App partition backups preceded each flash.
+Installed SHA-256 `9d0764bbc8ffa0672eac29bbc9effaf6952fbbc23b3505ea89e876d1c356d975`.
+The 1308880-byte image leaves 1840 bytes in the 0x140000-byte partition.
+After the first flash boot, two USB `mem` attempts timed out. The saved
+boot log reached desktop execution and C6 link initialization. Another
+USB reset restored the prompt. See [UQ-034](OPEN_QUESTIONS.md#uq-034).
+
+Repeat `camera encode-test`, `camera jpeg-test`, `camera ppa-test` five
+times. All 15 probes returned zero mismatches. The encode test round
+trips five bars through both hardware codecs. Encoding including buffer
+setup took 7127–8921 µs, including 4317–6974 µs in DMA. Clock, reset and
+force masks returned to zero. The six- and two-frame clips then played
+at file timing in 1375 and 521 ms with every frame accelerated. Free
+memory held at 159820 bytes. No test input substitution remains installed.
+
+On macOS `cmake --build build -j8` and
+`ctest --test-dir build --output-on-failure -j6` passed 179/179 including
+header equivalence, split length and overflow checks, codec refusal,
+stop, playback and recovery of the two complete frames on failure of
+frame three. Live validation is pending. With a suitable scene record
+through Camera Studio, stop by touch, check `camera status` before
+playback, and verify recorded colors, timing and return to the desktop.
+
 ## Tab5 hardware MJPEG playback
 
 **2026-12-26.** Camera Studio and console playback now share a native
