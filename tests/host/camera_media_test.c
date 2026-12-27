@@ -82,6 +82,9 @@ static void test_preview(void) {
         for (unsigned x = 0; x < 640; ++x)
             assert(preview[y * 640 + x] == lcd[(959 - x) * 720 + 120 + y]);
     assert(preview[640 * 360] == 0xabcd);
+    memcpy(direct, frame, sizeof direct);
+    assert(camera_preview_pack(direct, count - 4, direct, &lut, 1));
+    assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
     frame[0] = 0xf81f;
     assert(camera_preview_pack(frame, count, preview, &lut, 0));
     assert(preview[0] == (strip.red[31] | strip.blue[31]));

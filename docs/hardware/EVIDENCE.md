@@ -1,5 +1,61 @@
 # Hardware evidence register
 
+## Camera Studio continuous CSI recording
+
+2026-12-27, Tab5, native SMP 360 MHz, GCC 14.2.0. Built the
+[Studio configuration](#camera-studio-continuous-ppa-preview) with
+`MAIA_CAMERA_STUDIO_PPA=ON` and `cmake --build /private/tmp/maia-studio26 --target maia_m0_image -j8`.
+The installed image is 1,288,864 bytes, SHA-256
+`f780847dddacef75fd1ae8bb4bb88ef799254daea03dc412527acd206897c4da`.
+Backed up and checked each previous app partition before writing and
+verifying the replacement at 0x10000. The default SMP build also passed
+image validation at 1,309,296 bytes. It retains single-frame acquisition,
+as does timed shell recording.
+
+Studio keeps CSI armed while core 0 packs the completed reader in place
+and balances its colors using first-frame gains. JPEG uses the unused
+tail of that reader. The foreground can write the scan while PPA rotates
+the packed view. Only the next grab or end request releases the reader.
+While busy, the ISR rearms the other target and counts skipped frames.
+Stop parks CSI at a validated completion and discards any final unrequested
+reader. A failed hardware operation quarantines the lease. The IRQ clock
+has a one-hour safety limit per segment in addition to the existing AVI
+limits. No new register sequence or foreign runtime was added. See
+ESP-IDF v5.4.2, Apache-2.0, revision f5c3654,
+[CH2 signaling](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/dw_gdma_reg.h#L3431-L3449),
+[encoder setup](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_encode.c#L158-L279)
+and [JPEG layout and DMA evidence](#tab5-hardware-mjpeg-recording).
+
+With owner permission, ran a temporary native module calling
+`camera_stream("/sd/DCIM/R26OV44.AVI", 0, limit_ms)`, followed by
+`camera status`, `vidplay /sd/DCIM/R26OV44.AVI` and `camera status`.
+Verified absence of the paths before each run and after removal of both
+the module and clip. No images were transferred. All runs reached stage
+16 with one hardware JPEG and PPA operation per frame in both directions.
+
+| Cache checks | Limit ms | Recorded frames / ms | AVI µs/frame | AVI fps | Played frames / ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full mapping per operation | 4000 | 19 / 4075 | 200729 | 4.98 | 19 / 3630 |
+| Touched pages within lease | 4000 | 27 / 4055 | 140382 | 7.12 | 27 / 3667 |
+| Same with CSI counters | 7000 | 51 / 7062 | 132995 | 7.52 | 51 / 6667 |
+
+The last clip had 205 CSI completions in 6853794 µs, 204 rearms, 154
+drops including shutdown and zero IRQ faults. Recording averaged 85255 µs
+for acquisition and packing, 15620 µs JPEG, 36989 µs I/O and 26424 µs
+display. Playback averaged 4260 µs JPEG, 30650 µs I/O, 17332 µs display
+and 95477 µs waiting. Display and I/O can overlap. The AVI rate excludes
+startup and finalization. The 51 frames over 7062 ms give 7.22 fps overall
+during the measured media interval. Scenes and SD times vary across runs.
+The desktop loaded after reset and the CLI reported the camera idle.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build -j6 --output-on-failure` passed 183/183 including
+in-place pixel comparison, delayed reader release, shutdown, DMA failure,
+invalid surface pairs and write errors. Physical Stop and long segment
+rollover on this build remain untested. To check them, record in Studio,
+tap Stop, play the resulting file, then repeat through a segment boundary
+and check both segments and the next preview.
+
 ## Camera Studio recording and SD write overlap
 
 2026-12-26, Tab5, SMP 360 MHz. The owner reported a good live preview

@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include <maia/services/image_awb.h>
 
-/* Two guarded destinations, one serialized worker. A completed buffer stays
- * read-only until rendering and cache handoff finish. If still busy at the
+/* Two guarded destinations, one serialized worker. The worker owns the completed
+ * buffer exclusively until rendering and cache handoff finish. If still busy at the
  * next completion, reuse only the just-completed, unread destination. */
 typedef struct {
     unsigned dma, reading, busy, dropped, rendered;

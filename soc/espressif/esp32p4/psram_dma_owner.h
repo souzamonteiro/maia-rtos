@@ -28,6 +28,18 @@ int maia_psram_window_edit_publish(uint32_t source,uint32_t bytes);
 /* Core 0 replace owner only. Sync one chunk of a guarded target or pinned front rows with
  * the edit lease held. Never publish or release either DMA target here. */
 int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes);
+/* Keep every cache call within a single mapped page of the edit lease. */
+static inline int maia_psram_window_preview_range(uint32_t base, uint32_t offset, uint32_t bytes) {
+    if (!bytes) return 0;
+    while (bytes) {
+        unsigned n = 65536U - ((base + offset) & 65535U);
+        if (n > bytes) n = bytes;
+        if (!maia_psram_window_preview_chunk(base, offset, n)) return 0;
+        offset += n;
+        bytes -= n;
+    }
+    return 1;
+}
 #endif
 /* Direct scanout drawing: write back [address,address+bytes) of the DMA-owned
  * window (64-byte aligned outward). Any hart; the caller serializes ROM cache

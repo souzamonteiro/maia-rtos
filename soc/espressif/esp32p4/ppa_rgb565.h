@@ -23,6 +23,13 @@ int p4_ppa_present(const uint16_t *pixels, uint16_t *front);
 enum { P4_PREVIEW_TIMEOUT_US = 70000 };
 int p4_ppa_preview_half(uint32_t src, uint32_t front, unsigned *sleep_us);
 #endif
+#ifdef MAIA_CAMERA_STUDIO_PPA
+/* Worker only, with the inactive CSI reader and pinned front held.
+ * RGB565 has already been synchronized for JPEG input. */
+int p4_ppa_record(uint32_t src, uint32_t front);
+int p4_record_encode(uint16_t *pixels, uint32_t front, const uint8_t quant[2][64],
+                     unsigned *length, p4_ppa_report_t *report);
+#endif
 int p4_ppa_test(uint16_t *staging, p4_ppa_report_t *report);
 /* Only two-slot playback buffers. A positive result permits software
  * decoding. A negative result stops playback, including on DMA faults. */

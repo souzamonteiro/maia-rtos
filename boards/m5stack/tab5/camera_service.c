@@ -6,6 +6,9 @@
 #include <maia/services/touch_input.h>
 #include <maia/soc/esp32p4_board_io.h>
 #include "camera_frame.h"
+#ifdef MAIA_CAMERA_STUDIO_PPA
+#include "preview_rgb565.h"
+#endif
 #include "media_clock_snapshot.h"
 #include "ppa_rgb565.h"
 #include <maia/services/jpeg_encoder.h>
@@ -35,7 +38,7 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, ENCODE, TEST_ENCODE, TEST_JPEG, TEST_PPA };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, ENCODE, TEST_ENCODE, TEST_JPEG, TEST_PPA, END_RECORD };
 static enum request_kind capture;
 static p4_ppa_report_t ppa_report CAMERA_DATA;
 static unsigned ppa_frames, jpeg_frames;
@@ -83,12 +86,20 @@ static int decode(const uint8_t *src, unsigned size, uint16_t *dst) {
     decode_size = size;
     return send_request(DECODE);
 }
+#ifdef MAIA_CAMERA_STUDIO_PPA
+static uint16_t *record_pixels CAMERA_DATA;
+#endif
 static unsigned scan_bytes;
 static int encode_video(const uint16_t *pixels, const uint8_t **data, uint32_t *size) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (record_pixels) {
+        if (pixels != record_pixels) return -1;
+    } else
+#endif
     if (pixels != __maia_camera_frame) return 1;
     int rc = send_request(ENCODE);
     if (rc) return rc;
-    *data = (uint8_t *)__maia_camera_frame + JPEG_SCAN - MAIA_VIDEO_JPEG_HEADER;
+    *data = (const uint8_t *)pixels + JPEG_SCAN - MAIA_VIDEO_JPEG_HEADER;
     *size = scan_bytes + MAIA_VIDEO_JPEG_HEADER;
     return 0;
 }
@@ -151,6 +162,56 @@ static int encode_frame(unsigned *length) {
     if (!rc) memcpy(base+JPEG_SCAN-MAIA_VIDEO_JPEG_HEADER,enc->out,MAIA_VIDEO_JPEG_HEADER);
     return rc;
 }
+
+#ifdef MAIA_CAMERA_STUDIO_PPA
+/* Publish one completion, then accept the next operation on the same
+ * reader. CSI interrupts can keep filling the other slot throughout. */
+static int record_exchange(void) {
+    return maia_sem_post(&response) == MAIA_OK &&
+           maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) == MAIA_OK;
+}
+
+static int record_reader(uint16_t *pixels, uint32_t front) {
+    if (capture != GRAB_BALANCED) return -1;
+    /* CSI has validated the extent and both guards. A uniform scene
+     * still produces a complete frame, including when the lens is dark. */
+    (void)camera_preview_pack(pixels,1280U*720U-4U,pixels,sample.colors,sample.first_frame);
+    sample.first_frame = 0;
+    record_pixels = pixels;
+    result = 0;
+    if (!record_exchange()) goto fault;
+    if (capture == END_RECORD) goto stop;
+    if (capture != ENCODE) goto fault;
+    uint8_t *base = (uint8_t *)pixels;
+    maia_jpeg_encoder_t *enc = (void *)(base + 0x80000);
+    if (maia_jpeg_video_header(enc) ||
+        p4_record_encode(pixels,front,enc->quant,&scan_bytes,&ppa_report)) goto fault;
+    memcpy(base+JPEG_SCAN-MAIA_VIDEO_JPEG_HEADER,enc->out,MAIA_VIDEO_JPEG_HEADER);
+    ++jpeg_frames;
+    if (!record_exchange()) goto fault;
+    if (capture == END_RECORD) goto stop;
+    if (capture != PRESENT || display_pixels != pixels) goto fault;
+    uint64_t start = maia_time_us();
+    display_rc = p4_ppa_record((uintptr_t)pixels,front);
+    display_us = (unsigned)(maia_time_us() - start);
+    if (display_rc) goto fault;
+    ++ppa_frames;
+    /* GRAB or END acknowledges that the SD writer has released the scan. */
+    if (!record_exchange()) goto fault;
+    if (capture == GRAB_BALANCED) {
+        record_pixels = NULL;
+        return 0;
+    }
+    if (capture != END_RECORD) goto fault;
+stop:
+    record_pixels = NULL;
+    return 1;
+fault:
+    record_pixels = NULL;
+    display_rc = -1;
+    return -1;
+}
+#endif
 
 static int jpeg_test(void) {
     static const uint16_t bars[] = {0xf800,0x07e0,0x001f,0xffff,0x0000};
@@ -339,10 +400,20 @@ int32_t host_camera_status(char *buf, size_t len) {
     const camera_video_stats_t *v = camera_media_stats();
     if (v->frames && used > 0 && (size_t)used < len) {
         unsigned n = v->frames;
-        snprintf(buf + used, len - used,
+        int written = snprintf(buf + used, len - used,
                  "\n%s n=%u ms=%u src_us=%u avg_us grab=%u jpeg=%u io=%u lcd=%u wait=%u ppa=%u hwjpeg=%u",
                  v->playback ? "Play" : "Record", n, v->total_ms, v->source_us,
                  v->grab_us / n, v->codec_us / n, v->io_us / n, v->show_us / n, v->wait_us / n, ppa_frames, jpeg_frames);
+#ifdef MAIA_CAMERA_STUDIO_PPA
+        if (!v->playback && sample.burst.record && written > 0 && (size_t)written < len - used) {
+            const camera_burst_t *b = &sample.burst;
+            snprintf(buf + used + written, len - used - written,
+                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u",
+                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault);
+        }
+#else
+        (void)written;
+#endif
         return leave(running && !failed ? 0 : -1);
     }
     unsigned n = preview.frames;
@@ -500,6 +571,9 @@ int32_t host_camera_view(uint32_t seconds) {
 static const uint16_t *grab_video(void) {
 #ifdef MAIA_PRODUCT_SMP
     int rc = send_request(GRAB_BALANCED);
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (sample.burst.record) return rc ? NULL : record_pixels;
+#endif
     if (!rc) sample.first_frame = 0;
     return rc ? NULL : __maia_camera_frame;
 #else
@@ -512,10 +586,22 @@ static int record_locked(const char *path, unsigned seconds, unsigned fps, camer
 #ifdef MAIA_CAMERA_STUDIO_PPA
     /* Drop the previous preview's burst deadline before borrowing staging. */
     sample = (tab5_camera_sample_t){.first_frame = 1};
+    if (stop) {
+        /* Bound the 32-bit IRQ clock even if segment rollover stalls. */
+        sample.burst.duration_us = 3600000000U;
+        sample.burst.record = record_reader;
+    }
 #else
     sample.first_frame = 1;
 #endif
-    return camera_media_record_balanced(path,seconds,fps,grab_video,stop,&presenter);
+    int rc = camera_media_record_balanced(path,seconds,fps,grab_video,stop,&presenter);
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (!response_lost && record_pixels && send_request(END_RECORD)) {
+        if (record_pixels) response_lost = 1;
+        return -7;
+    }
+#endif
+    return rc;
 }
 #endif
 #endif

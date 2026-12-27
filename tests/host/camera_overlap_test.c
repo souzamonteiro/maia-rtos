@@ -12,7 +12,7 @@
 #define __maia_camera_frame (MAIA_PSRAM_WINDOW_VADDR + 0x600000U)
 static unsigned fail, draws;
 #ifdef MAIA_CAMERA_PPA_OVERLAP
-static unsigned guard_calls, fail_guard;
+static unsigned guard_calls, fail_guard, recording;
 #endif
 static uint32_t clock_us = UINT32_MAX;
 static uint32_t maia_time_us(void) { return clock_us++; }
@@ -28,15 +28,16 @@ static int preview_guards(uint16_t *base, unsigned sequence, int write) {
     assert(!write || sequence == 2);
     return 1;
 }
-static int maia_psram_window_edit_prepare_dma_write(uint32_t base, uint32_t bytes) {
-    return base == __maia_camera_frame && bytes == CAMERA_FRAME_BYTES + 2 * DSI_FB_GUARD;
+#include "psram_dma_owner.h"
+int maia_psram_window_edit_prepare_dma_write(uint32_t base, uint32_t bytes) {
+    return (base == __maia_camera_frame || base == DSI_FB_BACK_SOURCE - DSI_FB_GUARD) && bytes == CAMERA_FRAME_BYTES + 2 * DSI_FB_GUARD;
 }
 #define maia_psram_window_edit_sync_dma_write maia_psram_window_edit_prepare_dma_write
-static int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes) {
+int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes) {
     assert(bytes && !((base | offset | bytes) & 127U));
     assert(((base + offset) & 65535U) + bytes <= 65536U);
 #ifdef MAIA_CAMERA_PPA_OVERLAP
-    if (base != DSI_FB_SOURCE + 320U * 1440U) {
+    if (!recording && base != DSI_FB_SOURCE + 320U * 1440U) {
         assert(bytes == DSI_FB_GUARD);
         assert(offset == (guard_calls % 2 ? CAMERA_FRAME_BYTES + DSI_FB_GUARD : 0));
         if (++guard_calls == fail_guard) return 0;
@@ -66,12 +67,43 @@ static int fake_draw(const uint16_t *src) {
 #endif
 #include "preview_overlap_p4.h"
 
+#ifdef MAIA_CAMERA_STUDIO_PPA
+static overlap_t *held;
+static int consume(uint16_t *pixels, uint32_t front) {
+    unsigned slot = held->pair.reading;
+    assert(front == held->front && (uintptr_t)pixels == held->address[slot]);
+    /* Simulate three more IRQ completions during a slow SD write. */
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(preview_pair_complete(&held->pair));
+        assert(held->pair.busy && held->pair.dma != slot && held->pair.reading == slot);
+    }
+    return dma_error;
+}
+#endif
 int main(void) {
     camera_burst_t b = {0};
     overlap_t o = {.burst = &b, .running = 1};
     assert(overlap_begin(&o, (uint16_t *)(uintptr_t)DSI_FB_BACK_SOURCE, 1));
     assert(preview_pair_complete(&o.pair));
 #ifdef MAIA_CAMERA_PPA_OVERLAP
+    camera_burst_t session = {.record = consume};
+    overlap_t rec = o;
+    recording = 1;
+    held = &rec;
+    rec.burst = &session;
+    assert(overlap_step(&rec) && !rec.pair.busy && rec.pair.dropped == 3);
+    assert(preview_pair_complete(&rec.pair));
+    dma_error = 1;
+    assert(overlap_step(&rec) && session.stop_requested && !rec.ppa_error);
+    assert(preview_pair_complete(&rec.pair));
+    rec.running = 0;
+    assert(overlap_step(&rec) && !rec.pair.busy && rec.pair.dropped == 7);
+    rec.running = 1;
+    session.stop_requested = 0;
+    dma_error = -1;
+    assert(preview_pair_complete(&rec.pair));
+    assert(overlap_step(&rec) && rec.ppa_error && rec.pair.busy && session.stop_requested);
+    dma_error = recording = 0;
     assert(overlap_sync(&o, 1));
     for (fail_guard = 1; fail_guard <= 2; ++fail_guard) {
         overlap_t failed = o;

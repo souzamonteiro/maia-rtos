@@ -6,6 +6,8 @@
 #include <string.h>
 
 #define MAIA_PPA_TEST 1
+#define MAIA_CAMERA_STUDIO_PPA 1
+#define MAIA_CAMERA_OVERLAP_TEST 1
 #define MAIA_CAMERA_PREVIEW_EXTENT 1
 #define MAIA_CAMERA_PPA_OVERLAP 1
 static uint32_t *reg_at(uintptr_t addr);
@@ -152,7 +154,17 @@ static void check_jpeg(void) {
     }
 }
 
+static unsigned covered;
+int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes) {
+    assert(base == STAGING && offset == covered + DSI_FB_GUARD);
+    assert(((base + offset) & 65535U) + bytes <= 65536U);
+    covered += bytes;
+    return !cache_fail;
+}
 int main(void) {
+    assert(encode_sync(STAGING + DSI_FB_GUARD, 0, SLOT) && covered == SLOT);
+    assert(p4_ppa_record(DSI_FB_SOURCE, DSI_FB_SOURCE) < 0);
+    assert(p4_record_encode((void *)(uintptr_t)STAGING, DSI_FB_SOURCE, NULL, NULL, NULL) < 0);
     check_jpeg();
     unsigned sleep_us = 0;
     reset(0);

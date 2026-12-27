@@ -2755,7 +2755,7 @@ else()
       target_compile_options(${test_name} PRIVATE -Wall -Wextra -Werror)
       add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach()
-    target_compile_definitions(camera_ppa_overlap_test PRIVATE MAIA_CAMERA_PPA_OVERLAP=1)
+    target_compile_definitions(camera_ppa_overlap_test PRIVATE MAIA_CAMERA_PPA_OVERLAP=1 MAIA_CAMERA_STUDIO_PPA=1)
     foreach(step IN ITEMS 2 3 4)
       set(ppa_test ppa_rgb565_test)
       if(NOT step EQUAL 2)
@@ -2771,7 +2771,8 @@ else()
     target_include_directories(media_clock_test PRIVATE include soc/espressif/esp32p4)
     target_compile_options(media_clock_test PRIVATE -Wall -Wextra -Werror)
     add_test(NAME media_clock_test COMMAND media_clock_test)
-    add_executable(camera_studio_preview_test tests/host/camera_studio_preview_test.c)
+    add_executable(camera_studio_preview_test tests/host/camera_studio_preview_test.c
+      services/jpeg_encoder.c services/image_awb.c)
     target_include_directories(camera_studio_preview_test PRIVATE include drivers/camera soc/espressif/esp32p4)
     target_compile_definitions(camera_studio_preview_test PRIVATE MAIA_CAMERA_STUDIO_PPA=1
       MAIA_PRODUCT_SMP=1 MAIA_CAMERA_PREVIEW_EXTENT=1 MAIA_CAMERA_BURST_TEST=1

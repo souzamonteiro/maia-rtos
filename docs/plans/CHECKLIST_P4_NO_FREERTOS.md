@@ -380,9 +380,10 @@ cold boot and safe failure recovery remain pending.
 - [x] Integrate [continuous PPA preview with Camera Studio](../hardware/EVIDENCE.md#camera-studio-continuous-ppa-preview) behind a build option. Test deadline Stop and subsequent codec access.
 - [x] Verify [overlapping hardware recording display and SD writes](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap) on generated frames.
 - [x] Measure live Studio recording and playback after SD overlap. [19 frames at 4.87 fps source cadence](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap).
-- [ ] Keep CSI running during recording with guarded reader ownership and repeat the live timing comparison.
+- [x] Keep CSI running during Studio recording with guarded reader ownership. [51 frames at 7.52 fps AVI cadence and full local playback](../hardware/EVIDENCE.md#camera-studio-continuous-csi-recording).
+- [ ] Profile cache synchronization, CSI wait and RGB565 packing separately during recording.
 
-- [ ] Verify physical Stop, renewal after 60 seconds and live recording/playback after the new preview on Tab5.
+- [ ] Verify physical Stop, preview renewal after 60 seconds and recording segment rollover on Tab5.
 
 - [x] Measure and optimize the native single-frame preview on Tab5. [88 frames in 17.371 seconds and DMA tail counters](../hardware/EVIDENCE.md#tab5-preview-timing-and-dma-tail), 21/12. Continuous capture remains open.
 

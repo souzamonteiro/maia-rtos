@@ -8,8 +8,9 @@
 enum { CAMERA_PREVIEW_WIDTH = 640, CAMERA_PREVIEW_HEIGHT = 360 };
 
 /* Thread only. The caller owns the 1280x720 DMA source after cache sync
- * and an independent 640x360 staging buffer. Sample even coordinates, as
- * Camera Studio does. The last sampled row is 718, before the DMA tail.
+ * and a separate 640x360 destination or dst == src. In the latter
+ * case each forward store is at or behind the pixel just read.
+ * Sample even coordinates, as Camera Studio does. The last sampled row is 718, before the DMA tail.
  * Reject shorter transfers and flat previews. */
 static inline int camera_preview_pack(const uint16_t *src, unsigned pixels,
                                       uint16_t *dst, preview_strip_t *colors, int first_frame) {

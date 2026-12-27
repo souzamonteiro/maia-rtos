@@ -223,10 +223,14 @@ static int rotate(uint32_t src, uint32_t dst, p4_ppa_report_t *r) {
     return rotate_scaled(src, dst, r, 0);
 }
 
+static int valid_capture_pair(uint32_t src, uint32_t front) {
+    return !maia_arch_core_id() && (front == DSI_FB_SOURCE || front == DSI_FB_BACK_SOURCE) &&
+           src != front && (src == DSI_FB_SOURCE || src == DSI_FB_BACK_SOURCE ||
+                            src == STAGING + DSI_FB_GUARD);
+}
+
 int p4_ppa_preview_half(uint32_t src, uint32_t front, unsigned *sleep_us) {
-    if (!sleep_us || maia_arch_core_id() || (front != DSI_FB_SOURCE && front != DSI_FB_BACK_SOURCE) ||
-        src == front || (src != DSI_FB_SOURCE && src != DSI_FB_BACK_SOURCE &&
-                         src != STAGING + DSI_FB_GUARD)) return -1;
+    if (!sleep_us || !valid_capture_pair(src, front)) return -1;
     p4_ppa_report_t report = {0};
     int rc = rotate_scaled(src, front + TOP * STRIDE * 2, &report, 1);
     *sleep_us += report.sleep_us;
@@ -442,10 +446,26 @@ static unsigned scan_length(uint32_t w0, uint32_t w1) {
     return n <= SCAN_CAPACITY ? n : 0;
 }
 
-int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
-                   unsigned *length, p4_ppa_report_t *r) {
-    if (maia_arch_core_id() || (uintptr_t)pixels != STAGING || !length || !quant || !r)
-        return 1;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+int p4_ppa_record(uint32_t src, uint32_t front) {
+    if (!valid_capture_pair(src, front)) return -1;
+    p4_ppa_report_t r = {0};
+    return rotate(src, front + TOP * STRIDE * 2, &r);
+}
+#endif
+
+static int encode_sync(uint32_t base, unsigned offset, unsigned bytes) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (base != STAGING)
+        return maia_psram_window_preview_range(base - DSI_FB_GUARD, offset + DSI_FB_GUARD, bytes);
+#endif
+    return sync_range(base + offset, bytes);
+}
+
+static int encode_slot(uint16_t *pixels, const uint8_t quant[2][64],
+                       unsigned *length, p4_ppa_report_t *r) {
+    uint32_t base = (uintptr_t)pixels;
+    if (maia_arch_core_id() || !length || !quant || !r) return 1;
     *length = 0;
     uint32_t tx = (uintptr_t)descriptors[0], rx = (uintptr_t)descriptors[1];
     if (tx < 0x4ff00000U || rx + 128 > 0x4ff28000U) return -1;
@@ -461,13 +481,13 @@ int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
     out[0] = BIT(31) | BIT(30) | BIT(29) | (48<<14) | 16;
     out[1] = (3U<<28) | (W<<14) | 368;
     out[2] = in[2] = BIT(28);
-    out[3] = STAGING;
+    out[3] = base;
     out[4] = in[4] = 0;
     in[0] = BIT(31) | (SCAN_CAPACITY & 16383);
     in[1] = BIT(28) | (SCAN_CAPACITY >> 14);
-    in[3] = STAGING + JPEG_SCAN;
-    if (!sync_range(STAGING,SLOT) ||
-        !sync_range(STAGING+JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD) ||
+    in[3] = base + JPEG_SCAN;
+    if (!encode_sync(base,0,SLOT) ||
+        !encode_sync(base,JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD) ||
         maia_esp32p4_cache_writeback_invalidate(tx,sizeof descriptors)) return -2;
     if (!clocks_on(1)) return 1;
     DMA(0xa04) |= BIT(2);
@@ -497,7 +517,7 @@ int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
     if (rc) return rc;
     unsigned n = scan_length(r->desc,in[1]);
     r->prep = in[1];
-    if (!sync_range(STAGING+JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD)) return -11;
+    if (!encode_sync(base,JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD)) return -11;
     for (unsigned i=0; i<GUARD; ++i)
         if (((uint8_t *)pixels)[JPEG_SCAN-GUARD+i]!=0x5a || scan[SCAN_CAPACITY+i]!=0xa5) return -12;
     if (n < 3 || scan[n-2]!=255 || scan[n-1]!=217) return -22;
@@ -505,3 +525,17 @@ int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
     r->elapsed = maia_time_us()-start;
     return 0;
 }
+
+int p4_jpeg_encode(uint16_t *pixels, const uint8_t quant[2][64],
+                   unsigned *length, p4_ppa_report_t *r) {
+    if ((uintptr_t)pixels != STAGING) return 1;
+    return encode_slot(pixels,quant,length,r);
+}
+
+#ifdef MAIA_CAMERA_STUDIO_PPA
+int p4_record_encode(uint16_t *pixels, uint32_t front, const uint8_t quant[2][64],
+                     unsigned *length, p4_ppa_report_t *r) {
+    if (!valid_capture_pair((uintptr_t)pixels, front)) return -1;
+    return encode_slot(pixels,quant,length,r);
+}
+#endif

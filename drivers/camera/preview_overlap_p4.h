@@ -70,19 +70,43 @@ static int overlap_advance(overlap_t *o) {
     unsigned slot = o->pair.reading;
     if (!o->pair.busy || slot > 1 || slot == o->pair.dma) return 0;
     uint32_t src = o->address[slot], base = src - DSI_FB_GUARD;
-    if (o->phase == PREVIEW_SYNC) {
-        /* CSI and DMA2D share the payload without any intervening CPU
-         * access. Only the two guard lines return to the CPU during the
-         * lease. Full cache synchronization brackets the entire burst. */
-        if (!maia_psram_window_preview_chunk(base, 0, DSI_FB_GUARD) ||
-            !maia_psram_window_preview_chunk(base, OVERLAP_RANGE - DSI_FB_GUARD, DSI_FB_GUARD) ||
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (o->burst->record) {
+        /* No new recording request exists for the last CSI completion
+         * after Stop. It must never reach the foreground or the AVI. */
+        if (!o->running) {
+            ++o->pair.dropped;
+            o->pair.busy = 0;
+            return 1;
+        }
+        if (!maia_psram_window_preview_range(base, 0, OVERLAP_RANGE) ||
             !preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
-        o->phase = PREVIEW_DRAW;
-        return 1;
+        int rc = o->burst->record((uint16_t *)(uintptr_t)src, o->front);
+        if (rc < 0 || !maia_psram_window_preview_range(base, 0, OVERLAP_RANGE)) {
+            /* Leave busy set until the channel ends. A failed JPEG or
+             * PPA drain must not return either surface to the CPU. */
+            o->ppa_error = -1;
+            __atomic_store_n(&o->burst->stop_requested, 1U, __ATOMIC_RELEASE);
+            return 1;
+        }
+        if (rc) __atomic_store_n(&o->burst->stop_requested, 1U, __ATOMIC_RELEASE);
+    } else
+#endif
+    {
+        if (o->phase == PREVIEW_SYNC) {
+            /* CSI and DMA2D share the payload without any intervening CPU
+             * access. Only the two guard lines return to the CPU during the
+             * lease. Full cache synchronization brackets the entire burst. */
+            if (!maia_psram_window_preview_chunk(base, 0, DSI_FB_GUARD) ||
+                !maia_psram_window_preview_chunk(base, OVERLAP_RANGE - DSI_FB_GUARD, DSI_FB_GUARD) ||
+                !preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
+            o->phase = PREVIEW_DRAW;
+            return 1;
+        }
+        if (o->phase != PREVIEW_DRAW) return 0;
+        o->ppa_error = p4_ppa_preview_half(src, o->front, &o->burst->sleep_us);
+        if (o->ppa_error) return 0;
     }
-    if (o->phase != PREVIEW_DRAW) return 0;
-    o->ppa_error = p4_ppa_preview_half(src, o->front, &o->burst->sleep_us);
-    if (o->ppa_error) return 0;
     uintptr_t irq = maia_arch_irq_save_local();
     ++o->pair.rendered;
     if (o->running) ++o->burst->concurrent;

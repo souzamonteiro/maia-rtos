@@ -1,8 +1,17 @@
 # Project status
 
-Date: 2026-12-26
+Date: 2026-12-27
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Camera Studio continuous recording — 2026-12-27
+
+[Tab5 measurements](../hardware/EVIDENCE.md#camera-studio-continuous-csi-recording)
+show 7.12 and 7.52 fps AVI cadence with page-scoped cache checks in the
+opt-in Studio build. Playback presented every recorded frame. The last
+session saved 51 of 205 CSI completions without a DMA fault. Next, profile
+the 85 ms acquisition and packing interval to separate cache work, waiting
+and CPU sampling. Physical Stop and segment rollover still need validation.
 
 ## Camera Studio recording and playback cadence — 2026-12-26
 
@@ -12,8 +21,7 @@ showed a 3.55 fps source. Studio now presents RGB565 during SD writes
 after JPEG completion. Synthetic recording and playback passed on Tab5.
 A live test wrote 19 frames in 4.053 seconds at a measured AVI cadence
 of 4.87 fps. Acquisition and packing averaged 179.6 ms per frame.
-Playback presented all 19 frames at source cadence. Next, separate
-CSI buffer ownership from JPEG staging for continuous acquisition.
+Playback presented all 19 frames at source cadence.
 
 ## Camera Studio continuous preview — 2026-12-26
 

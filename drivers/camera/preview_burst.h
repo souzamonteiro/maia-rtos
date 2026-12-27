@@ -18,6 +18,9 @@ typedef struct {
     unsigned dispatched, duration_us;
 #ifdef MAIA_CAMERA_STUDIO_PPA
     unsigned stop_requested;
+    /* Core 0 worker only. Zero releases a consumed reader, positive
+     * requests Stop and negative quarantines the lease. */
+    int (*record)(uint16_t *pixels, uint32_t front);
 #endif
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
