@@ -92,17 +92,24 @@ int main(void) {
     held = &rec;
     rec.burst = &session;
     assert(overlap_step(&rec) && !rec.pair.busy && rec.pair.dropped == 3);
+    assert(!session.wait_us && session.sync_us == 1 && session.release_us == 1);
+    /* Cross the low clock word between reader release and next frame. */
+    rec.released_at = UINT32_MAX - 7;
+    clock_us = 3;
     assert(preview_pair_complete(&rec.pair));
     dma_error = 1;
     assert(overlap_step(&rec) && session.stop_requested && !rec.ppa_error);
     assert(preview_pair_complete(&rec.pair));
+    assert(session.wait_us == 12 && session.sync_us == 2 && session.release_us == 1);
     rec.running = 0;
     assert(overlap_step(&rec) && !rec.pair.busy && rec.pair.dropped == 7);
+    assert(session.wait_us == 12 && session.sync_us == 2 && session.release_us == 1);
     rec.running = 1;
     session.stop_requested = 0;
     dma_error = -1;
     assert(preview_pair_complete(&rec.pair));
     assert(overlap_step(&rec) && rec.ppa_error && rec.pair.busy && session.stop_requested);
+    assert(session.release_us == 1);
     dma_error = recording = 0;
     assert(overlap_sync(&o, 1));
     for (fail_guard = 1; fail_guard <= 2; ++fail_guard) {

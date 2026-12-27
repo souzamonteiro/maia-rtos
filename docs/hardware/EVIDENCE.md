@@ -1,5 +1,61 @@
 # Hardware evidence register
 
+## Camera Studio acquisition timing
+
+2026-12-27, Tab5 native SMP 360 MHz, GCC 14.2.0. Same build and
+[CSI and DMA references](#camera-studio-continuous-csi-recording) as
+the continuous recording test. No changes to device registers, interrupts,
+DMA ownership or cache policy. The Studio image built with
+`cmake --build /private/tmp/maia-studio26 --target maia_m0_image -j8`
+is 1,289,056 bytes, SHA-256
+`9722362a6d66a6aef400ad3c93d1f11655d2aa5fab6cc41a35eee4f727851f09`.
+The default SMP build passed image validation at 1,309,296 bytes.
+
+Read `camera status` after stopping a Studio recording and before playback.
+The new `grab_us` line gives worker wall time in µs divided by the number
+of saved frames. On successful recordings, the fields partition most of
+the foreground `grab` time. Startup, semaphore handoffs and scheduling
+outside the measured sections account for the remainder.
+
+- `wait` runs from releasing the previous reader to starting the next
+  reader sync. This includes worker scheduling and excludes sensor startup.
+- `sync` includes the incoming reader cache pass and both guard checks.
+- `pack` includes first-frame white balance and in-place 640 × 360 sampling.
+- `release` covers the outgoing cache pass for each subsequent grab.
+  The final Stop handoff is excluded.
+
+Host validation on macOS passed 183/183 with `cmake --build build -j8`
+and `ctest --test-dir build -j6 --output-on-failure`. Tests cover low
+clock word wrap, slow readers, final Stop, failed DMA, shell output
+capacity and suppression of recording timing during playback.
+
+**Synthetic Tab5 test.** Backed up and verified each app partition.
+A temporary build redirected `camera encode-test` to the core 0 worker
+with a replacement LCD lease and no camera traffic. For each of ten
+passes, fill the inactive surface with RGB565 words
+`(uint16_t)(i * 37U + (i >> 4))`, clean the guarded range, then time
+a second full range sync, first-pass gray-world setup, packing and the
+outgoing sync separately. Alternate the existing sampler with a version
+reading two even pixels before copying their two output words together.
+Recompute each expected pixel from the input index and gains after the
+outgoing sync. Abort the lease without publishing. Run the command twice.
+
+| Run | Input sync µs | First AWB µs | Current pack µs | Paired pack µs | Release µs | Mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3909 | 16895 | 41591 | 42233 | 4670 | 0 |
+| 2 | 3497 | 15715 | 41581 | 42603 | 4776 | 0 |
+
+Each packing mean covers five passes. Each cache mean covers ten.
+The paired variant was slower in both runs and was discarded. No live
+CSI, SD writes or JPEG operations ran during these synthetic timings.
+They cannot establish a live frame rate or isolate live sensor wait.
+Restored the verified Studio image, observed desktop startup and ran
+`camera encode-test` and `camera ppa-test` with zero mismatches.
+
+Live validation of these counters is pending. Record a short Studio clip,
+inspect the two timing lines before playback, then check playback frame
+count and source cadence against the recording.
+
 ## Camera Studio continuous CSI recording
 
 2026-12-27, Tab5, native SMP 360 MHz, GCC 14.2.0. Built the

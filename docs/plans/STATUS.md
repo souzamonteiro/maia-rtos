@@ -4,6 +4,14 @@ Date: 2026-12-27
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio acquisition timing — 2026-12-27
+
+The Studio build reports worker wait, cache sync, packing and release
+times through `camera status`. [Synthetic Tab5 measurements](../hardware/EVIDENCE.md#camera-studio-acquisition-timing)
+showed 41.6 ms per frame for CPU packing. Processing two pixels at a time
+was slightly slower. The installed build keeps the existing sampler.
+Live counter validation remains pending.
+
 ## Camera Studio continuous recording — 2026-12-27
 
 [Tab5 measurements](../hardware/EVIDENCE.md#camera-studio-continuous-csi-recording)

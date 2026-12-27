@@ -9,6 +9,9 @@ typedef struct {
     preview_pair_t pair;
 #ifdef MAIA_CAMERA_PPA_OVERLAP
     int ppa_error;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    uint32_t released_at;
+#endif
 #else
     preview_strip_t strip;
 #endif
@@ -79,9 +82,13 @@ static int overlap_advance(overlap_t *o) {
             o->pair.busy = 0;
             return 1;
         }
+        uint32_t begin = (uint32_t)maia_time_us();
+        if (o->pair.rendered) o->burst->wait_us += begin - o->released_at;
         if (!maia_psram_window_preview_range(base, 0, OVERLAP_RANGE) ||
             !preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
+        o->burst->sync_us += (uint32_t)maia_time_us() - begin;
         int rc = o->burst->record((uint16_t *)(uintptr_t)src, o->front);
+        begin = (uint32_t)maia_time_us();
         if (rc < 0 || !maia_psram_window_preview_range(base, 0, OVERLAP_RANGE)) {
             /* Leave busy set until the channel ends. A failed JPEG or
              * PPA drain must not return either surface to the CPU. */
@@ -89,6 +96,8 @@ static int overlap_advance(overlap_t *o) {
             __atomic_store_n(&o->burst->stop_requested, 1U, __ATOMIC_RELEASE);
             return 1;
         }
+        o->released_at = (uint32_t)maia_time_us();
+        if (!rc) o->burst->release_us += o->released_at - begin;
         if (rc) __atomic_store_n(&o->burst->stop_requested, 1U, __ATOMIC_RELEASE);
     } else
 #endif

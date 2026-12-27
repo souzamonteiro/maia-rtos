@@ -175,7 +175,9 @@ static int record_reader(uint16_t *pixels, uint32_t front) {
     if (capture != GRAB_BALANCED) return -1;
     /* CSI has validated the extent and both guards. A uniform scene
      * still produces a complete frame, including when the lens is dark. */
+    uint32_t pack_start = (uint32_t)maia_time_us();
     (void)camera_preview_pack(pixels,1280U*720U-4U,pixels,sample.colors,sample.first_frame);
+    sample.burst.pack_us += (uint32_t)maia_time_us() - pack_start;
     sample.first_frame = 0;
     record_pixels = pixels;
     result = 0;
@@ -408,8 +410,10 @@ int32_t host_camera_status(char *buf, size_t len) {
         if (!v->playback && sample.burst.record && written > 0 && (size_t)written < len - used) {
             const camera_burst_t *b = &sample.burst;
             snprintf(buf + used + written, len - used - written,
-                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u",
-                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault);
+                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u"
+                     "\ngrab_us wait=%u sync=%u pack=%u release=%u",
+                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,
+                     b->wait_us/n,b->sync_us/n,b->pack_us/n,b->release_us/n);
         }
 #else
         (void)written;

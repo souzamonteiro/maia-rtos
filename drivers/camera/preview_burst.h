@@ -18,6 +18,9 @@ typedef struct {
     unsigned dispatched, duration_us;
 #ifdef MAIA_CAMERA_STUDIO_PPA
     unsigned stop_requested;
+    /* Recording worker wall times. Exclude sensor startup from wait and
+     * exclude the final release from the next grab's cache cost. */
+    unsigned wait_us, sync_us, pack_us, release_us;
     /* Core 0 worker only. Zero releases a consumed reader, positive
      * requests Stop and negative quarantines the lease. */
     int (*record)(uint16_t *pixels, uint32_t front);

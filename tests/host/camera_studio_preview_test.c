@@ -22,7 +22,9 @@ int p4_ppa_record(uint32_t src, uint32_t front) {
 }
 
 uint64_t maia_time_us(void) { return now; }
-void camera_media_clear_stats(void) {}
+static camera_video_stats_t video;
+const camera_video_stats_t *camera_media_stats(void) { return &video; }
+void camera_media_clear_stats(void) { video = (camera_video_stats_t){0}; }
 int maia_tab5_keyboard_getc_nonblocking(void) { return key; }
 maia_status_t maia_touch_input_snapshot(maia_touch_snapshot_t *s) {
     s->downs = downs;
@@ -105,6 +107,16 @@ int main(void) {
     renew = taps = 1;
     assert(host_camera_stream(NULL, 0, 0) == 1712 && posts == 3 && !busy);
     assert(host_camera_stream("clip", 0, 0) == 1 && posts == 5 && !record_pixels);
+    char status[288];
+    video = (camera_video_stats_t){.frames=51, .source_us=132995, .total_ms=7062,
+        .grab_us=4348005, .codec_us=796620, .io_us=1886439, .show_us=1347624};
+    sample.burst = (camera_burst_t){.record=record_reader, .done=205, .rearmed=204,
+        .dropped=154, .elapsed_us=6853794, .wait_us=510000, .sync_us=1020000,
+        .pack_us=1530000, .release_us=1275000};
+    assert(!host_camera_status(status, sizeof status));
+    assert(strstr(status, "grab_us wait=10000 sync=20000 pack=30000 release=25000"));
+    video.playback = 1;
+    assert(!host_camera_status(status, sizeof status) && !strstr(status, "grab_us"));
     assert(host_camera_stream("clip", 1, 0) == 1 && !busy);
     key = 27;
     assert(host_camera_stream(NULL, 0, 0) == 12 && !busy);
