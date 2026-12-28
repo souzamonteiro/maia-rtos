@@ -88,6 +88,13 @@ static int decode(const uint8_t *src, unsigned size, uint16_t *dst) {
 }
 #ifdef MAIA_CAMERA_STUDIO_PPA
 static uint16_t *record_pixels CAMERA_DATA;
+/* The service lock excludes console overlay save/restore during Studio
+ * recording. Only the CPU touches this gap between wallpaper and CSI. */
+extern uint16_t __maia_overlay_first[CAMERA_OVERLAY_HALF];
+static const uint8_t *record_scan(const uint8_t *data, unsigned bytes) {
+    if (bytes > sizeof __maia_overlay_first) return data;
+    return memcpy(__maia_overlay_first, data, bytes);
+}
 #endif
 static unsigned scan_bytes;
 static int encode_video(const uint16_t *pixels, const uint8_t **data, uint32_t *size) {
@@ -101,6 +108,9 @@ static int encode_video(const uint16_t *pixels, const uint8_t **data, uint32_t *
     if (rc) return rc;
     *data = (const uint8_t *)pixels + JPEG_SCAN - MAIA_VIDEO_JPEG_HEADER;
     *size = scan_bytes + MAIA_VIDEO_JPEG_HEADER;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (record_pixels) *data = record_scan(*data, *size);
+#endif
     return 0;
 }
 static const camera_present_t presenter = {submit, finish, decode, encode_video};
@@ -171,6 +181,15 @@ static int record_exchange(void) {
            maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) == MAIA_OK;
 }
 
+/* The completion acknowledges PRESENT. Keep the session token until
+ * the writer signals GRAB or END. No pixel access is allowed here. */
+static int record_next(void) {
+    int ok = record_exchange();
+    record_pixels = NULL;
+    if (!ok || (capture != GRAB_BALANCED && capture != END_RECORD)) return -1;
+    return capture == END_RECORD;
+}
+
 static int record_reader(uint16_t *pixels, uint32_t front) {
     if (capture != GRAB_BALANCED || !sample.colors) return -1;
     /* CSI has validated the extent and both guards. A uniform scene
@@ -204,13 +223,13 @@ static int record_reader(uint16_t *pixels, uint32_t front) {
     display_us = (unsigned)(maia_time_us() - start);
     if (display_rc) goto fault;
     ++ppa_frames;
-    /* GRAB or END acknowledges that the SD writer has released the scan. */
-    if (!record_exchange()) goto fault;
-    if (capture == GRAB_BALANCED) {
-        record_pixels = NULL;
+    if (scan_bytes <= sizeof __maia_overlay_first - MAIA_VIDEO_JPEG_HEADER) {
+        sample.burst.after_release = record_next;
         return 0;
     }
-    if (capture != END_RECORD) goto fault;
+    /* An oversized JPEG still resides in the CSI reader. Hold that
+     * reader until the foreground has finished the SD transfer. */
+    return record_next();
 stop:
     record_pixels = NULL;
     return 1;
@@ -316,6 +335,11 @@ static void worker(void *arg) {
             !tab5_capture_frame(&dphy, &stage, capture == GRAB_FULL ? NULL : &sample))
             result = -7;
         if (result <= -5) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+            /* A cache fault can prevent the deferred acknowledgement. */
+            record_pixels = NULL;
+            display_rc = -1;
+#endif
             failed = 1;
             (void)maia_esp32p4_mipi_owner_quarantine(MAIA_ESP32P4_MIPI_OWNER_CAMERA);
         }
@@ -416,9 +440,9 @@ int32_t host_camera_status(char *buf, size_t len) {
         if (!v->playback && sample.burst.record && written > 0 && (size_t)written < len - used) {
             const camera_burst_t *b = &sample.burst;
             snprintf(buf + used + written, len - used - written,
-                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u"
+                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u early=%u"
                      "\ngrab_us wait=%u sync=%u pack=%u release=%u",
-                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,
+                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,b->detached,
                      b->wait_us/n,b->sync_us/n,b->pack_us/n,b->release_us/n);
         }
 #else

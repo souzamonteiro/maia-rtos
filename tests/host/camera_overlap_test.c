@@ -69,6 +69,19 @@ static int fake_draw(const uint16_t *src) {
 
 #ifdef MAIA_CAMERA_STUDIO_PPA
 static overlap_t *held;
+static int refuse_release(uint16_t *pixels, uint32_t front) {
+    assert(pixels && front);
+    fail = 1;
+    return 0;
+}
+static int acknowledge(void) {
+    assert(!held->pair.busy && held->pair.rendered == 1);
+    unsigned completed = held->pair.dma;
+    assert(preview_pair_complete(&held->pair));
+    assert(preview_pair_complete(&held->pair));
+    assert(held->pair.busy && held->pair.reading == completed && held->pair.dma != completed);
+    return 1;
+}
 static int consume(uint16_t *pixels, uint32_t front) {
     unsigned slot = held->pair.reading;
     assert(front == held->front && (uintptr_t)pixels == held->address[slot]);
@@ -89,6 +102,23 @@ int main(void) {
     camera_burst_t session = {.record = consume};
     overlap_t rec = o;
     recording = 1;
+    camera_burst_t detached = {.record = consume, .after_release = acknowledge};
+    overlap_t early = o;
+    held = &early;
+    early.burst = &detached;
+    assert(overlap_step(&early) && detached.stop_requested && detached.detached == 1);
+    assert(!detached.after_release && early.pair.busy && early.pair.dropped == 4);
+    early.running = 0;
+    assert(overlap_step(&early) && !early.pair.busy && early.pair.dropped == 5);
+    assert(early.pair.rendered == 1 && detached.detached == 1);
+    /* A failed outgoing cache pass must not report an early completion. */
+    camera_burst_t rejected = {.record = refuse_release, .after_release = acknowledge};
+    overlap_t blocked = o;
+    held = &blocked;
+    blocked.burst = &rejected;
+    assert(overlap_step(&blocked) && blocked.ppa_error && blocked.pair.busy);
+    assert(rejected.stop_requested && !rejected.detached && !blocked.pair.rendered);
+    fail = 0;
     held = &rec;
     rec.burst = &session;
     assert(overlap_step(&rec) && !rec.pair.busy && rec.pair.dropped == 3);

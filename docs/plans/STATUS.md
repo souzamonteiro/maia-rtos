@@ -4,6 +4,15 @@ Date: 2026-12-27
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio early reader release — 2026-12-27
+
+[Tab5 recording and playback](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release)
+completed 64 frames at 9.44 fps AVI cadence. Studio can return the CSI
+reader after presentation while the SD writer uses a separate JPEG copy.
+All 64 frames used this path. The previous build recorded 51 frames at
+7.52 fps with larger JPEGs. A fixed-input comparison is still needed
+to separate storage load from reader scheduling.
+
 ## Camera Studio parallel RGB565 packing — 2026-12-27
 
 [Two live Tab5 runs](../hardware/EVIDENCE.md#camera-studio-parallel-rgb565-packing)

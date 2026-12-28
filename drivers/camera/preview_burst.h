@@ -24,6 +24,10 @@ typedef struct {
     /* Core 0 worker only. Zero releases a consumed reader, positive
      * requests Stop and negative quarantines the lease. */
     int (*record)(uint16_t *pixels, uint32_t front);
+    /* Optional one-shot acknowledgement after the reader is reusable.
+     * Worker only, IRQs enabled. Same return convention as record. */
+    int (*after_release)(void);
+    unsigned detached;
 #endif
 #endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST

@@ -1,5 +1,75 @@
 # Hardware evidence register
 
+## Camera Studio early CSI reader release
+
+2026-12-27, native Tab5 SMP 360 MHz, GCC 14.2.0. The Studio path
+uses the [existing continuous CSI configuration and DMA references](#camera-studio-continuous-csi-recording)
+and [parallel RGB565 sampler](#camera-studio-parallel-rgb565-packing).
+No changes to clocks, hardware registers, DMA targets or JPEG quality.
+
+After encoding, the foreground copies the complete JPEG into the first
+230400-byte console overlay reservation in PSRAM. The camera service lock
+excludes console save/restore during Studio recording. This CPU-only
+reservation already fits between the wallpaper and CSI staging areas
+under the assertions in `boards/m5stack/tab5/flash_product.ld`. Larger
+JPEGs retain the original reader until SD completion. The foreground
+submits the display only after the copy and cannot request another frame
+until the write and presentation have both completed.
+
+For a copied JPEG the camera worker drains PPA, synchronizes the reader
+and clears busy under local IRQ exclusion. With IRQs enabled it acknowledges
+presentation and waits for GRAB or END. CSI may reserve the next completed
+frame in the meantime. Further completions reuse only the unreserved slot.
+Stop discards a queued reader without appending it. A failed cache handoff
+retains the reader and suppresses the early acknowledgement.
+
+`camera status` reports the number of these handoffs as `early`. This
+counts eligible releases, regardless of when the SD write actually finished.
+The JPEG time includes the copy. Release cost may now overlap I/O. For
+these frames the reported wait begins at the next grab request, so adding
+release time to wait, sync and pack can double-count part of a frame.
+
+**Live timing.** With owner approval, ran the same temporary module with
+`camera_stream("/sd/DCIM/R26OV44.AVI",0,7000)` on the new build first,
+then on the previous installed image. Read `camera status`, ran
+`vidplay /sd/DCIM/R26OV44.AVI` and read status again. Checked that both
+temporary paths were absent before each run and after cleanup. No images
+were transferred. Each operation returned stage 16, with one hardware
+JPEG and PPA completion per frame. Both recordings reported zero CSI faults.
+
+| Metric | Previous 5ce1a95 | Early release |
+| --- | ---: | ---: |
+| Recorded frames / ms | 51 / 7054 | 64 / 7072 |
+| AVI bytes | 1194804 | 801392 |
+| AVI period µs | 132899 | 105978 |
+| AVI fps | 7.52 | 9.44 |
+| CSI done / rearmed / dropped | 205 / 204 / 154 | 206 / 205 / 142 |
+| Early handoffs | 0 | 64 |
+| Grab µs | 76153 | 59301 |
+| Wait / sync / pack / release µs | 23844 / 3770 / 39502 / 3786 | 12019 / 3819 / 39221 / 3701 |
+| JPEG / I/O / LCD µs | 17732 / 43763 / 21641 | 18011 / 30036 / 21299 |
+| Played frames / ms | 51 / 6662 | 64 / 6694 |
+| Playback JPEG / I/O / LCD / wait µs | 4404 / 36561 / 17308 / 89371 | 4141 / 19712 / 17298 / 80413 |
+
+Stage times are per saved frame. The new run averaged 9.05 saved frames
+per second over the measured recording interval. Its AVI used about
+12.5 kB per frame including overhead versus 23.4 kB previously. The
+difference in storage load prevents attributing the observed 25.4%
+cadence increase entirely to earlier release. A repeatable fixed scene
+or identical generated frames would improve the comparison. Physical
+Stop, long segment rollover and oversized live JPEGs remain untested.
+
+**Validation.** Built `maia_m0_image` with the default SMP and Studio
+configurations. Verified backups and writes, then restored the new
+1289552-byte Studio image with SHA-256
+`ded6a869912fb9e1ab59f810b86e18244ab9a542aa36b6713cb3a28dac94ac6c`.
+Desktop started, `camera encode-test` and `camera ppa-test` reported
+zero mismatches, and the CLI reported camera idle. On macOS,
+`cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 183/183. Tests cover the exact size boundary and one byte over,
+overwriting the original scan, delayed writes, Stop with a pending frame,
+cache failure, oversized fallback and DMA failure.
+
 ## Camera Studio parallel RGB565 packing
 
 2026-12-27, native Tab5 SMP 360 MHz, GCC 14.2.0. Reused the

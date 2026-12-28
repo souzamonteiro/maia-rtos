@@ -1,5 +1,7 @@
 /* Included only by raw8_capture.c in the native Tab5 overlap diagnostic.
- * Only the worker touches pixels and performs cache operations. */
+ * Only the worker performs cache operations. Studio coordinates CPU
+ * pixel access with the foreground before releasing the reader. */
+#include <stddef.h>
 #include "preview_overlap.h"
 #ifdef MAIA_CAMERA_PPA_OVERLAP
 #include "ppa_rgb565.h"
@@ -122,6 +124,20 @@ static int overlap_advance(overlap_t *o) {
     o->phase = PREVIEW_SYNC;
     o->pair.busy = 0;
     maia_arch_irq_restore_local(irq);
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (o->burst->after_release) {
+        /* CSI may reserve the next frame while the foreground writes the
+         * detached JPEG. Never consume it before the next GRAB request. */
+        ++o->burst->detached;
+        int rc = o->burst->after_release();
+        o->burst->after_release = NULL;
+        /* SD time overlaps this interval. Charge only the remaining wait
+         * after the foreground requests another frame. */
+        o->released_at = (uint32_t)maia_time_us();
+        if (rc < 0) o->ppa_error = -1;
+        if (rc) __atomic_store_n(&o->burst->stop_requested, 1U, __ATOMIC_RELEASE);
+    }
+#endif
     return 1;
 #else
     if (o->phase == PREVIEW_FLUSH) {

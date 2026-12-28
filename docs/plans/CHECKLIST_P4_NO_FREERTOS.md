@@ -383,7 +383,8 @@ cold boot and safe failure recovery remain pending.
 - [x] Keep CSI running during Studio recording with guarded reader ownership. [51 frames at 7.52 fps AVI cadence and full local playback](../hardware/EVIDENCE.md#camera-studio-continuous-csi-recording).
 - [x] Add and host-test recording phase counters and [benchmark synthetic RGB565 packing on Tab5](../hardware/EVIDENCE.md#camera-studio-acquisition-timing).
 - [x] Measure [live CSI wait, cache synchronization and parallel RGB565 packing](../hardware/EVIDENCE.md#camera-studio-parallel-rgb565-packing). Both runs played all 51 frames.
-- [ ] Evaluate independent JPEG storage and earlier reader release under SD backpressure.
+- [x] Verify [independent JPEG storage and early CSI reader release](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release) on Tab5 and simulate slow writes and oversized JPEGs on host.
+- [ ] Compare early release against the original handoff with matched input and SD workload.
 
 - [ ] Verify physical Stop, preview renewal after 60 seconds and recording segment rollover on Tab5.
 
