@@ -38,7 +38,7 @@ static int await_response(void) {
     response_lost = 1;
     return -1;
 }
-enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, ENCODE, TEST_ENCODE, TEST_JPEG, TEST_PPA, END_RECORD };
+enum request_kind { INIT, GRAB_FULL, GRAB_PREVIEW, GRAB_BALANCED, PRESENT, DECODE, ENCODE, TEST_ENCODE, TEST_JPEG, TEST_PPA, END_RECORD, PACKED };
 static enum request_kind capture;
 static p4_ppa_report_t ppa_report CAMERA_DATA;
 static unsigned ppa_frames, jpeg_frames;
@@ -172,15 +172,21 @@ static int record_exchange(void) {
 }
 
 static int record_reader(uint16_t *pixels, uint32_t front) {
-    if (capture != GRAB_BALANCED) return -1;
+    if (capture != GRAB_BALANCED || !sample.colors) return -1;
     /* CSI has validated the extent and both guards. A uniform scene
      * still produces a complete frame, including when the lens is dark. */
     uint32_t pack_start = (uint32_t)maia_time_us();
-    (void)camera_preview_pack(pixels,1280U*720U-4U,pixels,sample.colors,sample.first_frame);
-    sample.burst.pack_us += (uint32_t)maia_time_us() - pack_start;
+    if (sample.first_frame) preview_colors(sample.colors, pixels);
     sample.first_frame = 0;
     record_pixels = pixels;
     result = 0;
+    /* Publish immutable gains and the guarded reader to the foreground.
+     * Its PACKED request joins the two disjoint sets of rows. */
+    if (maia_sem_post(&response) != MAIA_OK) goto fault;
+    camera_pack_part(pixels, sample.colors, 0);
+    if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK ||
+        capture != PACKED) goto fault;
+    sample.burst.pack_us += (uint32_t)maia_time_us() - pack_start;
     if (!record_exchange()) goto fault;
     if (capture == END_RECORD) goto stop;
     if (capture != ENCODE) goto fault;
@@ -576,7 +582,11 @@ static const uint16_t *grab_video(void) {
 #ifdef MAIA_PRODUCT_SMP
     int rc = send_request(GRAB_BALANCED);
 #ifdef MAIA_CAMERA_STUDIO_PPA
-    if (sample.burst.record) return rc ? NULL : record_pixels;
+    if (sample.burst.record) {
+        if (rc || !record_pixels) return NULL;
+        camera_pack_part(record_pixels, sample.colors, 1);
+        return send_request(PACKED) ? NULL : record_pixels;
+    }
 #endif
     if (!rc) sample.first_frame = 0;
     return rc ? NULL : __maia_camera_frame;

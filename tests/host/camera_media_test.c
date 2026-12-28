@@ -85,6 +85,21 @@ static void test_preview(void) {
     memcpy(direct, frame, sizeof direct);
     assert(camera_preview_pack(direct, count - 4, direct, &lut, 1));
     assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
+    /* No destination row may overwrite an input used by the other task. */
+    unsigned assigned = 0;
+    for (unsigned y = 0; y < 360; ++y) {
+        assigned += camera_pack_foreground(y);
+        if (y % 4 < 2)
+            assert(camera_pack_foreground(y) == camera_pack_foreground(y / 4));
+    }
+    assert(assigned == 190);
+    for (unsigned first = 0; first < 2; ++first) {
+        memcpy(direct, frame, sizeof direct);
+        camera_pack_part(direct, &lut, first);
+        camera_pack_part(direct, &lut, 1 - first);
+        assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
+        assert(!memcmp(direct + 640*360, frame + 640*360, (count - 640*360) * sizeof *frame));
+    }
     frame[0] = 0xf81f;
     assert(camera_preview_pack(frame, count, preview, &lut, 0));
     assert(preview[0] == (strip.red[31] | strip.blue[31]));

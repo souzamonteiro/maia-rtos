@@ -1,5 +1,62 @@
 # Hardware evidence register
 
+## Camera Studio parallel RGB565 packing
+
+2026-12-27, native Tab5 SMP 360 MHz, GCC 14.2.0. Reused the
+[continuous CSI recording procedure and DMA references](#camera-studio-continuous-csi-recording).
+No register, pixel format, sampling, codec or DMA layout changes.
+The earlier [PPA measurements](#continuous-csi-with-ppa-presentation)
+include rotation and use a different color path. This experiment keeps
+the existing RGB565 samples and first-frame white balance.
+
+The core 0 camera task computes the gains once and posts the reader to
+the foreground. Both tasks pack in place. Source row 2y occupies the
+same bytes as packed rows 4y and 4y+1. Assigning both of those rows to
+the task handling y prevents either task from overwriting the other's
+input. Each task advances in ascending order. Leading base-four digits
+0 and 1 select 190 foreground rows and digits 2 and 3 select 170 worker
+rows. The PACKED request and response join both tasks before JPEG.
+The PPA still handles display rotation while the foreground writes the AVI.
+
+With owner permission, ran one 7000 ms native `camera_stream` clip on
+each build and collected `camera status` before and after local `vidplay`
+without a rate override. Both reached stage 16 with zero CSI faults,
+51 JPEG and 51 PPA completions on each pass. Both AVIs and temporary
+modules were absent before upload and after removal. No images were
+transferred. The desktop restarted and the CLI reported an idle camera.
+
+| Metric | fa4a6e8 | Parallel |
+| --- | ---: | ---: |
+| CSI done / rearmed / dropped | 207 / 206 / 156 | 205 / 204 / 154 |
+| Recorded frames / ms | 51 / 7104 | 51 / 7046 |
+| AVI period µs | 133681 | 132909 |
+| AVI fps | 7.48 | 7.52 |
+| Grab µs | 79663 | 76742 |
+| Reader wait µs | 13226 | 24701 |
+| Input sync µs | 3649 | 3877 |
+| Pack including join µs | 53531 | 39168 |
+| Release µs | 3834 | 3721 |
+| JPEG / I/O / LCD µs | 15725 / 43297 / 26500 | 17957 / 42843 / 21723 |
+| Played frames / ms | 51 / 6700 | 51 / 6661 |
+| Playback JPEG / I/O / LCD / wait µs | 4553 / 36137 / 17446 / 90358 | 4390 / 35995 / 17374 / 90009 |
+
+Stage times are per saved frame. Pack time fell 26.8% while the next
+reader wait grew by 11.5 ms. Both sessions averaged roughly four sensor
+periods per saved frame. Two short recordings with different file sizes
+cannot establish an end-to-end fps gain. Investigate releasing the reader
+earlier by decoupling SD writes from JPEG scan storage. Preserve the
+PPA drain and test writer backpressure before enabling earlier reuse.
+
+Built `maia_m0_image` in the default and Studio configurations. After a
+verified app backup, installed the 1,289,264-byte Studio image, SHA-256
+`2b813c2edf6c3b76dbee48ab7b36ef07c4a71a0cd86571bb5e4ac26ea97cee85`.
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build -j6 --output-on-failure` passed 183/183. The
+tests verify row dependencies, compare all 230400 pixels in both task
+orders, check the untouched tail and reject missing gains or an early
+encode. Long recordings, visual quality and physical Stop remain untested
+on this build.
+
 ## Camera Studio acquisition timing
 
 2026-12-27, Tab5 native SMP 360 MHz, GCC 14.2.0. Same build and
@@ -52,9 +109,7 @@ They cannot establish a live frame rate or isolate live sensor wait.
 Restored the verified Studio image, observed desktop startup and ran
 `camera encode-test` and `camera ppa-test` with zero mismatches.
 
-Live validation of these counters is pending. Record a short Studio clip,
-inspect the two timing lines before playback, then check playback frame
-count and source cadence against the recording.
+See [live phase measurements](#camera-studio-parallel-rgb565-packing).
 
 ## Camera Studio continuous CSI recording
 

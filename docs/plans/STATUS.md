@@ -4,13 +4,22 @@ Date: 2026-12-27
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio parallel RGB565 packing — 2026-12-27
+
+[Two live Tab5 runs](../hardware/EVIDENCE.md#camera-studio-parallel-rgb565-packing)
+validated the new counters. Sharing the sampler between the camera worker
+and foreground reduced packing from 53.5 to 39.2 ms. Reader wait grew from
+13.2 to 24.7 ms. Both clips saved and played 51 frames at about 7.5 fps.
+Next, investigate separating JPEG storage from the capture reader so
+slow SD writes do not postpone its release.
+
 ## Camera Studio acquisition timing — 2026-12-27
 
 The Studio build reports worker wait, cache sync, packing and release
 times through `camera status`. [Synthetic Tab5 measurements](../hardware/EVIDENCE.md#camera-studio-acquisition-timing)
 showed 41.6 ms per frame for CPU packing. Processing two pixels at a time
 was slightly slower. The installed build keeps the existing sampler.
-Live counter validation remains pending.
+Live measurements are recorded above.
 
 ## Camera Studio continuous recording — 2026-12-27
 

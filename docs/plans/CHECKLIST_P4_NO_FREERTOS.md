@@ -382,7 +382,8 @@ cold boot and safe failure recovery remain pending.
 - [x] Measure live Studio recording and playback after SD overlap. [19 frames at 4.87 fps source cadence](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap).
 - [x] Keep CSI running during Studio recording with guarded reader ownership. [51 frames at 7.52 fps AVI cadence and full local playback](../hardware/EVIDENCE.md#camera-studio-continuous-csi-recording).
 - [x] Add and host-test recording phase counters and [benchmark synthetic RGB565 packing on Tab5](../hardware/EVIDENCE.md#camera-studio-acquisition-timing).
-- [ ] Measure live CSI wait, cache synchronization and RGB565 packing with the new counters.
+- [x] Measure [live CSI wait, cache synchronization and parallel RGB565 packing](../hardware/EVIDENCE.md#camera-studio-parallel-rgb565-packing). Both runs played all 51 frames.
+- [ ] Evaluate independent JPEG storage and earlier reader release under SD backpressure.
 
 - [ ] Verify physical Stop, preview renewal after 60 seconds and recording segment rollover on Tab5.
 
