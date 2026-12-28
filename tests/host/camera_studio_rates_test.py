@@ -24,6 +24,13 @@ class StudioRates(unittest.TestCase):
         self.assertAlmostEqual(r["playback_minus_last_deadline_ms"], 17.386)
         self.assertFalse(r["clip_average_meets_target"])
 
+    def test_isolated_discards(self):
+        self.assertNotIn("incomplete_frames", report(LOG))
+        self.assertEqual(report(LOG.replace("early=64", "short=2"))["incomplete_frames"], 2)
+        for field in ("short=103", "short=143", "short=2 short=1", "short=-1"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                report(LOG.replace("early=64", field))
+
     def test_boundary(self):
         self.assertTrue(report(BOUNDARY)["clip_average_meets_target"])
         for text in (BOUNDARY.replace("60000", "60001"), BOUNDARY.replace("66667", "66668")):

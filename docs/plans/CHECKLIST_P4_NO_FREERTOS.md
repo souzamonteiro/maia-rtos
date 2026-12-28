@@ -386,7 +386,8 @@ cold boot and safe failure recovery remain pending.
 - [x] Verify [independent JPEG storage and early CSI reader release](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release) on Tab5 and simulate slow writes and oversized JPEGs on host.
 - [ ] Compare early release against the original handoff with matched input and SD workload.
 - [x] Verify [bounded cache synchronization and CSI release before PPA](../hardware/EVIDENCE.md#studio-recording-surface-and-cache-handoffs) on short recordings with full playback.
-- [ ] Diagnose and resolve CSI completion rejection during long recording. Repeat the 58000 ms test with DMA diagnostics and verify playback and cleanup.
+- [x] Recover isolated short CSI transfers during recording. [Two 58 s tests with full playback and cleanup](../hardware/EVIDENCE.md#studio-discard-recovery) included four recovered discards.
+- [ ] Determine why the bridge occasionally emits incomplete frames under load.
 - [ ] Validate [15 sustained saved fps at 640 × 360](MULTIMEDIA_ACCELERATION.md) on Tab5 with source-paced playback, approximately 29 fps standalone preview, unchanged image quality, bounded memory and responsive Stop. Higher recording rates are optional after 1.0.0.
 
 - [ ] Verify physical Stop, preview renewal after 60 seconds and recording segment rollover on Tab5.

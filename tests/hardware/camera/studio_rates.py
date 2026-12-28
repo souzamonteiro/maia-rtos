@@ -7,13 +7,13 @@ RECORD_FPS = 15
 PREVIEW_FPS = 29
 
 
-def counters(lines, label, required):
+def counters(lines, label, required, optional=()):
     rows = [s for s in lines if s.startswith(label + " ")]
     if len(rows) != 1:
         raise ValueError(f"expected one {label} line, found {len(rows)}")
     fields = {}
     for key, value in re.findall(r"\b(\w+)=(\S+)", rows[0]):
-        if key in required:
+        if key in required or key in optional:
             if key in fields or not value.isdecimal():
                 raise ValueError(f"invalid {label} field {key}")
             fields[key] = int(value)
@@ -27,7 +27,7 @@ def report(text):
     common = {"n", "ms", "src_us"}
     rec = counters(lines, "Record", common)
     play = counters(lines, "Play", common)
-    csi = counters(lines, "CSI", {"done", "rearm", "dropped", "fault"})
+    csi = counters(lines, "CSI", {"done", "rearm", "dropped", "fault"}, {"short"})
     n, ms, period = rec["n"], rec["ms"], rec["src_us"]
     if n < 2 or not ms or not period or not play["ms"]:
         raise ValueError("need at least two frames and positive timings")
@@ -37,6 +37,10 @@ def report(text):
         raise ValueError("playback frame count or source period differs from recording")
 
     result = {}
+    if "short" in csi:
+        if csi["short"] > csi["dropped"] or 2 * csi["short"] >= csi["done"]:
+            raise ValueError("inconsistent isolated CSI discards")
+        result["incomplete_frames"] = csi["short"]
     if any(s.startswith("IRQ ") for s in lines):
         preview = counters(lines, "IRQ", {"views", "ms", "fault"})
         if preview["fault"] or not preview["ms"] or not preview["views"]:

@@ -1,5 +1,58 @@
 # Hardware evidence register
 
+## Studio discard recovery
+
+2026-12-28, native Tab5 SMP at 360 MHz, GCC 14.2.0, Studio PPA enabled.
+The [previous failure](#studio-recording-surface-and-cache-handoffs)
+had no register snapshot. A new 58000 ms attempt on 04edf3d stopped
+at 44872 ms with 452 frames, stage 11, result -7. CSI had completed and
+rearmed 1335 times, with 883 drops. The rejected IRQ reported
+`status=10 raw=230264 bridge=36 depth=0 active=0 fifo=0 high=0 dt=33442`.
+The item count was 135 below the normal 230399. The bridge signaled
+DISCARD (bit 2) alongside configuration update (bit 5). The underlying
+reason the bridge sent a partial frame remains unknown.
+
+Sources are ESP-IDF v5.4.2
+[CSI bridge raw status and clear register, lines 156–227](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/soc/esp32p4/register/soc/mipi_csi_bridge_reg.h#L156-L227)
+and the [DMA completion and rearm references](#native-csi-burst-rearm).
+Studio recording clears only DISCARD and checks readback. Recovery requires
+a prior full transfer, a short nonzero count, the exact bridge flags,
+natural completion with an idle channel, empty FIFO and zero bridge depth.
+The IRQ counts the transfer in `done`, `dropped` and `short` and rearms
+the same destination without publishing it. Stop waits for a complete
+transfer. Adjacent short transfers, failed clear or rearm and other
+errors remain fatal. Standalone preview keeps the strict gate.
+
+**Device procedure.** Used `run /sd/R26OV44.mobj` to invoke
+`camera_stream("/sd/DCIM/R26OV44.AVI",0,58000)` and read `camera status`.
+For completed clips ran `vidplay /sd/DCIM/R26OV44.AVI` and read status
+again. Reset after the diagnostic failure before removing its partial
+file. Checked both temporary paths before and after every run. Only
+timings and counters were collected. Verified the partition backup and
+write of the 1290352-byte Studio image with SHA-256
+`5a86667c262db0ad3553617ebb80080ed417938261249ed50419ace0313c9162`.
+
+| Run | Saved / ms | CSI done / rearmed / dropped | Short | AVI period µs | Played / ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 589 / 58104 | 1737 / 1736 / 1148 | 0 | 98093 | 589 / 57696 |
+| 2 | 579 / 58132 | 1735 / 1734 / 1156 | 4 | 99806 | 579 / 57704 |
+
+Both recordings and local playbacks returned stage 16 with one hardware
+JPEG and PPA completion per saved or played frame. Both had zero CSI
+faults. Run 2 exercised four isolated recoveries. The desktop restarted
+with the camera idle. Physical Stop, rollover and visual inspection were
+not tested in these timed sessions.
+
+On macOS, `python3 -B tests/hardware/camera/studio_rates.py` on each
+Record/CSI/Play group returned 1 for the unmet 15 fps target. Saved rates
+were 10.137 and 9.960 fps. AVI rates were 10.194 and 10.019 fps. Playback
+finished 17.316 and 16.132 ms after the last scheduled frame start.
+Packing averaged 42.386 and 42.770 ms, I/O 37.014 and 38.165 ms.
+`cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 184/184 including injected short frames at Stop, adjacent discards,
+failed clear, mixed errors and inconsistent counter logs. Built
+`maia_m0_image` for both Studio and default SMP (1309296 bytes).
+
 ## Studio recording surface and cache handoffs
 
 2026-12-27, Tab5, native SMP 360 MHz, GCC 14.2.0, Studio PPA enabled.

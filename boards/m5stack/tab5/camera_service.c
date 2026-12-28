@@ -461,9 +461,9 @@ int32_t host_camera_status(char *buf, size_t len) {
         if (!v->playback && sample.burst.record && written > 0 && (size_t)written < len - used) {
             const camera_burst_t *b = &sample.burst;
             snprintf(buf + used + written, len - used - written,
-                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u early=%u"
+                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u early=%u short=%u"
                      "\ngrab_us wait=%u sync=%u pack=%u release=%u",
-                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,b->detached,
+                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,b->detached,b->incomplete,
                      b->wait_us/n,b->sync_us/n,b->pack_us/n,b->release_us/n);
         }
 #else

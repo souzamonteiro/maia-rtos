@@ -17,7 +17,7 @@ typedef struct {
 #ifdef MAIA_CAMERA_IRQ_TEST
     unsigned dispatched, duration_us;
 #ifdef MAIA_CAMERA_STUDIO_PPA
-    unsigned stop_requested;
+    unsigned stop_requested, incomplete, last_incomplete;
     unsigned rejected_active, rejected_fifo, rejected_status1, rejected_us;
     /* Recording worker wall times. Exclude sensor startup from wait and
      * exclude the final release from the next grab's cache cost. */

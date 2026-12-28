@@ -1,8 +1,17 @@
 # Project status
 
-Date: 2026-12-27
+Date: 2026-12-28
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Camera Studio incomplete frame recovery — 2026-12-28
+
+[Two Tab5 recordings](../hardware/EVIDENCE.md#studio-discard-recovery)
+completed 58 seconds each. The second recovered from four isolated
+incomplete CSI transfers. All 589 and 579 saved frames played locally.
+The cause of the partial transfers remains unknown. Next, measure how
+much SD writing can overlap RGB565 packing while preserving buffer
+ownership and Stop behavior. Saved rates remain near 10 fps.
 
 ## Camera Studio recording surface — 2026-12-27
 

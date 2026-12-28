@@ -45,6 +45,11 @@ frame zero immediately, so the last deadline is `(n - 1) * src_us`.
 The elapsed time beyond that deadline includes the final display drain
 and file close. Inspect that difference and check for visible stalls.
 
+On builds with CSI discard recovery, `short` counts isolated incomplete
+transfers within `dropped`. The tool reports these as `incomplete_frames`.
+A successful session must start and end with complete transfers and
+cannot contain adjacent short transfers. Older logs omit this counter.
+
 The tool cannot establish image quality, file identity, resolution,
 individual frame timing, memory stability or Stop latency from counters.
 Validate those separately and repeat over long sessions. Host coverage
