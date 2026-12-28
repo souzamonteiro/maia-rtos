@@ -1,5 +1,89 @@
 # Hardware evidence register
 
+## Studio recording surface and cache handoffs
+
+2026-12-27, Tab5, native SMP 360 MHz, GCC 14.2.0, Studio PPA enabled.
+See [continuous CSI configuration](#camera-studio-continuous-csi-recording),
+[JPEG and DMA references](#tab5-hardware-mjpeg-recording) and Espressif
+ESP-IDF v5.4.2 [JPEG descriptor setup, lines 158–279](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_driver_jpeg/jpeg_encode.c#L158-L279).
+No changes to clocks, sensor mode, color lookup, visible size or JPEG quality.
+
+The camera worker and foreground each write 180 rows into a separate
+640 × 368 RGB565 surface at PSRAM window offset 0x388000. The last eight
+rows repeat the final visible row for JPEG. The LCD layout asserts that
+all 471040 bytes fit after both guarded framebuffers and before the
+wallpaper. Only Studio adds this range to the preview cache allowlist.
+The worker synchronizes the packed surface once for JPEG and PPA.
+
+Each incoming CSI reader still receives a full cache handoff. The worker
+synchronizes both scan guards before JPEG DMA and the rounded scan plus
+guards on completion. Invalid lengths take the full scan path. After the
+foreground copies the JPEG, only the encoder state and header can remain
+dirty in the reader. The worker synchronizes those ranges and releases
+the reader **before** rotating the separate RGB image. An oversized JPEG
+keeps the reader through the write and takes the full release path.
+A failed rotation after release stops the session and quarantines the lease.
+
+**Procedure.** Verified partition backups and firmware writes. Ran
+`camera_stream("/sd/DCIM/R26OV44.AVI",0,limit_ms)` via
+`run /sd/R26OV44.mobj`, then `camera status`, `vidplay /sd/DCIM/R26OV44.AVI`
+and `camera status` on the same Tab5. The first three limits were 7000 ms.
+The final build returns the packed RGB surface to the media layer and
+keeps the CSI pointer private to the encoder. Its limits were 9000 and
+58000 ms. Only counters and timings left the device.
+
+| Build | Saved / ms | Saved fps | AVI period µs | AVI bytes | CSI done / dropped | Play ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| eb369f9 baseline | 51 / 7030 | 7.25 | 133472 | 1068450 | 206 / 155 | 6691 |
+| Bounded cache ranges | 67 / 7004 | 9.57 | 100160 | 775374 | 203 / 136 | 6628 |
+| Separate surface | 73 / 7052 | 10.35 | 92284 | 923522 | 205 / 132 | 6661 |
+| Final short | 94 / 9055 | 10.38 | 93044 | 1145098 | 265 / 171 | 8670 |
+| Final long, aborted | 437 / 40490 | — | 91888 | 5481958 | 1204 / unknown | skipped |
+
+The four short clips completed at stage 16 with zero CSI faults. Each
+played all saved frames at the original source period, using JPEG and
+PPA hardware for each frame. Reader wait averaged 17011, 13407, 1247 and
+686 µs respectively. Release averaged 5957, 243, 345 and 341 µs. File sizes
+and storage latency varied across runs. These results cannot isolate the
+effect of each change. The final short clip took 41938 µs for packing,
+14537 µs for JPEG, 25690 µs for I/O and 22994 µs for presentation per
+frame. Presentation overlaps storage.
+
+**Long-run failure.** Image SHA-256
+`a0c3dc6096718e3f6cb587cd3e57ea9e02173c2a8bdfc7808231df2d4ae09fb7`
+returned -7 at stage 11. The IRQ path accepted 1204 completions and
+rearmed 1204 times before rejecting a completion with fault 1. All 437
+reported frames used hardware JPEG, PPA and early release. The previous
+fault path skipped copying the drop count, so the reported zero was
+unreliable. USB timed out listing the partial AVI. Reset restored the
+desktop. Verified removal of both temporary files after each test.
+The fault does not identify which completion check failed. The diagnostic
+build preserves drops at IRQ detach and reports the rejected DMA status,
+item count, bridge, depth, active state, FIFO, high status and elapsed
+delta on recording faults. All completion checks remain in force.
+
+**Validation.** On macOS, `cmake --build build -j8` and
+`ctest --test-dir build -j6 --output-on-failure` passed 184/184. Coverage
+includes both packing orders, RGB equivalence, scan boundaries, wrong
+surface rejection, post-release failure and the DMA fault message.
+`python3 -B tests/hardware/camera/studio_rates.py` on the last complete
+clip returned 1 as expected, with 10.381 saved fps, 10.748 AVI fps and
+playback finishing 16.908 ms after the last scheduled frame start.
+Built `maia_m0_image` for default SMP (1309296 bytes) and Studio
+(1290016 bytes). The diagnostic Studio image SHA-256 is
+`478e2111e489221142a9006ae4adf6d2ad3abd10c25346a82cb6e238b9d3ab9c`.
+After verified installation, `camera encode-test` and `camera ppa-test`
+both returned zero mismatches. Desktop boot and idle camera verified.
+
+**Separate synthetic experiment.** A temporary build ran two nine-pass
+single-core RGB565 comparisons via `camera encode-test` with generated
+input, without camera acquisition. Mean serial times were 42.180 and
+42.697 ms, next-row L2 preload 36.079 and 35.649 ms, L1 preload 38.348
+and 38.956 ms. All outputs matched. Global preload control remains outside
+the product pending SMP validation. References from ESP-IDF v5.4.2,
+[ROM cache declarations, lines 942–1008](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_rom/esp32p4/include/esp32p4/rom/cache.h#L942-L1008)
+and [ROM bindings, lines 217–222](https://github.com/espressif/esp-idf/blob/f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0/components/esp_rom/esp32p4/ld/esp32p4.rom.ld#L217-L222).
+
 ## Studio rate check
 
 2026-12-27, macOS host, offline analysis only. Reused the archived IRQ

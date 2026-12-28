@@ -154,16 +154,45 @@ static void check_jpeg(void) {
     }
 }
 
-static unsigned covered;
+static unsigned covered, end_guard;
 int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t bytes) {
-    assert(base == STAGING && offset == covered + DSI_FB_GUARD);
+    if (base == STUDIO_RGB_SOURCE) {
+        assert(offset == covered && ((base + offset) & 65535U) + bytes <= 65536U);
+        covered += bytes;
+        return !cache_fail;
+    }
+    assert(base == STAGING);
+    if (offset == DSI_FB_GUARD + JPEG_SCAN + SCAN_CAPACITY &&
+        covered != JPEG_SCAN + SCAN_CAPACITY) {
+        assert(bytes == GUARD);
+        ++end_guard;
+        return !cache_fail;
+    }
+    assert(offset == covered + DSI_FB_GUARD);
     assert(((base + offset) & 65535U) + bytes <= 65536U);
     covered += bytes;
     return !cache_fail;
 }
 int main(void) {
+    assert(encode_sync(STUDIO_RGB_SOURCE, 0, SLOT) && covered == SLOT);
+    covered = 0;
     assert(encode_sync(STAGING + DSI_FB_GUARD, 0, SLOT) && covered == SLOT);
-    assert(p4_ppa_record(DSI_FB_SOURCE, DSI_FB_SOURCE) < 0);
+    unsigned slot = STAGING + DSI_FB_GUARD;
+    covered = JPEG_SCAN - GUARD;
+    assert(scan_sync(slot, 0) && covered == JPEG_SCAN && end_guard == 1);
+    covered = JPEG_SCAN - GUARD;
+    assert(scan_sync(slot, 16385) && covered == JPEG_SCAN + 16512 && end_guard == 2);
+    covered = JPEG_SCAN - GUARD;
+    assert(scan_sync(slot, SCAN_CAPACITY) && covered == DSI_FB_BYTES);
+    cache_fail = 1;
+    covered = JPEG_SCAN - GUARD;
+    assert(!scan_sync(slot, 123));
+    cache_fail = 0;
+    assert(p4_ppa_record(STAGING) < 0);
+    reset(0);
+    assert(!p4_ppa_record(DSI_FB_SOURCE) && launched && !owned);
+    assert(descriptors[0][3] == STUDIO_RGB_SOURCE);
+    assert(descriptors[1][3] == DSI_FB_SOURCE + TOP * STRIDE * 2);
     assert(p4_record_encode((void *)(uintptr_t)STAGING, DSI_FB_SOURCE, NULL, NULL, NULL) < 0);
     check_jpeg();
     unsigned sleep_us = 0;

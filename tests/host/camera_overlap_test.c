@@ -5,6 +5,7 @@
 #endif
 #include <assert.h>
 #include "preview_burst.h"
+#include "ppa_rgb565.h"
 #include "preview_overlap.h"
 #include "lcd_frame_layout.h"
 
@@ -12,7 +13,7 @@
 #define __maia_camera_frame (MAIA_PSRAM_WINDOW_VADDR + 0x600000U)
 static unsigned fail, draws;
 #ifdef MAIA_CAMERA_PPA_OVERLAP
-static unsigned guard_calls, fail_guard, recording;
+static unsigned guard_calls, fail_guard, recording, state_sync, prefix_sync;
 #endif
 static uint32_t clock_us = UINT32_MAX;
 static uint32_t maia_time_us(void) { return clock_us++; }
@@ -37,6 +38,8 @@ int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t byt
     assert(bytes && !((base | offset | bytes) & 127U));
     assert(((base + offset) & 65535U) + bytes <= 65536U);
 #ifdef MAIA_CAMERA_PPA_OVERLAP
+    if (recording && offset == JPEG_ENCODER_OFFSET + DSI_FB_GUARD) ++state_sync;
+    if (recording && offset == JPEG_INPUT + DSI_FB_GUARD && bytes == JPEG_SCAN - JPEG_INPUT) ++prefix_sync;
     if (!recording && base != DSI_FB_SOURCE + 320U * 1440U) {
         assert(bytes == DSI_FB_GUARD);
         assert(offset == (guard_calls % 2 ? CAMERA_FRAME_BYTES + DSI_FB_GUARD : 0));
@@ -46,7 +49,6 @@ int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t byt
     return !fail;
 }
 #ifdef MAIA_CAMERA_PPA_OVERLAP
-#include "ppa_rgb565.h"
 static int dma_error;
 int p4_ppa_preview_half(uint32_t src, uint32_t front, unsigned *sleep_us) {
     assert(front == DSI_FB_SOURCE);
@@ -74,7 +76,8 @@ static int refuse_release(uint16_t *pixels, uint32_t front) {
     fail = 1;
     return 0;
 }
-static int acknowledge(void) {
+static int acknowledge(uint32_t front) {
+    assert(front == held->front);
     assert(!held->pair.busy && held->pair.rendered == 1);
     unsigned completed = held->pair.dma;
     assert(preview_pair_complete(&held->pair));
@@ -107,6 +110,7 @@ int main(void) {
     held = &early;
     early.burst = &detached;
     assert(overlap_step(&early) && detached.stop_requested && detached.detached == 1);
+    assert(state_sync == 1 && prefix_sync == 1);
     assert(!detached.after_release && early.pair.busy && early.pair.dropped == 4);
     early.running = 0;
     assert(overlap_step(&early) && !early.pair.busy && early.pair.dropped == 5);

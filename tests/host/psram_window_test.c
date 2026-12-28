@@ -55,7 +55,8 @@ int maia_psram_window_test_rom(unsigned op,void *arg){
                r->bytes==MAIA_PSRAM_WINDOW_BYTES);
         if(op==4U){assert((reg[0][0x3C/4]&0x80000001U)==1U);if(sync_busy)busy=1;}
     }
-    if(op==6U){maia_psram_cache_range_test_t *r=arg;assert(r&&r->address>=MAIA_PSRAM_WINDOW_VADDR+128U&&(r->bytes==921600U||r->bytes==1843200U||r->bytes==65536U));}
+    if(op==6U){maia_psram_cache_range_test_t *r=arg;assert(r&&r->address>=MAIA_PSRAM_WINDOW_VADDR+128U&&(r->bytes==921600U||r->bytes==1843200U||r->bytes==65536U||
+        (r->bytes==128U && r->address==STUDIO_RGB_SOURCE+STUDIO_RGB_BYTES-128U)));}
     return 0;
 }
 static void setup(void){
@@ -118,10 +119,14 @@ int main(void){
     assert(!maia_psram_window_preview_chunk(staging, 0, 65536U + 128));
     assert(!maia_psram_window_preview_chunk(staging - 128, 0, 128));
     assert(rom_calls == calls);
+    assert(!maia_psram_window_preview_chunk(STUDIO_RGB_SOURCE, STUDIO_RGB_BYTES, 128));
+    assert(!maia_psram_window_preview_chunk(STUDIO_RGB_SOURCE + 128, 0, 128));
+    assert(maia_psram_window_preview_chunk(STUDIO_RGB_SOURCE, STUDIO_RGB_BYTES - 128, 128));
+    assert(rom_calls == calls + 1);
     assert(maia_psram_window_preview_chunk(staging, 128, 65536U));
     assert(maia_psram_window_preview_chunk(back - DSI_FB_GUARD, 0, 65536U));
     assert(maia_psram_window_preview_chunk(DSI_FB_SOURCE + 320U * 1440U, 0, 65536U));
-    assert(rom_calls == calls + 3);
+    assert(rom_calls == calls + 4);
 #endif
     calls=rom_calls;assert(maia_psram_window_edit_prepare_dma_write(back,1843200U)&&rom_calls==calls+1U);
     calls=rom_calls;assert(maia_psram_window_edit_sync_dma_write(back,921600U)&&rom_calls==calls+1U);

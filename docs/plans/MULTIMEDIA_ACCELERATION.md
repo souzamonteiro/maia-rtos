@@ -21,12 +21,13 @@ sustained performance. Report elapsed time and dropped frames alongside fps.
 Keep acceleration in the SoC backend and maintain the software paths.
 
 Use the [counter-only rate check](../../tests/hardware/camera/README.md#studio-rate-check)
-on matched inputs with the same card and encoder settings. The latest
-[Tab5 measurement](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release)
-saved 64 frames in 7.072 s (9.05 fps) with a 9.44 fps AVI. At 15 fps the
-average budget is 66.7 ms per saved frame. The current 110.5 ms average
-includes startup and finalization. Profile overlapping stages separately
-before deciding which work to move or eliminate.
+on matched inputs with the same card and encoder settings. The latest complete
+[short test](../hardware/EVIDENCE.md#studio-recording-surface-and-cache-handoffs)
+saved 94 frames in 9.055 s (10.38 fps) with a 10.75 fps AVI. The longer
+test failed at 40.49 s. Resolve the CSI rejection before further tuning.
+At 15 fps the average budget is 66.7 ms per saved frame. The short test
+averaged 96.3 ms including startup and finalization. Packing consumed
+41.9 ms per frame. Presentation and storage overlap.
 
 ## Native P4 video path
 

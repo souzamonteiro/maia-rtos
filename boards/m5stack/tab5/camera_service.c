@@ -100,7 +100,9 @@ static unsigned scan_bytes;
 static int encode_video(const uint16_t *pixels, const uint8_t **data, uint32_t *size) {
 #ifdef MAIA_CAMERA_STUDIO_PPA
     if (record_pixels) {
-        if (pixels != record_pixels) return -1;
+        if (pixels != p4_record_surface()) return -1;
+        /* The scan goes into the guarded CSI reader, separate from RGB. */
+        pixels = record_pixels;
     } else
 #endif
     if (pixels != __maia_camera_frame) return 1;
@@ -166,7 +168,7 @@ static unsigned channel_delta(unsigned a, unsigned b) {
  * guard has been checked. Keep the 640x360 view available for the PPA. */
 static int encode_frame(unsigned *length) {
     uint8_t *base = (uint8_t *)__maia_camera_frame;
-    maia_jpeg_encoder_t *enc = (void *)(base + 0x80000);
+    maia_jpeg_encoder_t *enc = (void *)(base + JPEG_ENCODER_OFFSET);
     if (maia_jpeg_video_header(enc)) return -21;
     int rc = p4_jpeg_encode(__maia_camera_frame,enc->quant,length,&ppa_report);
     if (!rc) memcpy(base+JPEG_SCAN-MAIA_VIDEO_JPEG_HEADER,enc->out,MAIA_VIDEO_JPEG_HEADER);
@@ -182,8 +184,16 @@ static int record_exchange(void) {
 }
 
 /* The completion acknowledges PRESENT. Keep the session token until
- * the writer signals GRAB or END. No pixel access is allowed here. */
-static int record_next(void) {
+ * the writer signals GRAB or END. Only read the separate RGB surface here. */
+static int record_next(uint32_t front) {
+    uint64_t start = maia_time_us();
+    display_rc = p4_ppa_record(front);
+    display_us = (unsigned)(maia_time_us() - start);
+    if (display_rc) {
+        record_pixels = NULL;
+        return -1;
+    }
+    ++ppa_frames;
     int ok = record_exchange();
     record_pixels = NULL;
     if (!ok || (capture != GRAB_BALANCED && capture != END_RECORD)) return -1;
@@ -202,7 +212,7 @@ static int record_reader(uint16_t *pixels, uint32_t front) {
     /* Publish immutable gains and the guarded reader to the foreground.
      * Its PACKED request joins the two disjoint sets of rows. */
     if (maia_sem_post(&response) != MAIA_OK) goto fault;
-    camera_pack_part(pixels, sample.colors, 0);
+    camera_pack_part(pixels, p4_record_surface(), sample.colors, 0);
     if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK ||
         capture != PACKED) goto fault;
     sample.burst.pack_us += (uint32_t)maia_time_us() - pack_start;
@@ -210,26 +220,21 @@ static int record_reader(uint16_t *pixels, uint32_t front) {
     if (capture == END_RECORD) goto stop;
     if (capture != ENCODE) goto fault;
     uint8_t *base = (uint8_t *)pixels;
-    maia_jpeg_encoder_t *enc = (void *)(base + 0x80000);
+    maia_jpeg_encoder_t *enc = (void *)(base + JPEG_ENCODER_OFFSET);
     if (maia_jpeg_video_header(enc) ||
         p4_record_encode(pixels,front,enc->quant,&scan_bytes,&ppa_report)) goto fault;
     memcpy(base+JPEG_SCAN-MAIA_VIDEO_JPEG_HEADER,enc->out,MAIA_VIDEO_JPEG_HEADER);
     ++jpeg_frames;
     if (!record_exchange()) goto fault;
     if (capture == END_RECORD) goto stop;
-    if (capture != PRESENT || display_pixels != pixels) goto fault;
-    uint64_t start = maia_time_us();
-    display_rc = p4_ppa_record((uintptr_t)pixels,front);
-    display_us = (unsigned)(maia_time_us() - start);
-    if (display_rc) goto fault;
-    ++ppa_frames;
+    if (capture != PRESENT || display_pixels != p4_record_surface()) goto fault;
     if (scan_bytes <= sizeof __maia_overlay_first - MAIA_VIDEO_JPEG_HEADER) {
         sample.burst.after_release = record_next;
         return 0;
     }
     /* An oversized JPEG still resides in the CSI reader. Hold that
      * reader until the foreground has finished the SD transfer. */
-    return record_next();
+    return record_next(front);
 stop:
     record_pixels = NULL;
     return 1;
@@ -243,9 +248,10 @@ fault:
 static int jpeg_test(void) {
     static const uint16_t bars[] = {0xf800,0x07e0,0x001f,0xffff,0x0000};
     uint8_t *base = (uint8_t *)__maia_camera_frame;
-    maia_jpeg_encoder_t *enc = (void *)(base + 0x80000);
-    _Static_assert(640*368*2 + 2*JPEG_GUARD <= 0x80000 &&
-                   0x80000 + sizeof(*enc) <= JPEG_INPUT &&
+    maia_jpeg_encoder_t *enc = (void *)(base + JPEG_ENCODER_OFFSET);
+    _Static_assert(640*368*2 + 2*JPEG_GUARD <= JPEG_ENCODER_OFFSET &&
+                   JPEG_ENCODER_OFFSET + sizeof(*enc) <= JPEG_INPUT &&
+                   JPEG_INPUT + MAIA_VIDEO_JPEG_HEADER <= JPEG_SCAN &&
                    JPEG_INPUT + JPEG_MAX + 2*JPEG_GUARD <= sizeof __maia_camera_frame,
                    "Keep both guarded buffers disjoint from encoder state");
     struct jpeg_sink sink = {base + JPEG_INPUT + JPEG_GUARD, 0};
@@ -430,6 +436,21 @@ int32_t host_camera_status(char *buf, size_t len) {
     int used = snprintf(buf, len, "Camera %s (result %d, stage %u)", !running ? "unavailable" :
              failed ? "faulted until reset" : initialized ? "ready" : "idle", result, (unsigned)stage);
     const camera_video_stats_t *v = camera_media_stats();
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    const camera_burst_t *burst = &sample.burst;
+    if (!v->playback && burst->record && burst->fault == 1 && used > 0 && (size_t)used < len) {
+        /* Keep the failure snapshot within the shell's 288-byte buffer. */
+        snprintf(buf + used, len - used,
+                 "\nRecord n=%u ms=%u src_us=%u"
+                 "\nCSI done=%u rearm=%u dropped=%u fault=1"
+                 "\nDMA status=%u raw=%u bridge=%u depth=%u active=%u fifo=%u high=%u dt=%u",
+                 v->frames, v->total_ms, v->source_us, burst->done, burst->rearmed,
+                 burst->dropped, burst->status, burst->raw, burst->bridge, burst->depth,
+                 burst->rejected_active, burst->rejected_fifo, burst->rejected_status1,
+                 burst->rejected_us - burst->elapsed_us);
+        return leave(-1);
+    }
+#endif
     if (v->frames && used > 0 && (size_t)used < len) {
         unsigned n = v->frames;
         int written = snprintf(buf + used, len - used,
@@ -608,8 +629,8 @@ static const uint16_t *grab_video(void) {
 #ifdef MAIA_CAMERA_STUDIO_PPA
     if (sample.burst.record) {
         if (rc || !record_pixels) return NULL;
-        camera_pack_part(record_pixels, sample.colors, 1);
-        return send_request(PACKED) ? NULL : record_pixels;
+        camera_pack_part(record_pixels, p4_record_surface(), sample.colors, 1);
+        return send_request(PACKED) ? NULL : p4_record_surface();
     }
 #endif
     if (!rc) sample.first_frame = 0;

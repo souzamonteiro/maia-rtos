@@ -18,6 +18,7 @@ typedef struct {
     unsigned dispatched, duration_us;
 #ifdef MAIA_CAMERA_STUDIO_PPA
     unsigned stop_requested;
+    unsigned rejected_active, rejected_fifo, rejected_status1, rejected_us;
     /* Recording worker wall times. Exclude sensor startup from wait and
      * exclude the final release from the next grab's cache cost. */
     unsigned wait_us, sync_us, pack_us, release_us;
@@ -26,7 +27,7 @@ typedef struct {
     int (*record)(uint16_t *pixels, uint32_t front);
     /* Optional one-shot acknowledgement after the reader is reusable.
      * Worker only, IRQs enabled. Same return convention as record. */
-    int (*after_release)(void);
+    int (*after_release)(uint32_t front);
     unsigned detached;
 #endif
 #endif
@@ -59,6 +60,12 @@ static inline int burst_accept(camera_burst_t *b, unsigned elapsed,
         (b->status & ~0xAU) || fifo || status1 || !expected ||
         b->raw != expected - 1U || (b->bridge & ~0x20U) || b->depth ||
         elapsed <= b->elapsed_us) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+        b->rejected_active = active;
+        b->rejected_fifo = fifo;
+        b->rejected_status1 = status1;
+        b->rejected_us = elapsed;
+#endif
         b->fault = 1;
         return 0;
     }

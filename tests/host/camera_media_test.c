@@ -85,20 +85,14 @@ static void test_preview(void) {
     memcpy(direct, frame, sizeof direct);
     assert(camera_preview_pack(direct, count - 4, direct, &lut, 1));
     assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
-    /* No destination row may overwrite an input used by the other task. */
-    unsigned assigned = 0;
-    for (unsigned y = 0; y < 360; ++y) {
-        assigned += camera_pack_foreground(y);
-        if (y % 4 < 2)
-            assert(camera_pack_foreground(y) == camera_pack_foreground(y / 4));
-    }
-    assert(assigned == 190);
+    /* Check disjoint output and leave the padding untouched until JPEG. */
     for (unsigned first = 0; first < 2; ++first) {
-        memcpy(direct, frame, sizeof direct);
-        camera_pack_part(direct, &lut, first);
-        camera_pack_part(direct, &lut, 1 - first);
+        memset(direct, 0xa5, sizeof direct);
+        camera_pack_part(frame, direct, &lut, first);
+        assert(direct[(1 - first) * 640 * 180] == 0xa5a5);
+        camera_pack_part(frame, direct, &lut, 1 - first);
         assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
-        assert(!memcmp(direct + 640*360, frame + 640*360, (count - 640*360) * sizeof *frame));
+        assert(direct[640 * 360] == 0xa5a5);
     }
     frame[0] = 0xf81f;
     assert(camera_preview_pack(frame, count, preview, &lut, 0));

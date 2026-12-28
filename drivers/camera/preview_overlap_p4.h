@@ -70,6 +70,20 @@ static int overlap_pending(const overlap_t *o) {
     return o->phase == PREVIEW_FLUSH || o->pair.busy;
 }
 
+#ifdef MAIA_CAMERA_STUDIO_PPA
+#include <maia/services/jpeg_encoder.h>
+static int record_release(uint32_t base, int detached) {
+    if (!detached) return maia_psram_window_preview_range(base, 0, OVERLAP_RANGE);
+    /* Before JPEG starts, the codec flushes the entire packed input and
+     * both scan guards. After that only encoder state and the JFIF prefix
+     * can be CPU-dirty. PPA reads the input and the writer has a copy.
+     * The next incoming handoff still invalidates the full reader. */
+    unsigned state = (sizeof(maia_jpeg_encoder_t) + 127U) & ~127U;
+    return maia_psram_window_preview_range(base, DSI_FB_GUARD + JPEG_ENCODER_OFFSET, state) &&
+           maia_psram_window_preview_range(base, DSI_FB_GUARD + JPEG_INPUT, JPEG_SCAN - JPEG_INPUT);
+}
+#endif
+
 static int overlap_advance(overlap_t *o) {
 #ifdef MAIA_CAMERA_PPA_OVERLAP
     unsigned slot = o->pair.reading;
@@ -91,7 +105,7 @@ static int overlap_advance(overlap_t *o) {
         o->burst->sync_us += (uint32_t)maia_time_us() - begin;
         int rc = o->burst->record((uint16_t *)(uintptr_t)src, o->front);
         begin = (uint32_t)maia_time_us();
-        if (rc < 0 || !maia_psram_window_preview_range(base, 0, OVERLAP_RANGE)) {
+        if (rc < 0 || !record_release(base, !rc && o->burst->after_release)) {
             /* Leave busy set until the channel ends. A failed JPEG or
              * PPA drain must not return either surface to the CPU. */
             o->ppa_error = -1;
@@ -129,7 +143,7 @@ static int overlap_advance(overlap_t *o) {
         /* CSI may reserve the next frame while the foreground writes the
          * detached JPEG. Never consume it before the next GRAB request. */
         ++o->burst->detached;
-        int rc = o->burst->after_release();
+        int rc = o->burst->after_release(o->front);
         o->burst->after_release = NULL;
         /* SD time overlaps this interval. Charge only the remaining wait
          * after the foreground requests another frame. */

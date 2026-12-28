@@ -18,8 +18,12 @@ int p4_record_encode(uint16_t *pixels, uint32_t front, const uint8_t quant[2][64
     *length = test_scan;
     return codec_error;
 }
-int p4_ppa_record(uint32_t src, uint32_t front) {
-    assert(src == (uint32_t)(uintptr_t)record_pixels && front == 42);
+uint16_t *p4_record_surface(void) {
+    static uint16_t rgb[640 * 368];
+    return rgb;
+}
+int p4_ppa_record(uint32_t front) {
+    assert(front == 42);
     return draw_error;
 }
 
@@ -57,7 +61,7 @@ maia_status_t maia_sem_wait(maia_sem_t *sem, uint32_t timeout) {
         if (capture == GRAB_BALANCED) capture = skip_join ? ENCODE : PACKED;
         else if (capture == PACKED) capture = ENCODE;
         else if (capture == ENCODE) {
-            display_pixels = record_pixels;
+            display_pixels = p4_record_surface();
             capture = PRESENT;
         } else capture = next;
         return MAIA_OK;
@@ -84,7 +88,8 @@ int camera_media_record_balanced(const char *path, unsigned seconds, unsigned fp
                                  camera_grab_fn get, camera_stop_fn stop,
                                  const camera_present_t *display) {
     assert(path && seconds == 1 && !fps && stop && display == &presenter);
-    assert(get() == __maia_camera_frame + 64 && !sample.first_frame);
+    assert(get() == p4_record_surface() && !sample.first_frame);
+    assert(encode_video(record_pixels, NULL, NULL) < 0);
     return 1;
 }
 int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, unsigned bytes,
@@ -113,13 +118,13 @@ int main(void) {
     next = GRAB_BALANCED;
     assert(record_reader(__maia_camera_frame,42) == 0 && record_pixels);
     assert(sample.burst.after_release == record_next);
-    assert(!sample.burst.after_release() && !record_pixels);
+    assert(!sample.burst.after_release(42) && !record_pixels);
     sample.burst.after_release = NULL;
     test_scan = capacity - MAIA_VIDEO_JPEG_HEADER;
     next = END_RECORD;
     assert(record_reader(__maia_camera_frame,42) == 0 && record_pixels);
     assert(sample.burst.after_release == record_next);
-    assert(sample.burst.after_release() == 1 && !record_pixels);
+    assert(sample.burst.after_release(42) == 1 && !record_pixels);
     sample.burst.after_release = NULL;
     capture = GRAB_BALANCED;
     test_scan = capacity - MAIA_VIDEO_JPEG_HEADER + 1;
@@ -133,7 +138,8 @@ int main(void) {
     capture = GRAB_BALANCED;
     codec_error = 0;
     draw_error = -6;
-    assert(record_reader(__maia_camera_frame,42) < 0 && !record_pixels && display_rc);
+    assert(record_reader(__maia_camera_frame,42) == 0 && record_pixels);
+    assert(sample.burst.after_release(42) < 0 && !record_pixels && display_rc);
     running = 1;
     downs = 4;
     assert(host_camera_stream(NULL, 0, 25) == 12 && waits == 3 && !busy);
@@ -149,6 +155,13 @@ int main(void) {
     assert(!host_camera_status(status, sizeof status));
     assert(strstr(status, "early=51"));
     assert(strstr(status, "grab_us wait=10000 sync=20000 pack=30000 release=25000"));
+    sample.burst.status = 10;
+    sample.burst.raw = 230399;
+    sample.burst.rearmed = sample.burst.done;
+    assert(!burst_accept(&sample.burst, 6886794, 230400, 1, 2, 3));
+    assert(host_camera_status(status, sizeof status) < 0 && !busy);
+    assert(strstr(status, "dropped=154 fault=1"));
+    assert(strstr(status, "status=10 raw=230399 bridge=0 depth=0 active=1 fifo=2 high=3 dt=33000"));
     video.playback = 1;
     assert(!host_camera_status(status, sizeof status) && !strstr(status, "grab_us"));
     assert(host_camera_stream("clip", 1, 0) == 1 && !busy);

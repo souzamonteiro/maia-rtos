@@ -93,6 +93,8 @@ static uint32_t preview_irq_run(preview_irq_t *s, uint32_t first) {
     camera_write(CAMERA_DMA_SIGNAL, 0);
 #ifdef MAIA_CAMERA_OVERLAP_TEST
     o->running = 0;
+    /* Preserve the IRQ counts even if shutdown cannot drain the reader. */
+    b->dropped = o->pair.dropped;
 #endif
     if (fault) b->fault = fault;
     if (!b->fault && (!burst_finished(b) || b->dispatched + 1U != b->done))

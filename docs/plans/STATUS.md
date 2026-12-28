@@ -4,12 +4,21 @@ Date: 2026-12-27
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio recording surface — 2026-12-27
+
+[Tab5 tests](../hardware/EVIDENCE.md#studio-recording-surface-and-cache-handoffs)
+confirmed 94 saved and replayed frames over 9.055 s of recording (10.38
+saved fps, 10.75 AVI fps). The 58 s test stopped at 40.49 s with CSI
+fault 1. The diagnostic image preserves the rejected completion data.
+Next, repeat the timed capture and inspect the failure before tuning
+RGB565 packing. Sustained recording at 15 fps remains open.
+
 ## Camera Studio performance target — 2026-12-27
 
 The owner selected [15 sustained fps for 640 × 360 recording](MULTIMEDIA_ACCELERATION.md).
 Preserve approximately 29 fps preview and source-paced playback. Higher
 recording rates can wait until after 1.0.0. The [counter check](../hardware/EVIDENCE.md#studio-rate-check)
-reports 9.05 saved fps and 9.44 fps AVI cadence on the latest short clip.
+reports 9.05 saved fps and 9.44 fps AVI cadence on the baseline clip.
 The recording target remains open.
 
 ## Camera Studio early reader release — 2026-12-27

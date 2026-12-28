@@ -447,19 +447,43 @@ static unsigned scan_length(uint32_t w0, uint32_t w1) {
 }
 
 #ifdef MAIA_CAMERA_STUDIO_PPA
-int p4_ppa_record(uint32_t src, uint32_t front) {
-    if (!valid_capture_pair(src, front)) return -1;
+uint16_t *p4_record_surface(void) {
+    _Static_assert(STUDIO_RGB_BYTES == SLOT, "JPEG input size");
+    return (uint16_t *)(uintptr_t)STUDIO_RGB_SOURCE;
+}
+
+int p4_ppa_record(uint32_t front) {
+    if (maia_arch_core_id() || (front != DSI_FB_SOURCE && front != DSI_FB_BACK_SOURCE)) return -1;
     p4_ppa_report_t r = {0};
-    return rotate(src, front + TOP * STRIDE * 2, &r);
+    return rotate(STUDIO_RGB_SOURCE, front + TOP * STRIDE * 2, &r);
 }
 #endif
 
 static int encode_sync(uint32_t base, unsigned offset, unsigned bytes) {
 #ifdef MAIA_CAMERA_STUDIO_PPA
+    if (base == STUDIO_RGB_SOURCE)
+        return maia_psram_window_preview_range(base, offset, bytes);
     if (base != STAGING)
         return maia_psram_window_preview_range(base - DSI_FB_GUARD, offset + DSI_FB_GUARD, bytes);
 #endif
     return sync_range(base + offset, bytes);
+}
+
+/* The Studio lease synchronizes the entire CSI reader before packing.
+ * Only the two scan guards are subsequently written by the CPU in this
+ * range. After DMA, invalidate the validated scan and both guards. Keep
+ * the full handoff for standalone staging and malformed completions. */
+static int scan_sync(uint32_t base, unsigned bytes) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (base != STAGING && bytes < SCAN_CAPACITY) {
+        unsigned aligned = (bytes + GUARD - 1U) & ~(GUARD - 1U);
+        return encode_sync(base, JPEG_SCAN - GUARD, GUARD + aligned) &&
+               encode_sync(base, JPEG_SCAN + SCAN_CAPACITY, GUARD);
+    }
+#else
+    (void)bytes;
+#endif
+    return encode_sync(base, JPEG_SCAN - GUARD, SCAN_CAPACITY + 2 * GUARD);
 }
 
 static int encode_slot(uint16_t *pixels, const uint8_t quant[2][64],
@@ -476,18 +500,22 @@ static int encode_slot(uint16_t *pixels, const uint8_t quant[2][64],
         scan[SCAN_CAPACITY+i] = 0xa5;
     }
     /* Complete the final MCU row without changing the visible height. */
-    for (unsigned i=W*H; i<W*368; ++i) pixels[i] = pixels[i-W];
+    uint16_t *rgb = pixels;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    if (base != STAGING) rgb = p4_record_surface();
+#endif
+    for (unsigned i=W*H; i<W*368; ++i) rgb[i] = rgb[i-W];
     uint32_t *out = descriptors[0], *in = descriptors[1];
     out[0] = BIT(31) | BIT(30) | BIT(29) | (48<<14) | 16;
     out[1] = (3U<<28) | (W<<14) | 368;
     out[2] = in[2] = BIT(28);
-    out[3] = base;
+    out[3] = (uintptr_t)rgb;
     out[4] = in[4] = 0;
     in[0] = BIT(31) | (SCAN_CAPACITY & 16383);
     in[1] = BIT(28) | (SCAN_CAPACITY >> 14);
     in[3] = base + JPEG_SCAN;
-    if (!encode_sync(base,0,SLOT) ||
-        !encode_sync(base,JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD) ||
+    if (!encode_sync((uintptr_t)rgb,0,SLOT) ||
+        !scan_sync(base, 0) ||
         maia_esp32p4_cache_writeback_invalidate(tx,sizeof descriptors)) return -2;
     if (!clocks_on(1)) return 1;
     DMA(0xa04) |= BIT(2);
@@ -517,7 +545,7 @@ static int encode_slot(uint16_t *pixels, const uint8_t quant[2][64],
     if (rc) return rc;
     unsigned n = scan_length(r->desc,in[1]);
     r->prep = in[1];
-    if (!encode_sync(base,JPEG_SCAN-GUARD,SCAN_CAPACITY+2*GUARD)) return -11;
+    if (!scan_sync(base, n ? n : SCAN_CAPACITY)) return -11;
     for (unsigned i=0; i<GUARD; ++i)
         if (((uint8_t *)pixels)[JPEG_SCAN-GUARD+i]!=0x5a || scan[SCAN_CAPACITY+i]!=0xa5) return -12;
     if (n < 3 || scan[n-2]!=255 || scan[n-1]!=217) return -22;

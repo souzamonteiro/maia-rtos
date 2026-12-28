@@ -299,6 +299,9 @@ int maia_psram_window_preview_chunk(uint32_t base, uint32_t offset, uint32_t byt
     if (base == DSI_FB_SOURCE - DSI_FB_GUARD || base == DSI_FB_BACK_SOURCE - DSI_FB_GUARD ||
         base == MAIA_PSRAM_WINDOW_VADDR + 0x600000U)
         size = DSI_FB_BYTES + 2U * DSI_FB_GUARD;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    else if (base == STUDIO_RGB_SOURCE) size = STUDIO_RGB_BYTES;
+#endif
     else if (base == DSI_FB_SOURCE + 320U * 1440U || base == DSI_FB_BACK_SOURCE + 320U * 1440U)
         size = 640U * 1440U;
     else return 0;

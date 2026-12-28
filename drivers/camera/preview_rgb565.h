@@ -33,24 +33,14 @@ static inline int camera_preview_pack(const uint16_t *src, unsigned pixels,
     return different != 0;
 }
 
-/* For in-place packing, source row 2*y spans destination rows 4*y
- * and 4*y+1. Give those rows to the same task as y by looking at the
- * leading base-four digit. Both tasks advance in increasing row order,
- * so a write can only replace samples already consumed by that task.
- * Row zero reads left to right before overwriting its own input. */
-static inline unsigned camera_pack_foreground(unsigned y) {
-    while (y >= 4) y /= 4;
-    return y <= 1;
-}
-
-/* Validated full CSI reader only, with first-frame gains already frozen.
- * Both tasks must join before handing any part of the frame to DMA. */
-static inline void camera_pack_part(uint16_t *pixels, const preview_strip_t *colors,
-                                    unsigned foreground) {
-    for (unsigned y = 0; y < CAMERA_PREVIEW_HEIGHT; ++y) {
-        if (camera_pack_foreground(y) != foreground) continue;
+/* Validated CSI input, separate output and immutable first-frame gains.
+ * Each task owns half the rows. Join before handing the result to DMA. */
+static inline void camera_pack_part(const uint16_t *pixels, uint16_t *output,
+                                    const preview_strip_t *colors, unsigned foreground) {
+    const unsigned half = CAMERA_PREVIEW_HEIGHT / 2;
+    for (unsigned y = foreground * half; y < (foreground + 1) * half; ++y) {
         const uint16_t *row = pixels + y * 2560U;
-        uint16_t *dst = pixels + y * CAMERA_PREVIEW_WIDTH;
+        uint16_t *dst = output + y * CAMERA_PREVIEW_WIDTH;
         for (unsigned x = 0; x < CAMERA_PREVIEW_WIDTH; ++x) {
             uint16_t v = row[2U * x];
             dst[x] = colors->red[v >> 11] | colors->green[(v >> 5) & 63] |
