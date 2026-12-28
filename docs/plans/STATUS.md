@@ -4,6 +4,14 @@ Date: 2026-12-27
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio performance target — 2026-12-27
+
+The owner selected [15 sustained fps for 640 × 360 recording](MULTIMEDIA_ACCELERATION.md).
+Preserve approximately 29 fps preview and source-paced playback. Higher
+recording rates can wait until after 1.0.0. The [counter check](../hardware/EVIDENCE.md#studio-rate-check)
+reports 9.05 saved fps and 9.44 fps AVI cadence on the latest short clip.
+The recording target remains open.
+
 ## Camera Studio early reader release — 2026-12-27
 
 [Tab5 recording and playback](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release)

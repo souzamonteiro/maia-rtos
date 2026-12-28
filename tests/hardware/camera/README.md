@@ -24,6 +24,32 @@ the two firmwares may differ.
 Host regression: `tests/host/camera_validation_suite_test.py` (CTest
 `camera_validation_suite_test`; requires NumPy, otherwise SKIP).
 
+## Studio rate check
+
+Use the Python standard library to analyze existing counters offline.
+Save one `camera status` response immediately after recording and another
+after complete playback of that file without a rate override. Optionally
+include the IRQ line from a standalone timed preview. Keep one session per
+file. Include the `Record`, `CSI` and `Play` lines with no timestamps or
+prompt prefixes. No media files or USB connection are needed for analysis.
+
+```sh
+python3 -B tests/hardware/camera/studio_rates.py studio.log
+```
+
+Exit code 0 means the measured clip average and AVI cadence both meet the
+[Tab5 recording target](../../../docs/plans/MULTIMEDIA_ACCELERATION.md).
+Code 1 means the clip missed the target. Code 2 indicates invalid or
+inconsistent counters. Preview is reported separately. Playback schedules
+frame zero immediately, so the last deadline is `(n - 1) * src_us`.
+The elapsed time beyond that deadline includes the final display drain
+and file close. Inspect that difference and check for visible stalls.
+
+The tool cannot establish image quality, file identity, resolution,
+individual frame timing, memory stability or Stop latency from counters.
+Validate those separately and repeat over long sessions. Host coverage
+runs as `camera_studio_rates_test` without NumPy.
+
 ## Frame format
 
 Raw camera buffer as written by DMA, **before** LCD rotation: 1280×720,

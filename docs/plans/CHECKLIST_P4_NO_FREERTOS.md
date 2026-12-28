@@ -385,6 +385,7 @@ cold boot and safe failure recovery remain pending.
 - [x] Measure [live CSI wait, cache synchronization and parallel RGB565 packing](../hardware/EVIDENCE.md#camera-studio-parallel-rgb565-packing). Both runs played all 51 frames.
 - [x] Verify [independent JPEG storage and early CSI reader release](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release) on Tab5 and simulate slow writes and oversized JPEGs on host.
 - [ ] Compare early release against the original handoff with matched input and SD workload.
+- [ ] Validate [15 sustained saved fps at 640 × 360](MULTIMEDIA_ACCELERATION.md) on Tab5 with source-paced playback, approximately 29 fps standalone preview, unchanged image quality, bounded memory and responsive Stop. Higher recording rates are optional after 1.0.0.
 
 - [ ] Verify physical Stop, preview renewal after 60 seconds and recording segment rollover on Tab5.
 

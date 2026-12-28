@@ -1,23 +1,40 @@
 # Portable multimedia acceleration
 
-**Proposal for work after 1.0.0-alpha · 2026-12-20**
+**Camera Studio targets for 1.0.0 · 2026-12-27**
 
-The first target is Camera Studio on the M5Stack Tab5. The owner observed
-roughly one frame per second. The [earlier diagnostic](STATUS.md) recorded
-30 frames in 32.9 seconds, including about 0.30 seconds per frame for encoding
-and storage. Measure the desktop path separately. The current driver starts
-and stops the stream for each frame, so a faster JPEG encoder alone cannot
-resolve preview latency.
+The owner selected **15 sustained fps at 640 × 360** for MJPEG recording
+to SD on the M5Stack Tab5. Higher recording rates are optional after 1.0.0
+and must not delay the release. This is a performance target, not a cap.
+Keep the actual measured frame period in the AVI.
+
+| Mode | Target | Measurement |
+| --- | --- | --- |
+| Live preview | Preserve approximately 29 fps | Count completed LCD views over elapsed preview time, including startup and shutdown. |
+| Recording | Sustain 15 saved fps at 640 × 360 | Divide saved frames by elapsed recording time. Check the measured AVI period separately, about 66667 µs or less. |
+| Playback | Follow the recorded cadence | Play the same file without an fps override. Check frame count, source period and elapsed time against the last scheduled display. |
+
+Keep the current image quality, color correction and orientation. Preserve
+bounded memory, Stop responsiveness and recovery from slow or failed
+storage. Verify these on the desktop with repeated starts, physical Stop,
+long clips and segment rollover. A short clip average alone cannot establish
+sustained performance. Report elapsed time and dropped frames alongside fps.
+Keep acceleration in the SoC backend and maintain the software paths.
+
+Use the [counter-only rate check](../../tests/hardware/camera/README.md#studio-rate-check)
+on matched inputs with the same card and encoder settings. The latest
+[Tab5 measurement](../hardware/EVIDENCE.md#camera-studio-early-csi-reader-release)
+saved 64 frames in 7.072 s (9.05 fps) with a 9.44 fps AVI. At 15 fps the
+average budget is 66.7 ms per saved frame. The current 110.5 ms average
+includes startup and finalization. Profile overlapping stages separately
+before deciding which work to move or eliminate.
 
 ## Native P4 video path
 
 **2026-12-26.** [Recording display and SD writes](../hardware/EVIDENCE.md#camera-studio-recording-and-sd-write-overlap)
-now overlap for hardware-encoded Studio clips. The sensor still restarts
-per recorded frame. Continuous preview occupies both the LCD back buffer
-and camera staging. Before extending it to recording, assign separate
-storage for the packed frame and JPEG scan or explicitly transfer ownership
-of a completed reader until both display and storage finish. Preserve
-the measured AVI period and stop at a validated CSI completion.
+began overlapping for hardware-encoded Studio clips. This baseline
+still restarted the sensor per frame. The 2026-12-27 Studio build keeps
+CSI running, shares packing between cores and releases the reader after
+presentation when the JPEG fits in separate storage.
 
 **2026-12-26.** [Tab5 hardware MJPEG recording](../hardware/EVIDENCE.md#tab5-hardware-mjpeg-recording)
 uses the first-frame preview correction and the serialized encoder.
@@ -124,8 +141,7 @@ storage and encoder traffic before choosing a buffer count.
 Benchmark continuous capture first, then preview, then concurrent recording.
 Track frame intervals, latency, frame integrity, drops, CPU load, memory
 peak, stop time, repeated open/close and recovery after storage failures.
-Evaluate 15 fps and then 30 fps for preview. Record achieved rates separately
-for each mode. Keep software fallback tests in host CI.
+Use the mode-specific targets above. Keep software fallback tests in host CI.
 
 Use the [P4 datasheet, sections 4.2.1.1–4.2.1.7](https://documentation.espressif.com/esp32-p4_datasheet_en.pdf#page=62)
 and [DSI framebuffer reference](https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-reference/peripherals/lcd/dsi_lcd.html)

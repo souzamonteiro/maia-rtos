@@ -1,5 +1,26 @@
 # Hardware evidence register
 
+## Studio rate check
+
+2026-12-27, macOS host, offline analysis only. Reused the archived IRQ
+line from the [eight-second preview](#camera-studio-continuous-ppa-preview)
+and the Record, CSI and Play lines from the [64-frame early release
+run](#camera-studio-early-csi-reader-release). These are separate
+sessions. The firmware, camera and SD were untouched.
+
+`python3 -B tests/hardware/camera/studio_rates.py studio.log` reported
+29.100 displayed preview fps, 9.050 saved fps (64 frames over 7072 ms)
+and 9.436 AVI fps (105978 µs per frame). Playback returned 64 frames
+at the same source period in 6694 ms, 17.386 ms past the last scheduled
+frame start. The command returned 1 as expected for a clip below the
+15 fps recording target. This is a short baseline. Sustained recording,
+frame pacing and physical Stop require separate hardware validation.
+
+`cmake --build build -j8` and `ctest --test-dir build -j6 --output-on-failure`
+passed 184/184. The new regression checks the rounded 66667 µs boundary,
+a slow recording despite fast metadata, slow metadata despite a fast
+recording, invalid timings, mismatched playback and CSI faults.
+
 ## Camera Studio early CSI reader release
 
 2026-12-27, native Tab5 SMP 360 MHz, GCC 14.2.0. The Studio path
