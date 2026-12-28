@@ -6,6 +6,11 @@
 /* Single-target mode discards intermediate transfers under one cache
  * handoff. Overlap mode synchronizes each reader separately. */
 enum { BURST_LIMIT = 30 };
+#ifdef MAIA_CAMERA_STUDIO_PPA
+/* Worker only. Negative on handoff failure, zero if no reader is ready,
+ * positive for the guarded reader held until the next record or Stop. */
+typedef int (*camera_pending_fn)(void *context, const uint16_t **reader);
+#endif
 #ifdef MAIA_CAMERA_OVERLAP_TEST
 enum preview_phase {
     PREVIEW_SYNC, PREVIEW_AWB, PREVIEW_DRAW, PREVIEW_FLUSH, PREVIEW_RELEASE, PREVIEW_PHASES
@@ -27,7 +32,8 @@ typedef struct {
     int (*record)(uint16_t *pixels, uint32_t front);
     /* Optional one-shot acknowledgement after the reader is reusable.
      * Worker only, IRQs enabled. Same return convention as record. */
-    int (*after_release)(uint32_t front);
+    int (*after_release)(uint32_t front, camera_pending_fn pending, void *context);
+    unsigned ready_rows, packed_ahead;
     unsigned detached;
 #endif
 #endif

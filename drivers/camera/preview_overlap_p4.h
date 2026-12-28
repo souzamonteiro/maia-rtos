@@ -12,7 +12,7 @@ typedef struct {
 #ifdef MAIA_CAMERA_PPA_OVERLAP
     int ppa_error;
 #ifdef MAIA_CAMERA_STUDIO_PPA
-    uint32_t released_at;
+    uint32_t released_at, synced_source;
 #endif
 #else
     preview_strip_t strip;
@@ -72,6 +72,28 @@ static int overlap_pending(const overlap_t *o) {
 
 #ifdef MAIA_CAMERA_STUDIO_PPA
 #include <maia/services/jpeg_encoder.h>
+static int record_sync(overlap_t *o, unsigned slot) {
+    uint32_t base = o->address[slot] - DSI_FB_GUARD;
+    return maia_psram_window_preview_range(base, 0, OVERLAP_RANGE) &&
+           preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0);
+}
+
+/* The IRQ can reserve a reader, but only this worker can release it.
+ * Snapshot ownership with local IRQs masked, then do cache work unmasked. */
+static int record_pending(void *context, const uint16_t **reader) {
+    overlap_t *o = context;
+    uintptr_t irq = maia_arch_irq_save_local();
+    unsigned slot = o->pair.reading;
+    int ready = o->running && o->pair.busy;
+    unsigned dma = o->pair.dma;
+    maia_arch_irq_restore_local(irq);
+    if (!ready) return 0;
+    if (slot > 1 || slot == dma || !record_sync(o, slot)) return -1;
+    o->synced_source = o->address[slot];
+    *reader = (const uint16_t *)(uintptr_t)o->synced_source;
+    return 1;
+}
+
 static int record_release(uint32_t base, int detached) {
     if (!detached) return maia_psram_window_preview_range(base, 0, OVERLAP_RANGE);
     /* Before JPEG starts, the codec flushes the entire packed input and
@@ -100,8 +122,10 @@ static int overlap_advance(overlap_t *o) {
         }
         uint32_t begin = (uint32_t)maia_time_us();
         if (o->pair.rendered) o->burst->wait_us += begin - o->released_at;
-        if (!maia_psram_window_preview_range(base, 0, OVERLAP_RANGE) ||
-            !preview_guards((uint16_t *)(uintptr_t)base, o->sequence + slot, 0)) return 0;
+        if (o->synced_source) {
+            if (o->synced_source != src) return 0;
+            o->synced_source = 0;
+        } else if (!record_sync(o, slot)) return 0;
         o->burst->sync_us += (uint32_t)maia_time_us() - begin;
         int rc = o->burst->record((uint16_t *)(uintptr_t)src, o->front);
         begin = (uint32_t)maia_time_us();
@@ -141,9 +165,9 @@ static int overlap_advance(overlap_t *o) {
 #ifdef MAIA_CAMERA_STUDIO_PPA
     if (o->burst->after_release) {
         /* CSI may reserve the next frame while the foreground writes the
-         * detached JPEG. Never consume it before the next GRAB request. */
+         * detached JPEG. Only the guarded reader may be sampled early. */
         ++o->burst->detached;
-        int rc = o->burst->after_release(o->front);
+        int rc = o->burst->after_release(o->front, record_pending, o);
         o->burst->after_release = NULL;
         /* SD time overlaps this interval. Charge only the remaining wait
          * after the foreground requests another frame. */

@@ -76,11 +76,14 @@ static int refuse_release(uint16_t *pixels, uint32_t front) {
     fail = 1;
     return 0;
 }
-static int acknowledge(uint32_t front) {
+static int acknowledge(uint32_t front, camera_pending_fn pending, void *ctx) {
+    const uint16_t *reader = NULL;
+    assert(ctx == held && !pending(ctx, &reader) && !reader);
     assert(front == held->front);
     assert(!held->pair.busy && held->pair.rendered == 1);
     unsigned completed = held->pair.dma;
     assert(preview_pair_complete(&held->pair));
+    assert(pending(ctx, &reader) == 1 && (uintptr_t)reader == held->address[completed]);
     assert(preview_pair_complete(&held->pair));
     assert(held->pair.busy && held->pair.reading == completed && held->pair.dma != completed);
     return 1;
@@ -115,6 +118,30 @@ int main(void) {
     early.running = 0;
     assert(overlap_step(&early) && !early.pair.busy && early.pair.dropped == 5);
     assert(early.pair.rendered == 1 && detached.detached == 1);
+    /* On GRAB the worker consumes exactly the reserved slot. An IRQ
+     * between the early sync and GRAB cannot change the source. */
+    camera_burst_t resumed = {.record = consume};
+    overlap_t ready = o;
+    ready.burst = &resumed;
+    held = &ready;
+    const uint16_t *prepared = NULL;
+    assert(record_pending(&ready, &prepared) == 1);
+    assert((uintptr_t)prepared == ready.address[ready.pair.reading]);
+    assert(preview_pair_complete(&ready.pair) && ready.pair.dropped == 1);
+    assert(overlap_step(&ready) && !ready.synced_source && !ready.pair.busy);
+    assert(ready.pair.rendered == 1 && ready.pair.dropped == 4);
+    /* Invalid ownership and failed cache handoffs cannot publish a reader. */
+    overlap_t bad = o;
+    const uint16_t *reader = NULL;
+    bad.pair.dma = bad.pair.reading;
+    assert(record_pending(&bad, &reader) < 0 && !reader);
+    bad = o;
+    fail = 1;
+    assert(record_pending(&bad, &reader) < 0 && !reader && !bad.synced_source);
+    fail = 0;
+    bad.synced_source = bad.address[bad.pair.dma];
+    bad.burst = &session;
+    assert(!overlap_step(&bad) && bad.pair.busy);
     /* A failed outgoing cache pass must not report an early completion. */
     camera_burst_t rejected = {.record = refuse_release, .after_release = acknowledge};
     overlap_t blocked = o;

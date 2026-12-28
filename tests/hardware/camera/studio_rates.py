@@ -27,7 +27,7 @@ def report(text):
     common = {"n", "ms", "src_us"}
     rec = counters(lines, "Record", common)
     play = counters(lines, "Play", common)
-    csi = counters(lines, "CSI", {"done", "rearm", "dropped", "fault"}, {"short"})
+    csi = counters(lines, "CSI", {"done", "rearm", "dropped", "fault"}, {"short", "ahead"})
     n, ms, period = rec["n"], rec["ms"], rec["src_us"]
     if n < 2 or not ms or not period or not play["ms"]:
         raise ValueError("need at least two frames and positive timings")
@@ -41,6 +41,11 @@ def report(text):
         if csi["short"] > csi["dropped"] or 2 * csi["short"] >= csi["done"]:
             raise ValueError("inconsistent isolated CSI discards")
         result["incomplete_frames"] = csi["short"]
+    if "ahead" in csi:
+        rows = csi["ahead"]
+        if rows % 8 or rows > 360 * (n - 1):
+            raise ValueError("invalid number of rows packed during storage")
+        result["rows_prepared_per_transition"] = rows / (n - 1)
     if any(s.startswith("IRQ ") for s in lines):
         preview = counters(lines, "IRQ", {"views", "ms", "fault"})
         if preview["fault"] or not preview["ms"] or not preview["views"]:

@@ -65,13 +65,23 @@ static int present_frame(const uint16_t *pixels) {
     return rc;
 }
 
+#ifdef MAIA_CAMERA_STUDIO_PPA
+/* Timing hint only. Request and response still carry ownership. */
+static unsigned writer_busy CAMERA_DATA;
+#endif
 static int submit(const uint16_t *pixels) {
     if (!running || !pixels) return -1;
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    __atomic_store_n(&writer_busy, 1U, __ATOMIC_RELEASE);
+#endif
     display_pixels = pixels;
     capture = PRESENT;
     return maia_sem_post(&request) == MAIA_OK ? 0 : -1;
 }
 static int finish(unsigned *elapsed) {
+#ifdef MAIA_CAMERA_STUDIO_PPA
+    __atomic_store_n(&writer_busy, 0U, __ATOMIC_RELEASE);
+#endif
     if (await_response()) return -1;
     *elapsed = display_us;
     return display_rc;
@@ -184,8 +194,9 @@ static int record_exchange(void) {
 }
 
 /* The completion acknowledges PRESENT. Keep the session token until
- * the writer signals GRAB or END. Only read the separate RGB surface here. */
-static int record_next(uint32_t front) {
+ * the writer signals GRAB or END. After PPA drains, use remaining SD time
+ * to prepare at most one held reader. Never touch the detached JPEG. */
+static int record_next(uint32_t front, camera_pending_fn pending, void *context) {
     uint64_t start = maia_time_us();
     display_rc = p4_ppa_record(front);
     display_us = (unsigned)(maia_time_us() - start);
@@ -194,9 +205,29 @@ static int record_next(uint32_t front) {
         return -1;
     }
     ++ppa_frames;
+    unsigned rows = 0;
+    if (pending && __atomic_load_n(&writer_busy, __ATOMIC_ACQUIRE)) {
+        const uint16_t *reader = NULL;
+        int rc = pending(context, &reader);
+        if (rc < 0) {
+            record_pixels = NULL;
+            display_rc = -1;
+            return -1;
+        }
+        enum { ROW_BATCH = 8 };
+        _Static_assert(CAMERA_PREVIEW_HEIGHT % ROW_BATCH == 0, "Whole row batches");
+        while (rc && rows < CAMERA_PREVIEW_HEIGHT &&
+               __atomic_load_n(&writer_busy, __ATOMIC_ACQUIRE)) {
+            /* Eight rows bound work after the writer reaches finish. */
+            camera_pack_rows(reader, p4_record_surface(), sample.colors, rows, rows + ROW_BATCH);
+            rows += ROW_BATCH;
+        }
+    }
+    sample.burst.ready_rows = rows;
     int ok = record_exchange();
     record_pixels = NULL;
     if (!ok || (capture != GRAB_BALANCED && capture != END_RECORD)) return -1;
+    if (capture == GRAB_BALANCED) sample.burst.packed_ahead += rows;
     return capture == END_RECORD;
 }
 
@@ -212,7 +243,7 @@ static int record_reader(uint16_t *pixels, uint32_t front) {
     /* Publish immutable gains and the guarded reader to the foreground.
      * Its PACKED request joins the two disjoint sets of rows. */
     if (maia_sem_post(&response) != MAIA_OK) goto fault;
-    camera_pack_part(pixels, p4_record_surface(), sample.colors, 0);
+    camera_pack_part(pixels, p4_record_surface(), sample.colors, sample.burst.ready_rows, 0);
     if (maia_sem_wait(&request, MAIA_TASK_WAIT_FOREVER) != MAIA_OK ||
         capture != PACKED) goto fault;
     sample.burst.pack_us += (uint32_t)maia_time_us() - pack_start;
@@ -234,7 +265,7 @@ static int record_reader(uint16_t *pixels, uint32_t front) {
     }
     /* An oversized JPEG still resides in the CSI reader. Hold that
      * reader until the foreground has finished the SD transfer. */
-    return record_next(front);
+    return record_next(front, NULL, NULL);
 stop:
     record_pixels = NULL;
     return 1;
@@ -461,9 +492,9 @@ int32_t host_camera_status(char *buf, size_t len) {
         if (!v->playback && sample.burst.record && written > 0 && (size_t)written < len - used) {
             const camera_burst_t *b = &sample.burst;
             snprintf(buf + used + written, len - used - written,
-                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u early=%u short=%u"
+                     "\nCSI done=%u rearm=%u dropped=%u us=%u fault=%u early=%u short=%u ahead=%u"
                      "\ngrab_us wait=%u sync=%u pack=%u release=%u",
-                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,b->detached,b->incomplete,
+                     b->done,b->rearmed,b->dropped,b->elapsed_us,b->fault,b->detached,b->incomplete,b->packed_ahead,
                      b->wait_us/n,b->sync_us/n,b->pack_us/n,b->release_us/n);
         }
 #else
@@ -629,7 +660,7 @@ static const uint16_t *grab_video(void) {
 #ifdef MAIA_CAMERA_STUDIO_PPA
     if (sample.burst.record) {
         if (rc || !record_pixels) return NULL;
-        camera_pack_part(record_pixels, p4_record_surface(), sample.colors, 1);
+        camera_pack_part(record_pixels, p4_record_surface(), sample.colors, sample.burst.ready_rows, 1);
         return send_request(PACKED) ? NULL : p4_record_surface();
     }
 #endif

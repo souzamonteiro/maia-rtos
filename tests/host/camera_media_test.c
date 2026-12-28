@@ -88,9 +88,18 @@ static void test_preview(void) {
     /* Check disjoint output and leave the padding untouched until JPEG. */
     for (unsigned first = 0; first < 2; ++first) {
         memset(direct, 0xa5, sizeof direct);
-        camera_pack_part(frame, direct, &lut, first);
+        camera_pack_part(frame, direct, &lut, 0, first);
         assert(direct[(1 - first) * 640 * 180] == 0xa5a5);
-        camera_pack_part(frame, direct, &lut, 1 - first);
+        camera_pack_part(frame, direct, &lut, 0, 1 - first);
+        assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
+        assert(direct[640 * 360] == 0xa5a5);
+    }
+    /* Cover every early packing boundary, including a fully hidden frame. */
+    for (unsigned ready = 0; ready <= 360; ready += 8) {
+        memset(direct, 0xa5, sizeof direct);
+        camera_pack_rows(frame, direct, &lut, 0, ready);
+        camera_pack_part(frame, direct, &lut, ready, 1);
+        camera_pack_part(frame, direct, &lut, ready, 0);
         assert(!memcmp(direct, preview, 640 * 360 * sizeof *preview));
         assert(direct[640 * 360] == 0xa5a5);
     }

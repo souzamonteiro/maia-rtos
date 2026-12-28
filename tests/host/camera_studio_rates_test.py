@@ -31,6 +31,15 @@ class StudioRates(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 report(LOG.replace("early=64", field))
 
+    def test_prepared_rows(self):
+        self.assertNotIn("rows_prepared_per_transition", report(LOG))
+        for rows in (0, 40, 360):
+            text = LOG.replace("early=64", f"ahead={rows * 63}")
+            self.assertEqual(report(text)["rows_prepared_per_transition"], rows)
+        for value in ("1", "23040", "-8", "8 ahead=8"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                report(LOG.replace("early=64", "ahead=" + value))
+
     def test_boundary(self):
         self.assertTrue(report(BOUNDARY)["clip_average_meets_target"])
         for text in (BOUNDARY.replace("60000", "60001"), BOUNDARY.replace("66667", "66668")):

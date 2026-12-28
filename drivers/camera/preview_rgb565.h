@@ -34,11 +34,10 @@ static inline int camera_preview_pack(const uint16_t *src, unsigned pixels,
 }
 
 /* Validated CSI input, separate output and immutable first-frame gains.
- * Each task owns half the rows. Join before handing the result to DMA. */
-static inline void camera_pack_part(const uint16_t *pixels, uint16_t *output,
-                                    const preview_strip_t *colors, unsigned foreground) {
-    const unsigned half = CAMERA_PREVIEW_HEIGHT / 2;
-    for (unsigned y = foreground * half; y < (foreground + 1) * half; ++y) {
+ * Each task owns disjoint rows. Join before handing the result to DMA. */
+static inline void camera_pack_rows(const uint16_t *pixels, uint16_t *output,
+                                    const preview_strip_t *colors, unsigned begin, unsigned end) {
+    for (unsigned y = begin; y < end; ++y) {
         const uint16_t *row = pixels + y * 2560U;
         uint16_t *dst = output + y * CAMERA_PREVIEW_WIDTH;
         for (unsigned x = 0; x < CAMERA_PREVIEW_WIDTH; ++x) {
@@ -47,6 +46,15 @@ static inline void camera_pack_part(const uint16_t *pixels, uint16_t *output,
                      colors->blue[v & 31];
         }
     }
+}
+
+/* Divide only the rows left after the previous JPEG write. */
+static inline void camera_pack_part(const uint16_t *pixels, uint16_t *output,
+                                    const preview_strip_t *colors, unsigned ready,
+                                    unsigned foreground) {
+    unsigned split = (ready + CAMERA_PREVIEW_HEIGHT) / 2;
+    camera_pack_rows(pixels, output, colors, foreground ? split : ready,
+                     foreground ? CAMERA_PREVIEW_HEIGHT : split);
 }
 
 static inline int camera_preview_sample(const uint16_t *src, unsigned pixels,

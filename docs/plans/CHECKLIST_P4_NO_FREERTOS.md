@@ -388,6 +388,8 @@ cold boot and safe failure recovery remain pending.
 - [x] Verify [bounded cache synchronization and CSI release before PPA](../hardware/EVIDENCE.md#studio-recording-surface-and-cache-handoffs) on short recordings with full playback.
 - [x] Recover isolated short CSI transfers during recording. [Two 58 s tests with full playback and cleanup](../hardware/EVIDENCE.md#studio-discard-recovery) included four recovered discards.
 - [ ] Determine why the bridge occasionally emits incomplete frames under load.
+- [x] Check [all 46 RGB565 row splits on Tab5](../hardware/EVIDENCE.md#studio-rgb565-preparation-during-sd-writes) with synthetic input and host-test reader ownership.
+- [ ] Measure rows prepared during live SD writes, playback and Stop against 09dc06c on the same scene and card.
 - [ ] Validate [15 sustained saved fps at 640 × 360](MULTIMEDIA_ACCELERATION.md) on Tab5 with source-paced playback, approximately 29 fps standalone preview, unchanged image quality, bounded memory and responsive Stop. Higher recording rates are optional after 1.0.0.
 
 - [ ] Verify physical Stop, preview renewal after 60 seconds and recording segment rollover on Tab5.

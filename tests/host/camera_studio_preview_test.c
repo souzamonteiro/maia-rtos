@@ -98,6 +98,16 @@ int camera_media_play_until(const char *path, unsigned fps, uint16_t *scratch, u
     assert(stop && display == &presenter);
     return 1;
 }
+static int pending(void *context, const uint16_t **reader) {
+    assert(context == &sample && writer_busy);
+    *reader = __maia_camera_frame;
+    return 1;
+}
+static int bad_reader(void *context, const uint16_t **reader) {
+    (void)context;
+    (void)reader;
+    return -1;
+}
 int main(void) {
     unsigned capacity = sizeof __maia_overlay_first;
     uint8_t *source = (uint8_t *)__maia_camera_frame;
@@ -118,13 +128,22 @@ int main(void) {
     next = GRAB_BALANCED;
     assert(record_reader(__maia_camera_frame,42) == 0 && record_pixels);
     assert(sample.burst.after_release == record_next);
-    assert(!sample.burst.after_release(42) && !record_pixels);
+    writer_busy = 1;
+    assert(!sample.burst.after_release(42, pending, &sample) && !record_pixels);
+    assert(sample.burst.ready_rows == 360 && sample.burst.packed_ahead == 360);
+    assert(copy[0] == 0x56 && copy[capacity-1] == 0x56);
     sample.burst.after_release = NULL;
     test_scan = capacity - MAIA_VIDEO_JPEG_HEADER;
     next = END_RECORD;
     assert(record_reader(__maia_camera_frame,42) == 0 && record_pixels);
     assert(sample.burst.after_release == record_next);
-    assert(sample.burst.after_release(42) == 1 && !record_pixels);
+    assert(sample.burst.after_release(42, pending, &sample) == 1 && !record_pixels);
+    assert(sample.burst.packed_ahead == 360);
+    capture = PRESENT;
+    assert(record_next(42, bad_reader, NULL) < 0 && display_rc);
+    writer_busy = 0;
+    capture = PRESENT;
+    assert(record_next(42, pending, NULL) == 1 && !sample.burst.ready_rows);
     sample.burst.after_release = NULL;
     capture = GRAB_BALANCED;
     test_scan = capacity - MAIA_VIDEO_JPEG_HEADER + 1;
@@ -139,7 +158,7 @@ int main(void) {
     codec_error = 0;
     draw_error = -6;
     assert(record_reader(__maia_camera_frame,42) == 0 && record_pixels);
-    assert(sample.burst.after_release(42) < 0 && !record_pixels && display_rc);
+    assert(sample.burst.after_release(42, pending, NULL) < 0 && !record_pixels && display_rc);
     running = 1;
     downs = 4;
     assert(host_camera_stream(NULL, 0, 25) == 12 && waits == 3 && !busy);
@@ -153,7 +172,7 @@ int main(void) {
         .dropped=154, .detached=51, .elapsed_us=6853794, .wait_us=510000, .sync_us=1020000,
         .pack_us=1530000, .release_us=1275000};
     assert(!host_camera_status(status, sizeof status));
-    assert(strstr(status, "early=51"));
+    assert(strstr(status, "early=51 short=0 ahead=0"));
     assert(strstr(status, "grab_us wait=10000 sync=20000 pack=30000 release=25000"));
     sample.burst.status = 10;
     sample.burst.raw = 230399;

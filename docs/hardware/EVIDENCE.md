@@ -1,5 +1,55 @@
 # Hardware evidence register
 
+## Studio RGB565 preparation during SD writes
+
+2026-12-28, native Tab5 SMP, GCC 14.2.0. **HOST-TESTED scheduling,
+HARDWARE-TESTED synthetic pixels.** Uses the existing [guarded CSI
+reader, JPEG copy and RGB surface](#studio-recording-surface-and-cache-handoffs).
+No new DMA mapping, clock, register or frame allocation.
+
+When a detached JPEG is being written, the worker can use the time
+after PPA completion to prepare the next reserved CSI reader. It checks
+ownership under local IRQ exclusion and synchronizes the reader with
+interrupts enabled. Only the worker releases a reserved reader. The
+writer publishes a timing hint with release ordering and the worker
+checks it with acquire ordering before synchronization and between
+eight-row batches. The request and response semaphores still transfer
+ownership. A short write or Stop drains presentation and discards the
+pending work. Oversized JPEGs retain the conservative path. The next
+GRAB checks the synchronized address and splits the remaining rows
+between cores. The `ahead` counter excludes work discarded on Stop.
+The reported sync and pack times cover work remaining after GRAB.
+
+On macOS, `cmake --build build -j8` and
+`ctest --test-dir build -j6 --output-on-failure` passed 184/184.
+Host coverage includes IRQ arrivals during a held read, an invalid slot,
+a failed cache handoff, a missing reader, Stop and write failures.
+Built `maia_m0_image` for default SMP (1309296 bytes) and Studio PPA
+(1290880 bytes). Studio candidate SHA-256
+`b5836a86a9a1c34cc87c093038947803628a78994d7ca3a5ea9d7947cffdea8e`.
+
+**Synthetic procedure.** A temporary diagnostic image with SHA-256
+`d63904420ab2356d5d70029b3941300cddc4c7db09a43b2d431eb0a93c9f5cf9`
+redirected `camera encode-test` to a serialized surface check on core 0
+under the LCD replacement lease. For passes 0 through 45, fill the
+1280 × 720 input with the low 16 bits of `i * 37 + (i >> 4) + pass * 101`
+and freeze the first pass color tables. Pack the first `8 * pass` rows
+in eight-row batches, then run both remaining partitions in alternating
+order. Synchronize the output and compare every pixel against the even
+source coordinates with the frozen tables. All 46 passes completed,
+with zero mismatches across 10598400 pixels. The 1958100 µs total covers
+packing only. The sensor and SD writer were inactive. Verified backups
+and writes, restored the 09dc06c Studio firmware and confirmed desktop
+startup and idle camera.
+
+**NOT RUN on this candidate.** Live CSI, SD overlap, Stop latency and
+playback. With an approved scene compare 09dc06c and the candidate
+using the [same timed capture and playback procedure](#studio-discard-recovery)
+at 9000 ms, then 58000 ms. Run
+`python3 -B tests/hardware/camera/studio_rates.py` on each counter group.
+Check rows prepared per transition, saved fps, source cadence, frame
+counts, discards, faults and cleanup. No throughput gain is established.
+
 ## Studio discard recovery
 
 2026-12-28, native Tab5 SMP at 360 MHz, GCC 14.2.0, Studio PPA enabled.

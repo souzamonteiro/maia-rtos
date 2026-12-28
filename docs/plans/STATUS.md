@@ -4,6 +4,13 @@ Date: 2026-12-28
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Camera Studio preparation during writes — 2026-12-28
+
+The worker can prepare rows of the next reserved reader while SD writes
+the previous detached JPEG. [All 46 synthetic splits](../hardware/EVIDENCE.md#studio-rgb565-preparation-during-sd-writes)
+matched on Tab5. The scheduling tests passed on the host. Live overlap
+and saved fps remain unverified. The device is on the 09dc06c baseline.
+
 ## Camera Studio incomplete frame recovery — 2026-12-28
 
 [Two Tab5 recordings](../hardware/EVIDENCE.md#studio-discard-recovery)

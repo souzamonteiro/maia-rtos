@@ -50,6 +50,13 @@ transfers within `dropped`. The tool reports these as `incomplete_frames`.
 A successful session must start and end with complete transfers and
 cannot contain adjacent short transfers. Older logs omit this counter.
 
+The optional `ahead` counter totals RGB565 rows prepared while the
+previous JPEG write was pending. The first frame has no predecessor.
+The tool reports `rows_prepared_per_transition` over the remaining
+frames. A value of 360 means all rows were ready at every transition.
+Compare saved fps with the same scene and SD card. A high row count
+alone can also indicate slow storage.
+
 The tool cannot establish image quality, file identity, resolution,
 individual frame timing, memory stability or Stop latency from counters.
 Validate those separately and repeat over long sessions. Host coverage
