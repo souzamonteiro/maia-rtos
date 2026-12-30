@@ -49,6 +49,8 @@ if(BUILD_TESTING)
     add_test(NAME lvgl_calculator COMMAND maia-vm "${CALCULATOR}" --self-test)
     configure_file("${ROOT}/examples/modules/alarm/alarm.mobj" alarm.mobj COPYONLY)
     add_test(NAME lvgl_alarm COMMAND maia-vm alarm.mobj --alarm-test)
-    set_tests_properties(lvgl_calculator lvgl_alarm PROPERTIES
+    configure_file("${ROOT}/examples/modules/gallery/gallery.mobj" gallery.mobj COPYONLY)
+    add_test(NAME lvgl_gallery COMMAND maia-vm gallery.mobj --gallery-test)
+    set_tests_properties(lvgl_calculator lvgl_alarm lvgl_gallery PROPERTIES
         ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 25)
 endif()

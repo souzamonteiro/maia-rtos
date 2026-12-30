@@ -4,6 +4,29 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Widget Gallery in the C++ VM — 2026-12-30
+
+HOST-TESTED on Apple Silicon, Rosetta and Win64 via Wine 11.
+The [LVGL gallery](../../maiascript/desktop/README.md#widget-gallery-in-the-lvgl-vm)
+uses the existing MaiaScript controls. The VM now forwards pointer
+presses, motion and release, retains line geometry until LVGL deletion,
+and keeps the parent window visible under a single modal dialog.
+Two builds of the current gallery source matched byte for byte.
+
+- `make -C maiascript vm-test`, `vm-rosetta-test` and `vm-wine-test`
+  passed all four checks, including the calculator and Alarm regressions.
+- Visible Cocoa and Win64 Wine windows passed `--gallery-test`. The
+  script covers dragging beyond the slider, grid and color changes,
+  event selection, text submission, notification, modal input isolation,
+  cancel, reset, repeated redraws and exit.
+- A Debug build with `-fsanitize=address -fno-omit-frame-pointer` for C
+  and C++ passed `ctest --test-dir maiascript/build-ui/gallery-asan -R lvgl_gallery`.
+  Object counts stayed stable across the repeated grid and clear sequence.
+
+Tab5 testing was NOT RUN for this host change. The firmware and SD card
+were unchanged. The separate Selectors, Meters, Keys and Notes apps still
+need native VM coverage.
+
 ## Desktop Alarm and local Wine — 2026-12-30
 
 HOST-TESTED with the unchanged Alarm and SciCalc modules.

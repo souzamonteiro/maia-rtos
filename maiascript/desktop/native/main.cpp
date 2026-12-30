@@ -3,9 +3,11 @@
 #include <lvgl.h>
 #include "module.hpp"
 #include "audio.hpp"
+#include "interaction.hpp"
+#include <algorithm>
 #include <deque>
 #include <iostream>
-#include <iterator>
+#include <optional>
 #include <mutex>
 #include <stdexcept>
 
@@ -29,37 +31,21 @@ lv_obj_t *label(lv_obj_t *parent, const std::string &caption, int color) {
     return obj;
 }
 
-struct Action {
-    const char *input;
-    const char *before = nullptr;
-    bool keyboard = false;
-};
-
 class Display final : public desktop::Backend {
     lv_obj_t *screen;
     SDL_Window *window;
+    lv_obj_t *dialog = nullptr;
+    lv_area_t bounds{};
+    bool hasWindow = false;
+    lv_point_t dialogOrigin{}, lastPoint{};
+    bool dragging = false;
+
+    lv_obj_t *layer() const { return dialog ? dialog : screen; }
     std::mutex lock;
     std::deque<desktop::Event> pending;
     uint32_t lastTick = 0;
     Audio audio;
-    bool testing;
-    bool alarm;
-    uint32_t armedAt = 0;
-    unsigned armedBeeps = 0;
-    unsigned step = 0;
-    static constexpr Action calculatorActions[] = {
-        {"2","= 0"}, {"+"}, {"3"}, {"*"}, {"4"}, {"COMPUTE (=)"}, {"CLEAR","= 14"},
-        {"2","= 0",true}, {"^",nullptr,true}, {"3",nullptr,true}, {"=",nullptr,true},
-        {"CLEAR","= 8"}, {"X","= 0"}
-    };
-
-    static constexpr Action alarmActions[] = {
-        {"+10 SEC","TIMER: 00:00"}, {" ","ALARM FIRED! TAP RESET",true},
-        {"X","ALARM DISARMED AND RESET"}
-    };
-    size_t actionCount() const {
-        return alarm ? std::size(alarmActions) : std::size(calculatorActions);
-    }
+    desktop::InteractionTest *test;
 
     void enqueue(desktop::Event event) {
         std::lock_guard<std::mutex> guard(lock);
@@ -84,7 +70,7 @@ class Display final : public desktop::Backend {
         }
         if (event->type == SDL_KEYDOWN) {
             auto key = event->key.keysym.sym;
-            if (key == SDLK_ESCAPE) ui.enqueue({"quit"});
+            if (key == SDLK_ESCAPE) ui.enqueue({"escape"});
             if (key == SDLK_KP_ENTER) key = SDLK_RETURN;
             if (key == SDLK_RETURN || key == SDLK_DELETE || key == SDLK_BACKSPACE)
                 ui.enqueue({"key",0,key});
@@ -93,15 +79,38 @@ class Display final : public desktop::Backend {
         return 1;
     }
 
+    // The screen owns a gesture through release. Buttons have their own
+    // LVGL target and never start a second gesture on the guest canvas.
+    static void pointer(lv_event_t *event) {
+        auto &ui = *static_cast<Display *>(lv_event_get_user_data(event));
+        auto code = lv_event_get_code(event);
+        lv_point_t point;
+        lv_indev_get_point(lv_event_get_indev(event),&point);
+        if (code==LV_EVENT_PRESSED) {
+            if (ui.dialog || point.x<ui.bounds.x1 || point.x>ui.bounds.x2 ||
+                point.y<ui.bounds.y1 || point.y>ui.bounds.y2) return;
+            ui.dragging = true;
+            ui.enqueue({"down",0,point.x,point.y});
+        } else if (ui.dragging) {
+            if (code==LV_EVENT_RELEASED || code==LV_EVENT_PRESS_LOST) {
+                ui.dragging = false;
+                ui.enqueue({"up",0,point.x,point.y});
+            } else if (point.x!=ui.lastPoint.x || point.y!=ui.lastPoint.y) {
+                ui.enqueue({"move",0,point.x,point.y});
+            }
+        }
+        ui.lastPoint = point;
+    }
+
     static void click(lv_event_t *event) {
         auto &ui = *static_cast<Display *>(lv_event_get_user_data(event));
         auto button = lv_event_get_target_obj(event);
-        if (lv_obj_has_flag(button,LV_OBJ_FLAG_USER_1)) ui.enqueue({"quit"});
+        if (lv_obj_has_flag(button,LV_OBJ_FLAG_USER_1)) ui.enqueue({"escape"});
         else ui.enqueue({"click",0,lv_obj_get_x(button),lv_obj_get_y(button)});
     }
 
     void button(int x,int y,int w,int h,const std::string &title,int bg,int fg,bool close=false) {
-        auto obj = lv_button_create(screen);
+        auto obj = lv_button_create(layer());
         place(obj,x,y,w,h);
         lv_obj_set_style_bg_color(obj,rgb565(bg),0);
         lv_obj_set_style_bg_opa(obj,LV_OPA_COVER,0);
@@ -112,12 +121,46 @@ class Display final : public desktop::Backend {
         lv_obj_add_event_cb(obj,click,LV_EVENT_CLICKED,this);
     }
 
+    void line(const int32_t *a) {
+        int x = std::min(a[0],a[2]), y = std::min(a[1],a[3]);
+        auto obj = lv_line_create(layer());
+        place(obj,x,y,std::max(a[0],a[2])-x+1,std::max(a[1],a[3])-y+1);
+        // LVGL retains the point array until the line is deleted.
+        auto points = new lv_point_precise_t[2];
+        for (int i=0; i<2; ++i) {
+            points[i].x = a[2*i]-x;
+            points[i].y = a[2*i+1]-y;
+        }
+        lv_obj_add_event_cb(obj,[](lv_event_t *e) {
+            delete[] static_cast<lv_point_precise_t *>(lv_event_get_user_data(e));
+        },LV_EVENT_DELETE,points);
+        lv_line_set_points(obj,points,2);
+        lv_obj_set_style_line_width(obj,std::max(1,int(a[5])),0);
+        lv_obj_set_style_line_color(obj,rgb565(a[4]),0);
+    }
+
+    void removePrevious(const lv_obj_class_t *type,int x,int y,int w=0,int h=0) {
+        auto parent = layer();
+        lv_obj_update_layout(parent);
+        for (int i=int(lv_obj_get_child_count(parent))-1; i>=0; --i) {
+            auto child = lv_obj_get_child(parent,i);
+            if (lv_obj_get_x(child)!=x || lv_obj_get_y(child)!=y) continue;
+            if (type==&lv_obj_class && (lv_obj_get_style_border_width(child,0)==0 ||
+                lv_obj_get_width(child)!=w || lv_obj_get_height(child)!=h)) continue;
+            if (lv_obj_check_type(child,type)) {
+                lv_obj_delete(child);
+                return;
+            }
+        }
+    }
+
     void box(int x,int y,int w,int h,int color,bool fill) {
+        auto parent = layer();
         if (fill) {
             // A repaint replaces the previous objects inside the dirty area.
-            lv_obj_update_layout(screen);
-            for (int i=int(lv_obj_get_child_count(screen))-1; i>=0; --i) {
-                auto child = lv_obj_get_child(screen,i);
+            lv_obj_update_layout(parent);
+            for (int i=int(lv_obj_get_child_count(parent))-1; i>=0; --i) {
+                auto child = lv_obj_get_child(parent,i);
                 lv_area_t area;
                 lv_obj_get_coords(child,&area);
                 // A long text run can extend beyond its original panel.
@@ -127,7 +170,8 @@ class Display final : public desktop::Backend {
                     lv_obj_delete(child);
             }
         }
-        auto obj = lv_obj_create(screen);
+        if (!fill) removePrevious(&lv_obj_class,x,y,w,h);
+        auto obj = lv_obj_create(parent);
         place(obj,x,y,w,h);
         lv_obj_remove_flag(obj,LV_OBJ_FLAG_CLICKABLE);
         if (fill) {
@@ -141,17 +185,35 @@ class Display final : public desktop::Backend {
 
     void draw(const std::string &op,const int32_t *a,int,int,const std::string &title) override {
         if (op=="draw_window") {
-            lv_obj_clean(screen);
-            SDL_SetWindowTitle(window,title.c_str());
+            if (!hasWindow) {
+                hasWindow = true;
+                bounds = {a[0],a[1],a[0]+a[2]-1,a[1]+a[3]-1};
+                SDL_SetWindowTitle(window,title.c_str());
+            } else {
+                if (dialog) throw std::runtime_error("Nested dialogs are unsupported");
+                dialog = lv_obj_create(screen);
+                place(dialog,0,0,1280,720);
+                lv_obj_add_flag(dialog,LV_OBJ_FLAG_CLICKABLE);
+                dialogOrigin = {a[0],a[1]};
+            }
             box(a[0],a[1],a[2],a[3],0x10c4,true);
             box(a[0],a[1],a[2],a[3],a[5],false);
-            lv_obj_set_pos(label(screen,title,a[5]),a[0]+16,a[1]+14);
+            lv_obj_set_pos(label(layer(),title,a[5]),a[0]+16,a[1]+14);
             button(a[0]+a[2]-50,a[1]+8,40,32,"X",0x9926,0xffff,true);
         } else if (op=="draw_button") {
             button(a[0],a[1],a[2],a[3],title,a[5],a[6]);
         } else if (op=="draw_text") {
-            lv_obj_set_pos(label(screen,title,a[3]),a[0],a[1]);
+            removePrevious(&lv_label_class,a[0],a[1]);
+            lv_obj_set_pos(label(layer(),title,a[3]),a[0],a[1]);
+        } else if (op=="draw_line") {
+            line(a);
         } else if (op=="fill_rect" || op=="draw_rect") {
+            // The guest closes a dialog by repainting the panel under its origin.
+            if (dialog && op=="fill_rect" && a[0]<=dialogOrigin.x && a[1]<=dialogOrigin.y &&
+                a[0]+a[2]>dialogOrigin.x && a[1]+a[3]>dialogOrigin.y) {
+                lv_obj_delete(dialog);
+                dialog = nullptr;
+            }
             box(a[0],a[1],a[2],a[3],a[4],op=="fill_rect");
         } else if (op=="play_beep") {
             audio.beep(a[0],a[1]);
@@ -160,7 +222,7 @@ class Display final : public desktop::Backend {
         }
     }
 
-    void pump(unsigned ms) {
+    static void pump(unsigned ms) {
         auto start = SDL_GetTicks();
         do {
             lv_timer_handler();
@@ -168,10 +230,8 @@ class Display final : public desktop::Backend {
         } while (SDL_GetTicks()-start < ms);
     }
 
-    void testInput();
-
     desktop::Event next(int interval) override {
-        if (testing) testInput();
+        if (test) test->advance(layer(),window,audio.count(),pump);
         auto start = SDL_GetTicks();
         for (;;) {
             pump(5);
@@ -180,6 +240,10 @@ class Display final : public desktop::Backend {
             if (!pending.empty()) {
                 auto event = pending.front();
                 pending.pop_front();
+                if (event.op=="escape") {
+                    if (dialog) return {"key",now,27};
+                    return {"quit",now};
+                }
                 event.time = now;
                 return event;
             }
@@ -187,14 +251,14 @@ class Display final : public desktop::Backend {
                 lastTick = now;
                 return {"tick",now};
             }
-            if (testing && now-start > 2000) throw std::runtime_error("SDL input timed out");
+            if (test && now-start > 2000) throw std::runtime_error("SDL input timed out");
         }
     }
 
 public:
-    Display(bool test, bool alarmTest) : testing(test), alarm(alarmTest) {
+    explicit Display(desktop::InteractionTest *script) : test(script) {
         SDL_SetMainReady();
-        if (testing) SDL_setenv("SDL_AUDIODRIVER","dummy",1);
+        if (test) SDL_setenv("SDL_AUDIODRIVER","dummy",1);
         if (SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
         lv_init();
         auto display = lv_sdl_window_create(1280,720);
@@ -204,6 +268,10 @@ public:
         if (!window || !lv_sdl_mouse_create()) throw std::runtime_error("Cannot initialize SDL input");
         screen = lv_screen_active();
         lv_obj_remove_flag(screen,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(screen,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(screen,LV_OBJ_FLAG_PRESS_LOCK);
+        for (auto code : {LV_EVENT_PRESSED,LV_EVENT_PRESSING,LV_EVENT_RELEASED,LV_EVENT_PRESS_LOST})
+            lv_obj_add_event_cb(screen,pointer,code,this);
         lv_obj_set_style_bg_color(screen,rgb565(0x0842),0);
         SDL_SetEventFilter(filter,this);
         SDL_StartTextInput();
@@ -215,78 +283,17 @@ public:
         lv_deinit();
         SDL_Quit();
     }
-    bool complete() const { return step == actionCount(); }
 };
-
-// Drive the real SDL input path and read back the LVGL labels.
-void Display::testInput() {
-    if (step >= actionCount()) throw std::runtime_error("Close did not end app.run");
-    pump(80);
-    auto actions = alarm ? alarmActions : calculatorActions;
-    std::string action = actions[step].input;
-    const char *expected = actions[step].before;
-    bool found = false, armed = false;
-    lv_obj_t *target = nullptr;
-    for (unsigned i=0; i<lv_obj_get_child_count(screen); ++i) {
-        auto obj = lv_obj_get_child(screen,i);
-        if (lv_obj_check_type(obj,&lv_label_class)) {
-            std::string value = lv_label_get_text(obj);
-            if (expected && value==expected) found = true;
-            if (value=="ALARM ARMED (+10 SECONDS)") armed = true;
-        }
-        if (lv_obj_check_type(obj,&lv_button_class) &&
-            action==lv_label_get_text(lv_obj_get_child(obj,0))) target = obj;
-    }
-    if (alarm && step==1) {
-        // Let the normal guest tick callback drive the countdown.
-        auto elapsed = SDL_GetTicks()-armedAt;
-        if (!found && armed && elapsed < 13000) return;
-        if (elapsed < 8900 || elapsed > 13000 || audio.count() < armedBeeps+4)
-            throw std::runtime_error("Alarm timing or SDL audio queue mismatch");
-    }
-    if (expected && !found)
-        throw std::runtime_error(std::string("Expected result ")+expected);
-    auto push = [](SDL_Event &e) {
-        if (SDL_PushEvent(&e)<0) throw std::runtime_error(SDL_GetError());
-    };
-    if (actions[step].keyboard) {
-        SDL_Event e{};
-        e.type = SDL_TEXTINPUT;
-        e.text.text[0] = action[0];
-        push(e);
-    } else {
-        if (!target) throw std::runtime_error("Missing button "+action);
-        for (auto type : {SDL_MOUSEBUTTONDOWN,SDL_MOUSEBUTTONUP}) {
-            SDL_Event e{};
-            e.type = type;
-            e.button.windowID = SDL_GetWindowID(window);
-            e.button.button = SDL_BUTTON_LEFT;
-            e.button.x = lv_obj_get_x(target)+lv_obj_get_width(target)/2;
-            e.button.y = lv_obj_get_y(target)+lv_obj_get_height(target)/2;
-            push(e);
-            pump(90);
-        }
-    }
-    if (alarm && step==0) {
-        armedAt = SDL_GetTicks();
-        armedBeeps = audio.count()+1; // The next click callback queues the arm beep.
-    }
-    ++step;
-}
 }
 
 int main(int argc, char **argv) try {
-    const bool alarm = argc==3 && std::string(argv[2])=="--alarm-test";
-    const bool test = alarm || (argc==3 && std::string(argv[2])=="--self-test");
-    if (argc!=2 && !test) throw std::runtime_error("Usage: maia-vm file.mobj [--self-test|--alarm-test]");
+    if (argc!=2 && argc!=3) throw std::runtime_error("Usage: maia-vm file.mobj [--self-test|--alarm-test|--gallery-test]");
+    std::optional<desktop::InteractionTest> test;
+    if (argc==3) test.emplace(argv[2]);
     auto image = loadModule(argv[1]);
-    Display display(test,alarm);
+    Display display(test ? &*test : nullptr);
     int result = desktop::run(image,display);
-    if (test) {
-        if (!display.complete()) throw std::runtime_error("Unexpected early exit");
-        if (alarm) std::cout << "PASS: 10 second alarm, SDL audio queue, reset and close\n";
-        else std::cout << "PASS: SDL clicks 2+3*4 = 14, keyboard 2^3 = 8, clear and close\n";
-    }
+    if (test) test->verify();
     return result;
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

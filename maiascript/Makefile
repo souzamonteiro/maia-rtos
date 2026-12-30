@@ -81,12 +81,14 @@ desktop-test: desktop-build
 
 VM_DIR = $(UI_DIR)/native
 VM_MODULE ?= ../examples/modules/scicalc/scicalc.mobj
-.PHONY: vm-build vm vm-test
+.PHONY: vm-build vm vm-test vm-gallery
 vm-build:
 	cmake -S desktop/native -B $(VM_DIR) -DCMAKE_BUILD_TYPE=Release
 	cmake --build $(VM_DIR) --config Release --parallel 4
 vm: vm-build
 	$(VM_DIR)/maia-vm "$(VM_MODULE)"
+vm-gallery: vm-build
+	$(VM_DIR)/maia-vm ../examples/modules/gallery/gallery.mobj
 vm-test: vm-build
 	ctest --test-dir $(VM_DIR) -C Release --output-on-failure
 
@@ -108,6 +110,7 @@ vm-wine-test: vm-win64
 	cd $(UI_DIR)/win64 && "$(WINE)" ./vm-checks.exe scicalc.mobj
 	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe scicalc.mobj --self-test
 	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe alarm.mobj --alarm-test
+	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe gallery.mobj --gallery-test
 
 vm-rosetta-test:
 	cmake -S desktop/native -B $(UI_DIR)/mac-x64 -DCMAKE_BUILD_TYPE=Release \

@@ -54,6 +54,39 @@ The `--alarm-test` option runs a ten-second countdown, checks the fired
 label and queued sounds, resets with Space and closes with X. Automated
 runs use dummy audio. They cannot verify audible playback.
 
+### Widget Gallery in the LVGL VM
+
+On macOS, open **MaiaScript VM Gallery.command**. The original
+**MaiaScript Gallery.command** still starts the Tk suite. The following
+commands launch the LVGL gallery natively or in the Windows VM under Wine.
+
+```sh
+make -C maiascript vm-gallery
+make -C maiascript vm-wine VM_MODULE=../examples/modules/gallery/gallery.mobj
+```
+
+Drag the slider beyond its track, toggle Show grid and Warm, click an
+event row, or type ASCII and press Return. Notify draws a message.
+Reset opens a modal window. Its X, Escape and No cancel the reset.
+Yes restores the initial settings. The main X exits the application.
+
+The [distributed module](../../examples/modules/gallery/gallery.mobj)
+is compiled from [the gallery source](../apps/gallery/main.ms).
+For a source comparison with the compiler prerequisites installed, run
+the following from `maiascript`.
+
+```sh
+make build-ui/maiasc
+build-ui/maiasc apps/gallery/main.ms -I lib -c -o build-ui/verify-gallery.mobj
+cmp build-ui/verify-gallery.mobj ../examples/modules/gallery/gallery.mobj
+build-ui/native/maia-vm build-ui/verify-gallery.mobj --gallery-test
+```
+
+The automated test checks labels, chart lines and meter width, ignores
+clicks outside the app and behind the dialog, and compares LVGL object
+counts after repeated redraws. It uses the same SDL event path as manual
+interaction.
+
 ### Test the same module across platforms
 
 The [VM workflow](../../.github/workflows/maiascript-vm.yml) builds and tests
@@ -94,7 +127,7 @@ The final command opens the Windows calculator. Use the same `VM_MODULE`
 option as above for Alarm. To use an existing Wine installation instead,
 pass `WINE=/absolute/path/to/wine` to Make. The source build may log
 Vulkan, Bluetooth and initial 32-bit setup warnings. Check the test exit
-status and both PASS messages.
+status and all three application PASS messages.
 
 For Windows with Visual Studio C++ or Linux with CMake and a C++17
 toolchain, run the same steps as CI from the repository root.
@@ -116,11 +149,12 @@ limit. Unsupported host calls fail when reached.
 
 The Tk and LVGL adapters share RV32 execution and host services in
 `runtime.cpp`. Only the LVGL adapter loads the distributed module directly.
-It renders the applications' windows, labels, buttons and rectangles in a
+It renders the applications' windows, labels, buttons, lines and rectangles in a
 1280 × 720 SDL2 window. Timing and rendering can differ from the board.
 Guest delays are skipped. File access is disabled in the VM.
-Line drawing, generic pointer gestures, native widget bindings and the
-other gallery apps still need work.
+One active pointer and one modal dialog are supported. The guest controls
+use the portable drawing API. Full native widget bindings and validation
+of Selectors, Meters, Keys and Notes in this backend remain open.
 
 ## Try the applications
 

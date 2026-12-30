@@ -536,7 +536,8 @@ or during F10, after the drivers are integrated.
 - [x] Verify the [VM workflow](https://github.com/souzamonteiro/maia-rtos/actions/runs/52841121046) on Linux and Windows and the MinGW build through Wine.
 - [x] Test Alarm countdown, SDL dummy audio, reset and close on macOS and Wine.
 - [ ] Verify audible output with the [interactive Alarm](../../maiascript/desktop/README.md#native-rv32-vm).
-- [ ] Extend the host LVGL adapter to gallery pointer gestures and drawing.
+- [x] Extend the [host LVGL adapter](../../maiascript/desktop/README.md#widget-gallery-in-the-lvgl-vm) to gallery pointer gestures, line drawing and modal dialogs.
+- [ ] Exercise Selectors, Meters, Keys and Notes in the LVGL VM, including file isolation for Notes.
 - [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.

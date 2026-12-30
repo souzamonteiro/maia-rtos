@@ -23,5 +23,5 @@ jobs:
         run: cmake -S maiascript/desktop/native -B vm-build -DVM_BUILD_SDL=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build vm-build --config Release --parallel 4
-      - name: Check module validation, memory boundaries, calculator and alarm
+      - name: Check module validation, memory boundaries, calculator, alarm and widget gallery
         run: ctest --test-dir vm-build -C Release --output-on-failure --no-tests=error
