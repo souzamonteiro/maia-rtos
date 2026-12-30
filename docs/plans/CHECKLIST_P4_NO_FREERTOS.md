@@ -532,7 +532,9 @@ or during F10, after the drivers are integrated.
 - [ ] Verify physical key taps and cancellation using [Keys on Tab5](../../maiascript/desktop/README.md#keys-and-notes-on-tab5).
 - [ ] Check global variable increment and decrement in the RISC-V code generator with focused compiler regressions.
 - [x] Run the unchanged SciCalc RV32 module in the [C++ LVGL/SDL2 VM](../../maiascript/desktop/README.md#native-rv32-vm) on macOS. Verify mouse, keyboard, results and close.
-- [ ] Extend the host LVGL adapter to gallery pointer gestures and drawing, then verify the VM on Linux and Windows.
+- [x] Test the same SciCalc module on Apple Silicon and Intel macOS via Rosetta.
+- [ ] Verify the [VM workflow](../../.github/workflows/maiascript-vm.yml) on Linux and Windows and the MinGW build through Wine.
+- [ ] Extend the host LVGL adapter to gallery pointer gestures and drawing.
 - [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.

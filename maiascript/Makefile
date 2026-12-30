@@ -89,3 +89,22 @@ vm: vm-build
 	$(VM_DIR)/maia-vm "$(VM_MODULE)"
 vm-test: vm-build
 	ctest --test-dir $(VM_DIR) -C Release --output-on-failure
+
+# Cross builds use their own static SDL2, never the host's installed library.
+WINE ?= wine
+.PHONY: vm-win64 vm-wine-test vm-rosetta-test
+vm-win64:
+	cmake -S desktop/native -B $(UI_DIR)/win64 -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_TOOLCHAIN_FILE="$(CURDIR)/desktop/native/mingw64.cmake" -DVM_BUILD_SDL=ON
+	cmake --build $(UI_DIR)/win64 --parallel 4
+
+vm-wine-test: export WINEPREFIX := $(CURDIR)/$(UI_DIR)/wine-prefix
+vm-wine-test: vm-win64
+	cd $(UI_DIR)/win64 && "$(WINE)" ./vm-checks.exe scicalc.mobj
+	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe scicalc.mobj --self-test
+
+vm-rosetta-test:
+	cmake -S desktop/native -B $(UI_DIR)/mac-x64 -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_OSX_ARCHITECTURES=x86_64 -DVM_BUILD_SDL=ON
+	cmake --build $(UI_DIR)/mac-x64 --parallel 4
+	ctest --test-dir $(UI_DIR)/mac-x64 --output-on-failure --no-tests=error

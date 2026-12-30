@@ -4,6 +4,18 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Desktop VM platform checks — 2026-12-30
+
+HOST-TESTED on macOS ARM64 and x86-64 via Rosetta. The native
+`make -C maiascript vm-test` and Intel CTest run in
+`maiascript/build-ui/mac-x64` each passed 2/2 with the same SciCalc
+module. The Intel executable was verified as Mach-O x86-64.
+The [VM workflow](../../.github/workflows/maiascript-vm.yml) adds
+native Linux x64/ARM64, Windows x64 and macOS ARM64 checks.
+[Local cross builds](../../maiascript/desktop/README.md#test-the-same-module-across-platforms)
+use pinned SDL2 source and isolated build directories. Windows, Wine
+and Linux results are pending. No firmware or board changes.
+
 ## C++ RV32 VM with LVGL on macOS — 2026-12-30
 
 HOST-TESTED on macOS arm64 with SDL2 2.32.10 and vendored LVGL 9.2.2.

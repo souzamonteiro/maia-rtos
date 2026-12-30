@@ -41,6 +41,38 @@ checks LVGL labels after calculation and clearing, then clicks X.
 `vm-test` uses the SDL dummy video driver and also checks malformed
 modules and integer and floating-point memory boundaries.
 
+### Test the same module across platforms
+
+The [VM workflow](../../.github/workflows/maiascript-vm.yml) builds and tests
+on Linux x64 and ARM64, macOS ARM64 and Windows x64. Each job uses the
+same tracked module, software rendering and headless SDL input. The
+MinGW and Rosetta builds also use SDL 2.32.10 compiled from a SHA-256
+verified upstream source archive. The first build needs network access.
+The default Mac build still uses the installed SDL2 package.
+
+From the repository root on macOS with Apple Silicon, select a target.
+
+```sh
+make -C maiascript vm-rosetta-test
+make -C maiascript vm-win64
+make -C maiascript vm-wine-test WINE=/absolute/path/to/wine
+```
+
+The first target needs Rosetta. The second uses the MinGW-w64 toolchain
+(`brew install mingw-w64`) and writes `maia-vm.exe` and `vm-checks.exe`
+under `maiascript/build-ui/win64`. The third needs a working Win64 Wine
+installation. It uses a separate prefix under `maiascript/build-ui`.
+Wine is optional for the native Windows tests.
+
+For Windows with Visual Studio C++ or Linux with CMake and a C++17
+toolchain, run the same steps as CI from the repository root.
+
+```sh
+cmake -S maiascript/desktop/native -B vm-build -DVM_BUILD_SDL=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build vm-build --config Release --parallel 4
+ctest --test-dir vm-build -C Release --output-on-failure --no-tests=error
+```
+
 ### Scope
 
 Use trusted, local modules only. This interpreter is not a sandbox.
