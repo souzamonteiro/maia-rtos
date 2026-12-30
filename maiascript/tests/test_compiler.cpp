@@ -135,10 +135,13 @@ int main() {
         emu.registerHostFunction("cycles", [](maiascript::EmulatorRV32& e) -> int32_t {
             return (int32_t)e.getCycleCount();
         });
-        static uint32_t s_test_heap = 0x4000;
-        if (calculator || alarm) s_test_heap = 0xc000; // above this app's larger code image
+        // Reset for every guest. Large UI examples extend past 0x4000.
+        static uint32_t s_test_heap;
+        s_test_heap = (machineCode.size() + 15U) & ~15U;
+        if (s_test_heap < 0x4000U) s_test_heap = 0x4000U;
         emu.registerHostFunction("malloc", [](maiascript::EmulatorRV32& e) -> int32_t {
             uint32_t sz = e.regs[10];
+            if (s_test_heap > e.regs[2] || sz > e.regs[2] - s_test_heap) return 0;
             sz = (sz + 7) & ~7;
             uint32_t a = s_test_heap;
             s_test_heap += sz;
