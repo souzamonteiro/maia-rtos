@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <fstream>
+#include <filesystem>
 #include <map>
 
 namespace desktop {
@@ -88,7 +89,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
             dest > CPU::MEM_SIZE - capacity) return -1;
         noteBuffer = dest;
         savedNote.clear();
-        std::ifstream in(notesPath, std::ios::binary);
+        std::ifstream in(std::filesystem::u8path(notesPath), std::ios::binary);
         if (!in) {
             if (errno != ENOENT) return -1;
             e.memory[dest] = 0;
@@ -98,6 +99,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         if (in.bad() || in.gcount() > 2048) return -1;
         e.memory[dest+in.gcount()] = 0;
         savedNote = text(e, dest);
+        if (savedNote.size() != size_t(in.gcount())) return -1;
         return in.gcount();
     };
     hooks["host_fs_write_text"] = [&](CPU &e) -> int {
@@ -105,11 +107,23 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         if (!notesPath || text(e,e.regs[10]) != "/sd/notes.txt") return -1;
         auto contents = text(e,e.regs[11]);
         if (contents.size() > 2048) return -1;
-        std::string temp = std::string(notesPath) + ".tmp";
+        // Stage on the same volume. A directory created by another writer
+        // must never be reused or cleaned up by this save.
+        namespace fs = std::filesystem;
+        auto destination = fs::u8path(notesPath);
+        auto stage = destination;
+        stage += ".saving";
+        std::error_code error;
+        if (!fs::create_directory(stage,error)) return -1;
+        auto temp = stage / "notes.txt";
         std::ofstream out(temp, std::ios::binary);
         out << contents;
         out.close();
-        if (!out || std::rename(temp.c_str(),notesPath)) return -1;
+        if (out) fs::rename(temp,destination,error);
+        bool ok = out && !error;
+        if (!ok) fs::remove(temp,error);
+        fs::remove(stage,error);
+        if (!ok) return -1;
         savedNote = contents;
         return contents.size();
     };

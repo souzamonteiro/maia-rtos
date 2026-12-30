@@ -4,6 +4,7 @@
 #include "module.hpp"
 #include "audio.hpp"
 #include "interaction.hpp"
+#include "notes_test.hpp"
 #include <algorithm>
 #include <deque>
 #include <iostream>
@@ -39,10 +40,28 @@ class Display final : public desktop::Backend {
     bool hasWindow = false;
     lv_point_t dialogOrigin{}, lastPoint{};
     bool dragging = false;
+    bool unsaved = false;
+
+    void dirty(bool changed) override { unsaved = changed; }
+
+    bool canClose() {
+        if (!unsaved) return true;
+        if (test) throw std::runtime_error("Test tried to discard unsaved notes");
+        const SDL_MessageBoxButtonData buttons[] = {
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT,
+             0, "Keep editing"},
+            {0, 1, "Discard"}
+        };
+        SDL_MessageBoxData question{SDL_MESSAGEBOX_WARNING,window,"Maia Notes",
+            "Discard unsaved changes?",2,buttons,nullptr};
+        int choice = 0;
+        return SDL_ShowMessageBox(&question,&choice)==0 && choice==1;
+    }
 
     lv_obj_t *layer() const { return dialog ? dialog : screen; }
     std::mutex lock;
     std::deque<desktop::Event> pending;
+    std::optional<lv_point_t> release;
     uint32_t lastTick = 0;
     Audio audio;
     desktop::InteractionTest *test;
@@ -61,6 +80,21 @@ class Display final : public desktop::Backend {
             ui.enqueue({"quit"});
             return 0;
         }
+        // Keep real mouse motion out of scripted drags in visible windows.
+        if (ui.test && event->type==SDL_MOUSEMOTION &&
+            event->motion.which!=desktop::InteractionTest::mouseId) return 0;
+        if (event->type==SDL_MOUSEBUTTONDOWN || event->type==SDL_MOUSEBUTTONUP) {
+            auto &button = event->button;
+            if (ui.test && button.which!=desktop::InteractionTest::mouseId) return 0;
+            if (button.button==SDL_BUTTON_LEFT) {
+                std::lock_guard<std::mutex> guard(ui.lock);
+                ui.release.reset();
+                // LVGL's SDL mouse driver retains the previous motion position
+                // on button up. This display uses unscaled SDL coordinates.
+                if (event->type==SDL_MOUSEBUTTONUP)
+                    ui.release = lv_point_t{button.x,button.y};
+            }
+        }
         if (event->type == SDL_TEXTINPUT) {
             for (unsigned char c : event->text.text) {
                 if (!c) break;
@@ -70,6 +104,8 @@ class Display final : public desktop::Backend {
         }
         if (event->type == SDL_KEYDOWN) {
             auto key = event->key.keysym.sym;
+            if (key == SDLK_LEFT || key == SDLK_RIGHT)
+                ui.enqueue({"key",0,key==SDLK_LEFT ? 130 : 131});
             if (key == SDLK_ESCAPE) ui.enqueue({"escape"});
             if (key == SDLK_KP_ENTER) key = SDLK_RETURN;
             if (key == SDLK_RETURN || key == SDLK_DELETE || key == SDLK_BACKSPACE)
@@ -94,7 +130,10 @@ class Display final : public desktop::Backend {
         } else if (ui.dragging) {
             if (code==LV_EVENT_RELEASED || code==LV_EVENT_PRESS_LOST) {
                 ui.dragging = false;
-                ui.enqueue({"up",0,point.x,point.y});
+                std::lock_guard<std::mutex> guard(ui.lock);
+                if (ui.release) point = *ui.release;
+                ui.release.reset();
+                ui.pending.push_back({"up",0,point.x,point.y});
             } else if (point.x!=ui.lastPoint.x || point.y!=ui.lastPoint.y) {
                 ui.enqueue({"move",0,point.x,point.y});
             }
@@ -135,7 +174,9 @@ class Display final : public desktop::Backend {
             delete[] static_cast<lv_point_precise_t *>(lv_event_get_user_data(e));
         },LV_EVENT_DELETE,points);
         lv_line_set_points(obj,points,2);
-        lv_obj_set_style_line_width(obj,std::max(1,int(a[5])),0);
+        // Overlap thick stroke endpoints so adjacent arc segments join.
+        lv_obj_set_style_line_width(obj,std::clamp(int(a[5]),1,32),0);
+        lv_obj_set_style_line_rounded(obj,a[5]>2,0);
         lv_obj_set_style_line_color(obj,rgb565(a[4]),0);
     }
 
@@ -236,14 +277,16 @@ class Display final : public desktop::Backend {
         for (;;) {
             pump(5);
             auto now = SDL_GetTicks();
-            std::lock_guard<std::mutex> guard(lock);
+            std::unique_lock<std::mutex> guard(lock);
             if (!pending.empty()) {
                 auto event = pending.front();
                 pending.pop_front();
+                guard.unlock();
                 if (event.op=="escape") {
                     if (dialog) return {"key",now,27};
-                    return {"quit",now};
+                    event.op = "quit";
                 }
+                if (event.op=="quit" && !canClose()) continue;
                 event.time = now;
                 return event;
             }
@@ -286,15 +329,32 @@ public:
 };
 }
 
-int main(int argc, char **argv) try {
-    if (argc!=2 && argc!=3) throw std::runtime_error("Usage: maia-vm file.mobj [--self-test|--alarm-test|--gallery-test]");
+static int runApp(const desktop::Image &image, const char *option, const char *notesPath) {
     std::optional<desktop::InteractionTest> test;
-    if (argc==3) test.emplace(argv[2]);
-    auto image = loadModule(argv[1]);
+    if (option) test.emplace(option);
     Display display(test ? &*test : nullptr);
-    int result = desktop::run(image,display);
+    int result = desktop::run(image,display,notesPath);
     if (test) test->verify();
     return result;
+}
+
+int main(int argc, char **argv) try {
+    const bool notes = argc==3 && std::string(argv[2])=="--notes";
+    if (argc!=2 && argc!=3)
+        throw std::runtime_error("Usage: maia-vm file.mobj [--notes | --self-test | --<app>-test]");
+    auto image = loadModule(argv[1]);
+    if (argc==3 && std::string(argv[2])=="--notes-test")
+        return desktop::testNotes(image,runApp);
+    if (notes) {
+        SDL_SetMainReady();
+        char *dir = SDL_GetPrefPath("MaiaRTOS","MaiaScript VM");
+        if (!dir) throw std::runtime_error(SDL_GetError());
+        std::string path = std::string(dir)+"notes.txt";
+        SDL_free(dir);
+        std::cout << "Local Notes file: " << path << std::endl;
+        return runApp(image,nullptr,path.c_str());
+    }
+    return runApp(image,argc==3 ? argv[2] : nullptr,nullptr);
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

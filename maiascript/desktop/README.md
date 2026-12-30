@@ -15,8 +15,10 @@ No board, SD card, network service or firmware change is required.
 
 ## Native RV32 VM
 
-Open **MaiaScript VM.command** on macOS or use the commands below from
-the repository root. This target needs CMake 3.20+, Make, a C/C++17
+Open **MaiaScript VM Apps.command** on macOS to choose one of seven
+applications in Terminal. Close the application to return to the menu.
+**MaiaScript VM.command** still opens the scientific calculator.
+Use the following commands from the repository root. This target needs CMake 3.20+, Make, a C/C++17
 toolchain and SDL2 with its CMake package (tested with Homebrew SDL2
 2.32.10). LVGL 9.2.2 is built from the repository. Python, Tk, a board
 and the RISC-V toolchain are unnecessary for this target.
@@ -53,6 +55,45 @@ With no audio device the application stays usable without sound.
 The `--alarm-test` option runs a ten-second countdown, checks the fired
 label and queued sounds, resets with Space and closes with X. Automated
 runs use dummy audio. They cannot verify audible playback.
+
+### Selectors, Meters, Keys and Notes
+
+| Command | What to try |
+| --- | --- |
+| `make -C maiascript vm-selectors` | Pick a palette, drag the roller or month list, select a row and adjust the spin box. |
+| `make -C maiascript vm-meters` | Drag the arc, watch the LED and scale, then tap the spinner twice to pause and resume it. |
+| `make -C maiascript vm-keys` | Use the ASCII keyboard and number pad. Drag off a pressed cell to cancel. Try Shift, Left, Right, Backspace and Return. |
+| `make -C maiascript vm-notes` | Toggle Keys, edit with either keyboard, save, close and reopen. |
+
+The Notes launcher passes `--notes` to the VM. This maps the guest name
+`/sd/notes.txt` to a local `notes.txt` in SDL's per-user preference directory
+for MaiaRTOS / MaiaScript VM. The VM prints the exact path on launch.
+It does not access a connected board, the Tk notes file or a host SD card.
+The file is limited to 2048 bytes without embedded NULs. Clear changes
+the editing buffer. Save replaces the file after a successful staged write.
+If a previous interrupted save left a `notes.txt.saving` directory,
+inspect it for recoverable data before moving it aside with the app closed.
+Concurrent editors do not merge changes.
+
+To check the close prompt manually, type without saving, then press X.
+Choose Keep editing and check that the text remains. Close again, choose
+Discard, then reopen and check that the saved content is unchanged.
+The automated `--notes-test` exercises only a private temporary directory.
+It verifies failed saves, keyboard editing, replacement, reopening and
+rejection of oversized files and embedded NULs.
+
+For an existing CMake build, run the executable with one of the copied
+modules in the build directory. Multi-configuration generators place the
+executable under the configuration directory, for example
+`Release/maia-vm.exe notes.mobj --notes` from the build directory.
+The VM uses the same Notes module as the Tab5 distribution. To rebuild
+a separate demo for comparison, run the following in `maiascript`.
+
+```sh
+make build-ui/maiasc
+build-ui/maiasc apps/meters/main.ms -I lib -c -o build-ui/verify-meters.mobj
+cmp build-ui/verify-meters.mobj ../examples/modules/meters/meters.mobj
+```
 
 ### Widget Gallery in the LVGL VM
 
@@ -127,7 +168,7 @@ The final command opens the Windows calculator. Use the same `VM_MODULE`
 option as above for Alarm. To use an existing Wine installation instead,
 pass `WINE=/absolute/path/to/wine` to Make. The source build may log
 Vulkan, Bluetooth and initial 32-bit setup warnings. Check the test exit
-status and all three application PASS messages.
+status and all seven application PASS messages.
 
 For Windows with Visual Studio C++ or Linux with CMake and a C++17
 toolchain, run the same steps as CI from the repository root.
@@ -151,10 +192,10 @@ The Tk and LVGL adapters share RV32 execution and host services in
 `runtime.cpp`. Only the LVGL adapter loads the distributed module directly.
 It renders the applications' windows, labels, buttons, lines and rectangles in a
 1280 × 720 SDL2 window. Timing and rendering can differ from the board.
-Guest delays are skipped. File access is disabled in the VM.
+Guest delays are skipped. Guest file access is disabled unless the local
+Notes mapping is enabled.
 One active pointer and one modal dialog are supported. The guest controls
-use the portable drawing API. Full native widget bindings and validation
-of Selectors, Meters, Keys and Notes in this backend remain open.
+use the portable drawing API. Full native widget bindings remain open.
 
 ## Try the applications
 

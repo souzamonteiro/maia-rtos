@@ -81,14 +81,17 @@ desktop-test: desktop-build
 
 VM_DIR = $(UI_DIR)/native
 VM_MODULE ?= ../examples/modules/scicalc/scicalc.mobj
-.PHONY: vm-build vm vm-test vm-gallery
+VM_DEMOS = vm-gallery vm-selectors vm-meters vm-keys vm-alarm vm-scicalc
+.PHONY: vm-build vm vm-test vm-notes $(VM_DEMOS)
 vm-build:
 	cmake -S desktop/native -B $(VM_DIR) -DCMAKE_BUILD_TYPE=Release
 	cmake --build $(VM_DIR) --config Release --parallel 4
 vm: vm-build
 	$(VM_DIR)/maia-vm "$(VM_MODULE)"
-vm-gallery: vm-build
-	$(VM_DIR)/maia-vm ../examples/modules/gallery/gallery.mobj
+$(VM_DEMOS): vm-%: vm-build
+	$(VM_DIR)/maia-vm ../examples/modules/$*/$*.mobj
+vm-notes: vm-build
+	$(VM_DIR)/maia-vm ../include/maia/exec/notes.mobj --notes
 vm-test: vm-build
 	ctest --test-dir $(VM_DIR) -C Release --output-on-failure
 
@@ -109,8 +112,10 @@ vm-wine: vm-win64
 vm-wine-test: vm-win64
 	cd $(UI_DIR)/win64 && "$(WINE)" ./vm-checks.exe scicalc.mobj
 	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe scicalc.mobj --self-test
-	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe alarm.mobj --alarm-test
-	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe gallery.mobj --gallery-test
+	cd $(UI_DIR)/win64 && export SDL_VIDEODRIVER=dummy && \
+		for app in alarm gallery selectors meters keys notes; do \
+			"$(WINE)" ./maia-vm.exe "$$app.mobj" "--$$app-test" || exit 1; \
+		done
 
 vm-rosetta-test:
 	cmake -S desktop/native -B $(UI_DIR)/mac-x64 -DCMAKE_BUILD_TYPE=Release \

@@ -4,6 +4,32 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Seven applications in the LVGL VM — 2026-12-30
+
+HOST-TESTED. The [desktop VM](../../maiascript/desktop/README.md#selectors-meters-keys-and-notes)
+runs Selectors, Meters, Keys and Notes alongside Gallery, SciCalc and Alarm.
+The current Notes source compiled byte-for-byte to the tracked Tab5 module.
+A dedicated Mac menu and Make targets launch the applications. Guest
+file access requires explicit opt-in to the local Notes mapping.
+
+- The native, Rosetta and Wine suites passed 8/8 with `make -C maiascript`
+  targets `vm-test`, `vm-rosetta-test` and `vm-wine-test`. The final
+  native and Intel CTest runs used four parallel jobs.
+- Visible Cocoa tests covered all four applications. Keys passed three
+  repetitions after isolating scripted mouse input and preserving the
+  release position when SDL delivered no intermediate motion.
+- `ctest --test-dir maiascript/build-ui/gallery-asan --output-on-failure -j4`
+  passed 8/8 with AddressSanitizer. `MAIA_TK_TEST=1 make -C maiascript desktop-test`
+  passed 22/22 for the shared host services.
+- Notes tests used temporary files. A blocked save preserved the prior file.
+  Successful saves survived reopening. Oversized and NUL-containing files
+  were rejected. Manual confirmation of both native close-prompt choices
+  was NOT RUN. See the desktop procedure above.
+
+The Tab5 firmware and SD card were unchanged. No board tests were run.
+This milestone covers the portable controls used by the seven applications.
+The native LVGL widget inventory remains separate.
+
 ## Widget Gallery in the C++ VM — 2026-12-30
 
 HOST-TESTED on Apple Silicon, Rosetta and Win64 via Wine 11.

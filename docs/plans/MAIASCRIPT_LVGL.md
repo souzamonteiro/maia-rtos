@@ -17,7 +17,8 @@ current controls with the same RV32 application sources on macOS.
 Use these tests as the compatibility baseline for future backends.
 The Tk adapter consumes drawing primitives and dispatches callbacks.
 The [C++ host VM](../../maiascript/desktop/README.md#native-rv32-vm)
-runs SciCalc, Alarm and the [Widget Gallery](../../maiascript/desktop/README.md#widget-gallery-in-the-lvgl-vm)
+runs SciCalc, Alarm, the [Widget Gallery](../../maiascript/desktop/README.md#widget-gallery-in-the-lvgl-vm)
+and [Selectors, Meters, Keys and Notes](../../maiascript/desktop/README.md#selectors-meters-keys-and-notes)
 with LVGL labels, buttons, lines and rectangles on SDL2. The gallery
 receives pointer phases through the existing host API. Its higher-level
 controls still run in MaiaScript. The Tab5 widget inventory and firmware
