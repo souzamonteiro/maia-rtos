@@ -57,7 +57,7 @@ clean:
 
 # Desktop builds stay separate from the checked-in compiler binaries.
 UI_DIR = build-ui
-UI_APPS = gallery selectors meters scicalc alarm notes
+UI_APPS = gallery selectors meters keys scicalc alarm notes
 UI_ASM = $(UI_APPS:%=$(UI_DIR)/%.s)
 UI_LIBS = $(wildcard lib/*.ms lib/maia/*.ms)
 $(UI_DIR):

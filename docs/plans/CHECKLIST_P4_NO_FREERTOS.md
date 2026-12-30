@@ -528,6 +528,8 @@ or during F10, after the drivers are integrated.
 - [x] Restore the suspended parent after nested USB direct drawing. Verify [four Tab5 exits](../hardware/EVIDENCE.md#serial-gui-return-on-tab5) and first-press handling in the host tests.
 - [x] Verify Meters controls and X on the physical Tab5 over USB. The owner confirmed return to the desktop on [7319093](../hardware/EVIDENCE.md#serial-gui-return-on-tab5).
 - [ ] Check the exact first gesture after cold boot and brightness and scale endpoints using the [Meters procedure](../../maiascript/desktop/README.md#meters-on-tab5).
+- [x] Implement portable ButtonMatrix and Keyboard, integrate Notes and verify [scripted Tab5 input](../hardware/EVIDENCE.md#maiascript-touch-keyboard-on-tab5) and Mac editing.
+- [ ] Verify physical key taps and cancellation using [Keys on Tab5](../../maiascript/desktop/README.md#keys-and-notes-on-tab5).
 - [ ] Check global variable increment and decrement in the RISC-V code generator with focused compiler regressions.
 - [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.

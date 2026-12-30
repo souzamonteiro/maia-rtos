@@ -9,7 +9,7 @@ make -C maiascript -j4 desktop
 
 The first build needs a C++17 compiler, Make, the maiaregex submodule
 and Python 3 with Tk. Run `python3 -m tkinter` to check Tk support.
-The launcher builds the host tools and the six applications under
+The launcher builds the host tools and the seven applications under
 `maiascript/build-ui`. Run the command again after editing an application.
 No board, SD card, network service or firmware change is required.
 
@@ -31,19 +31,24 @@ No board, SD card, network service or firmware change is required.
 - **Meters** links a draggable Arc to LED brightness and the Scale
   marker. Drag from the lower left through the top to the lower right.
   Tap the Spinner to pause or resume it independently.
+- **Keys** combines a QWERTY touch keyboard and a numeric button matrix.
+  Enter submits the current line to the preview and clears the input.
+  The example holds up to 40 characters in memory and saves nothing.
 - **Calculator** runs the scientific calculator from the Tab5 project.
   Try `2+3*4`, `2^3` or the R shortcut followed by `9)` and Return.
 - **Alarm** uses a monotonic host clock and a 500 ms tick. The window
   title shows the most recent tone frequency and duration. The runner
   does not simulate audio hardware or block for delays.
 - **Notes** maps only `/sd/notes.txt` to `~/.maiascript/notes.txt`.
-  The editor accepts ASCII and up to 2048 bytes. Save writes the local
+  Press Keys to open or hide the touch keyboard. The editor switches
+  between three and ten visible rows and preserves the cursor position.
+  It accepts ASCII and up to 2048 bytes. Save writes the local
   copy. Clear edits the buffer. Switching applications restarts the
   selected application and prompts before discarding pending edits.
 
 ## How it works
 
-The [gallery](../apps/gallery/main.ms) and the other three applications
+The [gallery](../apps/gallery/main.ms) and the other six applications
 use the existing MaiaScript compiler, assembler and RV32 emulator.
 [runner.cpp](runner.cpp) suspends main at app.run and executes the
 compiled callbacks against the same guest memory. The Tk adapter
@@ -53,7 +58,7 @@ Backend-specific types stay in the host process.
 
 This is a development tool for trusted project sources. It uses the
 existing 64 KiB emulator with 12 KiB reserved for stack and supports
-the host calls needed by the six examples. It does not load arbitrary
+the host calls needed by the seven examples. It does not load arbitrary
 Tab5 ELF modules. Font metrics, audio, hardware timing and the full
 [LVGL inventory](../../docs/plans/MAIASCRIPT_LVGL.md) remain outside this
 test. At present, each application runs in a fresh process.
@@ -146,6 +151,32 @@ clamps the requested period to 20 through 60000 ms and dispatches on
 the application loop. Drawing and scheduling can delay the next step.
 `host_bind_tick(callback)` retains its 500 ms period for existing apps.
 
+## Touch keyboard and button matrix
+
+Import `maia.keyboard` alongside `maia.ui` and `maia.pointer`. See
+[Keys](../apps/keys/main.ms) for the two controls and
+[Notes](../apps/notes/main.ms) for a multiline editor. Both controls use
+window-relative positions. Call `setPosition(x, y)` and `render()` and
+forward events to `handlePointer(event)` only while visible.
+
+- `ui.ButtonMatrix(win, columns, rows, pitch, height)` reserves equal
+  cells with four-pixel gutters. Each label must fit its cell. Register
+  a label function with `setLabels(provider)` and a selection callback
+  with `onSelect(callback)`. Both receive the zero-based row-major
+  index. A press highlights the cell. Release activates it once.
+  Moving outside that cell cancels the press, even when returning.
+- `ui.Keyboard(win)` needs 720 × 230 pixels. Use `onKey(callback)` to
+  route touch input to the same handler as the physical keyboard.
+  Shift uppercases the next letter. Sym opens the ASCII punctuation
+  page and ABC returns to letters. Bksp sends 8, Enter sends 13,
+  Left sends 130 and Right sends 131. Call `dispose()` before deleting
+  the keyboard. Accents, composition and hold-to-repeat are pending.
+
+The matrix uses pointer events, so its cells do not consume native
+button slots. The Mac runner compares the live Notes buffer with the
+last loaded or saved text before warning about unsaved changes.
+Opening the keyboard and moving the cursor do not change the buffer.
+
 ## Tab5 verification
 
 Use native firmware with `host_bind_pointer` and exit the desktop.
@@ -213,3 +244,27 @@ Both commands should return zero. The second prints elapsed milliseconds
 for one 16-step revolution. Run `run /sd/MET30.mobj` interactively.
 Check the arc at 0%, 50% and 100%, matching LED and scale changes,
 pause and resume the spinner, then close with X.
+
+### Keys and Notes on Tab5
+
+Use native firmware with pointer support and serial screen restoration.
+After `desktop-build`, build the modules and check that both test paths
+are unused before uploading.
+
+```sh
+cd maiascript
+build-ui/maiasc apps/keys/main.ms -I lib -c -o build-ui/keys.mobj
+build-ui/maiasc apps/notes/main.ms -I lib -c -o build-ui/notes.mobj
+cd ..
+python3 tools/maia-cli/maia.py ls /sd
+python3 tools/maia-cli/maia.py push maiascript/build-ui/keys.mobj /sd/KEY30.mobj
+python3 tools/maia-cli/maia.py push maiascript/build-ui/notes.mobj /sd/NK30.mobj
+python3 tools/maia-cli/maia.py exec "run /sd/KEY30.mobj --pointer-test" -t 30
+python3 tools/maia-cli/maia.py exec "run /sd/NK30.mobj --pointer-test" -t 30
+```
+
+Expect zero from both modules. The scripted Notes test skips loading
+and saving the note. For a physical test without file access, launch
+`run /sd/KEY30.mobj`, try Shift, a letter, a keypad digit and Enter.
+Drag across two keys to check cancellation. Close with X and confirm
+that the desktop reappears.

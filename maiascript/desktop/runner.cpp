@@ -90,10 +90,18 @@ int main(int argc, char **argv) try {
         std::memcpy(&e.fregs[10], &result, 4);
         return 0;
     };
+    // Notes keeps the loaded text in this buffer throughout app.run.
+    // Cursor moves and layout changes redraw the editor without edits.
+    Address noteBuffer = 0;
+    std::string savedNote;
+    bool dirty = false;
     hooks["host_fs_read_into"] = [&](CPU &e) -> int {
+        if (selfTest) throw std::runtime_error("Unexpected file read during pointer test");
         Address dest = e.regs[11], capacity = e.regs[12];
         if (text(e,e.regs[10]) != "/sd/notes.txt" || capacity != 2050 ||
             dest > CPU::MEM_SIZE - capacity) return -1;
+        noteBuffer = dest;
+        savedNote.clear();
         std::ifstream in(argv[2], std::ios::binary);
         if (!in) {
             if (errno != ENOENT) return -1;
@@ -103,9 +111,11 @@ int main(int argc, char **argv) try {
         in.read(reinterpret_cast<char *>(e.memory.data()+dest), capacity-1);
         if (in.bad() || in.gcount() > 2048) return -1;
         e.memory[dest+in.gcount()] = 0;
+        savedNote = text(e, dest);
         return in.gcount();
     };
     hooks["host_fs_write_text"] = [&](CPU &e) -> int {
+        if (selfTest) throw std::runtime_error("Unexpected file write during pointer test");
         if (text(e,e.regs[10]) != "/sd/notes.txt") return -1;
         auto contents = text(e,e.regs[11]);
         if (contents.size() > 2048) return -1;
@@ -114,7 +124,7 @@ int main(int argc, char **argv) try {
         out << contents;
         out.close();
         if (!out || std::rename(temp.c_str(),argv[2])) return -1;
-        std::cout << "saved\n";
+        savedNote = contents;
         return contents.size();
     };
     hooks["host_bind_pointer"] = [&](CPU &e) { pointer = e.regs[10]; return 0; };
@@ -180,6 +190,11 @@ int main(int argc, char **argv) try {
     if (!running) throw std::runtime_error("Application exited before app.run");
     std::string line;
     while (!quit) {
+        if (noteBuffer) {
+            bool changed = text(cpu, noteBuffer) != savedNote;
+            if (changed != dirty) std::cout << "dirty " << changed << '\n';
+            dirty = changed;
+        }
         std::cout << "ready " << (tick ? interval : 0) << std::endl;
         if (!std::getline(std::cin,line)) break;
         std::istringstream input(line);

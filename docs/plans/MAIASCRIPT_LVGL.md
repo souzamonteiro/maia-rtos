@@ -47,7 +47,8 @@ following are functional comparisons with current MaiaScript controls.
 | LED | LED scales a circular RGB565 indicator by brightness. |
 | SCALE | Scale draws major and minor horizontal ticks and a percentage marker. The app supplies labels. |
 | SPINNER | Spinner supports sixteen phases driven by an application timer with pause and resume. |
-| BUTTONMATRIX, KEYBOARD | No matching UI constructors. |
+| BUTTONMATRIX | ButtonMatrix draws equal cells, highlights a press and selects on release in the same cell. |
+| KEYBOARD | Keyboard provides ASCII text, one-shot Shift, symbols and editing keys via onKey. Notes shares its physical keyboard handler. |
 | CALENDAR, CHART, TABLE, MENU, TABVIEW, TILEVIEW | No matching UI constructors. |
 | ANIMIMG, IMAGE, IMAGEBUTTON, LOTTIE, SPAN | No matching UI constructors. |
 

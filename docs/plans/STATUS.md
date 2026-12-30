@@ -4,6 +4,24 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Portable touch keyboard and matrix — 2026-12-30
+
+[Keys](../../maiascript/desktop/README.md#touch-keyboard-and-button-matrix)
+uses 58 pointer cells without registering individual host buttons. Notes
+can toggle a 46-key keyboard while preserving its buffer and cursor.
+The Mac runner compares buffer contents to the last saved text when
+deciding whether to prompt before discarding changes.
+
+On macOS, `MAIA_TK_TEST=1 make -C maiascript desktop-test` passed 22/22.
+Coverage includes all ASCII punctuation, canceled presses, cursor edits,
+pagination, temporary file persistence, undoing an edit, the 2048-byte
+limit and rejecting note file access in scripted pointer tests.
+The compiler runner passed 34/34 and
+`PYTHONDONTWRITEBYTECODE=1 ctest --test-dir build --output-on-failure -j6`
+passed 184/184. [Tab5 checks](../hardware/EVIDENCE.md#maiascript-touch-keyboard-on-tab5)
+covered both standalone modules and both updated Notes installations.
+The UI still uses ASCII. Physical testing remains pending.
+
 ## Restore the parent after USB GUI commands — 2026-12-30
 
 A USB launch runs inside a suspended foreground module's keyboard

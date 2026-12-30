@@ -165,6 +165,108 @@ class Apps(unittest.TestCase):
                 session.exchange(f"key 0 {ord(key)}")
             self.assertIn(expected, texts(session.exchange(buttons["COMPUTE (=)"])))
 
+    def test_keys(self):
+        session, startup = self.launch("keys")
+        self.assertFalse(targets(startup))  # 58 cells share one pointer callback.
+
+        def tap(x, y):
+            session.exchange(f"down 0 {x} {y}")
+            return texts(session.exchange(f"up 0 {x} {y}"))
+
+        self.assertFalse(tap(200, 320))  # horizontal gap
+        self.assertFalse(tap(144, 344))  # vertical gap
+        session.exchange("down 0 920 320")
+        session.exchange("move 0 1010 320")
+        self.assertFalse(session.exchange("up 0 920 320"))
+        self.assertIn("7|", tap(920, 320))
+        self.assertIn("7.|", tap(920, 490))
+        self.assertIn("7|", tap(1100, 490))
+        self.assertIn("|7", tap(390, 500))
+        self.assertIn("Q", tap(170, 500))
+        self.assertIn("Q|7", tap(150, 366))
+        self.assertIn("Qq|7", tap(150, 366))
+        self.assertIn("Qq7|", tap(655, 500))
+        self.assertIn("Qq7 |", tap(540, 500))
+        self.assertIn("Qq7 ", tap(810, 500))
+        self.assertIn("A|", texts(session.exchange("key 0 65")))
+        self.assertIn("Aa|", tap(150, 410))
+
+    def test_symbol_page(self):
+        session, _ = self.launch("keys")
+        session.exchange("down 0 280 500")
+        self.assertIn("ABC", texts(session.exchange("up 0 280 500")))
+        punctuation = [chr(n) for n in range(33, 127) if not chr(n).isalnum()]
+        expected = ""
+        for i in range(40):
+            if i == 29:
+                continue
+            point = f"0 {150 + (i % 10)*72} {320 + (i // 10)*46}"
+            session.exchange("down " + point)
+            batch = session.exchange("up " + point)
+            typed = [args[2] for op, args in batch
+                     if op == "draw_text" and args[:2] == [138, 182]]
+            if i >= 33:
+                self.assertFalse(typed)
+                continue
+            expected += punctuation[len(expected)]
+            self.assertEqual(typed, [expected + "|"])
+
+    def test_touch_notes(self):
+        self.notes.write_text("ac")
+        session, batch = self.launch("notes")
+        buttons = targets(batch)
+        self.assertFalse(session.exchange("down 0 310 466"))
+        self.assertFalse(session.exchange("up 0 310 466"))
+        self.assertNotIn(("dirty", [1]), session.exchange(buttons["Keys"]))
+
+        def tap(x, y):
+            session.exchange(f"down 0 {x} {y}")
+            return session.exchange(f"up 0 {x} {y}")
+
+        self.assertIn("a|c", texts(tap(550, 558)))
+        edit = tap(595, 511)
+        self.assertIn("ab|c", texts(edit))
+        self.assertIn(("dirty", [1]), edit)
+        self.assertIn(("dirty", [0]), tap(960, 466))
+        tap(595, 511)
+        tap(820, 558)
+        tap(940, 558)
+        self.assertIn("abc\n|", texts(session.exchange(buttons["Keys"])))
+        self.assertIn(("dirty", [0]), session.exchange(buttons["Save"]))
+        self.assertEqual(self.notes.read_text(), "abc\n")
+        self.assertIn("abc\n|", texts(self.launch("notes")[1]))
+
+    def test_notes_keyboard_paging(self):
+        self.notes.write_text("first\nsecond\nthird\nfourth")
+        session, batch = self.launch("notes")
+        buttons = targets(batch)
+        self.assertIn("fourth|", texts(session.exchange(buttons["Keys"])))
+        self.assertIn("first\nsecond\nthird\nfourth|",
+                      texts(session.exchange(buttons["Keys"])))
+        session.exchange(buttons["Keys"])
+        for _ in range(7):
+            result = session.exchange("key 0 130")
+            self.assertNotIn(("dirty", [1]), result)
+        self.assertIn("first\nsecond\nthird|\n", texts(result))
+
+    def test_touch_notes_full(self):
+        self.notes.write_text("a" * 2048)
+        session, batch = self.launch("notes")
+        buttons = targets(batch)
+        session.exchange(buttons["Keys"])
+        session.exchange("down 0 310 466")
+        self.assertIn("Note full (2048 bytes)", texts(session.exchange("up 0 310 466")))
+        session.exchange(buttons["Save"])
+        self.assertEqual(self.notes.read_text(), "a" * 2048)
+
+    def test_keyboard_self_tests(self):
+        self.notes.write_text("unchanged" * 300)
+        for app in ("keys", "notes"):
+            result = subprocess.run([BUILD / "runner", BUILD / (app + ".s"), self.notes,
+                                     "--pointer-test"], capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.notes.read_text(), "unchanged" * 300)
+
     def test_notes(self):
         session, batch = self.launch("notes")
         buttons = targets(batch)
@@ -318,7 +420,23 @@ class Apps(unittest.TestCase):
         ui.open("alarm")
         click(330, 315)
         self.assertIn("TIMER: 00:10", visible())
+        ui.open("keys")
+        click(920, 320)
+        ui.release()
+        self.assertIn("7|", visible())
         ui.open("notes")
+        click(560, 180)
+        self.assertIn("Shift", visible())
+        self.assertFalse(ui.dirty)
+        click(310, 466)
+        ui.release()
+        self.assertTrue(ui.dirty)
+        self.assertIn("a|", visible())
+        click(960, 466)
+        ui.release()
+        self.assertFalse(ui.dirty)
+        click(560, 180)
+        self.assertNotIn("Shift", visible())
         ui.key(SimpleNamespace(keysym="x", char="x", state=0))
         self.assertTrue(ui.dirty)
         with patch("gallery.messagebox.askyesno", return_value=False):

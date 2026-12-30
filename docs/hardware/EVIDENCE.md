@@ -1,5 +1,31 @@
 # Hardware evidence register
 
+## MaiaScript touch keyboard on Tab5
+
+2026-12-30, M5Stack Tab5, native Studio 7319093, unchanged firmware.
+Confirmed that both test module paths were unused and followed the
+[Keys and Notes procedure](../../maiascript/desktop/README.md#keys-and-notes-on-tab5).
+Readback matched both builds.
+
+| Module | Bytes | Loader allocation | SHA-256 |
+| --- | ---: | ---: | --- |
+| Keys | 50,680 | 30,240 | `780b04d428bcbdc86aff854e008c76d4a859bfcd843dea39e85640dbfb885495` |
+| Notes | 51,956 | 30,784 | `3c0e318bbdc335e2a61ead11d579c3a6b4d37be983f23b195e8b0ed7ea900693` |
+
+`run /sd/KEY30.mobj --pointer-test` and `run /sd/NK30.mobj --pointer-test`
+both logged `[DISPLAY] Serial overlay restored` and
+`Loader: Module returned 0 (0x0)`. The first covered cell cancellation,
+Shift, letter and keypad input, cursor movement, deletion, symbols and
+submission. The second edited a scratch buffer and skipped file access.
+
+The manifest points to /sd/notes.mobj. Backed up both that module and
+/sd/apps/notes.mobj under ../maia-rtos-recovery/notes-keyboard-20261230.
+Both matched the previous 28,596-byte module with SHA-256
+`008c46fddebd4d5ee77f822e9d301519331d540bf052cb57b7f7a6dde8d53be1`.
+Copied the tested Notes build to both locations. Full readback and
+`--pointer-test` succeeded at each installed path with return code 0.
+Physical key taps and real SD note editing were not tested.
+
 ## Serial GUI return on Tab5
 
 2026-12-30, Studio SMP on M5Stack Tab5. With the previous firmware the

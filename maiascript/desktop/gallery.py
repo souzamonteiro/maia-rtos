@@ -6,7 +6,7 @@ from tkinter import messagebox
 from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1] / "build-ui"
-APPS = {"gallery": "Widget Gallery", "selectors": "Selectors", "meters": "Meters", "scicalc": "Calculator", "alarm": "Alarm", "notes": "Notes"}
+APPS = {"gallery": "Widget Gallery", "selectors": "Selectors", "meters": "Meters", "keys": "Keys", "scicalc": "Calculator", "alarm": "Alarm", "notes": "Notes"}
 KEYS = {"Left": 130, "Right": 131, "Return": 13, "KP_Enter": 13,
         "Escape": 27, "BackSpace": 8, "Delete": 127}
 
@@ -120,9 +120,10 @@ class Desktop:
         hint = {"gallery": "Drag the slider or click Show grid. Type to edit the sample text.",
                 "selectors": "Tap a choice or drag the roller and the list. Click outside the menu to cancel.",
                 "meters": "Drag the arc to change the LED and scale. Tap the spinner to pause or resume.",
+                "keys": "Tap a key and release on the same key. Drag away to cancel. Enter submits a line.",
                 "scicalc": "Use the keypad or type an expression and press Return.",
                 "alarm": "Timers use the Mac clock. Tones appear as visual indicators.",
-                "notes": "Save before switching apps. Local file: " + str(self.notes)}[name]
+                "notes": "Keys toggles the touch keyboard. Local file: " + str(self.notes)}[name]
         self.status.configure(text="RV32   /   1280 × 720      " + hint)
         self.started = time.monotonic()
         self.session = Session(name, self.notes)
@@ -144,13 +145,9 @@ class Desktop:
         try:
             batch = self.session.exchange(f"{op} {ms} {x} {y}" if op else None)
             for cmd, args in batch:
-                if cmd == "saved":
-                    self.dirty = False
+                if cmd == "dirty":
+                    self.dirty = bool(args[0])
                     continue
-                if self.app == "notes" and op and cmd == "draw_text":
-                    # The editor redraws a cursor on edits. Save only redraws the toast.
-                    if "|" in args[2] and not (op == "key" and x in (130, 131)):
-                        self.dirty = True
                 self.draw(cmd, *args)
         except (RuntimeError, OSError, ValueError) as exc:
             self.stop()
