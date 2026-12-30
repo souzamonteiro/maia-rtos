@@ -20,7 +20,7 @@ and [P4 checklist](CHECKLIST_P4_NO_FREERTOS.md) remain in effect.
 
 **Owner decision, 2026-12-29.** Keep the [working camera baseline](MULTIMEDIA_ACCELERATION.md)
 for 1.0.0. Further recording speed work, including 15 fps, is deferred.
-The next application priority is the MaiaScript LVGL inventory.
+The [MaiaScript UI inventory](MAIASCRIPT_LVGL.md) guides native LVGL integration.
 
 ## Engineering milestones
 

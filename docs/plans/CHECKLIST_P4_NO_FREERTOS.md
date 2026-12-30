@@ -517,7 +517,9 @@ Items that do not block the port. They are recorded to be handled before
 or during F10, after the drivers are integrated.
 
 **Application work after Camera Studio (owner priorities, 2026-12-20)**
-- [ ] Inventory and expose all LVGL widgets, controls and events to MaiaScript.
+- [x] [Inventory LVGL widget families, controls and event codes](MAIASCRIPT_LVGL.md) against the native P4 images and MaiaScript libraries.
+- [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
+- [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

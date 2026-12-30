@@ -4,6 +4,13 @@ Date: 2026-12-29
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript UI inventory — 2026-12-29
+
+[Source and link inspection](MAIASCRIPT_LVGL.md) identified 32 LVGL widget
+families and 62 event codes. Both native products use the bundled JPEG
+decoder and independent MaiaScript UI drawing. Next, measure the cost
+of linking a minimal LVGL label and button before extending the ABI.
+
 ## Release priorities — 2026-12-29
 
 The owner accepted the [current Camera Studio performance](MULTIMEDIA_ACCELERATION.md).
