@@ -26,8 +26,10 @@ on matched inputs with the same card and encoder settings. Two
 saved 10.14 and 9.96 fps. The second recovered from four incomplete CSI
 transfers. At 15 fps the average budget is 66.7 ms per saved frame.
 Packing took 42–43 ms, JPEG about 14 ms and SD writes 37–38 ms. Display
-already overlaps storage. Investigate overlapping writes with preparation
-of the next frame while keeping the JPEG copy immutable until completion.
+already overlaps storage. [Preparing the next frame during writes](../hardware/EVIDENCE.md#studio-live-preparation-during-writes)
+advanced 48 of 360 rows on average over 58 seconds. The measured 99.8 ms
+per saved frame leaves a 33.1 ms gap. Compare identical inputs and storage
+loads before selecting the next optimization.
 
 ## Native P4 video path
 

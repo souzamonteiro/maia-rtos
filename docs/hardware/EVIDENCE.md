@@ -1,5 +1,61 @@
 # Hardware evidence register
 
+## Studio live preparation during writes
+
+2026-12-29, M5Stack Tab5, native SMP, 640 × 360 MJPEG, same SD card.
+Compared [09dc06c](#studio-discard-recovery) and
+[0540767](#studio-rgb565-preparation-during-sd-writes) using the
+verified Studio binaries identified below. No sensor, clock, sampling,
+encoder or DMA configuration changes. Verified the app partition backup
+against the preceding image before each flash and verified each write.
+
+Ran `run /sd/R26OV44.mobj` to call
+`camera_stream("/sd/DCIM/R26OV44.AVI",0,limit_ms)`. Read `camera status`,
+ran `vidplay /sd/DCIM/R26OV44.AVI` without an fps override and read
+`camera status` again. Used 9000 ms for the first three runs and 58000 ms
+for the fourth. Checked for absent paths before uploading the module
+and after removing it and its temporary AVI. Only timings and counters
+left the device. Used the [Studio rate check](../../tests/hardware/camera/README.md#studio-rate-check)
+on each Record/CSI/Play group.
+
+| Firmware | Frames / ms | Saved fps | AVI µs / frame | AVI bytes | CSI done / dropped | Rows ahead | Playback ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 09dc06c | 75 / 9060 | 8.278 | 115826 | 1513418 | 263 / 188 | — | 8589 |
+| 0540767 | 97 / 9052 | 10.716 | 90076 | 1679752 | 265 / 168 | 2704 | 8665 |
+| 09dc06c | 88 / 9023 | 9.753 | 99084 | 1865572 | 264 / 176 | — | 8637 |
+| 0540767 | 582 / 58066 | 10.023 | 99190 | 13936214 | 1735 / 1153 | 28128 | 57647 |
+
+All four runs returned stage 16 with zero CSI faults or short transfers.
+Every saved frame used hardware JPEG, PPA and early reader release.
+Playback returned every frame at its recorded period. Each session
+finished within 18 ms of the last scheduled playback start. All four
+missed 15 saved fps. Timed Stop completed in each run. Physical Stop
+latency, rollover and visual quality were not tested.
+
+| Average µs per frame | Grab | Sync | Pack | JPEG | SD I/O | LCD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 09dc06c first | 65176 | 5677 | 54919 | 16254 | 38742 | 23878 |
+| 0540767 short | 43459 | 1445 | 38726 | 14694 | 33996 | 23365 |
+| 09dc06c repeat | 50382 | 3707 | 43454 | 12785 | 38740 | 25186 |
+| 0540767 long | 40032 | 1915 | 37554 | 14574 | 44125 | 25273 |
+
+Sync and pack are included in grab. LCD overlaps SD I/O. Advance
+preparation averaged 28.17 and 48.41 of 360 rows per transition.
+The short optimized clip averaged 17317 AVI bytes per saved frame
+against 20179 and 21200 for the two baselines. The long test averaged
+23945. Input and write load varied. The two previous long recordings
+on 09dc06c achieved 10.137 and 9.960 saved fps. This test confirms
+overlap but cannot establish a sustained speedup. Compare fixed
+generated input and identical JPEG payloads before attributing gains.
+
+During the long recording the C6 link reported a lost SDIO IRQ route
+and polling fallback. This message follows a failed interrupt rearm in
+[the C6 link worker](https://github.com/souzamonteiro/maia-rtos/blob/05407677decc393b792435fe9fcb3b8b470bd38b/boards/m5stack/tab5/c6_link.c#L697-L707).
+Its effect on timing is unknown. No changes to that driver. The final
+boot loaded the desktop and reported the camera idle. Left 0540767
+installed. Counter regression command
+`python3 -B tests/host/camera_studio_rates_test.py` passed all five tests.
+
 ## Studio RGB565 preparation during SD writes
 
 2026-12-28, native Tab5 SMP, GCC 14.2.0. **HOST-TESTED scheduling,
@@ -42,13 +98,8 @@ packing only. The sensor and SD writer were inactive. Verified backups
 and writes, restored the 09dc06c Studio firmware and confirmed desktop
 startup and idle camera.
 
-**NOT RUN on this candidate.** Live CSI, SD overlap, Stop latency and
-playback. With an approved scene compare 09dc06c and the candidate
-using the [same timed capture and playback procedure](#studio-discard-recovery)
-at 9000 ms, then 58000 ms. Run
-`python3 -B tests/hardware/camera/studio_rates.py` on each counter group.
-Check rows prepared per transition, saved fps, source cadence, frame
-counts, discards, faults and cleanup. No throughput gain is established.
+[Live testing on 2026-12-29](#studio-live-preparation-during-writes)
+subsequently verified preparation during writes and local playback.
 
 ## Studio discard recovery
 

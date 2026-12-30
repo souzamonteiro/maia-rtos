@@ -1,15 +1,25 @@
 # Project status
 
-Date: 2026-12-28
+Date: 2026-12-29
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Camera Studio live write overlap — 2026-12-29
+
+[Tab5 comparison](../hardware/EVIDENCE.md#studio-live-preparation-during-writes)
+confirmed 48.41 rows prepared per transition in the long run. All 582
+frames played at source cadence. The 10.023 saved fps result falls within
+the previous long-run range. Storage load varied. Next, measure identical
+generated inputs before changing the pipeline again. Firmware 0540767
+remains installed. A C6 SDIO interrupt rearm failure switched that link
+to polling during the long test. Its timing impact is unknown.
 
 ## Camera Studio preparation during writes — 2026-12-28
 
 The worker can prepare rows of the next reserved reader while SD writes
 the previous detached JPEG. [All 46 synthetic splits](../hardware/EVIDENCE.md#studio-rgb565-preparation-during-sd-writes)
-matched on Tab5. The scheduling tests passed on the host. Live overlap
-and saved fps remain unverified. The device is on the 09dc06c baseline.
+matched on Tab5. The scheduling tests passed on the host. The device was restored
+to 09dc06c for the subsequent live comparison.
 
 ## Camera Studio incomplete frame recovery — 2026-12-28
 
