@@ -85,6 +85,7 @@ namespace ui {
         void triggerPointer(i32 type, i32 px, i32 py) {
             if (pointer_cb != 0) {
                 PointerEvent* p = new PointerEvent();
+                if (!p) { return; }
                 p->type = type;
                 p->x = px;
                 p->y = py;
@@ -314,6 +315,8 @@ namespace ui {
         i32 min_val;
         i32 max_val;
         i32 cur_val;
+        i32 dragging;
+        i32 background;
         i32 rel_x;
         i32 rel_y;
         i32 w;
@@ -328,6 +331,23 @@ namespace ui {
         void setSize(i32 sw, i32 sh) {
             w = sw;
             h = sh;
+        }
+
+        // The window forwards display coordinates. Retain the gesture
+        // through moves outside the track until the matching release.
+        void handlePointer(PointerEvent* e) {
+            if (e->type == ui.Pointer.Up) { dragging = 0; return; }
+            if (!parent || w <= 0 || h <= 0 || max_val <= min_val) { return; }
+            i32 x = e->x - parent->x - rel_x;
+            i32 y = e->y - parent->y - rel_y;
+            if (e->type == ui.Pointer.Down) {
+                dragging = x >= -6 && x < w + 6 && y >= 0 && y < h;
+            }
+            if (!dragging || (e->type != ui.Pointer.Down && e->type != ui.Pointer.Move)) { return; }
+            if (x < 0) { x = 0; }
+            if (x > w) { x = w; }
+            i32 value = min_val + (x * (max_val - min_val) + w / 2) / w;
+            if (value != cur_val) { this.setValue(value); }
         }
 
         void onChange(i32 cb) {
@@ -351,11 +371,12 @@ namespace ui {
             if (parent) {
                 i32 px = parent->x + rel_x;
                 i32 py = parent->y + rel_y;
+                fill_rect(px - 6, py + h / 2 - 10, w + 12, 20, background);
                 fill_rect(px, py + h / 2 - 2, w, 4, 0x39e7);
                 i32 range = max_val - min_val;
                 if (range <= 0) { range = 1; }
                 i32 fill_w = (w * (cur_val - min_val)) / range;
-                fill_rect(px, py + h / 2 - 2, fill_w, 4, 0x07ff);
+                if (fill_w > 0) { fill_rect(px, py + h / 2 - 2, fill_w, 4, 0x07ff); }
                 i32 kx = px + fill_w - 6;
                 fill_rect(kx, py + h / 2 - 10, 12, 20, 0xffff);
                 draw_rect(kx, py + h / 2 - 10, 12, 20, 0x0000);
@@ -370,6 +391,8 @@ namespace ui {
         s->min_val = min;
         s->max_val = max;
         s->cur_val = initial;
+        s->dragging = 0;
+        s->background = 0x18e5;
         s->rel_x = 24;
         s->rel_y = 150;
         s->w = 200;
@@ -389,6 +412,20 @@ namespace ui {
         void setPosition(i32 x, i32 y) {
             rel_x = x;
             rel_y = y;
+        }
+
+        void handlePointer(PointerEvent* e) {
+            if (!parent || e->type != ui.Pointer.Down) { return; }
+            i32 x = e->x - parent->x - rel_x;
+            i32 y = e->y - parent->y - rel_y;
+            if (x < 0 || y < 0 || y >= 32) { return; }
+            i32 width = 28;
+            i32 i = 0;
+            while (label[i] != 0) {
+                width = width + 16;
+                i = i + 1;
+            }
+            if (x < width) { this.toggle(); }
         }
 
         void onToggle(i32 cb) {

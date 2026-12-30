@@ -4,6 +4,26 @@ Date: 2026-12-29
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Portable pointer input and gallery controls — 2026-12-29
+
+**HOST-TESTED.** The optional pointer adapter delivers one contact to
+a MaiaScript window. The gallery uses it for drag capture, checkbox
+hit testing and a Switch. A Bar displays the slider percentage.
+The controls use drawing primitives and have no LVGL or Tk dependencies.
+
+- `make -C maiascript -j4 desktop-test` passed eight tests including the
+  RV32 gallery self-test and scaled input. One live Tk test was skipped.
+- The MaiaScript compiler regression executable passed 34/34 cases.
+- `ctest --test-dir build -R 'legacy|shell_display|elf_loader|mnm|touch|maiascript'`
+  passed 9/9 tests. The full network-enabled suite remains pending.
+- Both native P4 configurations built with GCC 14.2.0. Studio produced
+  1,291,056 bytes and default SMP produced 1,309,472 bytes.
+
+**NOT RUN on Tab5.** The installed firmware predates host_bind_pointer.
+Follow the [device procedure](../../maiascript/desktop/README.md#tab5-verification)
+after upgrading the firmware. Repeat `MAIA_TK_TEST=1 make -C maiascript desktop-test`
+in a graphical session. The earlier live Tk results below predate these controls.
+
 ## MaiaScript Widget Gallery on Mac — 2026-12-29
 
 **HOST-TESTED.** Built the [gallery and desktop runner](../../maiascript/desktop/README.md)

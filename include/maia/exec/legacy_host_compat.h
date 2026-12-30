@@ -20,6 +20,7 @@ typedef struct maia_legacy_host_scope {
     const maia_host_api_v1 *host;
     struct maia_legacy_host_scope *previous;
     maia_legacy_host_button_t buttons[MAIA_LEGACY_HOST_MAX_BUTTONS];
+    uintptr_t pointer_callback;
     uintptr_t key_callback;
     uintptr_t tick_callback;
     int32_t button_count;

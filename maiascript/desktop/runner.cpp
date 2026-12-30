@@ -28,7 +28,8 @@ static void hexText(const std::string &s) {
 }
 
 int main(int argc, char **argv) try {
-    if (argc != 3) throw std::runtime_error("Expected assembly and local Notes file");
+    const bool selfTest = argc == 4 && std::string(argv[3]) == "--pointer-test";
+    if (argc != 3 && !selfTest) throw std::runtime_error("Expected assembly and local Notes file");
     std::ifstream file(argv[1]);
     if (!file) throw std::runtime_error("Cannot open application");
     maia::riscv::Assembler assembler;
@@ -40,7 +41,7 @@ int main(int argc, char **argv) try {
     Address heap = (image.size() + 15) & ~15U;
     const Address stackFloor = CPU::STACK_TOP - 12288;
     if (heap >= stackFloor) throw std::runtime_error("Application exceeds RV32 memory budget");
-    Address key = 0, tick = 0, now = 0;
+    Address key = 0, tick = 0, pointer = 0, now = 0;
     bool running = false, quit = false;
     std::map<std::pair<int,int>, Address> buttons;
     auto &hooks = cpu.hostFunctions;
@@ -75,8 +76,11 @@ int main(int argc, char **argv) try {
         allocated.erase(slot);
         return 0;
     };
-    for (auto name : {"display_sync", "host_has_arg", "delay_ms"})
+    for (auto name : {"display_sync", "delay_ms"})
         hooks[name] = [](CPU &) { return 0; };
+    hooks["host_has_arg"] = [&](CPU &e) {
+        return selfTest && text(e, e.regs[10]) == "--pointer-test";
+    };
     hooks["millis"] = [&](CPU &) { return now; };
     hooks["powf"] = [](CPU &e) {
         float a, b;
@@ -113,6 +117,7 @@ int main(int argc, char **argv) try {
         std::cout << "saved\n";
         return contents.size();
     };
+    hooks["host_bind_pointer"] = [&](CPU &e) { pointer = e.regs[10]; return 0; };
     hooks["host_bind_key"] = [&](CPU &e) { key = e.regs[10]; return 0; };
     hooks["host_bind_tick"] = [&](CPU &e) { tick = e.regs[10]; return 0; };
     hooks["host_bind_button"] = [&](CPU &e) {
@@ -162,6 +167,10 @@ int main(int argc, char **argv) try {
     };
     cpu.pc = assembler.get_symbols().at("main").offset;
     execute(true);
+    if (selfTest) {
+        if (running) throw std::runtime_error("Missing pointer self-test");
+        return int32_t(cpu.regs[10]);
+    }
     if (!running) throw std::runtime_error("Application exited before app.run");
     std::string line;
     while (!quit) {
@@ -173,6 +182,8 @@ int main(int argc, char **argv) try {
         input >> op >> now >> x >> y;
         Address cb = 0;
         if (op == "quit") break;
+        int phase = op == "down" ? 1 : op == "up" ? 2 : op == "move" ? 3 : 0;
+        if (phase) cb = pointer;
         if (op == "key") cb = key;
         if (op == "tick") cb = tick;
         if (op == "click") {
@@ -185,7 +196,11 @@ int main(int argc, char **argv) try {
         std::memcpy(regs,cpu.regs,sizeof regs);
         std::memcpy(fp,cpu.fregs,sizeof fp);
         cpu.regs[1] = CPU::EXIT_TRAP;
-        cpu.regs[10] = x;
+        cpu.regs[10] = phase ? phase : x;
+        if (phase) {
+            cpu.regs[11] = x;
+            cpu.regs[12] = y;
+        }
         cpu.pc = cb;
         execute(false);
         std::memcpy(cpu.regs,regs,sizeof regs);

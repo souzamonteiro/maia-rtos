@@ -1,5 +1,6 @@
 """Run the shipped MaiaScript sources, including their real RV32 callbacks."""
 import os
+import subprocess
 import tempfile
 import tkinter as tk
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gallery import Desktop, Session
+from gallery import BUILD, Desktop, Session
 
 
 def texts(batch):
@@ -28,6 +29,31 @@ class Apps(unittest.TestCase):
         session = Session(app, self.notes)
         self.addCleanup(session.close)
         return session, session.exchange()
+
+    def test_pointer_self_test(self):
+        result = subprocess.run([BUILD / "runner", BUILD / "gallery.s", self.notes,
+                                 "--pointer-test"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Warm".encode().hex(), result.stdout.lower())
+
+    def test_scaled_input(self):
+        ui = Desktop.__new__(Desktop)
+        ui.scale = 0.5
+        ui.windows = [(140, 60, 1000, 600)]
+        ui.contact = None
+        ui.buttons = {(176, 125): (141, 32)}
+        events = []
+        ui.send = lambda *args: events.append(args)
+        ui.click(SimpleNamespace(x=93, y=129))
+        point = SimpleNamespace(x=400, y=200)
+        ui.move(point)
+        ui.move(point)
+        ui.release()
+        ui.move(point)
+        ui.click(SimpleNamespace(x=100, y=70))
+        ui.release()
+        self.assertEqual(events, [("down", 186, 258), ("move", 800, 400),
+                                  ("up", 800, 400), ("click", 176, 125)])
 
     def test_scientific_calculator(self):
         session, startup = self.launch("scicalc")
@@ -73,6 +99,29 @@ class Apps(unittest.TestCase):
             dialog = targets(session.exchange(buttons["Reset"]))
             self.assertIn("Dialog  /  " + result, texts(session.exchange(dialog[label])))
 
+    def test_pointer_capture(self):
+        session, batch = self.launch("gallery")
+        buttons = targets(batch)
+        self.assertFalse(session.exchange("down 0 150 250"))
+        self.assertFalse(session.exchange("move 1 400 250"))
+        session.exchange("up 2 400 250")
+        low = session.exchange("down 3 186 258")
+        self.assertIn(("draw_rect", [180, 248, 12, 20, 0]), low)
+        self.assertFalse(session.exchange("move 4 187 258"))
+        mid = session.exchange("move 5 390 258")
+        self.assertIn(("fill_rect", [312, 364, 140, 12, 0x36d5]), mid)
+        high = session.exchange("move 6 800 400")
+        self.assertIn(("fill_rect", [312, 364, 280, 12, 0x36d5]), high)
+        session.exchange("up 7 800 400")
+        self.assertFalse(session.exchange("move 8 180 258"))
+        self.assertIn("CheckBox  /  toggle", texts(session.exchange("down 9 225 300")))
+        self.assertFalse(session.exchange("move 10 190 300"))
+        session.exchange("up 11 190 300")
+        self.assertIn("Switch  /  toggle", texts(session.exchange("down 12 441 300")))
+        session.exchange("up 13 441 300")
+        session.exchange(buttons["Reset"])
+        self.assertFalse(session.exchange("down 14 441 300"))
+
     @unittest.skipUnless(os.getenv("MAIA_TK_TEST"), "Needs a graphical session")
     def test_window(self):
         root = tk.Tk()
@@ -89,6 +138,14 @@ class Apps(unittest.TestCase):
                     if ui.canvas.type(i) == "text"]
 
         root.update()
+        click(186, 258)
+        ui.move(SimpleNamespace(x=720*ui.scale, y=400*ui.scale))
+        ui.release()
+        self.assertEqual(visible().count("Slider  /  change"), 2)
+        click(190, 305)
+        self.assertIn("CheckBox  /  toggle", visible())
+        click(452, 305)
+        self.assertIn("Switch  /  toggle", visible())
         click(990, 140)
         self.assertIn("Confirmation", visible())
         click(490, 410)

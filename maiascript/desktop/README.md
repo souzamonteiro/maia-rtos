@@ -19,8 +19,10 @@ No board, SD card, network service or firmware change is required.
   CheckBox, TextArea, ListView, Canvas, Dialog and notifications. Click
   Level + or Level - to change the chart, Grid to toggle the grid and
   Clear to clear the event list. Type ASCII text and press Return to
-  submit. Reset opens a confirmation dialog. Direct slider dragging and
-  checkbox hit testing are pending in the shared UI library.
+  submit. Reset opens a confirmation dialog. Drag the slider past either
+  end and check that the Bar follows the level from 0 to 100 percent.
+  Press the Show grid box or its label, then toggle the Warm switch
+  to change the chart color.
 - **Calculator** runs the scientific calculator from the Tab5 project.
   Try `2+3*4`, `2^3` or the R shortcut followed by `9)` and Return.
 - **Alarm** uses a monotonic host clock and a 500 ms tick. The window
@@ -38,7 +40,7 @@ use the existing MaiaScript compiler, assembler and RV32 emulator.
 [runner.cpp](runner.cpp) suspends main at app.run and executes the
 compiled callbacks against the same guest memory. The Tk adapter
 [gallery.py](gallery.py) translates the 1280 × 720 drawing commands and
-forwards button presses, keys and ticks. UI code imports maia.ui.
+forwards button presses, pointer events, keys and ticks.
 Backend-specific types stay in the host process.
 
 This is a development tool for trusted project sources. It uses the
@@ -59,3 +61,43 @@ The first command exercises guest callbacks and storage with temporary
 files. The second also opens a temporary window in a graphical session
 and checks hit testing, tab changes, unsaved edits and rendered results.
 Both use the same compiled applications as the launcher.
+
+## Pointer input
+
+Import `maia.ui` and `maia.pointer`. Register a window callback with
+`win->onPointer(onPointer)`, call `pointer.bind(win)` before `app.run()`
+and `pointer.unbind()` after it returns. The window callback forwards
+a `ui.PointerEvent*` to each visible control's `handlePointer` method.
+See the gallery for modal input handling. Import `maia.controls` for
+`ui.Bar(win)` and `ui.Switch(win, initial)`.
+
+One contact produces Down, zero or more Moves and Up at the last pressed
+position. Window close and buttons take priority on press. A slider
+captures only drags that start on it. The checkbox and switch toggle on
+Down. Existing applications can omit both new imports.
+
+## Tab5 verification
+
+Use native firmware with `host_bind_pointer` and exit the desktop.
+Build from the repository root and check that UIT29.mobj is unused.
+
+```sh
+make -C maiascript -j4 desktop-build
+cd maiascript
+build-ui/maiasc apps/gallery/main.ms -I lib -c -o build-ui/gallery.mobj
+cd ..
+python3 tools/maia-cli/maia.py ls /sd
+```
+
+With a free test path, run the scripted checks first.
+
+```sh
+python3 tools/maia-cli/maia.py push maiascript/build-ui/gallery.mobj /sd/UIT29.mobj
+python3 tools/maia-cli/maia.py exec "run /sd/UIT29.mobj --pointer-test" -t 30
+```
+
+Expect return code 0. At the device shell enter `run /sd/UIT29.mobj`.
+Repeat the drag and toggle checks above. Open Reset and verify that
+touches outside the dialog leave the controls unchanged. Dismiss the
+dialog, close the gallery and check that the shell responds. Remove only
+the test copy with `rm /sd/UIT29.mobj`.

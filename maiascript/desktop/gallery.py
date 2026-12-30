@@ -80,6 +80,9 @@ class Desktop:
         self.status.pack(fill="x")
         root.bind("<KeyPress>", self.key)
         self.canvas.bind("<Button-1>", self.click)
+        self.canvas.bind("<B1-Motion>", self.move)
+        self.canvas.bind("<ButtonRelease-1>", self.release)
+        root.bind("<FocusOut>", self.release)
         self.open("gallery")
 
     def stop(self):
@@ -108,12 +111,13 @@ class Desktop:
         self.root.title("MaiaScript Studio")
         self.app = name
         self.canvas.delete("all")
+        self.contact = None
         self.buttons = {}
         self.windows = []
         for key, tab in self.tabs.items():
             tab.configure(bg="#264e60" if key == name else "#111b2b",
                           fg="#ffffff" if key == name else "#a7bdd6")
-        hint = {"gallery": "Try Level, Grid and Reset. Type to edit the sample text.",
+        hint = {"gallery": "Drag the slider or click Show grid. Type to edit the sample text.",
                 "scicalc": "Use the keypad or type an expression and press Return.",
                 "alarm": "Timers use the Mac clock. Tones appear as visual indicators.",
                 "notes": "Save before switching apps. Local file: " + str(self.notes)}[name]
@@ -160,7 +164,21 @@ class Desktop:
         if code is not None:
             self.send("key", code)
 
+    def move(self, event):
+        if self.contact is None:
+            return
+        point = (round(event.x / self.scale), round(event.y / self.scale))
+        if point != self.contact:
+            self.contact = point
+            self.send("move", *point)
+
+    def release(self, event=None):
+        if self.contact is not None:
+            point, self.contact = self.contact, None
+            self.send("up", *point)
+
     def click(self, event):
+        self.release()
         x, y = event.x / self.scale, event.y / self.scale
         if not self.windows:
             return
@@ -179,6 +197,8 @@ class Desktop:
             if bx <= x < bx+bw and by <= y < by+bh:
                 self.send("click", bx, by)
                 return
+        self.contact = (round(x), round(y))
+        self.send("down", *self.contact)
 
     def label(self, x, y, text, fg, size, anchor="nw"):
         self.canvas.create_text(x*self.scale, y*self.scale, text=text, anchor=anchor,

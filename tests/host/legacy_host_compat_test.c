@@ -30,6 +30,7 @@ static unsigned graphics_error_writes;
 static int fail_next_fill;
 static uint64_t now_us;
 static int32_t touch_index;
+static unsigned pointer_test, pointer_count;
 
 static int32_t fake_put_pixel(int32_t x, int32_t y, uint16_t color) {
     assert(x >= 0 && x < 1280 && y >= 0 && y < 720);
@@ -70,6 +71,16 @@ static int32_t fake_read_key(void) {
 
 static int32_t fake_get_touch(int32_t *x, int32_t *y, int32_t *pressed) {
     int32_t sample = touch_index++;
+    if (pointer_test) {
+        /* Ignore the launch contact, repeat a point and lose a sample
+         * during the drag. Release reports no useful coordinates. */
+        assert(sample < 9);
+        if (sample == 5) return -1;
+        *pressed = sample != 2 && sample != 8;
+        *x = *pressed ? (sample < 6 ? 100 : 250) : 0;
+        *y = *pressed ? 70 : 0;
+        return 0;
+    }
     if (sample == 0) return -1;
     if (sample == 1) {
         *x = 0;
@@ -114,6 +125,15 @@ static void button_callback(void) {
     ((draw_rect_fn)maia_legacy_host_resolve_symbol("draw_rect"))(
         5, 6, 20, 10, 0x07E0);
     ((app_quit_fn)maia_legacy_host_resolve_symbol("host_app_quit"))(7);
+}
+
+static void pointer_callback(int32_t phase, int32_t x, int32_t y) {
+    static const int phases[] = {1, 3, 2};
+    assert(pointer_test && pointer_count < 3);
+    assert(phase == phases[pointer_count]);
+    assert(x == (pointer_count ? 250 : 100) && y == 70);
+    if (++pointer_count == 3)
+        ((app_quit_fn)maia_legacy_host_resolve_symbol("host_app_quit"))(42);
 }
 
 static void key_callback(int32_t key) {
@@ -180,6 +200,10 @@ int main(void) {
     ((bind_button_fn)bind_button_address)(20, 20, (uintptr_t)button_callback);
     ((draw_button_fn)draw_button_address)(20, 20, 40, 20, "OK",
                                             0x2169, 0xFFFF, 0);
+    bind_callback_fn bind_pointer =
+        (bind_callback_fn)maia_legacy_host_resolve_symbol("host_bind_pointer");
+    assert(bind_pointer);
+    bind_pointer((uintptr_t)pointer_callback);
     ((bind_callback_fn)bind_key_address)((uintptr_t)key_callback);
     assert(((powf_fn)powf_address)(2.0f, 3.0f) == 8.0f);
     assert(fill_calls > 0U && acquire_calls == 1U);
@@ -190,6 +214,15 @@ int main(void) {
     assert(touch_error_writes == 1U);
     assert(graphics_error_writes == 1U);
     assert(maia_legacy_host_scope_end(&scope) == -1);
+
+    assert(!pointer_count && !scope.pointer_callback);
+    pointer_test = 1;
+    touch_index = 0;
+    assert(maia_legacy_host_scope_begin(&scope, &host) == 0);
+    bind_pointer((uintptr_t)pointer_callback);
+    assert(((app_run_fn)app_run_address)() == 42);
+    assert(pointer_count == 3 && !scope.pointer_callback);
+    assert(maia_legacy_host_scope_end(&scope) == 0);
 
     maia_legacy_host_scope_t parent;
     maia_legacy_host_scope_t child;

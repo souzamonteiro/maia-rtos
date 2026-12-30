@@ -344,6 +344,14 @@ static void legacy_draw_button(int32_t x, int32_t y, int32_t width,
     button->label = label != NULL ? label : "";
 }
 
+/* Single pointer per foreground scope. Match ui.Pointer in lib/ui.ms. */
+enum { POINTER_DOWN = 1, POINTER_UP = 2, POINTER_MOVE = 3 };
+
+static void legacy_bind_pointer(uintptr_t callback) {
+    maia_legacy_host_scope_t *scope = active_scope();
+    if (scope != NULL) scope->pointer_callback = callback;
+}
+
 static void legacy_bind_key(uintptr_t callback) {
     maia_legacy_host_scope_t *scope = active_scope();
     if (scope != NULL) {
@@ -399,6 +407,8 @@ static int32_t legacy_app_run(void) {
 
     scope->app_running = 1;
     int was_touched = 1;
+    int pointer_active = 0;
+    int32_t last_x = 0, last_y = 0;
     uint64_t last_tick = scope->host->get_time_us != NULL
         ? scope->host->get_time_us() : 0U;
     uint64_t elapsed_without_clock = 0U;
@@ -448,6 +458,7 @@ static int32_t legacy_app_run(void) {
                 break;
             }
 
+            pointer_active = scope->pointer_callback != 0U;
             for (int32_t i = 0; i < scope->button_count; ++i) {
                 maia_legacy_host_button_t button = scope->buttons[i];
                 int64_t right = (int64_t)button.x + button.width;
@@ -456,6 +467,7 @@ static int32_t legacy_app_run(void) {
                     scope->touch_y < button.y || scope->touch_y > bottom) {
                     continue;
                 }
+                pointer_active = 0;
                 /* Applications supply their own tones. Never block on a
                  * second click tone before dispatching the callback. */
                 legacy_draw_button(button.x, button.y, button.width,
@@ -471,8 +483,28 @@ static int32_t legacy_app_run(void) {
                 scope->host->display->sync();
                 break;
             }
-        } else if (touch_result == 0 && scope->touch_pressed == 0) {
-            was_touched = 0;
+            if (pointer_active) {
+                last_x = touch_x;
+                last_y = touch_y;
+                ((void (*)(int32_t, int32_t, int32_t))scope->pointer_callback)(
+                    POINTER_DOWN, last_x, last_y);
+            }
+        } else if (touch_result == 0) {
+            /* Ignore the contact that launched the app. Release samples may
+             * have no coordinates, so retain the last valid pressed point. */
+            if (pointer_active && scope->pointer_callback &&
+                (!touch_pressed || last_x != touch_x || last_y != touch_y)) {
+                if (touch_pressed) {
+                    last_x = touch_x;
+                    last_y = touch_y;
+                }
+                ((void (*)(int32_t, int32_t, int32_t))scope->pointer_callback)(
+                    touch_pressed ? POINTER_MOVE : POINTER_UP, last_x, last_y);
+            }
+            if (!touch_pressed) {
+                was_touched = 0;
+                pointer_active = 0;
+            }
         }
         if (!scope->app_running) break;
 
@@ -491,6 +523,7 @@ static int32_t legacy_app_run(void) {
     }
 
     scope->button_count = 0;
+    scope->pointer_callback = 0U;
     scope->key_callback = 0U;
     scope->tick_callback = 0U;
     scope->window_width = 0;
@@ -526,6 +559,7 @@ uintptr_t maia_legacy_host_resolve_symbol(const char *name) {
     if (strcmp(name, "draw_window") == 0) return (uintptr_t)legacy_draw_window;
     if (strcmp(name, "draw_button") == 0) return (uintptr_t)legacy_draw_button;
     if (strcmp(name, "host_bind_button") == 0) return (uintptr_t)legacy_bind_button;
+    if (strcmp(name, "host_bind_pointer") == 0) return (uintptr_t)legacy_bind_pointer;
     if (strcmp(name, "host_bind_key") == 0) return (uintptr_t)legacy_bind_key;
     if (strcmp(name, "host_bind_tick") == 0) return (uintptr_t)legacy_bind_tick;
     if (strcmp(name, "host_app_quit") == 0) return (uintptr_t)legacy_app_quit;

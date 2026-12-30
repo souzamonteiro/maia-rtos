@@ -31,15 +31,17 @@ following are functional comparisons with current MaiaScript controls.
 | WIN | Window draws a frame. The host checks the close target. |
 | LABEL | Label draws text. |
 | BUTTON | Button.onClick binds a host touch target. Dispatch occurs on the first press. |
-| SLIDER | Slider.setValue redraws and calls onChange. Drag input is missing. |
-| CHECKBOX | CheckBox.setChecked and toggle redraw and call onToggle. Automatic touch toggling is missing. |
+| SLIDER | Slider handles captured drags and calls onChange when the level changes. |
+| CHECKBOX | CheckBox toggles on a press inside its box or label and calls onToggle. |
+| BAR | Bar displays a clamped percentage from 0 through 100. |
+| SWITCH | Switch toggles on press and calls onToggle when its state changes. |
 | TEXTAREA | TextArea draws supplied text. Notes manages its own cursor, editing and keyboard input. |
 | LIST | ListView draws rows within bounds. Selection and scrolling are missing. |
 | MSGBOX | confirm draws Yes and No buttons. Dialog.triggerResult invokes the callback manually. |
 | CANVAS | graphics.Canvas offers drawing primitives and synchronous onDraw. |
 | LINE | Canvas.line draws a primitive without a separate line object. |
-| ARC, BAR, LED, SCALE, SPINNER | No matching UI constructors. |
-| BUTTONMATRIX, DROPDOWN, KEYBOARD, ROLLER, SPINBOX, SWITCH | No matching UI constructors. |
+| ARC, LED, SCALE, SPINNER | No matching UI constructors. |
+| BUTTONMATRIX, DROPDOWN, KEYBOARD, ROLLER, SPINBOX | No matching UI constructors. |
 | CALENDAR, CHART, TABLE, MENU, TABVIEW, TILEVIEW | No matching UI constructors. |
 | ANIMIMG, IMAGE, IMAGEBUTTON, LOTTIE, SPAN | No matching UI constructors. |
 
@@ -69,13 +71,16 @@ from events that require renderer or display ownership.
 | Geometry | SIZE_CHANGED, STYLE_CHANGED, LAYOUT_CHANGED, GET_SELF_SIZE |
 | Display | INVALIDATE_AREA, RESOLUTION_CHANGED, COLOR_FORMAT_CHANGED, REFR_REQUEST, REFR_START, REFR_READY, RENDER_START, RENDER_READY, FLUSH_START, FLUSH_FINISH, FLUSH_WAIT_START, FLUSH_WAIT_FINISH, VSYNC |
 
-Window.onKey and onPointer store callbacks for explicit trigger methods.
+The optional maia.pointer adapter forwards Down, Move during contact and
+Up to Window.onPointer. The gallery routes these to controls explicitly.
+This covers single-contact behavior in the host tests. Physical input on
+Tab5 is pending. Window.onKey still requires explicit dispatch.
 [Notes](../../maiascript/apps/notes/main.ms), [Alarm](../../maiascript/apps/alarm/main.ms)
 and [SciCalc](../../maiascript/apps/scicalc/main.ms) bind keys directly
 through host_bind_key. Alarm uses host_bind_tick. Preserve button press
 timing and avoid firing a second callback on release.
 
-## Verification and first integration step
+## Binary inventory at 0540767 and proposed LVGL integration test
 
 Inspected both maia_m0.map files and ran the following on the default
 SMP and Studio builds with GCC 14.2.0. Only tjpgd.c.obj appeared under
