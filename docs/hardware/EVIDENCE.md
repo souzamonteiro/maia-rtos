@@ -1,5 +1,32 @@
 # Hardware evidence register
 
+## MaiaScript meters on Tab5
+
+2026-12-30, M5Stack Tab5, Studio SMP. Read back 0x140000 bytes at
+0x10000 before flashing. The prefix matched all 1,291,056 bytes of the
+[earlier Studio image](#maiascript-gallery-on-tab5). The flashing tool
+verified the new 1,291,152-byte image, SHA-256
+`6919e990aa8884125e6b34aaa2088bdc19164fd3ad9224638fe495e0917a132c`.
+Boot logged `Loading: /sd/desktop.mobj (28528 bytes)` and
+`[DESKTOP] Drawing canvas`.
+
+Followed the [Meters procedure](../../maiascript/desktop/README.md#meters-on-tab5)
+after confirming the test path was free. USB readback matched the
+50,748-byte module, SHA-256
+`d0d9f6ec3c01288ca13feee13cf929bc223909c41b31f8a5da535f40a52758bf`.
+The loader allocated 31,152 bytes. Both `--pointer-test` and
+`--timer-test` returned zero. The former injects pointer events at the
+window boundary. The latter uses the actual application loop and clock.
+It logged `[Meters] 16 steps in 1314 ms` for an 80 ms requested period.
+This single run measures callback progress including rendering. It
+does not measure display refresh or bound scheduling latency.
+
+The timed run and the first two seconds of interactive startup both
+logged `Legacy touch input unavailable; retaining prior state`.
+[The touch service](../../services/touch_input.c) requires a fresh
+report before the first valid snapshot. Stale or invalidated snapshots
+can also produce the warning. Its exact cause remains unconfirmed.
+
 ## MaiaScript selectors on Tab5
 
 2026-12-30, M5Stack Tab5, Studio SMP e6f8727, unchanged firmware.

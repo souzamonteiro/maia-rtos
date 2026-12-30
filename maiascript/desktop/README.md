@@ -9,7 +9,7 @@ make -C maiascript -j4 desktop
 
 The first build needs a C++17 compiler, Make, the maiaregex submodule
 and Python 3 with Tk. Run `python3 -m tkinter` to check Tk support.
-The launcher builds the host tools and the five applications under
+The launcher builds the host tools and the six applications under
 `maiascript/build-ui`. Run the command again after editing an application.
 No board, SD card, network service or firmware change is required.
 
@@ -28,6 +28,9 @@ No board, SD card, network service or firmware change is required.
   signed spin box and a scrollable month list. Tap a neighboring month
   or drag the roller. Drag the list to December, then select a row.
   The preview shows both months and the current color and level.
+- **Meters** links a draggable Arc to LED brightness and the Scale
+  marker. Drag from the lower left through the top to the lower right.
+  Tap the Spinner to pause or resume it independently.
 - **Calculator** runs the scientific calculator from the Tab5 project.
   Try `2+3*4`, `2^3` or the R shortcut followed by `9)` and Return.
 - **Alarm** uses a monotonic host clock and a 500 ms tick. The window
@@ -50,7 +53,7 @@ Backend-specific types stay in the host process.
 
 This is a development tool for trusted project sources. It uses the
 existing 64 KiB emulator with 12 KiB reserved for stack and supports
-the host calls needed by the five examples. It does not load arbitrary
+the host calls needed by the six examples. It does not load arbitrary
 Tab5 ELF modules. Font metrics, audio, hardware timing and the full
 [LVGL inventory](../../docs/plans/MAIASCRIPT_LVGL.md) remain outside this
 test. At present, each application runs in a fresh process.
@@ -115,6 +118,34 @@ window pointer events with `handlePointer(event)`.
   `onChange(callback)`. Values clamp to the inclusive range.
   Direct numeric entry and hold-to-repeat are pending.
 
+## Meter controls
+
+Import `maia.meters` and follow [Meters](../apps/meters/main.ms).
+Positions are relative to the window. Reserve each control's drawing
+area and set its RGB565 `background` before calling `render()`.
+
+- `ui.Arc(win, radius, initial)` uses a clockwise 270-degree sweep from
+  the lower left. Set the center with `setCenter(x, y)`. Pass pointer
+  events to `handlePointer(event)`. A press within 24 pixels of the
+  track starts a drag. `onChange(callback)` receives changed values
+  only. `getValue()` and `setValue(level)` use integer percentages.
+- `ui.LED(win, radius, color)` draws a circular indicator with linear
+  RGB565 channel scaling. Set the center and use `setBrightness(level)`
+  and `getBrightness()` with values from 0 to 100.
+- `ui.Scale(win, width)` draws 50 horizontal divisions, with a major
+  tick every five divisions. Set the top left with `setPosition(x, y)`.
+  Its value API uses the same percentage range as Arc. The example
+  supplies the labels.
+- `ui.Spinner(win, radius)` draws 16 spokes. Set the center, call
+  `advance()` from a timer and control motion with `start()` and
+  `stop()`. The spinner retains its phase when stopped.
+
+The example registers `host_bind_interval(onFrame, 80)` before
+`app.run()`. Each foreground module has one timer callback. The host
+clamps the requested period to 20 through 60000 ms and dispatches on
+the application loop. Drawing and scheduling can delay the next step.
+`host_bind_tick(callback)` retains its 500 ms period for existing apps.
+
 ## Tab5 verification
 
 Use native firmware with `host_bind_pointer` and exit the desktop.
@@ -162,3 +193,23 @@ and press + outside the menu. The level must stay at zero. Pick Amber,
 tap February in the roller and press minus once. Check the preview and
 the value -1. Drag the list to the end and select July. Check that the
 selection marker follows July when scrolling back. Close with X.
+
+### Meters on Tab5
+
+Use firmware exporting `host_bind_interval`. Build after `desktop-build`.
+Check that MET30.mobj is free before uploading.
+
+```sh
+cd maiascript
+build-ui/maiasc apps/meters/main.ms -I lib -c -o build-ui/meters.mobj
+cd ..
+python3 tools/maia-cli/maia.py ls /sd
+python3 tools/maia-cli/maia.py push maiascript/build-ui/meters.mobj /sd/MET30.mobj
+python3 tools/maia-cli/maia.py exec "run /sd/MET30.mobj --pointer-test" -t 30
+python3 tools/maia-cli/maia.py exec "run /sd/MET30.mobj --timer-test" -t 30
+```
+
+Both commands should return zero. The second prints elapsed milliseconds
+for one 16-step revolution. Run `run /sd/MET30.mobj` interactively.
+Check the arc at 0%, 50% and 100%, matching LED and scale changes,
+pause and resume the spinner, then close with X.

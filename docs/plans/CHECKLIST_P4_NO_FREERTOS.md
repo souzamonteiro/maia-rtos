@@ -524,6 +524,8 @@ or during F10, after the drivers are integrated.
 - [ ] Verify physical drag, toggles, list selection and close on Tab5. Check the touch read warning on interactive startup.
 - [x] Add portable Dropdown, Roller, SpinBox and virtual ListView scrolling. Verify selection across the viewport with live Tk and [scripted Tab5 input](../hardware/EVIDENCE.md#maiascript-selectors-on-tab5).
 - [ ] Check physical selector input and rendering using the [Tab5 procedure](../../maiascript/desktop/README.md#selectors-on-tab5).
+- [x] Add Arc, LED, Spinner and Scale with optional timer periods. Validate on Tk and with [scripted input and a timed revolution on Tab5](../hardware/EVIDENCE.md#maiascript-meters-on-tab5).
+- [ ] Check the first physical gesture after boot, the brightness and scale endpoints and Spinner pause/resume using the [Meters procedure](../../maiascript/desktop/README.md#meters-on-tab5).
 - [ ] Check global variable increment and decrement in the RISC-V code generator with focused compiler regressions.
 - [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.

@@ -31,6 +31,15 @@ static int fail_next_fill;
 static uint64_t now_us;
 static int32_t touch_index;
 static unsigned pointer_test, pointer_count;
+static unsigned ticks, expected_ms;
+static uint64_t prior_tick;
+
+static void tick_callback(void) {
+    assert(now_us - prior_tick == expected_ms * 1000U);
+    prior_tick = now_us;
+    if (++ticks == 3)
+        ((app_quit_fn)maia_legacy_host_resolve_symbol("host_app_quit"))(21);
+}
 
 static int32_t fake_put_pixel(int32_t x, int32_t y, uint16_t color) {
     assert(x >= 0 && x < 1280 && y >= 0 && y < 720);
@@ -110,6 +119,7 @@ static int32_t fake_write_fd(maia_handle_t fd, const void *buf, uint32_t size) {
 }
 
 static int32_t fake_sleep_ms(uint32_t duration) {
+    assert(sleep_calls < 200);
     ++sleep_calls;
     now_us += (uint64_t)duration * 1000U;
     return 0;
@@ -223,6 +233,26 @@ int main(void) {
     assert(((app_run_fn)app_run_address)() == 42);
     assert(pointer_count == 3 && !scope.pointer_callback);
     assert(maia_legacy_host_scope_end(&scope) == 0);
+
+    pointer_test = 0;
+    typedef void (*interval_fn)(uintptr_t, int32_t);
+    interval_fn interval = (interval_fn)maia_legacy_host_resolve_symbol("host_bind_interval");
+    assert(interval);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        maia_host_api_v1 test_host = host;
+        if (mode == 1) test_host.get_time_us = NULL;
+        assert(maia_legacy_host_scope_begin(&scope, &test_host) == 0);
+        ticks = 0;
+        prior_tick = now_us;
+        expected_ms = mode == 0 ? 20 : mode == 1 ? 80 : 500;
+        interval((uintptr_t)tick_callback, mode == 0 ? -1 : 80);
+        if (mode == 2)
+            ((bind_callback_fn)maia_legacy_host_resolve_symbol("host_bind_tick"))(
+                (uintptr_t)tick_callback);
+        assert(((app_run_fn)app_run_address)() == 21);
+        assert(ticks == 3 && !scope.tick_callback);
+        assert(maia_legacy_host_scope_end(&scope) == 0);
+    }
 
     maia_legacy_host_scope_t parent;
     maia_legacy_host_scope_t child;

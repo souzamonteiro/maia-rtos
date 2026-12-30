@@ -4,6 +4,28 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Portable meters and application timing — 2026-12-30
+
+The [Meters gallery](../../maiascript/desktop/README.md#meter-controls)
+connects a 0–100 arc to LED brightness and a horizontal scale. Its
+spinner advances from an optional foreground timer. The legacy tick
+binding retains 500 ms. Corrected the fallback clock to count elapsed
+sleep time only once. Neither host adds an LVGL dependency.
+
+On macOS, `MAIA_TK_TEST=1 make -C maiascript desktop-test` passed
+16/16 including drag endpoints, the midpoint, release, pause, resume,
+a complete revolution and stable Tk canvas object count.
+`cmake --build build -j8` and
+`PYTHONDONTWRITEBYTECODE=1 ctest --test-dir build --output-on-failure -j6`
+passed 184/184, including the minimum period, fallback clock and timer
+exit. The P4 image structure checks passed for default SMP (1,309,568
+bytes) and Studio (1,291,152 bytes). Installed Studio on the Tab5.
+
+[Device checks](../hardware/EVIDENCE.md#maiascript-meters-on-tab5)
+returned zero for simulated pointer input and a timed revolution
+(1,314 ms). A touch read warning recurred. Physical interaction and
+visual confirmation remain pending.
+
 ## Portable selectors and scrolling — 2026-12-30
 
 [Selectors](../../maiascript/desktop/README.md#selector-controls) uses

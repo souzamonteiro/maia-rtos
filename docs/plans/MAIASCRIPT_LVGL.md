@@ -43,7 +43,10 @@ following are functional comparisons with current MaiaScript controls.
 | MSGBOX | confirm draws Yes and No buttons. Dialog.triggerResult invokes the callback manually. |
 | CANVAS | graphics.Canvas offers drawing primitives and synchronous onDraw. |
 | LINE | Canvas.line draws a primitive without a separate line object. |
-| ARC, LED, SCALE, SPINNER | No matching UI constructors. |
+| ARC | Arc draws a fixed 270-degree sweep with drag input and an integer percentage. |
+| LED | LED scales a circular RGB565 indicator by brightness. |
+| SCALE | Scale draws major and minor horizontal ticks and a percentage marker. The app supplies labels. |
+| SPINNER | Spinner supports sixteen phases driven by an application timer with pause and resume. |
 | BUTTONMATRIX, KEYBOARD | No matching UI constructors. |
 | CALENDAR, CHART, TABLE, MENU, TABVIEW, TILEVIEW | No matching UI constructors. |
 | ANIMIMG, IMAGE, IMAGEBUTTON, LOTTIE, SPAN | No matching UI constructors. |

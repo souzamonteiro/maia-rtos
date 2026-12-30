@@ -55,6 +55,50 @@ class Apps(unittest.TestCase):
         self.assertEqual(events, [("down", 186, 258), ("move", 800, 400),
                                   ("up", 800, 400), ("click", 176, 125)])
 
+    def test_meters(self):
+        session, batch = self.launch("meters")
+        self.assertEqual(session.tick, 80)
+        self.assertIn("65%", texts(batch))
+        self.assertFalse(session.exchange("down 0 356 330"))
+        self.assertFalse(session.exchange("move 0 356 220"))
+        session.exchange("up 0 356 220")
+        empty = session.exchange("down 0 278 408")
+        self.assertIn("0%", texts(empty))
+        self.assertIn(("fill_rect", [671, 330, 103, 1, 0]), empty)
+        self.assertIn(("fill_rect", [197, 552, 7, 38, 0xfda3]), empty)
+        mid = session.exchange("move 0 356 220")
+        self.assertIn("50%", texts(mid))
+        self.assertIn(("fill_rect", [637, 552, 7, 38, 0xfda3]), mid)
+        self.assertFalse(session.exchange("move 0 356 219"))
+        full = session.exchange("move 0 434 408")
+        self.assertIn("100%", texts(full))
+        self.assertIn(("fill_rect", [671, 330, 103, 1, 0x37f8]), full)
+        self.assertIn(("fill_rect", [1077, 552, 7, 38, 0xfda3]), full)
+        session.exchange("up 0 434 408")
+        self.assertFalse(session.exchange("move 0 356 220"))
+
+    def test_spinner(self):
+        session, batch = self.launch("meters")
+        spokes = [args for op, args in batch if op == "draw_line" and args[-1] == 7]
+        self.assertEqual(len(spokes), 16)
+        self.assertIn("Tap to resume", texts(session.exchange("down 0 995 330")))
+        session.exchange("up 0 995 330")
+        self.assertFalse(session.exchange("tick 80"))
+        self.assertIn("Tap to pause", texts(session.exchange("down 90 995 330")))
+        session.exchange("up 100 995 330")
+        for step in range(1, 17):
+            frame = session.exchange(f"tick {100+80*step}")
+            lines = [args for op, args in frame if op == "draw_line"]
+            self.assertEqual(len(lines), 16)
+            self.assertEqual(lines[0][:4], spokes[step % 16][:4])
+        self.assertEqual(lines, spokes)
+
+    def test_meter_self_test(self):
+        result = subprocess.run([BUILD / "runner", BUILD / "meters.s", self.notes,
+                                 "--pointer-test"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("100%".encode().hex(), result.stdout.lower())
+
     def test_selectors(self):
         session, batch = self.launch("selectors")
 
@@ -139,7 +183,7 @@ class Apps(unittest.TestCase):
 
     def test_alarm(self):
         session, startup = self.launch("alarm")
-        self.assertTrue(session.tick)
+        self.assertEqual(session.tick, 500)
         session.exchange(targets(startup)["+10 SEC"])
         self.assertIn("TIMER: 00:08", texts(session.exchange("tick 2000")))
         self.assertIn("TIMER: 00:00", texts(session.exchange("tick 10000")))
@@ -236,7 +280,22 @@ class Apps(unittest.TestCase):
         click(490, 410)
         self.assertEqual(len(ui.windows), 1)
         self.assertIn("Dialog  /  reset", visible())
+        ui.open("meters")
+        self.assertIn("65%", visible())
+        # Repainting a revolution must not accumulate hidden spokes.
+        count = len(ui.canvas.find_all())
+        for _ in range(16):
+            ui.send("tick")
+        self.assertEqual(len(ui.canvas.find_all()), count)
+        click(356, 220)
+        ui.release()
+        self.assertIn("50%", visible())
+        self.assertNotIn("65%", visible())
+        click(995, 330)
+        ui.release()
+        self.assertIn("Tap to resume", visible())
         ui.open("selectors")
+        self.assertIsNone(ui.timer)
         click(210, 230)
         self.assertIn("Mint", visible())
         click(200, 310)

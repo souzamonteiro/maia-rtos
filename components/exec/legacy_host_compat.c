@@ -359,9 +359,17 @@ static void legacy_bind_key(uintptr_t callback) {
     }
 }
 
-static void legacy_bind_tick(uintptr_t callback) {
+static void legacy_bind_interval(uintptr_t callback, int32_t period_ms) {
     maia_legacy_host_scope_t *scope = active_scope();
-    if (scope != NULL) scope->tick_callback = callback;
+    if (!scope) return;
+    if (period_ms < 20) period_ms = 20;
+    if (period_ms > 60000) period_ms = 60000;
+    scope->tick_interval_ms = (uint32_t)period_ms;
+    scope->tick_callback = callback;
+}
+
+static void legacy_bind_tick(uintptr_t callback) {
+    legacy_bind_interval(callback, 500);
 }
 
 static void legacy_app_quit(int32_t code) {
@@ -509,10 +517,11 @@ static int32_t legacy_app_run(void) {
         if (!scope->app_running) break;
 
         uint64_t now = scope->host->get_time_us != NULL
-            ? scope->host->get_time_us() : last_tick + elapsed_without_clock;
-        if (scope->tick_callback != 0U && now - last_tick >= 500000U) {
+            ? scope->host->get_time_us() : elapsed_without_clock;
+        if (scope->tick_callback != 0U && now - last_tick >= (uint64_t)scope->tick_interval_ms * 1000U) {
             last_tick = now;
             ((void (*)(void))scope->tick_callback)();
+            if (!scope->app_running) break;
         }
         if (scope->host->get_time_us == NULL) elapsed_without_clock += 20000U;
         if (scope->host->sleep_ms(20U) < 0) {
@@ -561,6 +570,7 @@ uintptr_t maia_legacy_host_resolve_symbol(const char *name) {
     if (strcmp(name, "host_bind_button") == 0) return (uintptr_t)legacy_bind_button;
     if (strcmp(name, "host_bind_pointer") == 0) return (uintptr_t)legacy_bind_pointer;
     if (strcmp(name, "host_bind_key") == 0) return (uintptr_t)legacy_bind_key;
+    if (strcmp(name, "host_bind_interval") == 0) return (uintptr_t)legacy_bind_interval;
     if (strcmp(name, "host_bind_tick") == 0) return (uintptr_t)legacy_bind_tick;
     if (strcmp(name, "host_app_quit") == 0) return (uintptr_t)legacy_app_quit;
     if (strcmp(name, "host_app_run") == 0) return (uintptr_t)legacy_app_run;

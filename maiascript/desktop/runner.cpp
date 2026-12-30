@@ -119,7 +119,13 @@ int main(int argc, char **argv) try {
     };
     hooks["host_bind_pointer"] = [&](CPU &e) { pointer = e.regs[10]; return 0; };
     hooks["host_bind_key"] = [&](CPU &e) { key = e.regs[10]; return 0; };
-    hooks["host_bind_tick"] = [&](CPU &e) { tick = e.regs[10]; return 0; };
+    int interval = 500;
+    hooks["host_bind_tick"] = [&](CPU &e) { tick = e.regs[10]; interval = 500; return 0; };
+    hooks["host_bind_interval"] = [&](CPU &e) {
+        tick = e.regs[10];
+        interval = std::clamp(int32_t(e.regs[11]), 20, 60000);
+        return 0;
+    };
     hooks["host_bind_button"] = [&](CPU &e) {
         buttons[{e.regs[10],e.regs[11]}] = e.regs[12];
         return 0;
@@ -174,7 +180,7 @@ int main(int argc, char **argv) try {
     if (!running) throw std::runtime_error("Application exited before app.run");
     std::string line;
     while (!quit) {
-        std::cout << "ready " << (tick != 0) << std::endl;
+        std::cout << "ready " << (tick ? interval : 0) << std::endl;
         if (!std::getline(std::cin,line)) break;
         std::istringstream input(line);
         std::string op;

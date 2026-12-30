@@ -6,7 +6,7 @@ from tkinter import messagebox
 from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1] / "build-ui"
-APPS = {"gallery": "Widget Gallery", "selectors": "Selectors", "scicalc": "Calculator", "alarm": "Alarm", "notes": "Notes"}
+APPS = {"gallery": "Widget Gallery", "selectors": "Selectors", "meters": "Meters", "scicalc": "Calculator", "alarm": "Alarm", "notes": "Notes"}
 KEYS = {"Left": 130, "Right": 131, "Return": 13, "KP_Enter": 13,
         "Escape": 27, "BackSpace": 8, "Delete": 127}
 
@@ -38,7 +38,7 @@ class Session:
         for line in self.proc.stdout:
             op, args = decode(line)
             if op == "ready":
-                self.tick = bool(args[0])
+                self.tick = args[0]
                 return batch
             batch.append((op, args))
         raise RuntimeError(self.proc.stderr.read().strip() or "Application exited")
@@ -119,6 +119,7 @@ class Desktop:
                           fg="#ffffff" if key == name else "#a7bdd6")
         hint = {"gallery": "Drag the slider or click Show grid. Type to edit the sample text.",
                 "selectors": "Tap a choice or drag the roller and the list. Click outside the menu to cancel.",
+                "meters": "Drag the arc to change the LED and scale. Tap the spinner to pause or resume.",
                 "scicalc": "Use the keypad or type an expression and press Return.",
                 "alarm": "Timers use the Mac clock. Tones appear as visual indicators.",
                 "notes": "Save before switching apps. Local file: " + str(self.notes)}[name]
@@ -128,13 +129,13 @@ class Desktop:
         self.send()
         self.canvas.focus_set()
         if self.session and self.session.tick:
-            self.timer = self.root.after(500, self.tick)
+            self.timer = self.root.after(self.session.tick, self.tick)
 
     def tick(self):
         self.timer = None
         self.send("tick")
-        if self.session:
-            self.timer = self.root.after(500, self.tick)
+        if self.session and self.session.tick:
+            self.timer = self.root.after(self.session.tick, self.tick)
 
     def send(self, op=None, x=0, y=0):
         if not self.session:

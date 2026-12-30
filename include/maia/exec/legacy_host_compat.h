@@ -23,6 +23,7 @@ typedef struct maia_legacy_host_scope {
     uintptr_t pointer_callback;
     uintptr_t key_callback;
     uintptr_t tick_callback;
+    uint32_t tick_interval_ms;
     int32_t button_count;
     int32_t window_x;
     int32_t window_y;
