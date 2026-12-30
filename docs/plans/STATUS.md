@@ -27,10 +27,11 @@ X without control dispatch, original icon behavior, all 921,600 restored
 pixels, nested cleanup, a failed replacement and cache reload.
 Both P4 image checks passed (default 1,309,904 bytes, Studio 1,291,488).
 [Tab5 verification](../hardware/EVIDENCE.md#serial-gui-return-on-tab5)
-covered four successful returns with the desktop active. To check
-physical input, launch `run /sd/MET30.mobj` over USB, drag the arc,
-pause and resume the spinner, close with X and check that the desktop
-is visible and accepts input.
+covered four scripted returns with the desktop active. In the subsequent
+interactive run on 7319093, the owner confirmed that Meters controls
+responded and X returned to the desktop. The serial reader confirmed
+publication, module exit code zero and a responsive shell. The initial
+touch warning also appeared on this successful run.
 
 ## Portable meters and application timing — 2026-12-30
 

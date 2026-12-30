@@ -30,6 +30,22 @@ in 1,313 ms. The final echo returned its argument without a restore
 message. These tests check publication and return to the parent. The
 initial touch warning still occurred before a valid sample.
 
+**Interactive acceptance, 7319093.** Launched `run /sd/MET30.mobj`
+over USB and kept the serial reader connected. The owner confirmed
+that the controls responded and tapping X returned to the desktop.
+The same session logged the following sequence.
+
+```text
+[DISPLAY] Serial overlay restored
+Loader: Module returned 0 (0x0)
+[SUCCESS] Module executed! Exit code: 0 (0x00)
+msh>
+```
+
+The next `echo desktop-ready` returned `desktop-ready`. The initial
+unavailable-sample warning occurred on this successful run too.
+The number of touches before the first response was not recorded.
+
 ## MaiaScript meters on Tab5
 
 2026-12-30, M5Stack Tab5, Studio SMP. Read back 0x140000 bytes at
