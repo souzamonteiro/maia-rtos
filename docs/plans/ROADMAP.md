@@ -18,9 +18,9 @@ and [P4 checklist](CHECKLIST_P4_NO_FREERTOS.md) remain in effect.
 | 1.0.0-rc series | Verify reproducible builds, regressions, release documentation and the P4 runtime dependency audit. |
 | 1.0.0 final | Confirm F10 acceptance, including stability and functional equivalence on Tab5. |
 
-The [Tab5 camera targets](MULTIMEDIA_ACCELERATION.md) are approximately
-29 fps for preview, 15 sustained fps for 640 × 360 recording and playback
-at source cadence. Recording faster than 15 fps is optional after 1.0.0.
+**Owner decision, 2026-12-29.** Keep the [working camera baseline](MULTIMEDIA_ACCELERATION.md)
+for 1.0.0. Further recording speed work, including 15 fps, is deferred.
+The next application priority is the MaiaScript LVGL inventory.
 
 ## Engineering milestones
 

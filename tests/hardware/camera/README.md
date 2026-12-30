@@ -37,9 +37,9 @@ prompt prefixes. No media files or USB connection are needed for analysis.
 python3 -B tests/hardware/camera/studio_rates.py studio.log
 ```
 
-Exit code 0 means the measured clip average and AVI cadence both meet the
-[Tab5 recording target](../../../docs/plans/MULTIMEDIA_ACCELERATION.md).
-Code 1 means the clip missed the target. Code 2 indicates invalid or
+Exit code 0 means both measured rates meet the optional 15 fps benchmark.
+Code 1 means the clip missed this [deferred performance goal](../../../docs/plans/MULTIMEDIA_ACCELERATION.md)
+and is expected for the accepted 1.0.0 baseline. Code 2 indicates invalid or
 inconsistent counters. Preview is reported separately. Playback schedules
 frame zero immediately, so the last deadline is `(n - 1) * src_us`.
 The elapsed time beyond that deadline includes the final display drain

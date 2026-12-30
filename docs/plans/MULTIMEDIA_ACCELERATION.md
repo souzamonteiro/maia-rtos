@@ -1,35 +1,21 @@
 # Portable multimedia acceleration
 
-**Camera Studio targets for 1.0.0 · 2026-12-27**
+**Camera Studio baseline for 1.0.0 · 2026-12-29**
 
-The owner selected **15 sustained fps at 640 × 360** for MJPEG recording
-to SD on the M5Stack Tab5. Higher recording rates are optional after 1.0.0
-and must not delay the release. This is a performance target, not a cap.
-Keep the actual measured frame period in the AVI.
+Keep Studio firmware 0540767 and its measured AVI frame periods.
+The owner accepted the current recording performance. Defer further
+throughput work, including the 15 fps benchmark, until after 1.0.0.
+The benchmark result does not gate release.
 
-| Mode | Target | Measurement |
-| --- | --- | --- |
-| Live preview | Preserve approximately 29 fps | Count completed LCD views over elapsed preview time, including startup and shutdown. |
-| Recording | Sustain 15 saved fps at 640 × 360 | Divide saved frames by elapsed recording time. Check the measured AVI period separately, about 66667 µs or less. |
-| Playback | Follow the recorded cadence | Play the same file without an fps override. Check frame count, source period and elapsed time against the last scheduled display. |
+| Mode | Working baseline |
+| --- | --- |
+| Live preview | Approximately 29 fps in the standalone preview test. |
+| Recording | 582 frames in 58.066 s at 640 × 360, or 10.02 saved fps. |
+| Playback | All 582 frames played at the recorded 99190 µs period. |
 
-Keep the current image quality, color correction and orientation. Preserve
-bounded memory, Stop responsiveness and recovery from slow or failed
-storage. Verify these on the desktop with repeated starts, physical Stop,
-long clips and segment rollover. A short clip average alone cannot establish
-sustained performance. Report elapsed time and dropped frames alongside fps.
-Keep acceleration in the SoC backend and maintain the software paths.
-
-Use the [counter-only rate check](../../tests/hardware/camera/README.md#studio-rate-check)
-on matched inputs with the same card and encoder settings. Two
-[58 s Tab5 tests](../hardware/EVIDENCE.md#studio-discard-recovery)
-saved 10.14 and 9.96 fps. The second recovered from four incomplete CSI
-transfers. At 15 fps the average budget is 66.7 ms per saved frame.
-Packing took 42–43 ms, JPEG about 14 ms and SD writes 37–38 ms. Display
-already overlaps storage. [Preparing the next frame during writes](../hardware/EVIDENCE.md#studio-live-preparation-during-writes)
-advanced 48 of 360 rows on average over 58 seconds. The measured 99.8 ms
-per saved frame leaves a 33.1 ms gap. Compare identical inputs and storage
-loads before selecting the next optimization.
+See the [Tab5 measurements](../hardware/EVIDENCE.md#studio-live-preparation-during-writes).
+Physical Stop, segment rollover and error recovery remain separate
+functional checks. Preserve bounded memory, image quality and orientation.
 
 ## Native P4 video path
 

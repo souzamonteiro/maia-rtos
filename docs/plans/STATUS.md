@@ -4,13 +4,18 @@ Date: 2026-12-29
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Release priorities — 2026-12-29
+
+The owner accepted the [current Camera Studio performance](MULTIMEDIA_ACCELERATION.md).
+Keep 0540767 installed. Defer further FPS work and controlled throughput
+comparisons until after 1.0.0. Continue with the MaiaScript LVGL inventory.
+
 ## Camera Studio live write overlap — 2026-12-29
 
 [Tab5 comparison](../hardware/EVIDENCE.md#studio-live-preparation-during-writes)
 confirmed 48.41 rows prepared per transition in the long run. All 582
 frames played at source cadence. The 10.023 saved fps result falls within
-the previous long-run range. Storage load varied. Next, measure identical
-generated inputs before changing the pipeline again. Firmware 0540767
+the previous long-run range. Storage load varied. Controlled comparisons are deferred. Firmware 0540767
 remains installed. A C6 SDIO interrupt rearm failure switched that link
 to polling during the long test. Its timing impact is unknown.
 
