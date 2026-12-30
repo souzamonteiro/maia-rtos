@@ -36,12 +36,15 @@ following are functional comparisons with current MaiaScript controls.
 | BAR | Bar displays a clamped percentage from 0 through 100. |
 | SWITCH | Switch toggles on press and calls onToggle when its state changes. |
 | TEXTAREA | TextArea draws supplied text. Notes manages its own cursor, editing and keyboard input. |
-| LIST | ListView selects visible rows on press and calls onSelect. Scrolling is pending. |
+| LIST | ListView supports immediate rows and a virtual source with drag scrolling and tap selection. |
+| DROPDOWN | Dropdown opens a single-choice menu in reserved space and cancels on an outside press. |
+| ROLLER | Roller uses three rows with bounded drag and tap selection. |
+| SPINBOX | SpinBox supports signed integer steps and bounded values. Direct entry is pending. |
 | MSGBOX | confirm draws Yes and No buttons. Dialog.triggerResult invokes the callback manually. |
 | CANVAS | graphics.Canvas offers drawing primitives and synchronous onDraw. |
 | LINE | Canvas.line draws a primitive without a separate line object. |
 | ARC, LED, SCALE, SPINNER | No matching UI constructors. |
-| BUTTONMATRIX, DROPDOWN, KEYBOARD, ROLLER, SPINBOX | No matching UI constructors. |
+| BUTTONMATRIX, KEYBOARD | No matching UI constructors. |
 | CALENDAR, CHART, TABLE, MENU, TABVIEW, TILEVIEW | No matching UI constructors. |
 | ANIMIMG, IMAGE, IMAGEBUTTON, LOTTIE, SPAN | No matching UI constructors. |
 

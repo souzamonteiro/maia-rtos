@@ -9,7 +9,7 @@ make -C maiascript -j4 desktop
 
 The first build needs a C++17 compiler, Make, the maiaregex submodule
 and Python 3 with Tk. Run `python3 -m tkinter` to check Tk support.
-The launcher builds the host tools and the four applications under
+The launcher builds the host tools and the five applications under
 `maiascript/build-ui`. Run the command again after editing an application.
 No board, SD card, network service or firmware change is required.
 
@@ -24,6 +24,10 @@ No board, SD card, network service or firmware change is required.
   Press the Show grid box or its label, then toggle the Warm switch
   to change the chart color. Select an event in the list. A green
   marker and a one-based row number identify the selected event.
+- **Selectors** demonstrates a palette dropdown, a month roller, a
+  signed spin box and a scrollable month list. Tap a neighboring month
+  or drag the roller. Drag the list to December, then select a row.
+  The preview shows both months and the current color and level.
 - **Calculator** runs the scientific calculator from the Tab5 project.
   Try `2+3*4`, `2^3` or the R shortcut followed by `9)` and Return.
 - **Alarm** uses a monotonic host clock and a 500 ms tick. The window
@@ -46,7 +50,7 @@ Backend-specific types stay in the host process.
 
 This is a development tool for trusted project sources. It uses the
 existing 64 KiB emulator with 12 KiB reserved for stack and supports
-the host calls needed by the four examples. It does not load arbitrary
+the host calls needed by the five examples. It does not load arbitrary
 Tab5 ELF modules. Font metrics, audio, hardware timing and the full
 [LVGL inventory](../../docs/plans/MAIASCRIPT_LVGL.md) remain outside this
 test. At present, each application runs in a fresh process.
@@ -84,7 +88,32 @@ visible row calls the callback registered with `list->onSelect(callback)`
 with a zero-based index. Pressing the same row again is silent.
 `list->getSelected()` returns -1 initially and after `list->clear()`.
 The list draws a marker in the left margin without retaining item strings.
-Scrolling is still pending.
+For a scrollable list call `list->setSource(count, provider)` after
+setting its geometry. The provider takes an absolute zero-based index
+and returns a string. The list fetches only visible rows. Drag to scroll
+in 24-pixel increments or call `scrollTo(index)`. Read the first visible
+index with `getFirst()`. The selected index survives scrolling. A tap
+selects on release. A vertical drag beyond eight pixels suppresses the
+tap. Clear detaches the provider and restores the immediate `add` mode.
+
+## Selector controls
+
+Import `maia.selectors` and follow the [example](../apps/selectors/main.ms).
+Call `setPosition(x, y)` relative to the window and `render()`. Forward
+window pointer events with `handlePointer(event)`.
+
+- `ui.Dropdown(win, count, provider)` needs a 260 × 44 header and
+  40 pixels below it per option. Reserve that area and set `background`
+  to the panel color. While `isOpen()` is true route events exclusively
+  to the menu. An outside press cancels it.
+- `ui.Roller(win, count, provider)` displays three 44-pixel rows in a
+  260-pixel column. Tap above or below the center or drag vertically.
+  Both choice controls use the list provider signature, `getSelected()`
+  and `onSelect(callback)`. Supply short labels that fit the column.
+- `ui.SpinBox(win, low, high, initial)` uses a 292 × 48 area and a
+  one-unit integer step. Use `getValue()`, `setValue(value)` and
+  `onChange(callback)`. Values clamp to the inclusive range.
+  Direct numeric entry and hold-to-repeat are pending.
 
 ## Tab5 verification
 
@@ -113,3 +142,23 @@ empty row leaves the list empty. Open Reset and verify that
 touches outside the dialog leave the controls unchanged. Dismiss the
 dialog, close the gallery and check that the shell responds. Remove only
 the test copy with `rm /sd/UIT29.mobj`.
+
+### Selectors on Tab5
+
+Build the second module from the repository root after `desktop-build`.
+Check that SEL30.mobj is free before uploading it.
+
+```sh
+cd maiascript
+build-ui/maiasc apps/selectors/main.ms -I lib -c -o build-ui/selectors.mobj
+cd ..
+python3 tools/maia-cli/maia.py ls /sd
+python3 tools/maia-cli/maia.py push maiascript/build-ui/selectors.mobj /sd/SEL30.mobj
+python3 tools/maia-cli/maia.py exec "run /sd/SEL30.mobj --pointer-test" -t 30
+```
+
+Expect 0. Run `run /sd/SEL30.mobj` interactively. Open the palette
+and press + outside the menu. The level must stay at zero. Pick Amber,
+tap February in the roller and press minus once. Check the preview and
+the value -1. Drag the list to the end and select July. Check that the
+selection marker follows July when scrolling back. Close with X.

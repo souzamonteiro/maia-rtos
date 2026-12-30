@@ -562,29 +562,101 @@ namespace ui {
         i32 getSelected() const { return selected; }
         void onSelect(i32 cb) { select_cb = cb; }
 
-        // Mark the gutter so callers can reuse the string passed to add().
+        // Optional virtual rows. The provider returns a string for an
+        // absolute index. Only visible rows need to be materialized.
+        i32 source;
+        i32 first;
+        i32 anchor;
+        i32 origin;
+        i32 tracking;
+
+        i32 getFirst() const { return first; }
+
+        void renderRows() {
+            if (!parent || !source) { return; }
+            i32 left = parent->x + rel_x;
+            i32 top = parent->y + rel_y;
+            fill_rect(left, top, w, h, 0x1082);
+            draw_rect(left, top, w, h, 0x4208);
+            i32 row = 0;
+            i32 readRow = source;
+            while (first + row < count && 28 + row * 24 < h) {
+                i32 y = top + 8 + row * 24;
+                string label = readRow(first + row);
+                if (label) { draw_text(left + 12, y, label, 0xffff, 0x1082); }
+                if (first + row == selected) { fill_rect(left + 3, y, 5, 20, 0x36d5); }
+                row = row + 1;
+            }
+            display_sync();
+        }
+
+        void setSource(i32 size, i32 provider) {
+            if (size < 0 || !provider) { return; }
+            count = size;
+            source = provider;
+            first = 0;
+            selected = -1;
+            tracking = 0;
+            this.renderRows();
+        }
+
+        void scrollTo(i32 index) {
+            if (!source || h < 29) { return; }
+            i32 last = count - (h - 5) / 24;
+            if (index > last) { index = last; }
+            if (index < 0) { index = 0; }
+            if (first == index) { return; }
+            first = index;
+            this.renderRows();
+        }
+
         void handlePointer(PointerEvent* e) {
-            if (!parent || e->type != ui.Pointer.Down || w < 12) { return; }
+            if (!parent || w < 12) { return; }
             i32 left = parent->x + rel_x;
             i32 top = parent->y + rel_y;
             i32 y = e->y - top - 8;
-            if (e->x <= left || e->x >= left + w - 1 || y < 0 || y + 8 >= h - 1) { return; }
+            i32 inside = e->x > left && e->x < left + w - 1 && y >= 0 && y + 8 < h - 1;
+            if (source) {
+                // Delay selection until release so a drag never selects a row.
+                if (e->type == ui.Pointer.Down) {
+                    tracking = inside;
+                    anchor = y;
+                    origin = first;
+                    return;
+                }
+                if (!tracking) { return; }
+                i32 delta = anchor - y;
+                if (delta > 8 || delta < -8) { tracking = 2; }
+                if (tracking == 2) {
+                    if (delta < 0) { delta = delta - 12; }
+                    else { delta = delta + 12; }
+                    this.scrollTo(origin + delta / 24);
+                }
+                if (e->type != ui.Pointer.Up) { return; }
+                i32 tap = tracking == 1 && inside && anchor / 24 == y / 24;
+                tracking = 0;
+                if (!tap) { return; }
+            } else if (e->type != ui.Pointer.Down || !inside) { return; }
             i32 row = y / 24;
-            if (row >= count || row == selected || 8 + row * 24 + 20 >= h) { return; }
-            if (selected >= 0) {
-                fill_rect(left + 3, top + 8 + selected * 24, 5, 20, 0x1082);
+            i32 index = first + row;
+            if (index >= count || index == selected || 28 + row * 24 >= h) { return; }
+            if (selected >= first && 28 + (selected - first) * 24 < h) {
+                fill_rect(left + 3, top + 8 + (selected - first) * 24, 5, 20, 0x1082);
             }
-            selected = row;
+            selected = index;
             fill_rect(left + 3, top + 8 + row * 24, 5, 20, 0x36d5);
             display_sync();
             if (select_cb != 0) {
                 i32 cb = select_cb;
-                cb(row);
+                cb(index);
             }
         }
 
         void clear() {
             count = 0;
+            source = 0;
+            tracking = 0;
+            first = 0;
             selected = -1;
             if (parent) {
                 fill_rect(parent->x + rel_x, parent->y + rel_y, w, h, 0x1082);
@@ -594,6 +666,7 @@ namespace ui {
         }
 
         void add(string item) {
+            if (source) { return; }
             if (parent) {
                 i32 iy = parent->y + rel_y + 8 + count * 24;
                 if (iy + 20 < parent->y + rel_y + h) {
@@ -616,6 +689,9 @@ namespace ui {
     ListView* ListView(Window* win) {
         ListView* lv = new ListView();
         lv->parent = win;
+        lv->source = 0;
+        lv->first = 0;
+        lv->tracking = 0;
         lv->count = 0;
         lv->selected = -1;
         lv->select_cb = 0;

@@ -6,7 +6,7 @@ from tkinter import messagebox
 from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1] / "build-ui"
-APPS = {"gallery": "Widget Gallery", "scicalc": "Calculator", "alarm": "Alarm", "notes": "Notes"}
+APPS = {"gallery": "Widget Gallery", "selectors": "Selectors", "scicalc": "Calculator", "alarm": "Alarm", "notes": "Notes"}
 KEYS = {"Left": 130, "Right": 131, "Return": 13, "KP_Enter": 13,
         "Escape": 27, "BackSpace": 8, "Delete": 127}
 
@@ -118,6 +118,7 @@ class Desktop:
             tab.configure(bg="#264e60" if key == name else "#111b2b",
                           fg="#ffffff" if key == name else "#a7bdd6")
         hint = {"gallery": "Drag the slider or click Show grid. Type to edit the sample text.",
+                "selectors": "Tap a choice or drag the roller and the list. Click outside the menu to cancel.",
                 "scicalc": "Use the keypad or type an expression and press Return.",
                 "alarm": "Timers use the Mac clock. Tones appear as visual indicators.",
                 "notes": "Save before switching apps. Local file: " + str(self.notes)}[name]

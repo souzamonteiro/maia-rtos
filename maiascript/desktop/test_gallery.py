@@ -55,6 +55,63 @@ class Apps(unittest.TestCase):
         self.assertEqual(events, [("down", 186, 258), ("move", 800, 400),
                                   ("up", 800, 400), ("click", 176, 125)])
 
+    def test_selectors(self):
+        session, batch = self.launch("selectors")
+
+        def tap(x, y):
+            return session.exchange(f"down 0 {x} {y}") + session.exchange(f"up 0 {x} {y}")
+
+        self.assertIn("Ocean", texts(batch))
+        self.assertNotIn("December", texts(batch))
+        self.assertIn("Orchid", texts(tap(210, 230)))
+        self.assertNotIn("1", texts(tap(1060, 230)))
+        tap(210, 230)
+        self.assertIn("Amber", texts(tap(200, 310)))
+        self.assertFalse(tap(900, 234))
+        for i in range(1, 11):
+            self.assertIn(str(-i), texts(tap(820, 230)))
+        self.assertFalse(tap(820, 230))
+        for i in range(-9, 11):
+            self.assertIn(str(i), texts(tap(1060, 230)))
+        self.assertFalse(tap(1060, 230))
+        self.assertFalse(tap(520, 224))
+        self.assertIn("February", texts(tap(520, 320)))
+        session.exchange("down 0 520 320")
+        end = session.exchange("move 0 520 -270")
+        self.assertIn(("draw_text", [506, 264, "December", 65535, 0]), end)
+        self.assertFalse(session.exchange("up 0 520 -270"))
+        self.assertFalse(tap(520, 320))
+        session.exchange("down 0 520 225")
+        self.assertIn("January", texts(session.exchange("move 0 520 760")))
+        session.exchange("up 0 520 760")
+        self.assertFalse(tap(520, 224))
+
+    def test_list_drag(self):
+        session, _ = self.launch("selectors")
+        self.assertFalse(session.exchange("down 0 530 530"))
+        self.assertFalse(session.exchange("move 0 530 526"))
+        end = session.exchange("move 0 530 220")
+        self.assertEqual(texts(end), ["July", "August", "September", "October",
+                                      "November", "December"])
+        self.assertFalse(session.exchange("up 0 530 220"))
+        self.assertFalse(session.exchange("down 0 530 418"))
+        self.assertIn("July", texts(session.exchange("up 0 530 418")))
+        self.assertFalse(session.exchange("down 0 530 418"))
+        back = session.exchange("move 0 530 534")
+        self.assertEqual(texts(back)[0], "February")
+        self.assertIn(("fill_rect", [493, 528, 5, 20, 0x36d5]), back)
+        self.assertFalse(session.exchange("up 0 530 534"))
+        self.assertFalse(session.exchange("down 0 530 534"))
+        self.assertFalse(session.exchange("up 0 530 534"))
+        self.assertFalse(session.exchange("down 0 530 418"))
+        self.assertIn("February", texts(session.exchange("up 0 530 418")))
+
+    def test_selector_self_test(self):
+        result = subprocess.run([BUILD / "runner", BUILD / "selectors.s", self.notes,
+                                 "--pointer-test"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("July".encode().hex(), result.stdout.lower())
+
     def test_scientific_calculator(self):
         session, startup = self.launch("scicalc")
         buttons = targets(startup)
@@ -179,6 +236,22 @@ class Apps(unittest.TestCase):
         click(490, 410)
         self.assertEqual(len(ui.windows), 1)
         self.assertIn("Dialog  /  reset", visible())
+        ui.open("selectors")
+        click(210, 230)
+        self.assertIn("Mint", visible())
+        click(200, 310)
+        self.assertIn("Amber", visible())
+        self.assertNotIn("Mint", visible())
+        click(820, 230)
+        self.assertIn("-1", visible())
+        click(520, 530)
+        ui.move(SimpleNamespace(x=520*ui.scale, y=250*ui.scale))
+        ui.release()
+        self.assertIn("December", visible())
+        self.assertNotIn("June", visible())
+        click(520, 418)
+        ui.release()
+        self.assertEqual(visible().count("July"), 2)
         ui.open("scicalc")
         for x, y in ((430, 396), (660, 442), (540, 396), (800, 442)):
             click(x, y)

@@ -1,5 +1,21 @@
 # Hardware evidence register
 
+## MaiaScript selectors on Tab5
+
+2026-12-30, M5Stack Tab5, Studio SMP e6f8727, unchanged firmware.
+Built [Selectors](../../maiascript/apps/selectors/main.ms) and followed
+the [USB procedure](../../maiascript/desktop/README.md#selectors-on-tab5).
+Verified the destination was unused. The 49,656-byte module matched
+the local build on readback. SHA-256
+`07e1c0a037696f9c21e131295f89dfe2aec4ebc05a3db62cd068d12f548ae477`.
+
+`run /sd/SEL30.mobj --pointer-test` allocated 29,856 bytes and logged
+`Loader: Module returned 0 (0x0)`. Injected events covered menu
+cancellation, palette choice, roller selection, decrement below zero,
+scroll clamping and absolute row selection. The interactive launch reached
+`maia_module_main` with no touch warning during the initial 1.8-second
+capture. This short sample cannot rule out intermittent touch errors.
+
 ## MaiaScript gallery on Tab5
 
 2026-12-30, M5Stack Tab5, Studio SMP, native firmware e6f8727. Read

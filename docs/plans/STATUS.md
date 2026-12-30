@@ -4,6 +4,24 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Portable selectors and scrolling — 2026-12-30
+
+[Selectors](../../maiascript/desktop/README.md#selector-controls) uses
+the shared pointer adapter for Dropdown, Roller, SpinBox and a virtual
+ListView. Existing add-mode lists still select on press. Provider-mode
+lists select on release, preserve the absolute index while scrolling
+and request labels only for visible rows. No new host symbols or firmware
+update were needed. Direct numeric entry, repeat and inertial scrolling
+remain outside this milestone.
+
+On macOS, `MAIA_TK_TEST=1 make -C maiascript desktop-test` passed 13/13.
+`PYTHONDONTWRITEBYTECODE=1 ctest --test-dir build --output-on-failure -j6`
+passed 184/184. The compiler regression runner passed 34/34 after
+54f3d3e moved its test heap past each image. The 19,106-byte Wi-Fi
+example previously overlapped the fixed heap and returned 17192 instead
+of 42. The [Tab5 scripted checks](../hardware/EVIDENCE.md#maiascript-selectors-on-tab5)
+returned zero. Physical input and rendering still require visual confirmation.
+
 ## Gallery input and list selection — 2026-12-30
 
 The native Studio firmware from e6f8727 is installed on the Tab5.
@@ -17,7 +35,7 @@ passed 184/184 and the live Tk suite passed 9/9 for e6f8727.
 With ListView selection, `MAIA_TK_TEST=1 make -C maiascript desktop-test`
 passed 10/10, including marker movement, row number replacement, repeated
 presses, empty rows, Clear and modal input exclusion. The compiler suite
-passed 34/34 including the Wi-Fi list example. Scrolling is pending.
+passed 34/34 including the Wi-Fi list example.
 
 ## Portable pointer input and gallery controls — 2026-12-29
 
