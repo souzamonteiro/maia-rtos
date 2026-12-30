@@ -79,6 +79,7 @@ static int __attribute__((noinline)) mnm_invoke_legacy_entry(
     if (maia_legacy_host_scope_begin(&legacy_scope, ctx->host) != 0) {
         return -1;
     }
+    legacy_scope.serial_launch = maia_native_display_serial_child() != 0;
     int result = entry(ctx);
     if (maia_legacy_host_scope_end(&legacy_scope) != 0 && result == 0) {
         result = -1;

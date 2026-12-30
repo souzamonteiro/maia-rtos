@@ -414,7 +414,9 @@ static int32_t legacy_app_run(void) {
     }
 
     scope->app_running = 1;
-    int was_touched = 1;
+    /* An icon launch inherits a press. A serial launch has no opening
+     * contact and the first valid sensor report may itself be Down. */
+    int was_touched = !scope->serial_launch;
     int pointer_active = 0;
     int32_t last_x = 0, last_y = 0;
     uint64_t last_tick = scope->host->get_time_us != NULL

@@ -20,6 +20,16 @@ static uint16_t *leased_pixels;
 static unsigned char wallpaper_edit;
 static unsigned exclusive_depth;
 static unsigned scope_depth;
+static unsigned serial_child_depth;
+
+void maia_native_display_serial_command(int active) {
+    serial_child_depth = active ? scope_depth + 1U : 0U;
+}
+
+int maia_native_display_serial_child(void) {
+    return scope_depth != 0U && serial_child_depth == scope_depth;
+}
+
 static unsigned scope_baselines[NATIVE_DISPLAY_MAX_SCOPES];
 static maia_status_t graphics_error;
 /* Direct drawing tracks a physical box for writeback (empty when x0>=x1).
@@ -37,6 +47,10 @@ static void mark_dirty(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     if (y1 > dirty_y1) dirty_y1 = y1;
 }
 
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+static void save_parent(void);
+#endif
+
 static int32_t ensure_lease(void) {
     if (exclusive_depth == 0U) return -1;
     if (leased_pixels) return 0;
@@ -47,6 +61,9 @@ static int32_t ensure_lease(void) {
         return -1;
     }
     leased_pixels = pixels;
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+    save_parent();
+#endif
     dirty_x0 = dirty_y0 = dirty_x1 = dirty_y1 = 0;
     graphics_error = MAIA_OK;
     return 0;
@@ -61,6 +78,33 @@ extern uint32_t __maia_wallpaper_cache[WALLPAPER_WORDS];
 #define wallpaper_cache __maia_wallpaper_cache
 #endif
 static unsigned char wallpaper_valid;
+static unsigned saved_depth;
+
+/* The suspended module owns the original screen. Reuse the physical
+ * wallpaper cache for one serial overlay instead of allocating another
+ * full frame. Icon launches keep their warm wallpaper and repaint path. */
+static void copy_frame(void *to, const void *from) {
+    typedef uint32_t pixel_pair_t __attribute__((may_alias));
+    pixel_pair_t *dst = (pixel_pair_t *)to;
+    const pixel_pair_t *src = (const pixel_pair_t *)from;
+    for (unsigned i = 0; i < WALLPAPER_WORDS; ++i) dst[i] = src[i];
+}
+
+static void save_parent(void) {
+    if (saved_depth || !maia_native_display_serial_child() ||
+        !scope_baselines[scope_depth - 1U]) return;
+    wallpaper_valid = 0;
+    copy_frame(wallpaper_cache, leased_pixels);
+    saved_depth = scope_depth;
+}
+
+static int restore_parent(void) {
+    uint16_t *back = NULL;
+    saved_depth = 0;
+    if (maia_lcd_output_replace_begin(&back) != MAIA_OK) return -1;
+    copy_frame(back, wallpaper_cache);
+    return maia_lcd_output_edit_publish() == MAIA_OK ? 0 : -1;
+}
 
 /* The nonblocking VFS lock is shared by SD and USB, including while
  * mounting a drive (about 2900 ticks on Tab5). Share one retry budget
@@ -126,7 +170,7 @@ static maia_vfs_result_t load_wallpaper(const char *path) {
 static int32_t publish_lease(void);
 
 int maia_native_display_wallpaper(const char *path) {
-    if (!exclusive_depth) return -1;
+    if (!exclusive_depth || saved_depth) return -1;
     if (!path || !*path) path = "/usb/wallpaper.raw";
     if (leased_pixels && publish_lease() != 0) return -1;
     /* Never hold the LCD edit lease across slow filesystem operations. */
@@ -135,9 +179,7 @@ int maia_native_display_wallpaper(const char *path) {
     if (maia_lcd_output_replace_begin(&back) != MAIA_OK) return -1;
     /* Both surfaces are word-aligned. Compose icons and chrome on this
      * same backbuffer until sync, so scanout never shows an incomplete row. */
-    typedef uint32_t pixel_pair_t __attribute__((may_alias));
-    pixel_pair_t *dst = (pixel_pair_t *)back;
-    for (unsigned i = 0; i < WALLPAPER_WORDS; ++i) dst[i] = wallpaper_cache[i];
+    copy_frame(back, wallpaper_cache);
     leased_pixels = back;
     wallpaper_edit = 1;
     graphics_error = MAIA_OK;
@@ -256,10 +298,15 @@ int maia_native_display_scope_begin(void) {
 int maia_native_display_scope_end(void) {
     if (scope_depth == 0U) return -1;
     unsigned baseline = scope_baselines[scope_depth - 1U];
-    if (exclusive_depth < baseline || publish_lease() != 0) {
-        maia_console_puts("[DISPLAY] Native graphics scope cleanup failed\n");
-        return -1;
+    int result = publish_lease();
+    if (exclusive_depth < baseline) result = -1;
+#if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
+    if (saved_depth == scope_depth) {
+        if (restore_parent() != 0) result = -1;
+        else maia_console_puts("[DISPLAY] Serial overlay restored\n");
     }
+#endif
+    if (result != 0) maia_console_puts("[DISPLAY] Native graphics scope cleanup failed\n");
     unsigned was_exclusive = exclusive_depth != 0U;
     exclusive_depth = baseline;
     if (was_exclusive && exclusive_depth == 0U) maia_display_set_exclusive(0);
@@ -267,7 +314,7 @@ int maia_native_display_scope_end(void) {
 #if defined(MAIA_PRODUCT_FATFS) || defined(MAIA_NATIVE_DISPLAY_TEST)
     if (!scope_depth) wallpaper_valid = 0;
 #endif
-    return 0;
+    return result;
 }
 
 #ifdef MAIA_NATIVE_DISPLAY_TEST
@@ -275,7 +322,7 @@ void maia_native_display_test_reset(void) {
     leased_pixels = 0;
     wallpaper_edit = wallpaper_valid = 0;
     exclusive_depth = 0;
-    scope_depth = 0;
+    serial_child_depth = saved_depth = scope_depth = 0;
     graphics_error = MAIA_OK;
 }
 #endif

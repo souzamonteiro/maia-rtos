@@ -31,7 +31,7 @@ static int fail_next_fill;
 static uint64_t now_us;
 static int32_t touch_index;
 static unsigned pointer_test, pointer_count;
-static unsigned ticks, expected_ms;
+static unsigned ticks, expected_ms, serial_test;
 static uint64_t prior_tick;
 
 static void tick_callback(void) {
@@ -80,6 +80,14 @@ static int32_t fake_read_key(void) {
 
 static int32_t fake_get_touch(int32_t *x, int32_t *y, int32_t *pressed) {
     int32_t sample = touch_index++;
+    if (serial_test) {
+        assert(sample < 6);
+        if (sample == 0) return -1;
+        *x = sample == 1 ? 100 : 188;
+        *y = sample == 1 ? 70 : 22;
+        *pressed = sample != 2;
+        return 0;
+    }
     if (pointer_test) {
         /* Ignore the launch contact, repeat a point and lose a sample
          * during the drag. Release reports no useful coordinates. */
@@ -138,6 +146,11 @@ static void button_callback(void) {
 }
 
 static void pointer_callback(int32_t phase, int32_t x, int32_t y) {
+    if (serial_test) {
+        assert(phase == (pointer_count ? 2 : 1) && x == 100 && y == 70);
+        ++pointer_count;
+        return;
+    }
     static const int phases[] = {1, 3, 2};
     assert(pointer_test && pointer_count < 3);
     assert(phase == phases[pointer_count]);
@@ -235,6 +248,19 @@ int main(void) {
     assert(maia_legacy_host_scope_end(&scope) == 0);
 
     pointer_test = 0;
+    /* First valid report after a serial launch is a press. The next
+     * press is on X and must exit without dispatching a control event. */
+    serial_test = 1;
+    touch_index = pointer_count = 0;
+    assert(maia_legacy_host_scope_begin(&scope, &host) == 0);
+    scope.serial_launch = 1;
+    ((draw_window_fn)draw_window_address)(10, 10, 200, 120, "Test", 0x07FF);
+    bind_pointer((uintptr_t)pointer_callback);
+    assert(((app_run_fn)app_run_address)() == 0);
+    assert(pointer_count == 2 && touch_index == 4 && !scope.pointer_callback);
+    assert(maia_legacy_host_scope_end(&scope) == 0);
+    serial_test = 0;
+
     typedef void (*interval_fn)(uintptr_t, int32_t);
     interval_fn interval = (interval_fn)maia_legacy_host_resolve_symbol("host_bind_interval");
     assert(interval);

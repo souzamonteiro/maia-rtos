@@ -34,6 +34,7 @@ typedef struct maia_legacy_host_scope {
     int32_t touch_pressed;
     int32_t app_running;
     int32_t exit_code;
+    uint8_t serial_launch;
     uint8_t graphics_acquired;
     uint8_t graphics_error;
     uint8_t error_reported;

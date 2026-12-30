@@ -1,5 +1,35 @@
 # Hardware evidence register
 
+## Serial GUI return on Tab5
+
+2026-12-30, Studio SMP on M5Stack Tab5. With the previous firmware the
+owner saw an unresponsive Meters window with a stationary spinner.
+The USB console returned a prompt to an empty line. The serial module
+console executes a nested command synchronously from the desktop's
+key poll, unlike an icon launch that calls the desktop repaint path.
+The previous session had no captured module exit log.
+
+Read back 0x140000 bytes at 0x10000 and matched the complete previous
+[1,291,152-byte Studio build](#maiascript-meters-on-tab5). The flash
+tool verified the replacement 1,291,488-byte image with SHA-256
+`dc26c56ee15fbd8b0765c33fe81d893cfe2447a69b9ad15138b6f24ed9bfacf8`.
+The boot log showed the 28,528-byte desktop loading and drawing.
+With the desktop still active, executed these USB commands in order.
+
+```sh
+run /sd/MET30.mobj --timer-test
+run /sd/MET30.mobj --pointer-test
+run /sd/SEL30.mobj --pointer-test
+run /sd/UIT29.mobj --pointer-test
+echo still-ready
+```
+
+All four runs logged `[DISPLAY] Serial overlay restored` and
+`Loader: Module returned 0 (0x0)`. The timed run logged 16 steps
+in 1,313 ms. The final echo returned its argument without a restore
+message. These tests check publication and return to the parent. The
+initial touch warning still occurred before a valid sample.
+
 ## MaiaScript meters on Tab5
 
 2026-12-30, M5Stack Tab5, Studio SMP. Read back 0x140000 bytes at

@@ -279,6 +279,9 @@ static void poll_module_console() {
     MaiaShell::get_global_redir_stage() = {};
     MaiaShell::get_global_redir_fp() = nullptr;
     session->busy = true;
+#if defined(MAIA_NATIVE_LCD_DISPLAY)
+    maia_native_display_serial_command(1);
+#endif
     MaiaShell::get_active_instance() = &session->shell;
     MaiaShell::get_global_out_cb() = shell_console_out;
     MaiaShell::get_global_console_cb() = shell_console_out;
@@ -288,6 +291,9 @@ static void poll_module_console() {
         feed_line(session->shell, session->line, (char)byte);
         if (byte == '\n' || byte == '\r') break;
     }
+#if defined(MAIA_NATIVE_LCD_DISPLAY)
+    maia_native_display_serial_command(0);
+#endif
     session->busy = false;
     MaiaShell::get_global_redir_fp() = file;
     MaiaShell::get_global_redir_stage() = redir;

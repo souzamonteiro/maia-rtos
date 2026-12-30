@@ -12,6 +12,10 @@ const maia_display_api_t *maia_native_display_api(void);
  * Subsequent drawing joins this frame until sync. The default SD image is
  * cached for this outer module scope. Returns zero or negative on failure. */
 int maia_native_display_wallpaper(const char *path);
+/* Serial commands run synchronously inside the foreground module's key
+ * poll. Only their immediate child lacks a caller-side repaint. */
+void maia_native_display_serial_command(int active);
+int maia_native_display_serial_child(void);
 int maia_native_display_scope_begin(void);
 int maia_native_display_scope_end(void);
 

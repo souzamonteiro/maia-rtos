@@ -4,6 +4,34 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Restore the parent after USB GUI commands — 2026-12-30
+
+A USB launch runs inside a suspended foreground module's keyboard
+poll, bypassing the desktop icon launcher's repaint on return. This
+could leave the old window visible after its code stopped executing.
+The shell now identifies its immediate serial child. That child's
+legacy loop accepts a first Down without requiring an earlier release.
+Icon launches still ignore their opening contact.
+
+On native FatFs builds the first direct write saves the parent frame
+in the existing wallpaper cache. Scope cleanup publishes the saved
+frame through an LCD replacement lease. The next wallpaper request
+reloads the file from storage. While a saved frame occupies the cache,
+wallpaper loads are unavailable. Ordinary text commands and launches
+from desktop icons do not take a snapshot.
+
+On macOS, `cmake --build build -j8` and
+`PYTHONDONTWRITEBYTECODE=1 ctest --test-dir build --output-on-failure -j6`
+passed 184/184. Tests cover the first valid press after a failed sample,
+X without control dispatch, original icon behavior, all 921,600 restored
+pixels, nested cleanup, a failed replacement and cache reload.
+Both P4 image checks passed (default 1,309,904 bytes, Studio 1,291,488).
+[Tab5 verification](../hardware/EVIDENCE.md#serial-gui-return-on-tab5)
+covered four successful returns with the desktop active. To check
+physical input, launch `run /sd/MET30.mobj` over USB, drag the arc,
+pause and resume the spinner, close with X and check that the desktop
+is visible and accepts input.
+
 ## Portable meters and application timing — 2026-12-30
 
 The [Meters gallery](../../maiascript/desktop/README.md#meter-controls)

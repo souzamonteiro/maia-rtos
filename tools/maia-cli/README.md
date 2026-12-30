@@ -21,6 +21,22 @@ leaves the app running, and synchronous output may then stall the app.
 Debug output can contain user input. This command provides event logging.
 Breakpoints, stepping and variable inspection are outside its scope.
 
+## Launching a graphical module over the desktop
+
+When the native desktop is active, the USB console executes a module
+synchronously inside the desktop keyboard poll. The desktop cannot
+service a second command until the child returns. For an interactive
+session use the streaming reader above, or provide a long enough timeout
+when running `exec`. A CLI timeout can leave the module running.
+
+On Studio firmware with serial screen restoration, the first direct
+draw of a USB child saves the parent frame using the wallpaper cache.
+A successful return logs `[DISPLAY] Serial overlay restored` before the
+prompt. The normal desktop icon path redraws its own background. The
+next wallpaper request after a serial overlay reloads the image from
+storage. The wallpaper loader cannot replace a saved frame while that
+overlay is active. No image is sent to the host.
+
 ## Adding optional logs to an app
 
 ```c

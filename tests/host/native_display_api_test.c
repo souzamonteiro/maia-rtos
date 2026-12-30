@@ -49,7 +49,7 @@ maia_vfs_result_t maia_vfs_close(maia_vfs_fd_t fd) {
 
 static unsigned lease_active,lease_begins,lease_publishes,exclusive_calls;
 static int exclusive_value,begin_fails,publish_fails;
-static char console_log[128];
+static char console_log[512];
 
 maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels){
     ++lease_begins;
@@ -60,6 +60,7 @@ maia_status_t maia_lcd_output_direct_begin(uint16_t **pixels){
 
 static uint16_t back[720U * 1280U];
 static unsigned swaps, replacements, pauses;
+static int fail_replace;
 void maia_task_delay_ticks(uint32_t ticks) {
     if (ticks == 1) {
         assert(!lease_active);
@@ -72,6 +73,7 @@ void maia_task_delay_ticks(uint32_t ticks) {
 maia_status_t maia_lcd_output_replace_begin(uint16_t **pixels) {
     assert(!lease_active);
     assert(!file_open);
+    if (fail_replace) return MAIA_ERR_BUSY;
     ++replacements;
     *pixels = back;
     lease_active = 2;
@@ -159,6 +161,59 @@ int main(void){
     assert(api->acquire_exclusive() == 0);
     assert(maia_native_display_wallpaper(path) == 0 && opens == 4);
     assert(api->release_exclusive() == 0);
+    /* A CLI child interrupts its caller inside read_key. No desktop
+     * launcher runs on return to repaint the covered area. */
+    assert(maia_native_display_scope_begin() == 0);
+    assert(api->acquire_exclusive() == 0);
+    for (size_t i = 0; i < sizeof frame / sizeof frame[0]; ++i)
+        frame[i] = (uint16_t)(i * 37U);
+    unsigned initial_swaps = swaps, initial_leases = lease_begins;
+    maia_native_display_serial_command(1);
+    assert(!maia_native_display_serial_child());
+    assert(maia_native_display_scope_begin() == 0);
+    assert(maia_native_display_serial_child());
+    assert(maia_native_display_scope_end() == 0);
+    assert(swaps == initial_swaps && lease_begins == initial_leases);
+    assert(maia_native_display_scope_begin() == 0);
+    assert(api->acquire_exclusive() == 0);
+    assert(api->fill_rect(100, 50, 1080, 620, 0xffff) == 0);
+    api->sync();
+    assert(frame[720 * 640 + 100] == 0xffff);
+    assert(maia_native_display_wallpaper(path) < 0);
+    assert(maia_native_display_scope_begin() == 0);
+    assert(!maia_native_display_serial_child());
+    assert(api->put_pixel(1279, 0, 0x1234) == 0);
+    assert(maia_native_display_scope_end() == 0 && swaps == initial_swaps);
+    assert(api->put_pixel(0, 719, 0x5678) == 0);
+    assert(maia_native_display_scope_end() == 0);
+    assert(swaps == initial_swaps + 1 && exclusive_value == 1 && !lease_active);
+    for (size_t i = 0; i < sizeof frame / sizeof frame[0]; ++i)
+        assert(frame[i] == (uint16_t)(i * 37U));
+    maia_native_display_serial_command(0);
+    assert(maia_native_display_scope_begin() == 0);
+    assert(!maia_native_display_serial_child());
+    assert(api->put_pixel(1279, 0, 0x4321) == 0);
+    assert(maia_native_display_scope_end() == 0 && frame[0] == 0x4321);
+    assert(maia_native_display_wallpaper(path) == 0 && opens == 5);
+    api->sync();
+    assert(frame[0] == 0x5555);
+
+    /* A failed replacement must report an error and unwind the child.
+     * The parent must still be able to reload the real wallpaper. */
+    maia_native_display_serial_command(1);
+    assert(maia_native_display_scope_begin() == 0);
+    assert(api->acquire_exclusive() == 0);
+    assert(api->put_pixel(1279, 0, 0x1234) == 0);
+    fail_replace = 1;
+    assert(maia_native_display_scope_end() < 0 && !lease_active);
+    assert(!maia_native_display_serial_child() && exclusive_value == 1);
+    maia_native_display_serial_command(0);
+    fail_replace = 0;
+    assert(maia_native_display_wallpaper(path) == 0 && opens == 6);
+    api->sync();
+    assert(frame[0] == 0x5555);
+    assert(maia_native_display_scope_end() == 0);
+
     memset(frame, 0, sizeof frame);
     lease_active=lease_begins=lease_publishes=exclusive_calls=0;
     exclusive_value=begin_fails=publish_fails=0;
