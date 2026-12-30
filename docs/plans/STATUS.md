@@ -4,6 +4,19 @@ Date: 2026-12-29
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript Widget Gallery on Mac — 2026-12-29
+
+**HOST-TESTED.** Built the [gallery and desktop runner](../../maiascript/desktop/README.md)
+on Apple Silicon macOS with Tk 9.0. From maiascript, ran
+`make -B -j4 desktop-build` and `MAIA_TK_TEST=1 make desktop-test`.
+Six tests passed, including a live Tk window, calculator precedence,
+power and square root, Alarm countdown, Notes persistence, oversized
+input refusal, unsaved edits and gallery events. No Tab5 changes.
+Audio is visualized. LVGL, physical touch and pixel parity remain untested.
+The gallery uses explicit assignment for its global input length.
+During development, postfix increment of a global emitted a stack
+access in codegen_riscv.cpp. Track that compiler issue independently.
+
 ## MaiaScript UI inventory — 2026-12-29
 
 [Source and link inspection](MAIASCRIPT_LVGL.md) identified 32 LVGL widget

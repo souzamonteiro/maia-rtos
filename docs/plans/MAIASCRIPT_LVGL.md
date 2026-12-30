@@ -10,6 +10,14 @@ fields for Obj, Container and Label. Container assigns the literal handle
 The [graphics guide](../../maiascript/docs/MaiaScript_Native_Graphics_UI_User_Guide_v0_1.md)
 is a design proposal. Keep existing imports and callbacks working during integration.
 
+## Desktop test application
+
+The [Widget Gallery](../../maiascript/desktop/README.md) exercises the
+current controls with the same RV32 application sources on macOS.
+Use these tests as the compatibility baseline for future backends.
+The Tk adapter consumes drawing primitives and dispatches callbacks.
+LVGL integration is still pending.
+
 ## Widget families
 
 The [vendored source](../../platforms/tab5/dependencies/lvgl/lv_version.h)

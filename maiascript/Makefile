@@ -55,3 +55,26 @@ test: bin/test_compiler bin/test_parser_lifetime
 clean:
 	rm -f src/*.o bin/* maiasc
 
+# Desktop builds stay separate from the checked-in compiler binaries.
+UI_DIR = build-ui
+UI_APPS = gallery scicalc alarm notes
+UI_ASM = $(UI_APPS:%=$(UI_DIR)/%.s)
+UI_LIBS = $(wildcard lib/*.ms lib/maia/*.ms)
+$(UI_DIR):
+	mkdir -p $@
+
+$(UI_DIR)/runner: desktop/runner.cpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(filter %.cpp %.o,$^) -o $@
+
+$(UI_DIR)/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp $(COMMON_OBJS) | $(UI_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $< $(COMMON_OBJS) -o $@
+
+$(UI_DIR)/%.s: apps/%/main.ms $(UI_LIBS) $(UI_DIR)/maiasc
+	$(UI_DIR)/maiasc $< -I lib -o $@
+
+.PHONY: desktop desktop-test desktop-build
+desktop-build: $(UI_DIR)/runner $(UI_ASM)
+desktop: desktop-build
+	python3 desktop/gallery.py
+desktop-test: desktop-build
+	python3 -B desktop/test_gallery.py

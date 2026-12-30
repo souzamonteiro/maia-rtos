@@ -1,0 +1,117 @@
+"""Run the shipped MaiaScript sources, including their real RV32 callbacks."""
+import os
+import tempfile
+import tkinter as tk
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from gallery import Desktop, Session
+
+
+def texts(batch):
+    return [args[2] for op, args in batch if op == "draw_text"]
+
+
+def targets(batch):
+    return {args[4]: f"click 0 {args[0]} {args[1]}" for op, args in batch if op == "draw_button"}
+
+
+class Apps(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.notes = Path(temp.name) / "notes.txt"
+
+    def launch(self, app):
+        session = Session(app, self.notes)
+        self.addCleanup(session.close)
+        return session, session.exchange()
+
+    def test_scientific_calculator(self):
+        session, startup = self.launch("scicalc")
+        buttons = targets(startup)
+        for expr, expected in (("2+3*4", "= 14"), ("2^3", "= 8"), ("r9)", "= 3")):
+            session.exchange(buttons["CLEAR"])
+            for key in expr:
+                session.exchange(f"key 0 {ord(key)}")
+            self.assertIn(expected, texts(session.exchange(buttons["COMPUTE (=)"])))
+
+    def test_notes(self):
+        session, batch = self.launch("notes")
+        buttons = targets(batch)
+        for key in (65, 66, 130, 67):
+            session.exchange(f"key 0 {key}")
+        session.exchange(buttons["Save"])
+        session.exchange(buttons["Clear"])
+        self.assertEqual(self.notes.read_text(), "ACB")
+        self.assertIn("ACB|", texts(self.launch("notes")[1]))
+
+    def test_oversized_notes(self):
+        self.notes.write_text("x"*2049)
+        with self.assertRaisesRegex(RuntimeError, "exited before app.run"):
+            self.launch("notes")
+        self.assertEqual(self.notes.stat().st_size, 2049)
+
+    def test_alarm(self):
+        session, startup = self.launch("alarm")
+        self.assertTrue(session.tick)
+        session.exchange(targets(startup)["+10 SEC"])
+        self.assertIn("TIMER: 00:08", texts(session.exchange("tick 2000")))
+        self.assertIn("TIMER: 00:00", texts(session.exchange("tick 10000")))
+
+    def test_gallery(self):
+        session, batch = self.launch("gallery")
+        buttons = targets(batch)
+        self.assertIn("Window  /  ready", texts(batch))
+        self.assertEqual(session.exchange("click 0 1 1"), [])
+        self.assertIn("Slider  /  change", texts(session.exchange(buttons["Level +"])))
+        self.assertIn("CheckBox  /  toggle", texts(session.exchange(buttons["Grid"])))
+        self.assertIn("A", texts(session.exchange("key 0 65")))
+        for label, result in (("No", "cancel"), ("Yes", "reset")):
+            dialog = targets(session.exchange(buttons["Reset"]))
+            self.assertIn("Dialog  /  " + result, texts(session.exchange(dialog[label])))
+
+    @unittest.skipUnless(os.getenv("MAIA_TK_TEST"), "Needs a graphical session")
+    def test_window(self):
+        root = tk.Tk()
+        ui = Desktop(root, self.notes)
+        self.addCleanup(root.destroy)
+        self.addCleanup(ui.stop)
+
+        def click(x, y):
+            ui.click(SimpleNamespace(x=x*ui.scale, y=y*ui.scale))
+            root.update()
+
+        def visible():
+            return [ui.canvas.itemcget(i, "text") for i in ui.canvas.find_all()
+                    if ui.canvas.type(i) == "text"]
+
+        root.update()
+        click(990, 140)
+        self.assertIn("Confirmation", visible())
+        click(490, 410)
+        self.assertEqual(len(ui.windows), 1)
+        self.assertIn("Dialog  /  reset", visible())
+        ui.open("scicalc")
+        for x, y in ((430, 396), (660, 442), (540, 396), (800, 442)):
+            click(x, y)
+        self.assertIn("= 5", visible())
+        ui.open("alarm")
+        click(330, 315)
+        self.assertIn("TIMER: 00:10", visible())
+        ui.open("notes")
+        ui.key(SimpleNamespace(keysym="x", char="x", state=0))
+        self.assertTrue(ui.dirty)
+        with patch("gallery.messagebox.askyesno", return_value=False):
+            ui.open("alarm")
+        self.assertEqual(ui.app, "notes")
+        click(310, 180)
+        self.assertFalse(ui.dirty)
+        self.assertEqual(self.notes.read_text(), "x")
+        self.assertIsNotNone(ui.session)
+
+
+if __name__ == "__main__":
+    unittest.main()

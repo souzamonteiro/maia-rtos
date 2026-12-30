@@ -518,6 +518,8 @@ or during F10, after the drivers are integrated.
 
 **Application work after Camera Studio (owner priorities, 2026-12-20)**
 - [x] [Inventory LVGL widget families, controls and event codes](MAIASCRIPT_LVGL.md) against the native P4 images and MaiaScript libraries.
+- [x] [Run the current MaiaScript controls and three existing applications on macOS](../../maiascript/desktop/README.md) with automated RV32 and Tk interaction tests.
+- [ ] Check global variable increment and decrement in the RISC-V code generator with focused compiler regressions.
 - [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
