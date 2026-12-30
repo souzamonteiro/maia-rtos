@@ -20,8 +20,25 @@ string entry;
 i32 used = 0;
 i32 modal = 0;
 
+void selectEvent(i32 row) {
+    // The gallery displays at most seven rows.
+    string digit = malloc(2);
+    if (!digit) { return; }
+    digit[0] = 49 + row;
+    digit[1] = 0;
+    fill_rect(1060, 350, 36, 36, 0x10a3);
+    draw_text(1070, 354, digit, 0xffff, 0x10a3);
+    display_sync();
+    free(digit);
+}
+
+void clearEvents() {
+    fill_rect(1060, 350, 36, 36, 0x10a3);
+    events->clear();
+}
+
 void logEvent(string name) {
-    if (events->count >= 7) { events->clear(); }
+    if (events->count >= 7) { clearEvents(); }
     events->add(name);
 }
 
@@ -67,7 +84,7 @@ void toggleGrid() {
     if (!modal) { grid->toggle(); }
 }
 void clearLog() {
-    if (!modal) { events->clear(); }
+    if (!modal) { clearEvents(); }
 }
 void notifyDemo() {
     if (!modal) {
@@ -129,6 +146,7 @@ void onPointer(ui.PointerEvent* event) {
     level->handlePointer(event);
     grid->handlePointer(event);
     warm->handlePointer(event);
+    events->handlePointer(event);
 }
 
 void typeKey(i32 key) {
@@ -166,6 +184,13 @@ i32 pointerTest() {
     dispatchPointer(ui.Pointer.Down, 440, 300);
     dispatchPointer(ui.Pointer.Up, 440, 300);
     if (!warm->isChecked()) { return 5; }
+    dispatchPointer(ui.Pointer.Down, 700, 436);
+    dispatchPointer(ui.Pointer.Up, 700, 436);
+    if (events->getSelected() != 1) { return 6; }
+    clearEvents();
+    dispatchPointer(ui.Pointer.Down, 700, 436);
+    dispatchPointer(ui.Pointer.Up, 700, 436);
+    if (events->getSelected() != -1) { return 7; }
     return 0;
 }
 
@@ -216,6 +241,7 @@ i32 main() {
     events->rel_y = 338;
     events->w = 438;
     events->h = 200;
+    events->onSelect(selectEvent);
     chart = ui.Canvas(win);
     chart->x = 178;
     chart->y = 398;

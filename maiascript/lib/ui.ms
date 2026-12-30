@@ -556,8 +556,36 @@ namespace ui {
         i32 w;
         i32 h;
 
+        i32 selected;
+        i32 select_cb;
+
+        i32 getSelected() const { return selected; }
+        void onSelect(i32 cb) { select_cb = cb; }
+
+        // Mark the gutter so callers can reuse the string passed to add().
+        void handlePointer(PointerEvent* e) {
+            if (!parent || e->type != ui.Pointer.Down || w < 12) { return; }
+            i32 left = parent->x + rel_x;
+            i32 top = parent->y + rel_y;
+            i32 y = e->y - top - 8;
+            if (e->x <= left || e->x >= left + w - 1 || y < 0 || y + 8 >= h - 1) { return; }
+            i32 row = y / 24;
+            if (row >= count || row == selected || 8 + row * 24 + 20 >= h) { return; }
+            if (selected >= 0) {
+                fill_rect(left + 3, top + 8 + selected * 24, 5, 20, 0x1082);
+            }
+            selected = row;
+            fill_rect(left + 3, top + 8 + row * 24, 5, 20, 0x36d5);
+            display_sync();
+            if (select_cb != 0) {
+                i32 cb = select_cb;
+                cb(row);
+            }
+        }
+
         void clear() {
             count = 0;
+            selected = -1;
             if (parent) {
                 fill_rect(parent->x + rel_x, parent->y + rel_y, w, h, 0x1082);
                 draw_rect(parent->x + rel_x, parent->y + rel_y, w, h, 0x4208);
@@ -589,6 +617,8 @@ namespace ui {
         ListView* lv = new ListView();
         lv->parent = win;
         lv->count = 0;
+        lv->selected = -1;
+        lv->select_cb = 0;
         lv->rel_x = 20;
         lv->rel_y = 50;
         lv->w = win->w - 40;

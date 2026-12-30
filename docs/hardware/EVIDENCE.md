@@ -1,5 +1,33 @@
 # Hardware evidence register
 
+## MaiaScript gallery on Tab5
+
+2026-12-30, M5Stack Tab5, Studio SMP, native firmware e6f8727. Read
+0x140000 bytes from app offset 0x10000 before writing. The backup
+prefix matched the complete 1,290,880-byte Studio image from 0540767
+documented [below](#studio-live-preparation-during-writes). The flashing
+tool verified the new 1,291,056-byte image after writing. SHA-256
+`28399371bc342e3a778cc607407de2774ca2dc9a80fe26d0b57e60023ce26376`.
+The serial log included `Loading: /sd/desktop.mobj (28528 bytes)` and
+`[DESKTOP] Drawing canvas`.
+
+Checked that /sd/UIT29.mobj was absent. Used the
+[gallery procedure](../../maiascript/desktop/README.md#tab5-verification)
+with USB readback verification. The 41,080-byte gallery returned
+`Loader: Module returned 0 (0x0)` for `run /sd/UIT29.mobj --pointer-test`.
+This tests slider capture, bar updates, checkbox and switch behavior
+using synthetic window events.
+
+Verified the previous test file before replacing it with the 44,048-byte
+ListView gallery (SHA-256
+`d5b941d4331c9ee5a13550eb4f43bf5d67b1524e266f5ed812d7fa0840fa1258`).
+USB readback matched. The same command returned 0 after selecting row
+index 1 and rejecting a press on an empty list after Clear.
+Interactive launch reported `Legacy touch input unavailable; retaining prior state`.
+The [adapter](../../components/exec/legacy_host_compat.c) logs this at
+most once per scope. The message alone cannot establish the duration or
+cause of the failed read.
+
 ## Studio live preparation during writes
 
 2026-12-29, M5Stack Tab5, native SMP, 640 × 360 MJPEG, same SD card.

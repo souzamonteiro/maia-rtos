@@ -99,6 +99,29 @@ class Apps(unittest.TestCase):
             dialog = targets(session.exchange(buttons["Reset"]))
             self.assertIn("Dialog  /  " + result, texts(session.exchange(dialog[label])))
 
+    def test_list_selection(self):
+        session, batch = self.launch("gallery")
+        buttons = targets(batch)
+
+        def press(x, y):
+            result = session.exchange(f"down 0 {x} {y}")
+            session.exchange(f"up 0 {x} {y}")
+            return result
+
+        for point in [(662, 412), (700, 405), (700, 436), (1100, 412)]:
+            self.assertFalse(press(*point))
+        self.assertIn("1", texts(press(700, 412)))
+        self.assertFalse(press(700, 412))
+        session.exchange(buttons["Grid"])
+        second = press(700, 436)
+        self.assertIn(("fill_rect", [665, 406, 5, 20, 0x1082]), second)
+        self.assertIn("2", texts(second))
+        session.exchange(buttons["Clear"])
+        self.assertFalse(press(700, 412))
+        session.exchange(buttons["Grid"])
+        session.exchange(buttons["Reset"])
+        self.assertFalse(press(700, 412))
+
     def test_pointer_capture(self):
         session, batch = self.launch("gallery")
         buttons = targets(batch)
@@ -146,6 +169,11 @@ class Apps(unittest.TestCase):
         self.assertIn("CheckBox  /  toggle", visible())
         click(452, 305)
         self.assertIn("Switch  /  toggle", visible())
+        click(700, 412)
+        self.assertIn("1", visible())
+        click(700, 436)
+        self.assertNotIn("1", visible())
+        self.assertIn("2", visible())
         click(990, 140)
         self.assertIn("Confirmation", visible())
         click(490, 410)

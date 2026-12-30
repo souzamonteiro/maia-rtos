@@ -22,7 +22,8 @@ No board, SD card, network service or firmware change is required.
   submit. Reset opens a confirmation dialog. Drag the slider past either
   end and check that the Bar follows the level from 0 to 100 percent.
   Press the Show grid box or its label, then toggle the Warm switch
-  to change the chart color.
+  to change the chart color. Select an event in the list. A green
+  marker and a one-based row number identify the selected event.
 - **Calculator** runs the scientific calculator from the Tab5 project.
   Try `2+3*4`, `2^3` or the R shortcut followed by `9)` and Return.
 - **Alarm** uses a monotonic host clock and a 500 ms tick. The window
@@ -76,6 +77,15 @@ position. Window close and buttons take priority on press. A slider
 captures only drags that start on it. The checkbox and switch toggle on
 Down. Existing applications can omit both new imports.
 
+## List selection
+
+Forward the window event to `list->handlePointer(event)`. A press on a
+visible row calls the callback registered with `list->onSelect(callback)`
+with a zero-based index. Pressing the same row again is silent.
+`list->getSelected()` returns -1 initially and after `list->clear()`.
+The list draws a marker in the left margin without retaining item strings.
+Scrolling is still pending.
+
 ## Tab5 verification
 
 Use native firmware with `host_bind_pointer` and exit the desktop.
@@ -97,7 +107,9 @@ python3 tools/maia-cli/maia.py exec "run /sd/UIT29.mobj --pointer-test" -t 30
 ```
 
 Expect return code 0. At the device shell enter `run /sd/UIT29.mobj`.
-Repeat the drag and toggle checks above. Open Reset and verify that
+Repeat the drag and toggle checks above. Select two different events
+and check the marker and number. Tap Clear and check that pressing an
+empty row leaves the list empty. Open Reset and verify that
 touches outside the dialog leave the controls unchanged. Dismiss the
 dialog, close the gallery and check that the shell responds. Remove only
 the test copy with `rm /sd/UIT29.mobj`.

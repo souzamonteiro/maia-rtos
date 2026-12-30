@@ -1,8 +1,23 @@
 # Project status
 
-Date: 2026-12-29
+Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Gallery input and list selection — 2026-12-30
+
+The native Studio firmware from e6f8727 is installed on the Tab5.
+The [device log](../hardware/EVIDENCE.md#maiascript-gallery-on-tab5)
+covers backup verification, desktop startup and scripted pointer input.
+These tests exercise the RV32 application and drawing calls. A person
+must still verify the physical touch path and visible output.
+
+On macOS, `PYTHONDONTWRITEBYTECODE=1 ctest --test-dir build --output-on-failure -j6`
+passed 184/184 and the live Tk suite passed 9/9 for e6f8727.
+With ListView selection, `MAIA_TK_TEST=1 make -C maiascript desktop-test`
+passed 10/10, including marker movement, row number replacement, repeated
+presses, empty rows, Clear and modal input exclusion. The compiler suite
+passed 34/34 including the Wi-Fi list example. Scrolling is pending.
 
 ## Portable pointer input and gallery controls — 2026-12-29
 

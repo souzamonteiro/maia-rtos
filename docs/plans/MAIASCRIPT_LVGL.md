@@ -36,7 +36,7 @@ following are functional comparisons with current MaiaScript controls.
 | BAR | Bar displays a clamped percentage from 0 through 100. |
 | SWITCH | Switch toggles on press and calls onToggle when its state changes. |
 | TEXTAREA | TextArea draws supplied text. Notes manages its own cursor, editing and keyboard input. |
-| LIST | ListView draws rows within bounds. Selection and scrolling are missing. |
+| LIST | ListView selects visible rows on press and calls onSelect. Scrolling is pending. |
 | MSGBOX | confirm draws Yes and No buttons. Dialog.triggerResult invokes the callback manually. |
 | CANVAS | graphics.Canvas offers drawing primitives and synchronous onDraw. |
 | LINE | Canvas.line draws a primitive without a separate line object. |
@@ -73,8 +73,8 @@ from events that require renderer or display ownership.
 
 The optional maia.pointer adapter forwards Down, Move during contact and
 Up to Window.onPointer. The gallery routes these to controls explicitly.
-This covers single-contact behavior in the host tests. Physical input on
-Tab5 is pending. Window.onKey still requires explicit dispatch.
+The Mac tests cover mouse input and the Tab5 self-test injects events at
+the window boundary. Physical touch on Tab5 is pending. Window.onKey still requires explicit dispatch.
 [Notes](../../maiascript/apps/notes/main.ms), [Alarm](../../maiascript/apps/alarm/main.ms)
 and [SciCalc](../../maiascript/apps/scicalc/main.ms) bind keys directly
 through host_bind_key. Alarm uses host_bind_tick. Preserve button press
