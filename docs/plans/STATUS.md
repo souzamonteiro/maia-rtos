@@ -4,6 +4,24 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Desktop Alarm and local Wine — 2026-12-30
+
+HOST-TESTED with the unchanged Alarm and SciCalc modules.
+`make -C maiascript vm-test` and `make -C maiascript vm-rosetta-test`
+each passed 3/3. The Alarm test uses a real ten-second deadline,
+checks the SDL dummy audio queue and displayed status, resets by keyboard
+and exits by mouse. Audible playback was NOT RUN.
+
+`make -C maiascript vm-wine-test` passed all three checks using MinGW-w64
+PE32+ executables with static SDL2 and a [local Wine 11.0 build](../../maiascript/desktop/README.md#test-the-same-module-across-platforms)
+under Rosetta. The Windows calculator also passed `--self-test` with
+a visible window. Wine reported missing 32-bit setup, Bluetooth driver
+and Vulkan support. These are outside the tested Win64 software renderer.
+The [first native matrix](https://github.com/souzamonteiro/maia-rtos/actions/runs/52841121046)
+passed both initial tests on Linux x64 and ARM64, macOS ARM64 and
+Windows x64. Alarm was added to the same workflow in this change.
+The Tab5 firmware and SD apps were unchanged.
+
 ## Desktop VM platform checks — 2026-12-30
 
 HOST-TESTED on macOS ARM64 and x86-64 via Rosetta. The native

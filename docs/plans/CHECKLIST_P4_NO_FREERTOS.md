@@ -533,7 +533,9 @@ or during F10, after the drivers are integrated.
 - [ ] Check global variable increment and decrement in the RISC-V code generator with focused compiler regressions.
 - [x] Run the unchanged SciCalc RV32 module in the [C++ LVGL/SDL2 VM](../../maiascript/desktop/README.md#native-rv32-vm) on macOS. Verify mouse, keyboard, results and close.
 - [x] Test the same SciCalc module on Apple Silicon and Intel macOS via Rosetta.
-- [ ] Verify the [VM workflow](../../.github/workflows/maiascript-vm.yml) on Linux and Windows and the MinGW build through Wine.
+- [x] Verify the [VM workflow](https://github.com/souzamonteiro/maia-rtos/actions/runs/52841121046) on Linux and Windows and the MinGW build through Wine.
+- [x] Test Alarm countdown, SDL dummy audio, reset and close on macOS and Wine.
+- [ ] Verify audible output with the [interactive Alarm](../../maiascript/desktop/README.md#native-rv32-vm).
 - [ ] Extend the host LVGL adapter to gallery pointer gestures and drawing.
 - [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.

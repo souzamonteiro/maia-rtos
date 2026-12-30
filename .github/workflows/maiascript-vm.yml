@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  calculator:
+  applications:
     strategy:
       fail-fast: false
       matrix:
@@ -16,12 +16,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Configure VM and pinned SDL2
         run: cmake -S maiascript/desktop/native -B vm-build -DVM_BUILD_SDL=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build vm-build --config Release --parallel 4
-      - name: Check module validation, memory boundaries and calculator interaction
+      - name: Check module validation, memory boundaries, calculator and alarm
         run: ctest --test-dir vm-build -C Release --output-on-failure --no-tests=error

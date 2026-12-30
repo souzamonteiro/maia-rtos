@@ -2,6 +2,7 @@
 #include <SDL.h>
 #include <lvgl.h>
 #include "module.hpp"
+#include "audio.hpp"
 #include <deque>
 #include <iostream>
 #include <iterator>
@@ -40,13 +41,25 @@ class Display final : public desktop::Backend {
     std::mutex lock;
     std::deque<desktop::Event> pending;
     uint32_t lastTick = 0;
+    Audio audio;
     bool testing;
+    bool alarm;
+    uint32_t armedAt = 0;
+    unsigned armedBeeps = 0;
     unsigned step = 0;
-    static constexpr Action actions[] = {
+    static constexpr Action calculatorActions[] = {
         {"2","= 0"}, {"+"}, {"3"}, {"*"}, {"4"}, {"COMPUTE (=)"}, {"CLEAR","= 14"},
         {"2","= 0",true}, {"^",nullptr,true}, {"3",nullptr,true}, {"=",nullptr,true},
         {"CLEAR","= 8"}, {"X","= 0"}
     };
+
+    static constexpr Action alarmActions[] = {
+        {"+10 SEC","TIMER: 00:00"}, {" ","ALARM FIRED! TAP RESET",true},
+        {"X","ALARM DISARMED AND RESET"}
+    };
+    size_t actionCount() const {
+        return alarm ? std::size(alarmActions) : std::size(calculatorActions);
+    }
 
     void enqueue(desktop::Event event) {
         std::lock_guard<std::mutex> guard(lock);
@@ -140,7 +153,9 @@ class Display final : public desktop::Backend {
             lv_obj_set_pos(label(screen,title,a[3]),a[0],a[1]);
         } else if (op=="fill_rect" || op=="draw_rect") {
             box(a[0],a[1],a[2],a[3],a[4],op=="fill_rect");
-        } else if (op!="play_beep") {
+        } else if (op=="play_beep") {
+            audio.beep(a[0],a[1]);
+        } else {
             throw std::runtime_error("Unsupported LVGL operation " + op);
         }
     }
@@ -177,8 +192,9 @@ class Display final : public desktop::Backend {
     }
 
 public:
-    explicit Display(bool test) : testing(test) {
+    Display(bool test, bool alarmTest) : testing(test), alarm(alarmTest) {
         SDL_SetMainReady();
+        if (testing) SDL_setenv("SDL_AUDIODRIVER","dummy",1);
         if (SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
         lv_init();
         auto display = lv_sdl_window_create(1280,720);
@@ -193,28 +209,40 @@ public:
         SDL_StartTextInput();
     }
     ~Display() override {
+        audio.close();
         SDL_StopTextInput();
         SDL_SetEventFilter(nullptr,nullptr);
         lv_deinit();
         SDL_Quit();
     }
-    bool complete() const { return step == std::size(actions); }
+    bool complete() const { return step == actionCount(); }
 };
 
 // Drive the real SDL input path and read back the LVGL labels.
 void Display::testInput() {
-    if (step >= std::size(actions)) throw std::runtime_error("Close did not end app.run");
+    if (step >= actionCount()) throw std::runtime_error("Close did not end app.run");
     pump(80);
+    auto actions = alarm ? alarmActions : calculatorActions;
     std::string action = actions[step].input;
     const char *expected = actions[step].before;
-    bool found = false;
+    bool found = false, armed = false;
     lv_obj_t *target = nullptr;
     for (unsigned i=0; i<lv_obj_get_child_count(screen); ++i) {
         auto obj = lv_obj_get_child(screen,i);
-        if (expected && lv_obj_check_type(obj,&lv_label_class) && std::string(lv_label_get_text(obj))==expected)
-            found = true;
+        if (lv_obj_check_type(obj,&lv_label_class)) {
+            std::string value = lv_label_get_text(obj);
+            if (expected && value==expected) found = true;
+            if (value=="ALARM ARMED (+10 SECONDS)") armed = true;
+        }
         if (lv_obj_check_type(obj,&lv_button_class) &&
             action==lv_label_get_text(lv_obj_get_child(obj,0))) target = obj;
+    }
+    if (alarm && step==1) {
+        // Let the normal guest tick callback drive the countdown.
+        auto elapsed = SDL_GetTicks()-armedAt;
+        if (!found && armed && elapsed < 13000) return;
+        if (elapsed < 8900 || elapsed > 13000 || audio.count() < armedBeeps+4)
+            throw std::runtime_error("Alarm timing or SDL audio queue mismatch");
     }
     if (expected && !found)
         throw std::runtime_error(std::string("Expected result ")+expected);
@@ -239,19 +267,25 @@ void Display::testInput() {
             pump(90);
         }
     }
+    if (alarm && step==0) {
+        armedAt = SDL_GetTicks();
+        armedBeeps = audio.count()+1; // The next click callback queues the arm beep.
+    }
     ++step;
 }
 }
 
 int main(int argc, char **argv) try {
-    const bool test = argc==3 && std::string(argv[2])=="--self-test";
-    if (argc!=2 && !test) throw std::runtime_error("Usage: maia-vm file.mobj [--self-test]");
+    const bool alarm = argc==3 && std::string(argv[2])=="--alarm-test";
+    const bool test = alarm || (argc==3 && std::string(argv[2])=="--self-test");
+    if (argc!=2 && !test) throw std::runtime_error("Usage: maia-vm file.mobj [--self-test|--alarm-test]");
     auto image = loadModule(argv[1]);
-    Display display(test);
+    Display display(test,alarm);
     int result = desktop::run(image,display);
     if (test) {
         if (!display.complete()) throw std::runtime_error("Unexpected early exit");
-        std::cout << "PASS: SDL clicks 2+3*4 = 14, keyboard 2^3 = 8, clear and close\n";
+        if (alarm) std::cout << "PASS: 10 second alarm, SDL audio queue, reset and close\n";
+        else std::cout << "PASS: SDL clicks 2+3*4 = 14, keyboard 2^3 = 8, clear and close\n";
     }
     return result;
 } catch (const std::exception &error) {

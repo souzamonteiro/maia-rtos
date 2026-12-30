@@ -41,11 +41,24 @@ checks LVGL labels after calculation and clearing, then clicks X.
 `vm-test` uses the SDL dummy video driver and also checks malformed
 modules and integer and floating-point memory boundaries.
 
+To open the tracked [Alarm](../../examples/modules/alarm/alarm.mobj), run
+
+```sh
+make -C maiascript vm VM_MODULE=../examples/modules/alarm/alarm.mobj
+```
+
+Click +10 SEC or type 1. The guest clock advances from SDL ticks.
+Space resets the alarm. Interactive runs queue guest beeps through SDL.
+With no audio device the application stays usable without sound.
+The `--alarm-test` option runs a ten-second countdown, checks the fired
+label and queued sounds, resets with Space and closes with X. Automated
+runs use dummy audio. They cannot verify audible playback.
+
 ### Test the same module across platforms
 
 The [VM workflow](../../.github/workflows/maiascript-vm.yml) builds and tests
 on Linux x64 and ARM64, macOS ARM64 and Windows x64. Each job uses the
-same tracked module, software rendering and headless SDL input. The
+same tracked modules, software rendering and headless SDL input. The
 MinGW and Rosetta builds also use SDL 2.32.10 compiled from a SHA-256
 verified upstream source archive. The first build needs network access.
 The default Mac build still uses the installed SDL2 package.
@@ -55,7 +68,7 @@ From the repository root on macOS with Apple Silicon, select a target.
 ```sh
 make -C maiascript vm-rosetta-test
 make -C maiascript vm-win64
-make -C maiascript vm-wine-test WINE=/absolute/path/to/wine
+make -C maiascript vm-wine-test
 ```
 
 The first target needs Rosetta. The second uses the MinGW-w64 toolchain
@@ -63,6 +76,25 @@ The first target needs Rosetta. The second uses the MinGW-w64 toolchain
 under `maiascript/build-ui/win64`. The third needs a working Win64 Wine
 installation. It uses a separate prefix under `maiascript/build-ui`.
 Wine is optional for the native Windows tests.
+
+To reproduce the local Wine build with Rosetta and Xcode Command Line
+Tools, run the following once. The script verifies the upstream Wine
+11.0 archive and builds only the 64-bit configuration under
+`maiascript/build-ui/tooling`. It does not install a system Wine runtime.
+The build omits Vulkan and is intended for the SDL software renderer.
+
+```sh
+brew install bison mingw-w64
+maiascript/desktop/native/build-wine-macos.sh
+make -C maiascript vm-wine-test
+make -C maiascript vm-wine
+```
+
+The final command opens the Windows calculator. Use the same `VM_MODULE`
+option as above for Alarm. To use an existing Wine installation instead,
+pass `WINE=/absolute/path/to/wine` to Make. The source build may log
+Vulkan, Bluetooth and initial 32-bit setup warnings. Check the test exit
+status and both PASS messages.
 
 For Windows with Visual Studio C++ or Linux with CMake and a C++17
 toolchain, run the same steps as CI from the repository root.
@@ -84,11 +116,11 @@ limit. Unsupported host calls fail when reached.
 
 The Tk and LVGL adapters share RV32 execution and host services in
 `runtime.cpp`. Only the LVGL adapter loads the distributed module directly.
-It renders the calculator's windows, labels, buttons and rectangles in a
+It renders the applications' windows, labels, buttons and rectangles in a
 1280 × 720 SDL2 window. Timing and rendering can differ from the board.
-Audio and guest delays are skipped. File access is disabled in the VM.
+Guest delays are skipped. File access is disabled in the VM.
 Line drawing, generic pointer gestures, native widget bindings and the
-other gallery apps still need work. Linux and Windows remain untested.
+other gallery apps still need work.
 
 ## Try the applications
 

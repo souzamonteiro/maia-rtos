@@ -91,17 +91,23 @@ vm-test: vm-build
 	ctest --test-dir $(VM_DIR) -C Release --output-on-failure
 
 # Cross builds use their own static SDL2, never the host's installed library.
-WINE ?= wine
-.PHONY: vm-win64 vm-wine-test vm-rosetta-test
+LOCAL_WINE = $(CURDIR)/$(UI_DIR)/tooling/wine-build/wine
+WINE ?= $(if $(wildcard $(LOCAL_WINE)),$(LOCAL_WINE),wine)
+.PHONY: vm-win64 vm-wine vm-wine-test vm-rosetta-test
 vm-win64:
 	cmake -S desktop/native -B $(UI_DIR)/win64 -DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_TOOLCHAIN_FILE="$(CURDIR)/desktop/native/mingw64.cmake" -DVM_BUILD_SDL=ON
 	cmake --build $(UI_DIR)/win64 --parallel 4
 
-vm-wine-test: export WINEPREFIX := $(CURDIR)/$(UI_DIR)/wine-prefix
+vm-wine vm-wine-test: export WINEPREFIX := $(CURDIR)/$(UI_DIR)/wine-prefix
+vm-wine vm-wine-test: export WINEDLLOVERRIDES := mscoree,mshtml=
+vm-wine: vm-win64
+	"$(WINE)" $(UI_DIR)/win64/maia-vm.exe "$(VM_MODULE)"
+
 vm-wine-test: vm-win64
 	cd $(UI_DIR)/win64 && "$(WINE)" ./vm-checks.exe scicalc.mobj
 	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe scicalc.mobj --self-test
+	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe alarm.mobj --alarm-test
 
 vm-rosetta-test:
 	cmake -S desktop/native -B $(UI_DIR)/mac-x64 -DCMAKE_BUILD_TYPE=Release \
