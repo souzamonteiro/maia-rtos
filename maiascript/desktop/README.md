@@ -13,6 +13,51 @@ The launcher builds the host tools and the seven applications under
 `maiascript/build-ui`. Run the command again after editing an application.
 No board, SD card, network service or firmware change is required.
 
+## Native RV32 VM
+
+Open **MaiaScript VM.command** on macOS or use the commands below from
+the repository root. This target needs CMake 3.20+, Make, a C/C++17
+toolchain and SDL2 with its CMake package (tested with Homebrew SDL2
+2.32.10). LVGL 9.2.2 is built from the repository. Python, Tk, a board
+and the RISC-V toolchain are unnecessary for this target.
+
+```sh
+make -C maiascript vm
+make -C maiascript vm-test
+```
+
+The first command builds the host executable and opens the tracked
+[scientific calculator](../../examples/modules/scicalc/scicalc.mobj).
+Click the keys or type an expression and press Return. Use C to clear,
+Backspace to delete and X or Escape to exit. To repeat the automated
+interaction in a visible window, run
+
+```sh
+maiascript/build-ui/native/maia-vm examples/modules/scicalc/scicalc.mobj --self-test
+```
+
+The test injects SDL mouse events for `2+3*4` and text events for `2^3`,
+checks LVGL labels after calculation and clearing, then clicks X.
+`vm-test` uses the SDL dummy video driver and also checks malformed
+modules and integer and floating-point memory boundaries.
+
+### Scope
+
+Use trusted, local modules only. This interpreter is not a sandbox.
+The loader accepts the little-endian MaiaScript ELF32 subset with a
+leading code section, aligned data, a `maia_module_main` entry and
+external CALL or CALL_PLT relocations. It uses 64 KiB of guest memory
+with 12 KiB reserved for stack. Each callback has a five-million-step
+limit. Unsupported host calls fail when reached.
+
+The Tk and LVGL adapters share RV32 execution and host services in
+`runtime.cpp`. Only the LVGL adapter loads the distributed module directly.
+It renders the calculator's windows, labels, buttons and rectangles in a
+1280 × 720 SDL2 window. Timing and rendering can differ from the board.
+Audio and guest delays are skipped. File access is disabled in the VM.
+Line drawing, generic pointer gestures, native widget bindings and the
+other gallery apps still need work. Linux and Windows remain untested.
+
 ## Try the applications
 
 - **Widget Gallery** uses Window, Column, Row, Button, Label, Slider,

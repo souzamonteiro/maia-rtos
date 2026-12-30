@@ -195,7 +195,8 @@ public:
             case 0x03: { // Load
                 int32_t imm = signExt(instr >> 20, 12);
                 uint32_t addr = regs[rs1] + imm;
-                if (addr >= MEM_SIZE) { halted = true; return; }
+                const unsigned width = funct3 == 2 ? 4 : (funct3 == 1 || funct3 == 5) ? 2 : 1;
+                if (addr > MEM_SIZE - width) { halted = true; return; }
                 uint32_t val = 0;
                 if (funct3 == 0) val = (int32_t)(int8_t)memory[addr]; // lb
                 else if (funct3 == 1) val = (int32_t)(int16_t)(memory[addr] | (memory[addr+1] << 8)); // lh
@@ -208,7 +209,8 @@ public:
             case 0x23: { // Store
                 int32_t imm = signExt((((instr >> 25) & 0x7f) << 5) | ((instr >> 7) & 0x1f), 12);
                 uint32_t addr = regs[rs1] + imm;
-                if (addr >= MEM_SIZE) { halted = true; return; }
+                const unsigned width = funct3 == 2 ? 4 : (funct3 == 1 || funct3 == 5) ? 2 : 1;
+                if (addr > MEM_SIZE - width) { halted = true; return; }
                 if (funct3 == 0) memory[addr] = regs[rs2] & 0xff; // sb
                 else if (funct3 == 1) { memory[addr] = regs[rs2] & 0xff; memory[addr+1] = (regs[rs2] >> 8) & 0xff; } // sh
                 else if (funct3 == 2) { // sw
@@ -276,14 +278,14 @@ public:
             case 0x07: { // flw
                 int32_t imm = signExt(instr >> 20, 12);
                 uint32_t addr = regs[rs1] + imm;
-                if (addr + 3 >= MEM_SIZE) { halted = true; return; }
+                if (addr > MEM_SIZE - 4) { halted = true; return; }
                 fregs[rd] = memory[addr] | (memory[addr+1] << 8) | (memory[addr+2] << 16) | (memory[addr+3] << 24);
                 break;
             }
             case 0x27: { // fsw
                 int32_t imm = signExt((((instr >> 25) & 0x7f) << 5) | ((instr >> 7) & 0x1f), 12);
                 uint32_t addr = regs[rs1] + imm;
-                if (addr + 3 >= MEM_SIZE) { halted = true; return; }
+                if (addr > MEM_SIZE - 4) { halted = true; return; }
                 memory[addr]   = fregs[rs2] & 0xff;
                 memory[addr+1] = (fregs[rs2] >> 8) & 0xff;
                 memory[addr+2] = (fregs[rs2] >> 16) & 0xff;

@@ -4,6 +4,29 @@ Date: 2026-12-30
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## C++ RV32 VM with LVGL on macOS — 2026-12-30
+
+HOST-TESTED on macOS arm64 with SDL2 2.32.10 and vendored LVGL 9.2.2.
+The [native VM](../../maiascript/desktop/README.md#native-rv32-vm)
+loads the tracked SciCalc module directly and shares callback dispatch
+and host services with the Tk runner. The Release executable measured
+774,776 bytes including static LVGL and excluding dynamic SDL2.
+This measurement applies only to the Mac build.
+
+- `make -C maiascript vm-test` passed 2/2, covering malformed ELF records,
+  memory boundaries and calculator interaction with dummy video.
+- `SDL_VIDEODRIVER=cocoa maiascript/build-ui/native/maia-vm examples/modules/scicalc/scicalc.mobj --self-test`
+  passed with a visible window. Mouse input produced 14 for `2+3*4`,
+  keyboard input produced 8 for `2^3`, Clear reset both and X exited.
+- `MAIA_TK_TEST=1 make -C maiascript desktop-test` passed 22/22.
+  The rebuilt `maiascript/build-ui/test_compiler` passed 34/34.
+  `PYTHONDONTWRITEBYTECODE=1 ctest --test-dir build --output-on-failure -j6`
+  passed 184/184.
+
+Linux, Windows and mobile builds were NOT RUN. The Tab5 firmware and SD
+card were unchanged. The native Tab5 LVGL cost and input checks in the
+[widget inventory](MAIASCRIPT_LVGL.md) remain open.
+
 ## Portable touch keyboard and matrix — 2026-12-30
 
 [Keys](../../maiascript/desktop/README.md#touch-keyboard-and-button-matrix)

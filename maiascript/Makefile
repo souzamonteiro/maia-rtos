@@ -63,7 +63,7 @@ UI_LIBS = $(wildcard lib/*.ms lib/maia/*.ms)
 $(UI_DIR):
 	mkdir -p $@
 
-$(UI_DIR)/runner: desktop/runner.cpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
+$(UI_DIR)/runner: desktop/runner.cpp desktop/runtime.cpp desktop/runtime.hpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $(filter %.cpp %.o,$^) -o $@
 
 $(UI_DIR)/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp $(COMMON_OBJS) | $(UI_DIR)
@@ -78,3 +78,14 @@ desktop: desktop-build
 	python3 desktop/gallery.py
 desktop-test: desktop-build
 	python3 -B desktop/test_gallery.py
+
+VM_DIR = $(UI_DIR)/native
+VM_MODULE ?= ../examples/modules/scicalc/scicalc.mobj
+.PHONY: vm-build vm vm-test
+vm-build:
+	cmake -S desktop/native -B $(VM_DIR) -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(VM_DIR) --config Release --parallel 4
+vm: vm-build
+	$(VM_DIR)/maia-vm "$(VM_MODULE)"
+vm-test: vm-build
+	ctest --test-dir $(VM_DIR) -C Release --output-on-failure

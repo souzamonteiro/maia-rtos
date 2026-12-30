@@ -16,7 +16,10 @@ The [Widget Gallery](../../maiascript/desktop/README.md) exercises the
 current controls with the same RV32 application sources on macOS.
 Use these tests as the compatibility baseline for future backends.
 The Tk adapter consumes drawing primitives and dispatches callbacks.
-LVGL integration is still pending.
+The [C++ host VM](../../maiascript/desktop/README.md#native-rv32-vm)
+renders the distributed SciCalc module with LVGL labels, buttons and
+rectangles on SDL2. It shares the same host call contract. This host
+test leaves the Tab5 widget inventory and firmware unchanged.
 
 ## Widget families
 
