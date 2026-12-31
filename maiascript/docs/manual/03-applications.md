@@ -126,6 +126,23 @@ build-ui/native/maia-vm build-ui/manual/examples/levels.mobj
 
 Press the switch at (440, 310). The bar should fill. Press it again to empty the bar. A press outside the switch should leave the value unchanged. The window begins at (400, 220). Its local switch position is (32, 84), so its absolute origin is (432, 304).
 
+### Launch arguments
+
+Import maia.app to check for a complete, case-sensitive argument. On Tab5,
+`run /sd/flags.mobj --pointer-test` returns 42. Omitting the flag returns
+7. The module path and empty strings never match. The desktop VM supplies
+only `--pointer-test` during its pointer self-test. Its own command-line
+options are separate from module arguments.
+
+<!-- module flags -->
+```cpp
+import maia.app;
+i32 main() {
+    if (app.hasArg("--pointer")) { return 1; }
+    return app.hasArg("--pointer-test") ? 42 : 7;
+}
+```
+
 ### Event contracts
 
 | Source | Registration | Callback contract |
@@ -146,7 +163,7 @@ The VM clamps an interval to 20 through 60,000 ms. The basic tick hook requests 
 
 | Import | Objects and functions | Example under apps/ |
 |---|---|---|
-| maia.app | app.run, app.quit | All GUI applications |
+| maia.app | app.run, app.quit, app.hasArg | All GUI applications |
 | maia.ui | Window, Label, Button, Column, Row, CheckBox, Slider, TextArea, ListView, Dialog | gallery/main.ms |
 | maia.pointer | pointer.bind, pointer.unbind, dispatchPointer | gallery/main.ms |
 | maia.controls | ui.Switch, ui.Bar | gallery/main.ms |

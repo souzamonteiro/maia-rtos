@@ -5,7 +5,6 @@ import maia.pointer;
 import maia.meters;
 import maia.sys;
 
-extern i32 host_has_arg(string arg);
 extern void host_bind_interval(i32 cb, i32 period_ms);
 
 ui.Window* win;
@@ -118,9 +117,9 @@ i32 main() {
     win->onPointer(onPointer);
     pointer.bind(win);
     i32 result = 0;
-    if (host_has_arg("--pointer-test")) { result = pointerTest(); }
+    if (app.hasArg("--pointer-test")) { result = pointerTest(); }
     else {
-        timed = host_has_arg("--timer-test");
+        timed = app.hasArg("--timer-test");
         host_bind_interval(onFrame, 80);
         started = millis();
         result = app.run();

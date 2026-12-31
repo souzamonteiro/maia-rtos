@@ -21,6 +21,24 @@ The first exercised do/while, switch, break, continue and compound shift.
 The second exercised a binary literal, fixed-array foreach and ternary
 selection. The board ran host-generated code. The following trial exercised the embedded compiler separately.
 
+## MaiaScript launch arguments on Tab5
+
+2026-12-31, same temporary [Studio trial](#native-modinfo-sha-256-on-tab5).
+Compiled ARG31.ms on macOS with build-ui/maiasc, imported maia.app and
+used the following function. Ran `run /sd/ARG31.mobj` via the USB CLI.
+
+```cpp
+i32 main() {
+    if (app.hasArg("--probe")) { return 1; }
+    return app.hasArg("--probe-ok") ? 42 : 7;
+}
+```
+
+No argument returned 7. Appending --probe-ok returned 42, confirming that
+the shorter prefix did not match. Appending --probe returned 1.
+The test exercised the existing loader ABI. The seven application updates
+were tested in the VM only. No installed applications were replaced.
+
 ## Native modinfo SHA-256 on Tab5
 
 2026-12-31, Studio SMP, macOS USB Serial/JTAG. Backed up the app partition

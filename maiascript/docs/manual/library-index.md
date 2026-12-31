@@ -7,7 +7,9 @@ Use this appendix to look up spellings, parameters and return types. It lists si
 ```text
 extern void host_app_quit(i32 code);
 extern i32 host_app_run();
+extern i32 host_has_arg(string arg);
 namespace app
+    i32 hasArg(string arg)
     void quit(i32 code)
     i32 run()
 ```

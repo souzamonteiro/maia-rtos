@@ -14,6 +14,10 @@ distribution. The book follows the RV32 implementation with native control flow 
 | [3. Libraries, applications and deployment](03-applications.md) | Build two interactive applications, run the VM, inspect event contracts and prepare a Tab5 module |
 | [Library signature index](library-index.md) | Look up definitions by source file and distinguish host declarations from library code |
 
+See the [native and desktop binding table](bindings.md) for the literal
+symbols used by the library and applications. Run `python3 docs/manual/bindings.py`
+from maiascript/ to refresh it after changing declarations or host hooks.
+
 ## Run the listings
 
 From the MaiaRTOS root, use a checkout with the maiaregex submodule,
@@ -27,7 +31,7 @@ python3 docs/manual/check.py
 ```
 
 The checker writes fresh copies to `build-ui/manual/examples/`. It checks
-19 emulator return values, one rejected source and three compiled ELF modules.
+19 emulator return values, one rejected source and four compiled ELF modules.
 Copy an example elsewhere before modifying it. For the optional GUI tests,
 install the [desktop dependencies](../../desktop/README.md#native-rv32-vm)
 and run the following from maiascript/ on macOS or Linux.

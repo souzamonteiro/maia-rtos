@@ -4,6 +4,15 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript application arguments — 2026-12-31
+
+HARDWARE-TESTED. [app.hasArg](../hardware/EVIDENCE.md#maiascript-launch-arguments-on-tab5)
+wraps host_has_arg. HOST-TESTED. Recompiled all seven application sources
+with build-ui/maiasc and passed their SDL dummy interaction tests on macOS.
+All 24 manual examples passed, including the VM pointer argument check.
+The [binding inventory](../../maiascript/docs/manual/bindings.md) tracks
+source names across the module boundary. Full public API coverage remains open.
+
 ## Native module digest reporting — 2026-12-31
 
 HARDWARE-TESTED. [Studio modinfo](../hardware/EVIDENCE.md#native-modinfo-sha-256-on-tab5)

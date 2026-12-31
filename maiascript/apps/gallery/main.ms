@@ -5,8 +5,6 @@ import maia.ui;
 import maia.pointer;
 import maia.controls;
 
-extern i32 host_has_arg(string arg);
-
 ui.Window* win;
 ui.Slider* level;
 ui.CheckBox* grid;
@@ -256,7 +254,7 @@ i32 main() {
     win->onPointer(onPointer);
     pointer.bind(win);
     i32 result = 0;
-    if (host_has_arg("--pointer-test")) {
+    if (app.hasArg("--pointer-test")) {
         result = pointerTest();
     } else {
         result = app.run();

@@ -29,6 +29,8 @@ struct Screen : desktop::Backend {
 
 int main() {
     Screen first, second;
+    if (desktop::run(loadModule("flags.mobj"), first, nullptr, true) != 42)
+        throw std::runtime_error("Expected an exact pointer test argument");
     if (desktop::run(loadModule("welcome.mobj"), first) || !first.button || !first.greeting)
         throw std::runtime_error("Welcome button did not update its label");
     if (desktop::run(loadModule("levels.mobj"), second) || !second.filled || !second.cleared)

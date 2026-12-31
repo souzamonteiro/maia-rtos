@@ -4,7 +4,6 @@ import maia.ui;
 import maia.pointer;
 import maia.selectors;
 
-extern i32 host_has_arg(string arg);
 ui.Window* win;
 ui.Dropdown* menu;
 ui.Roller* wheel;
@@ -117,7 +116,7 @@ i32 main() {
     win->onPointer(onPointer);
     pointer.bind(win);
     i32 result = 0;
-    if (host_has_arg("--pointer-test")) { result = pointerTest(); }
+    if (app.hasArg("--pointer-test")) { result = pointerTest(); }
     else { result = app.run(); }
     pointer.unbind();
     return result;

@@ -4,8 +4,6 @@ import maia.ui;
 import maia.pointer;
 import maia.keyboard;
 
-extern i32 host_has_arg(string arg);
-
 ui.Keyboard* keyboard;
 ui.ButtonMatrix* pad;
 ui.TextArea* editor;
@@ -135,7 +133,7 @@ i32 main() {
     pointer.bind(win);
     host_bind_key(onKey);
     i32 result = 0;
-    if (host_has_arg("--pointer-test")) { result = pointerTest(); }
+    if (app.hasArg("--pointer-test")) { result = pointerTest(); }
     else { result = app.run(); }
     pointer.unbind();
     keyboard->dispose();
