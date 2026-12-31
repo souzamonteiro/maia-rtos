@@ -1,5 +1,10 @@
 # MaiaScript Native — Standard Library and MaiaRTOS API Specification
 
+> **Design archive.** For current syntax, executable examples and runtime
+> limitations, see the [MaiaScript Native manuals](manual/README.md).
+> This historical document includes proposed features.
+
+
 **Document Version:** 1.0 (Normative Standard)  
 **Target Architecture:** MaiaRTOS / ESP32-P4 / RISC-V RV32IMAF (ILP32F ABI)  
 **Execution Model:** AOT / Native Compilation to RISC-V ELF Objects (`.mobj`)  

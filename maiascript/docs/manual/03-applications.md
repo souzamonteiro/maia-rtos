@@ -1,0 +1,244 @@
+# Libraries, applications and deployment
+
+A MaiaScript application consists of source, imported library code and services supplied at execution time. This volume follows a button click from the source file to the host and back. It also explains where simulation ends and real hardware begins.
+
+## Choose a runtime
+
+| Environment | Input | Best use | Boundary |
+|---|---|---|---|
+| Compiler emulator | Source with --run | Algorithms and return-value tests | Small set of host hooks, no GUI loop |
+| Desktop VM | RV32 .mobj | Interactive apps on macOS, Linux and Windows | Implemented services in desktop/runtime.cpp |
+| Tk development adapter | Assembly via the gallery runner | Inspect commands and scripted events | Separate drawing adapter |
+| Native MaiaRTOS | Compatible .mobj | Device services, touch and display | Firmware imports and available memory |
+
+The VM executes guest RV32 instructions inside a C++ interpreter. SDL2 supplies the desktop window and input. LVGL renders the desktop interface. The same portable application classes can draw through MaiaRTOS on Tab5. The diagnostic firmware's lvwin command is a separate test of native LVGL integration.
+
+Run only trusted modules. The desktop interpreter is a development tool with a 64 KiB guest address space, including 12 KiB for the stack. It limits callback execution to five million steps. It does not isolate untrusted code. A module's size on disk includes ELF metadata and will differ from its memory use.
+
+### Build and run
+
+Start in maiascript/. The following Make targets use CMake, C++17 and an installed SDL2 development package. For the alternative pinned SDL2 build, use the CMake commands below.
+
+```sh
+make build-ui/maiasc
+python3 docs/manual/check.py
+make vm-build
+make vm-test
+make vm-gallery
+```
+
+Close the gallery before running the next application. Other targets include `vm-selectors`, `vm-meters`, `vm-keys`, `vm-scicalc`, `vm-alarm` and `vm-notes`. These targets use existing module files. Recompile a modified source and pass its output path explicitly.
+
+```sh
+cmake -S desktop/native -B build-ui/pinned -DVM_BUILD_SDL=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-ui/pinned --config Release --parallel 4
+ctest --test-dir build-ui/pinned -C Release --output-on-failure
+```
+
+The pinned build downloads SDL2 during configuration. With a multi-configuration generator, look under Release for the executable. The tested Windows path uses Visual Studio for the VM. The source compiler commands here assume a Unix-like shell.
+
+## Build a window with a real callback
+
+The following module draws a button and a status label. Press the button to change the label. Close the window with X. The status pointer must remain available to the callback while the event loop runs.
+
+<!-- module welcome -->
+```cpp
+import maia.app;
+import maia.ui;
+
+ui.Label* status;
+
+void greet() {
+    status->setText("Hello!");
+}
+
+i32 main() {
+    ui.Window* win = ui.Window("First window", 480, 260);
+    win->show();
+    status = ui.Label(win, "Ready.");
+    status->setPosition(24, 160);
+    ui.Column* column = ui.Column(win);
+    ui.Row* row = ui.Row(column);
+    ui.Button* action = ui.Button(row, "Greet");
+    action->onClick(greet);
+    i32 result = app.run();
+    delete action;
+    delete row;
+    delete column;
+    delete status;
+    delete win;
+    return result;
+}
+```
+
+```sh
+build-ui/maiasc build-ui/manual/examples/welcome.ms -I lib -c -o build-ui/welcome.mobj
+build-ui/native/maia-vm build-ui/welcome.mobj
+```
+
+**Call order matters.** The window factory centers a window on a logical 1280 × 720 surface. Calling show draws the window. A label draws when positioned or updated. The row button draws at its initial position. Use the Row form shown here. Passing a Window directly selected the wrong layout in this compiler and produced a zero-width button. Calling onClick registers a callback against its current drawing coordinates. If you move a button, check the previous drawing and binding, then register at the final position. In this example the initial button is at logical (436, 295).
+
+The function name passed to onClick has no parentheses. Parentheses would call it immediately. Keep callbacks short. Use `app.quit(0)` to request exit from a callback. The Window close method alone changes a visibility field. It does not implement the application loop. Release dependent objects after app.run returns and before deleting their parent.
+
+## Route pointer events to controls
+
+Use the optional pointer extension for controls that track gestures. This module drives a bar from a switch. The switch handles a press immediately. A button, slider or key can follow a different rule. Check when a control commits a gesture before writing a test.
+
+<!-- module levels -->
+```cpp
+import maia.app;
+import maia.ui;
+import maia.pointer;
+import maia.controls;
+
+ui.Switch* power;
+ui.Bar* meter;
+
+void changed(i32 checked) {
+    meter->setValue(checked * 100);
+}
+
+void input(ui.PointerEvent* event) {
+    power->handlePointer(event);
+}
+
+i32 main() {
+    ui.Window* win = ui.Window("Level", 480, 280);
+    win->show();
+    meter = ui.Bar(win);
+    meter->setPosition(32, 160);
+    meter->setSize(360, 24);
+    meter->setValue(0);
+    power = ui.Switch(win, 0);
+    power->setPosition(32, 84);
+    power->onToggle(changed);
+    power->render();
+    win->onPointer(input);
+    pointer.bind(win);
+    i32 result = app.run();
+    pointer.unbind();
+    delete power;
+    delete meter;
+    delete win;
+    return result;
+}
+```
+
+```sh
+build-ui/native/maia-vm build-ui/manual/examples/levels.mobj
+```
+
+Press the switch at (440, 310). The bar should fill. Press it again to empty the bar. A press outside the switch should leave the value unchanged. The window begins at (400, 220). Its local switch position is (32, 84), so its absolute origin is (432, 304).
+
+### Event contracts
+
+| Source | Registration | Callback contract |
+|---|---|---|
+| Button | button->onClick(fn) | No parameters |
+| Switch or CheckBox | control->onToggle(fn) | New integer state |
+| Slider or Arc | control->onChange(fn) | New value |
+| Window pointer | win->onPointer(fn) and pointer.bind(win) | Borrowed ui.PointerEvent* |
+| Raw keyboard | host_bind_key(fn) | Integer key code |
+| Periodic callback | host_bind_interval(fn, period_ms) | No parameters |
+| Application exit | app.quit(code) | Request termination from the host |
+
+The pointer dispatcher tracks a single bound window. Pointer phases are Down (1), Up (2) and Move (3). Coordinates are absolute until a control subtracts its parent origin. Never retain the temporary event object. Copy data you need before returning. Unbind the pointer before deleting the window. The window's onKey method stores a callback. Programs such as Alarm register the host key hook explicitly.
+
+The VM clamps an interval to 20 through 60,000 ms. The basic tick hook requests 500 ms. Dispatch timing depends on the host. Compute time differences instead of treating a tick as an exact elapsed duration. The compiler emulator returns zero for millis. A delay in the desktop runner cannot substitute for testing a hardware deadline.
+
+## Widget and drawing guide
+
+| Import | Objects and functions | Example under apps/ |
+|---|---|---|
+| maia.app | app.run, app.quit | All GUI applications |
+| maia.ui | Window, Label, Button, Column, Row, CheckBox, Slider, TextArea, ListView, Dialog | gallery/main.ms |
+| maia.pointer | pointer.bind, pointer.unbind, dispatchPointer | gallery/main.ms |
+| maia.controls | ui.Switch, ui.Bar | gallery/main.ms |
+| maia.selectors | ui.Dropdown, ui.Roller, ui.SpinBox | selectors/main.ms |
+| maia.meters | ui.Arc, ui.LED, ui.Spinner, ui.Scale | meters/main.ms |
+| maia.keyboard | ui.ButtonMatrix, ui.Keyboard | keys/main.ms, notes/main.ms |
+| maia.graphics | graphics.Color, graphics.Canvas, primitives | gallery/main.ms |
+
+**Layout.** Create a Column for the window and a Row for related controls. Establish widths and gaps before creating row buttons. Use explicit positions for custom graphics. Preserve space for the title bar and close control. Many methods paint immediately. When shrinking a label or moving an object, clear the old region if old pixels remain.
+
+**Lists and selection.** Maintain the data separately from the view. Keep the label provider and its returned text alive. Validate indexes before reading data. Route a press to an open dropdown before testing controls behind it. Exercise first and last entries, scrolling, empty data and cancellation.
+
+**Text.** TextArea displays text. An editor also needs a mutable buffer, cursor, length, capacity and input handling. Study Keys for in-memory editing. Notes adds paging and persistence. For a virtual keyboard, forward pointer events and release internal resources through its dispose method before discarding the object.
+
+**Drawing.** Pass red, green and blue components in the range 0 to 255 to graphics.Color. The result packs 5, 6 and 5 bits. For example, red is 0xf800. Use draw_rect for an outline and fill_rect for a solid region. Position primitives in screen coordinates. Call display_sync after a batch of direct drawing. The VM can implement this call differently from the LCD driver.
+
+**Dialogs.** A modal dialog owns input until resolved. Keep its state separate from the background window. The VM supports one modal dialog and one active pointer. Do not assume that every native LVGL widget or event has a MaiaScript binding.
+
+## Text files and persistent settings
+
+The file wrapper in lib/fs.ms provides fs.exists, fs.readText, fs.writeText and fs.remove. Check results before extracting values. For each new runtime verify the individual hooks. The presence of a wrapper does not establish that all four operations work there.
+
+The desktop Notes adapter requires explicit opt-in. Run `make vm-notes` to see the local preferences path. It maps only `/sd/notes.txt` to a local file. The reader requires a capacity of 2050 and accepts at most 2048 bytes without embedded zero bytes. It uses host_fs_read_into, a different contract from fs.readText. A missing file starts empty. Test edits with disposable content. Use the automated Notes test for temporary-file isolation.
+
+For short device settings, use the native Tab5 key-value extension. This read-only example distinguishes an error from the length of a successfully retrieved value. Treat it as a module example for a compatible host. It does not create a key.
+
+<!-- module setting -->
+```cpp
+import maia.kv;
+import string;
+
+i32 main() {
+    Result<string, i32> r = kv.get("manual.title");
+    if (r.isError()) { return 1; }
+    string text = r.value();
+    i32 length = strings.len(text);
+    kv.freeText(text);
+    return length;
+}
+```
+
+Keys are limited to 31 bytes and text values to 1024 bytes. Release a successful get exactly once with kv.freeText. Copy the contents first if a widget will keep using them. The other operations are kv.contains, kv.set and kv.remove. Keep a failed lookup distinct from a valid empty string.
+
+## Library availability and simulations
+
+The following distinctions apply to the library sources shipped with this edition. A real board service may exist even where an older MaiaScript wrapper still simulates a result.
+
+| Import | What to expect |
+|---|---|
+| maia.sys | Output and timing wrappers. Check host availability for printf, cycles and millis |
+| maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
+| string, str | Byte-string functions including length, comparison, search and bounded copy |
+| maia.fs | Text operations depend on individual host imports |
+| maia.kv | Native product key-value hooks. The desktop Notes mapping does not supply these |
+| maia.audio | Tracks a sound ID and volume in variables. Alarm uses the separate play_beep hook |
+| maia.net.wifi | scan constructs two fixed networks and isConnected returns 1. No radio measurement |
+| maia.hardware.i2c | Sample register responses. No physical bus transaction |
+| maia.storage | Simulated storage operations. A success message cannot prove a mount |
+| maia.lvgl | Prototype objects. Use maia.ui and the optional controls for the demonstrated applications |
+
+The complete MaiaRTOS kernel, POSIX, networking and driver APIs are outside this tested binding set. For each extension follow the chain from its declaration in lib/ through symbol resolution to the host implementation and a test on the intended runtime. Avoid inferring real device access from a successful demonstration.
+
+## Deploy a module to Tab5
+
+These commands assume a compatible board already running Studio, a mounted SD card, USB access and a working Python serial environment. Check the destination first. If WELCOME.mobj already exists, choose an unused name in both commands. Run from maiascript/.
+
+```sh
+python3 ../tools/maia-cli/maia.py ls /sd
+python3 ../tools/maia-cli/maia.py push build-ui/manual/examples/welcome.mobj /sd/WELCOME.mobj
+python3 ../tools/maia-cli/maia.py exec "run /sd/WELCOME.mobj" -t 120
+```
+
+Keep the CLI connected and close the application with X. The serial command is synchronous. A timeout can leave the application running. The upload and hardware steps are a procedure for the reader. This edition tested the sample GUI modules through the desktop VM. When opened as a serial child of the desktop, look for the overlay restoration message and a zero module result. No firmware flash is needed to upload a compatible application.
+
+For opt-in event logging, the existing SciCalc and Alarm applications recognize `--debug-usb`. Close the desktop and use `python3 ../tools/maia-cli/maia.py debug /sd/apps/scicalc.mobj`. Keep the reader attached and avoid entering private information. Debug output may contain input. This command streams logs. It provides no breakpoint or stepping interface.
+
+## Troubleshooting by symptom
+
+| Symptom | First check |
+|---|---|
+| Module loads in one runtime only | Compare imported host symbols, memory size and entry point |
+| Application exits before displaying anything | Confirm show and app.run are reached |
+| Button is visible but does nothing | Register after final positioning. Check overlapping input regions |
+| Switch does not react | Bind the window, register onPointer and forward the event |
+| Keyboard events never arrive | Check the raw key binding and active modal state |
+| Text changes disappear | Verify redraw order and the lifetime of the backing buffer |
+| Timer stays at zero | Use the interactive VM or board instead of the compiler emulator |
+| Notes cannot open a file | Check --notes, exact path, capacity, size and embedded zero bytes |
+| USB reports a timeout | Check whether a child application still owns the event loop |
+
+For a regression exercise, rebuild the seven applications from their sources. Compare behavior with the supplied modules. Record the runtime, compiler revision, launch command and actual input sequence. A useful report distinguishes compilation, module loading, drawing, input delivery and teardown.

@@ -4,6 +4,22 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript Native manuals — 2026-12-31
+
+HOST-TESTED. The [three manuals and source index](../../maiascript/docs/manual/README.md)
+use the MaiaRTOS implementation as the language baseline. The standalone
+proposal is historical. On macOS, a fresh C++17 compiler build and the
+existing desktop build each passed 21 listing checks. The VM loaded both
+GUI examples and processed scripted events. Its separate application suite
+passed 8/8. The key-value example was compiled only. Hardware deployment
+and visual inspection of these two new programs were NOT RUN.
+
+The [language limits](../../maiascript/docs/manual/02-language.md#implementation-limits-to-check-before-porting)
+record accepted constructs with incorrect execution. A Window argument
+to ui.Button also produced a zero-width button in the new example. Use
+the documented Row form pending overload resolution tests. No changes
+to the compiler, grammar, libraries or firmware in this documentation unit.
+
 ## Touch window on Tab5 — 2026-12-31
 
 HARDWARE-TESTED. The [visible diagnostic](MAIASCRIPT_LVGL.md#visible-tab5-diagnostic-window)

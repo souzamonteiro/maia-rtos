@@ -1,4 +1,9 @@
 # MaiaScript Native
+
+> **Design archive.** For current syntax, executable examples and runtime
+> limitations, see the [MaiaScript Native manuals](manual/README.md).
+> This historical document includes proposed features.
+
 ## Conceptual Language and Application Programming Manual for MaiaRTOS
 
 **Version:** 0.1 — draft proposal, prior to EBNF formalization  

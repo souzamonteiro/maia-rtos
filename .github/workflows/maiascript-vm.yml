@@ -25,3 +25,10 @@ jobs:
         run: cmake --build vm-build --config Release --parallel 4
       - name: Check module validation, memory boundaries and all seven desktop applications
         run: ctest --test-dir vm-build -C Release --output-on-failure --no-tests=error
+      - name: Check the Native manuals against the compiler and VM
+        if: matrix.os == 'macos-15'
+        run: |
+          git submodule update --init lib/maiaregex
+          make -C maiascript build-ui/maiasc
+          python3 maiascript/docs/manual/index.py --check
+          python3 maiascript/docs/manual/check.py --vm-library vm-build/libvm_runtime.a

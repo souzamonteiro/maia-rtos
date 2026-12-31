@@ -1,0 +1,47 @@
+:root { color:#172d44; background:white; font:17px/1.52 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif }
+body { max-width:52rem; padding:1rem 6%; margin:auto }
+header { border-top:10px solid #08766f; padding:2rem 0 1rem; margin-top:2rem }
+header h1 { border:none; font-size:3.4rem; letter-spacing:-.045em; margin:0 }
+.subtitle { font-size:1.3rem; color:#08766f }
+.date { color:#486079; font-size:.9rem }
+h1,h2,h3 { line-height:1.16; break-after:avoid; color:#112f4d }
+h1 { border-top:4px solid #08766f; padding-top:1rem; margin-top:3rem; font-size:2rem }
+h2 { margin:1.6rem 0 .55rem; font-size:1.35rem; color:#066e69 }
+h3 { font-size:1.1rem }
+p { margin:.65rem 0; orphans:3; widows:3 }
+a { color:#095891; text-underline-offset:.2em }
+nav ul { list-style:none; padding-left:1rem }
+nav > ul { padding:0 }
+nav > ul > li { font-weight:700; margin:1rem 0; break-inside:avoid }
+nav li li { font-weight:400 }
+nav a { text-decoration:none }
+nav a:hover { text-decoration:underline }
+pre,code { font: .87em/1.45 Menlo,Consolas,monospace; font-variant-ligatures:none }
+code { color:#064e63; overflow-wrap:anywhere }
+pre { background:#f0f6f9; padding:.8rem 1rem; border-left:3px solid #19968c; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid }
+pre code { color:#132e49; font-size:inherit; white-space:inherit }
+table { width:100%; font-size:.91rem; border-collapse:collapse; margin:.9rem 0 }
+th,td { padding:.38rem .54rem; text-align:left; vertical-align:top; border-bottom:1px solid #cddae3; overflow-wrap:anywhere }
+th { color:white; background:#123b5c }
+tr { break-inside:avoid }
+tr:nth-child(even) { background:#f1f6f9 }
+@page {
+    size:A4; margin:18mm 17mm 19mm;
+    @bottom-left { content:"MaiaScript   /   Native edition"; font:9pt Arial; color:#557082 }
+    @bottom-right { content:counter(page); font:9pt Arial; color:#08766f }
+}
+@media print {
+    :root { font-size:10.6pt; line-height:1.38; print-color-adjust:exact }
+    body { max-width:none; padding:0 }
+    header { padding-top:1rem; margin:0 }
+    header h1 { font-size:2.9rem }
+    h1:not(.title) { break-before:page; margin-top:0 }
+    h2 { margin-top:1.05rem }
+    nav { font-size:9.4pt; columns:2; column-gap:8mm }
+    nav > ul { margin:0 }
+    nav > ul > li { margin:0 0 .8rem }
+    pre { font-size:8.6pt; line-height:1.32; padding:.65rem }
+    pre.text { break-inside:auto }
+    pre.text code { font-size:8.1pt }
+    td,th { padding:.27rem .4rem }
+}

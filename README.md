@@ -6,6 +6,8 @@
 
 > **[MaiaRTOS 1.0.0-alpha](docs/releases/1.0.0-alpha.md)** — The native ESP32-P4 build runs the Tab5 desktop, shell, MaiaScript apps and Camera Studio. The companion ESP32-C6 still uses Espressif firmware. See the [release notes and build instructions](docs/releases/1.0.0-alpha.md) and [port checklist](docs/plans/CHECKLIST_P4_NO_FREERTOS.md).
 
+Read the [MaiaScript Native manuals](maiascript/docs/manual/README.md) or [open the PDF](maiascript/docs/manual/MaiaScript-Native.pdf).
+
 Try the [MaiaScript Widget Gallery on macOS](maiascript/desktop/README.md)
 to run the gallery, scientific calculator, Alarm and Notes without a board.
 

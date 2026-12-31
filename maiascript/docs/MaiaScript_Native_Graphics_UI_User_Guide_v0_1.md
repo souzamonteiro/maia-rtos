@@ -1,5 +1,10 @@
 # MaiaScript Native — Graphics and UI API User Guide
 
+> **Design archive.** For current syntax, executable examples and runtime
+> limitations, see the [MaiaScript Native manuals](manual/README.md).
+> This historical document includes proposed features.
+
+
 **Edition:** 0.1 — Proposed API and implementation contract  
 **Target:** MaiaRTOS on ESP32-P4 / M5Stack Tab5  
 **Rendering engine:** LVGL (version and enabled modules to be pinned by the port)  
