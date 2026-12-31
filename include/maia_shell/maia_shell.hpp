@@ -15,6 +15,9 @@
 #include <errno.h>
 #include <limits.h>
 
+#if defined(MAIA_HAS_SHA256)
+#include <mbedtls/sha256.h>
+#endif
 #if defined(ARDUINO)
 #include <Arduino.h>
 #include <M5Unified.h>
@@ -2418,9 +2421,9 @@ private:
 
     static bool compute_sha256(const uint8_t *data, size_t len, char *hex_out, size_t hex_max) {
         if (!data || !hex_out || hex_max < 65) return false;
-#if defined(ESP_PLATFORM)
+#if defined(MAIA_HAS_SHA256) || defined(ESP_PLATFORM)
         uint8_t hash[32];
-        mbedtls_sha256(data, len, hash, 0);
+        if (mbedtls_sha256(data, len, hash, 0) != 0) return false;
         for (int i = 0; i < 32; ++i) {
             snprintf(hex_out + (i * 2), 3, "%02x", hash[i]);
         }
@@ -2447,10 +2450,14 @@ private:
             println("'");
             return 1;
         }
-        fseek(f, 0, SEEK_END);
-        size_t fsz = (size_t)ftell(f);
-        fseek(f, 0, SEEK_SET);
-
+        long size;
+        if (fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) < 0 ||
+            fseek(f, 0, SEEK_SET) != 0) {
+            fclose(f);
+            println("modinfo: cannot determine file size");
+            return 1;
+        }
+        size_t fsz = (size_t)size;
         if (fsz < sizeof(Elf32_Ehdr)) {
             println("modinfo: file too small for ELF header");
             fclose(f);
@@ -2463,8 +2470,13 @@ private:
             fclose(f);
             return 1;
         }
-        fread(buf, 1, fsz, f);
+        size_t bytes_read = fread(buf, 1, fsz, f);
         fclose(f);
+        if (bytes_read != fsz) {
+            free(buf);
+            println("modinfo: incomplete module read");
+            return 1;
+        }
 
         char title[128];
         snprintf(title, sizeof(title), "=== Maia Native Module (MNM-1): %s ===", argv[1]);
@@ -2480,6 +2492,8 @@ private:
             char sha_str[96];
             snprintf(sha_str, sizeof(sha_str), "SHA-256  : %s", sha_hex);
             println(sha_str);
+        } else {
+            println("SHA-256  : unavailable");
         }
 
         char manifest_path[128];
@@ -2498,20 +2512,24 @@ private:
 
             println("Manifest : Companion manifest (.mnm.json) found");
             const char *sha_pos = strstr(mbuf, "\"elf_sha256\"");
-            if (sha_pos) {
-                const char *val = strchr(sha_pos, ':');
-                if (val) {
-                    val++;
-                    while (*val == ' ' || *val == '\t' || *val == '\"') val++;
-                    char exp_sha[65] = "";
-                    for (int i = 0; i < 64 && *val && *val != '\"' && *val != '\r' && *val != '\n'; ++i) exp_sha[i] = *val++;
-                    exp_sha[64] = '\0';
-                    if (has_sha && strcasecmp(sha_hex, exp_sha) == 0) {
-                        println("Integrity: [VERIFIED OK] Digest matches manifest (TRUSTED)");
-                    } else {
-                        println("Integrity: [MISMATCH WARNING] Digest does not match manifest!");
-                    }
-                }
+            const char *val = sha_pos ? sha_pos + strlen("\"elf_sha256\"") : nullptr;
+            const char *ws = " \t\r\n";
+            if (val) val += strspn(val, ws);
+            if (val && *val == ':') {
+                ++val;
+                val += strspn(val, ws);
+            } else {
+                val = nullptr;
+            }
+            if (!has_sha) {
+                println("Integrity: [UNCHECKED] SHA-256 unavailable");
+            } else if (!val || *val != '"' ||
+                       strspn(val + 1, "0123456789abcdefABCDEF") != 64 || val[65] != '"') {
+                println("Integrity: [UNCHECKED] Missing or malformed elf_sha256");
+            } else if (strncasecmp(sha_hex, val + 1, 64) == 0) {
+                println("Integrity: [VERIFIED OK] Digest matches manifest");
+            } else {
+                println("Integrity: [MISMATCH WARNING] Digest does not match manifest!");
             }
         } else {
             println("Manifest : None (standalone relocatable module)");

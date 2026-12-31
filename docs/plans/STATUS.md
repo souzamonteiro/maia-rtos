@@ -4,6 +4,18 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Native module digest reporting — 2026-12-31
+
+HARDWARE-TESTED. [Studio modinfo](../hardware/EVIDENCE.md#native-modinfo-sha-256-on-tab5)
+uses the existing mbed TLS library. Matching digests indicate consistency
+with the supplied manifest. They do not authenticate the publisher.
+The reader looks for the first elf_sha256 field in the first 511 bytes
+of a packer-generated manifest. This diagnostic does not enforce loading.
+The host suite passed 185/185 on macOS. Both maia_m0_image targets passed
+structural checks. Compact LVGL has 5,104 bytes free and was not flashed
+for this revision. Building all targets with the product linker script
+also selects incompatible echo_test and PSRAM probe targets.
+
 ## MaiaScript control flow and overload resolution — 2026-12-31
 
 HOST-TESTED. From maiascript/, `make test-control-flow` passed 45/45.

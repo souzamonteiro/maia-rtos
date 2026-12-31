@@ -142,6 +142,7 @@ function(maia_add_mbedtls_tls target)
   target_compile_options(${target} PRIVATE -O2)
 endfunction()
 maia_add_mbedtls_tls(maia_mbedtls_tls)
+target_compile_definitions(maia_mbedtls_tls INTERFACE MAIA_HAS_SHA256=1)
 
 add_library(maia_tab5_c6_lwip_rx STATIC boards/m5stack/tab5/c6_netif_input.c)
 target_include_directories(maia_tab5_c6_lwip_rx PUBLIC
@@ -3113,7 +3114,7 @@ else()
     add_test(NAME shell_mnm_sleep_test COMMAND shell_mnm_sleep_test)
 
     add_executable(shell_mnm_write_test tests/host/shell_mnm_write_test.cpp)
-    target_link_libraries(shell_mnm_write_test PRIVATE maia_shell_host_tools)
+    target_link_libraries(shell_mnm_write_test PRIVATE maia_shell_host_tools maia_mbedtls_tls)
     set_target_properties(shell_mnm_write_test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME shell_mnm_write_test COMMAND shell_mnm_write_test)
 

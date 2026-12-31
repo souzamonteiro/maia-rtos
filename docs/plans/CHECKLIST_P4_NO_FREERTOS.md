@@ -547,6 +547,7 @@ or during F10, after the drivers are integrated.
 - [x] Publish the [native MaiaScript manuals and checked examples](../../maiascript/docs/manual/README.md) using the MaiaRTOS implementation as the syntax baseline.
 - [x] Fix the native compiler [control flow and expression regressions](../../maiascript/tests/control_flow.py), typed UI factories and qualified imports. Check [two compiled modules on Tab5](../hardware/EVIDENCE.md#native-maiascript-control-flow-on-tab5).
 - [x] Check [on-device compilation and SD round trips](../hardware/EVIDENCE.md#on-device-maiascript-compilation-and-sd-round-trip) on Studio and the updated compact diagnostic image, including recovery after an invalid break.
+- [x] Verify [native modinfo digests](../hardware/EVIDENCE.md#native-modinfo-sha-256-on-tab5), both compiler outputs and manifest diagnostics.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

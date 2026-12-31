@@ -173,6 +173,34 @@ int main() {
     const std::string module_command = "runelf " + module_path;
     scenario = Scenario::File;
     assert(shell.execute(module_command.c_str()) == 0);
+    // Test the digest independently of ELF validation with a fixed binary fixture.
+    const unsigned char fixture[64] = {};
+    module_file = fopen(module_path.c_str(), "wb");
+    assert(module_file);
+    assert(fwrite(fixture, 1, sizeof(fixture), module_file) == sizeof(fixture));
+    assert(fclose(module_file) == 0);
+    const std::string digest = "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b";
+    const std::string manifest = std::string(temp_dir) + "/reader.mnm.json";
+    auto inspect = [&](const std::string &expected) {
+        console_output.clear();
+        assert(shell.execute(("modinfo " + module_path).c_str()) == 0);
+        assert(console_output.find("SHA-256  : " + digest) != std::string::npos);
+        assert(console_output.find(expected) != std::string::npos);
+        assert(console_output.find("TRUSTED") == std::string::npos);
+    };
+    inspect("standalone relocatable module");
+    auto check_manifest = [&](const std::string &value, const char *expected) {
+        FILE *file = fopen(manifest.c_str(), "w");
+        assert(file);
+        assert(fprintf(file, "{\"elf_sha256\" :\n \"%s\"}", value.c_str()) > 0);
+        assert(fclose(file) == 0);
+        inspect(expected);
+    };
+    check_manifest(digest, "[VERIFIED OK]");
+    check_manifest(std::string(64, '0'), "[MISMATCH WARNING]");
+    check_manifest(digest + "0", "[UNCHECKED]");
+    check_manifest(digest.substr(1), "[UNCHECKED]");
+    assert(unlink(manifest.c_str()) == 0);
     assert(unlink(module_path.c_str()) == 0);
 
     assert(unlink(target.c_str()) == 0);

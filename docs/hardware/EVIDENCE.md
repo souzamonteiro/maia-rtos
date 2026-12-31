@@ -21,6 +21,26 @@ The first exercised do/while, switch, break, continue and compound shift.
 The second exercised a binary literal, fixed-array foreach and ternary
 selection. The board ran host-generated code. The following trial exercised the embedded compiler separately.
 
+## Native modinfo SHA-256 on Tab5
+
+2026-12-31, Studio SMP, macOS USB Serial/JTAG. Backed up the app partition
+and compared it to the [Studio baseline](#visible-lvgl-window-on-tab5).
+Temporarily wrote 1,286,864 bytes at 0x10000 with esptool, SHA-256
+`2ec97b00579ac8b17becd44a9f9abf6cf21401a46fc5c00c468808e562f02c1a`.
+The desktop reached first sync. Repeated the [SD compile procedure](#on-device-maiascript-compilation-and-sd-round-trip)
+using HF31 and HS31. Both `modinfo /sd/<stem>.mobj` SHA-256 values
+matched the full Mac digests in the [example table](#native-maiascript-control-flow-on-tab5).
+
+For a separate 1,212-byte Mac module ARG31.mobj, the board reported
+`491e213071d8fc98ddd7c03107d0f3b165d33ed6350b5c4fce1e48d86a2f92e2`,
+matching shasum. With ARG31.mnm.json containing one elf_sha256 field,
+uppercase hex yielded VERIFIED OK, 64 zeros yielded MISMATCH WARNING,
+and a 65th hex digit yielded UNCHECKED. Each time the ELF remained valid.
+Verified temporary names were free before use and absent after cleanup.
+Restored Studio and compared the entire 0x140000-byte partition byte for
+byte. Confirmed desktop first sync. Local logs and the replay script are
+in `../maia-rtos-recovery/lvgl-20261231/modinfo/`.
+
 ## On-device MaiaScript compilation and SD round trip
 
 2026-12-31, Tab5, macOS USB Serial/JTAG, revision 148225e. Read the
