@@ -1,8 +1,23 @@
 # Project status
 
-Date: 2026-12-30
+Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Native LVGL measurement — 2026-12-31
+
+HOST-TESTED. All 185 host tests passed. Four off-screen LVGL cycles
+each produced one click, one cancelled press and one rejected stale
+callback. The host pool peak was 3,576 bytes. The [P4 build comparison](MAIASCRIPT_LVGL.md#native-off-screen-measurement--2026-12-31)
+reproduced the Studio image byte for byte with both new options off.
+The standard profile rejected the oversized diagnostic. The compact
+diagnostic fits with 8,192 bytes remaining. No public module ABI changes.
+
+The [VM workflow](https://github.com/souzamonteiro/maia-rtos/actions/runs/52859953838)
+passed 8/8 on each of four runners for 256203b. An automated macOS
+harness exercised the native close prompt with a dirty document.
+Keep editing allowed another tick and Discard exited. Manual testing
+of the prompt remains outstanding.
 
 ## Seven applications in the LVGL VM — 2026-12-30
 

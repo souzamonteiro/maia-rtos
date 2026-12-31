@@ -113,3 +113,52 @@ input. Verify that closing the test window returns to the desktop and
 that Notes, Alarm and SciCalc still receive their original events.
 No widget implementation or hardware interaction test was performed
 as part of this inventory.
+
+## Native off-screen measurement — 2026-12-31
+
+The [probe](../../tests/lvgl/probe.c) uses the bundled LVGL 9.2.2
+software renderer with LV_OS_NONE. A single task owns LVGL from init
+through deinit. It renders into a reusable 128 × 8 RGB565 strip on a
+128 × 48 virtual display. White glyph pixels must reach the flush
+callback. A synthetic pointer presses and releases a button, updates
+the label and drags away on a second press. Clearing LV_OBJ_FLAG_PRESS_LOCK
+is necessary for that drag to generate PRESS_LOST without a second click.
+Cleaning the screen destroys both objects. A callback queued against the
+old generation must be rejected even after creating a replacement button.
+
+Run the host check with these commands.
+
+```sh
+cmake -S . -B build-lvgl -DMAIA_DIAGNOSTIC_LVGL=ON
+cmake --build build-lvgl --target lvgl_probe_test
+ctest --test-dir build-lvgl -V -R '^lvgl_probe_test$'
+```
+
+For the Tab5, build maia_m0_image with the P4 toolchain, esptool,
+flash product linker, MAIA_PRODUCT_HIGH_SRAM, MAIA_PRODUCT_SMP,
+MAIA_PRODUCT_CPU_360 and MAIA_CAMERA_STUDIO_PPA enabled. Use a separate
+build directory per combination. Both options below default to OFF.
+The experimental compact profile adds -Os and -msave-restore to product
+C++ sources, maia_lwip_core_product and maia_mbedtls_tls. It needs
+separate network, TLS and performance validation before adoption.
+
+| MAIA_PRODUCT_COMPACT | MAIA_DIAGNOSTIC_LVGL | Image bytes | Free in [installed partition](../hardware/EVIDENCE.md#serial-gui-return-on-tab5) |
+| --- | --- | ---: | ---: |
+| OFF | OFF | 1,291,488 | 19,232 |
+| OFF | ON | 1,405,056 | **94,336 over** |
+| ON | OFF | 1,188,752 | 121,968 |
+| ON | ON | 1,302,528 | 8,192 |
+
+With either option enabled the image target checks the 0x140000-byte
+limit after packaging. Never flash the output of a failed build.
+With GCC 14.2.0 the compact probe adds 113,776 image bytes including
+padding. The aligned .bss and .maia_high_bss totals stay at 127,968
+and 161,792 bytes. A temporary 14,704-byte RV32 workspace holds the
+12 KiB pool, 2,048-byte strip and LVGL globals. This excludes task
+stack and allocator overhead. The shell task frees it before shell
+initialization. The logged peak measures only usage within the pool.
+
+This test leaves display and touch ownership with the desktop. The
+next integration test needs a visible desktop window, physical touch,
+a close and return to the desktop, and event checks in Notes, Alarm and
+SciCalc. Keep LVGL types private to the backend and preserve the module ABI.

@@ -219,6 +219,7 @@ list(APPEND MAIA_LWIP_PRODUCT_FEATURE_DEFINITIONS
   LWIP_SOCKET=1
 )
 
+option(MAIA_DIAGNOSTIC_LVGL "Measure a private off-screen LVGL button and label" OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   set(MAIA_LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/boards/m5stack/tab5/linker.ld")
   set(MAIA_F0_FLASH_LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/boards/m5stack/tab5/flash_boot_probe.ld")
@@ -226,6 +227,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     "${CMAKE_CURRENT_SOURCE_DIR}/boards/m5stack/tab5/flash_product.ld")
   option(MAIA_USE_FLASH_PRODUCT_LINKER
     "Use the Tab5 flash-XIP product linker and native PSRAM-backed LCD" ON)
+  option(MAIA_PRODUCT_COMPACT "Optimize Tab5 C++, lwIP and TLS for flash size" OFF)
+  if((MAIA_DIAGNOSTIC_LVGL OR MAIA_PRODUCT_COMPACT) AND NOT MAIA_USE_FLASH_PRODUCT_LINKER)
+    message(FATAL_ERROR "The compact profile and LVGL measurement require the flash product")
+  endif()
   option(MAIA_DIAGNOSTIC_SDMMC_CMD8_TIMEOUT
     "DIAGNOSTIC ONLY: simulate an SDMMC CMD8 timeout during product boot" OFF)
   option(MAIA_DIAGNOSTIC_FATFS_RW
@@ -865,8 +870,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
       target_compile_options(${target} PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
     endforeach()
     target_link_options(maia_m0.elf PRIVATE ${MAIA_TAB5_PRODUCT_RISCV_FLAGS})
+    if(MAIA_DIAGNOSTIC_LVGL)
+      if(NOT MAIA_PRODUCT_HIGH_SRAM)
+        message(FATAL_ERROR "The off-screen LVGL probe requires high SRAM")
+      endif()
+      add_subdirectory(tests/lvgl)
+      target_link_libraries(maia_m0.elf PRIVATE maia_lvgl_probe)
+      target_include_directories(maia_m0.elf PRIVATE tests/lvgl)
+      target_compile_definitions(maia_m0.elf PRIVATE MAIA_DIAGNOSTIC_LVGL=1)
+    endif()
   endif()
   target_compile_options(maia_m0.elf PRIVATE -Wall -Wextra -O2)
+  if(MAIA_PRODUCT_COMPACT)
+    target_compile_options(maia_m0.elf PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Os;-msave-restore>")
+    foreach(target maia_lwip_core_product maia_mbedtls_tls)
+      target_compile_options(${target} PRIVATE -Os -msave-restore)
+    endforeach()
+  endif()
   target_compile_definitions(maia_m0.elf PRIVATE
     MAIA_NATIVE_PSRAM_STARTUP_PENDING=1
     MAIA_ENABLE_CXX_INIT_ARRAY=1
@@ -1033,6 +1053,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         VERBATIM
       )
       add_custom_target(maia_m0_image DEPENDS "${MAIA_PRODUCT_FLASH_IMAGE}")
+      if(MAIA_DIAGNOSTIC_LVGL OR MAIA_PRODUCT_COMPACT)
+        add_custom_command(TARGET maia_m0_image POST_BUILD
+          COMMAND "${CMAKE_COMMAND}" "-DIMAGE=${MAIA_PRODUCT_FLASH_IMAGE}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/lvgl/check_size.cmake"
+          VERBATIM)
+      endif()
     endif()
 
     set(MAIA_F0_FLASH_PROBE_IMAGE "${CMAKE_CURRENT_BINARY_DIR}/maia_f0_flash_probe.bin")
@@ -2071,6 +2097,9 @@ else()
       MAIA_FATFS_DIAGNOSTIC_FAULT_INJECTION=1
     )
     enable_testing()
+    if(MAIA_DIAGNOSTIC_LVGL)
+      add_subdirectory(tests/lvgl)
+    endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(core1_start_test tests/host/core1_start_test.c)
     target_include_directories(core1_start_test PRIVATE include)

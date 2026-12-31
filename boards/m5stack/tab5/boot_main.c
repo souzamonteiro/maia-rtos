@@ -1,4 +1,7 @@
 #include <maia/console.h>
+#ifdef MAIA_DIAGNOSTIC_LVGL
+#include "probe.h"
+#endif
 #ifdef MAIA_TAB5_CAMERA_APP
 #include <maia/boards/tab5_camera_service.h>
 #endif
@@ -919,6 +922,17 @@ static void task_shell_entry(void *arg) {
 #endif
     }
 
+#ifdef MAIA_DIAGNOSTIC_LVGL
+    maia_lvgl_report_t report = {0};
+    size_t bytes = maia_lvgl_probe_bytes();
+    void *workspace = maia_mem_alloc_aligned(bytes, 16);
+    int lvgl_status = maia_lvgl_probe(workspace, bytes, &report);
+    if (workspace && maia_mem_free(workspace) != MAIA_OK) lvgl_status = -5;
+    maia_console_puts(lvgl_status ? "[LVGL] FAIL " : "[LVGL] PASS ");
+    maia_console_puts("peak=");
+    print_u32(report.peak);
+    maia_console_puts("\n");
+#endif
     maia_shell_engine_init();
 
     /* Yield for 60 ms so telemetry & idle tasks accumulate preemptive/cooperative ticks */

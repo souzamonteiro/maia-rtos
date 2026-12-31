@@ -538,8 +538,9 @@ or during F10, after the drivers are integrated.
 - [ ] Verify audible output with the [interactive Alarm](../../maiascript/desktop/README.md#native-rv32-vm).
 - [x] Extend the [host LVGL adapter](../../maiascript/desktop/README.md#widget-gallery-in-the-lvgl-vm) to gallery pointer gestures, line drawing and modal dialogs.
 - [x] Exercise [Selectors, Meters, Keys and Notes](../../maiascript/desktop/README.md#selectors-meters-keys-and-notes) in the LVGL VM, including file isolation for Notes.
-- [ ] Check the interactive Keep editing and Discard choices in the VM Notes close prompt.
-- [ ] Measure a minimal native LVGL label and button build and verify input and teardown.
+- [x] Exercise Keep editing and Discard in the native VM Notes close prompt with automated Cocoa button clicks.
+- [x] Measure the [native LVGL label and button](MAIASCRIPT_LVGL.md#native-off-screen-measurement--2026-12-31) and verify off-screen input and teardown on the host.
+- [ ] Verify physical touch and close on a visible Tab5 LVGL window, then retest Notes, Alarm and SciCalc.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).

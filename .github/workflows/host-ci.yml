@@ -10,7 +10,7 @@ jobs:
         with:
           submodules: recursive
       - name: Configure
-        run: cmake -S . -B build
+        run: cmake -S . -B build -DMAIA_DIAGNOSTIC_LVGL=ON
       - name: Build
         run: cmake --build build --parallel 4 -- -k
       - name: Test
