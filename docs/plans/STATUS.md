@@ -4,6 +4,22 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Touch window on Tab5 — 2026-12-31
+
+HARDWARE-TESTED. The [visible diagnostic](MAIASCRIPT_LVGL.md#visible-tab5-diagnostic-window)
+accepted physical touch and returned to the desktop through X.
+[USB evidence and recovery](../hardware/EVIDENCE.md#visible-lvgl-window-on-tab5)
+cover the scripted and interactive runs and four module regressions.
+The normal Studio build remains byte-identical. Only the diagnostic
+build includes lvwin, with 3,088 bytes of application space remaining.
+The window uses private LVGL objects. MaiaScript widget bindings and
+a production flash budget remain open.
+
+HOST-TESTED. All 185 CTests passed. The LVGL test also passed under
+AddressSanitizer and UndefinedBehaviorSanitizer, including redraw,
+drag cancellation, close cancellation, failed display/input callbacks,
+reopening and a separate 14-press hold test.
+
 ## Tab5 LVGL probe — 2026-12-31
 
 HARDWARE-TESTED. The [compact diagnostic](../hardware/EVIDENCE.md#native-lvgl-off-screen-probe-on-tab5)

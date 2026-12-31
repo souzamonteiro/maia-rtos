@@ -159,6 +159,37 @@ stack and allocator overhead. The shell task frees it before shell
 initialization. The logged peak measures only usage within the pool.
 
 This test leaves display and touch ownership with the desktop. The
-next integration test needs a visible desktop window, physical touch,
-a close and return to the desktop, and event checks in Notes, Alarm and
-SciCalc. Keep LVGL types private to the backend and preserve the module ABI.
+[visible window test](#visible-tab5-diagnostic-window) follows this initial
+measurement. Keep LVGL types private to the backend and preserve the module ABI.
+
+## Visible Tab5 diagnostic window
+
+Use the compact diagnostic build described above with the desktop
+already active. The measurements above refer to 75a797c, before the
+window was added. The window build uses 1,307,632 bytes and leaves
+3,088 bytes in the installed application partition. Keep both options
+off for ordinary Studio builds.
+
+```sh
+python3 tools/maia-cli/maia.py exec "lvwin --test" -t 15
+python3 tools/maia-cli/maia.py exec lvwin -t 135
+```
+
+The first command runs a scripted click, a drag off the button and a
+click on X. Expect one click. For the second, tap the central button
+twice. Its color alternates and the caption should read `Taps: 2`.
+Drag from inside the button to the background and release. The count
+should stay at two. Release X inside its bounds to close. Expect
+`[DISPLAY] Serial overlay restored` and `[LVGL] Window result=2`.
+A negative result indicates failure or the 120-second input timeout.
+The USB shell serves this window synchronously until it closes.
+
+The [display adapter](../../shell/native_display.c) requires a suspended
+exclusive parent and a free overlay slot. It borrows the wallpaper
+cache through the existing serial scope, maps logical RGB565 strips
+onto rotated LCD memory, and publishes at the last flush of each frame.
+The 512 × 256 window reuses the 2 KiB strip and the same LVGL workspace
+as the boot test. Release samples reuse the last touch coordinates.
+The [private renderer](../../tests/lvgl/probe.c) receives drawing and
+input callbacks. LVGL objects stay inside the renderer. No new
+MaiaScript imports or changes to the desktop module are required.

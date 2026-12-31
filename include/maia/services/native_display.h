@@ -18,6 +18,10 @@ void maia_native_display_serial_command(int active);
 int maia_native_display_serial_child(void);
 int maia_native_display_scope_begin(void);
 int maia_native_display_scope_end(void);
+#ifdef MAIA_DIAGNOSTIC_LVGL
+/* Serial foreground task only. Returns clicks on close, negative on failure. */
+int maia_native_display_test_window(int scripted);
+#endif
 
 #ifdef __cplusplus
 }

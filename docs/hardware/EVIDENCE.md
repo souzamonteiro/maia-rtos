@@ -1,5 +1,40 @@
 # Hardware evidence register
 
+## Visible LVGL window on Tab5
+
+2026-12-31, Studio SMP on M5Stack Tab5. Started with a fresh read of
+the application partition matching the [previous backup](#native-lvgl-off-screen-probe-on-tab5).
+Used the [visible window procedure](../plans/MAIASCRIPT_LVGL.md#visible-tab5-diagnostic-window).
+Esptool verified the temporary 1,307,632-byte image at 0x10000.
+Its SHA-256 was
+`2ca423d1ec0709f563e9f8bb87f8d96fa9ca2b2935c34aca217d458374be3fda`.
+The off-screen boot test reported a 2,524-byte pool peak and the desktop
+reached first sync. The scripted visible window logged the following.
+
+```text
+[DISPLAY] Serial overlay restored
+[LVGL] Window result=1
+```
+
+The owner confirmed that the counter showed two, continued testing,
+and closed with X. The desktop reappeared. USB reported the following
+final count. The number of additional physical taps was not independently
+measured.
+
+```text
+[DISPLAY] Serial overlay restored
+[LVGL] Window result=14
+```
+
+Keys and installed Notes pointer tests, the Meters timer test and
+the Selectors pointer test each restored the overlay and returned zero.
+Restored Studio, compared all 1,310,720 bytes against the initial
+readback and confirmed desktop first sync. Before and after SHA-256
+was `16442e3f32b91b5994716a469e9b17a511c8f2319e7bd8f28ba47f8d5d0a8471`.
+Local logs are under `../maia-rtos-recovery/lvgl-20261231/window/`.
+Alarm, SciCalc, timeout recovery and network/TLS validation were NOT RUN
+on this image.
+
 ## Native LVGL off-screen probe on Tab5
 
 2026-12-31, M5Stack Tab5, Studio SMP, [75a797c](https://github.com/souzamonteiro/maia-rtos/commit/75a797c),

@@ -326,3 +326,76 @@ void maia_native_display_test_reset(void) {
     graphics_error = MAIA_OK;
 }
 #endif
+
+#ifdef MAIA_DIAGNOSTIC_LVGL
+#include "probe.h"
+#include <maia/soc/esp32p4_board_io.h>
+
+enum { LEFT = (NATIVE_DISPLAY_WIDTH - PROBE_WIDTH) / 2,
+       TOP = (NATIVE_DISPLAY_HEIGHT - PROBE_HEIGHT) / 2 };
+typedef struct {
+    uint64_t start;
+    unsigned step;
+    int32_t tx, ty;
+} window_input_t;
+
+/* Only the serial child can borrow the wallpaper cache. Refuse to draw
+ * if the suspended parent was not saved by the first lease. */
+static int draw_strip(int x, int y, int w, int h, const uint16_t *pixels, int last) {
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || w > PROBE_WIDTH - x ||
+        h > PROBE_HEIGHT - y || ensure_lease() || saved_depth != scope_depth) return -1;
+    int px = TOP + y;
+    int py = NATIVE_DISPLAY_PHYSICAL_HEIGHT - LEFT - x - w;
+    for (int col = 0; col < w; ++col) {
+        uint16_t *dst = leased_pixels + (py + w - 1 - col) * NATIVE_DISPLAY_PHYSICAL_WIDTH + px;
+        for (int row = 0; row < h; ++row) dst[row] = pixels[row * w + col];
+    }
+    mark_dirty(px, py, px + h, py + w);
+    return last ? publish_lease() : 0;
+}
+
+static int sample_touch(void *context, int *x, int *y, int *down) {
+    window_input_t *input = context;
+    int32_t pressed;
+    do {
+        maia_task_delay_ticks(10);
+        if (maia_time_us() - input->start >= 120000000ULL) return -1;
+    } while (maia_tab5_touch_get(&input->tx, &input->ty, &pressed) < 0);
+    /* Release frames carry no coordinates. Retain the last contact. */
+    *x = input->tx - LEFT;
+    *y = input->ty - TOP;
+    *down = pressed;
+    return 0;
+}
+
+static int sample_script(void *context, int *x, int *y, int *down) {
+    static const int samples[][3] = {
+        {256,128,1}, {256,128,0}, {256,128,1}, {32,128,1}, {32,128,0},
+        {472,36,1}, {472,36,0}
+    };
+    window_input_t *input = context;
+    if (input->step >= sizeof samples / sizeof samples[0]) return -1;
+    maia_task_delay_ticks(160);
+    const int *p = samples[input->step++];
+    *x = p[0];
+    *y = p[1];
+    *down = p[2];
+    return 0;
+}
+
+int maia_native_display_test_window(int scripted) {
+    if (!scope_depth || !exclusive_depth || saved_depth || leased_pixels ||
+        serial_child_depth != scope_depth + 1U || maia_native_display_scope_begin()) return -1;
+    int rc = -1;
+    size_t bytes = maia_lvgl_probe_bytes();
+    void *storage = maia_mem_alloc_aligned(bytes, 16);
+    if (storage && acquire_exclusive() == 0) {
+        window_input_t input = {.start = maia_time_us()};
+        maia_probe_io_t io = {draw_strip, scripted ? sample_script : sample_touch, &input};
+        rc = maia_probe_window(storage, bytes, &io);
+    }
+    if (storage && maia_mem_free(storage) != MAIA_OK) rc = -1;
+    if (maia_native_display_scope_end()) rc = -1;
+    return rc;
+}
+#endif

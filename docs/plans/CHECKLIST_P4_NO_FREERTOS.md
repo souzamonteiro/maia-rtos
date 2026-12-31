@@ -541,7 +541,8 @@ or during F10, after the drivers are integrated.
 - [x] Exercise Keep editing and Discard in the native VM Notes close prompt with automated Cocoa button clicks.
 - [x] Measure the [native LVGL label and button](MAIASCRIPT_LVGL.md#native-off-screen-measurement--2026-12-31) and verify off-screen input and teardown on the host.
 - [x] Run the [off-screen probe on Tab5](../hardware/EVIDENCE.md#native-lvgl-off-screen-probe-on-tab5), check existing module return paths and verify Studio restoration.
-- [ ] Verify physical touch and close on a visible Tab5 LVGL window, then retest Notes, Alarm and SciCalc.
+- [x] Verify [physical touch, X and desktop return](../hardware/EVIDENCE.md#visible-lvgl-window-on-tab5) and retest Notes, Keys, Meters and Selectors.
+- [ ] Retest Alarm and SciCalc on the compact window build and verify timeout recovery.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).

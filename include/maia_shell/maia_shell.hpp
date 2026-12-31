@@ -1358,6 +1358,19 @@ public:
         else if (strcmp(cmd, "expr") == 0)     ret = cmd_expr(argc, argv);
         else if (strcmp(cmd, "backlight") == 0) ret = cmd_backlight(argc, argv);
 #if defined(MAIA_SHELL_BOOTLOG)
+#ifdef MAIA_DIAGNOSTIC_LVGL
+        else if (strcmp(cmd, "lvwin") == 0) {
+            if (argc > 2 || (argc == 2 && strcmp(argv[1], "--test") != 0)) {
+                println("Usage: lvwin [--test]");
+                return 1;
+            }
+            int taps = maia_native_display_test_window(argc == 2);
+            char msg[64];
+            snprintf(msg, sizeof(msg), "[LVGL] Window result=%d", taps);
+            println(msg);
+            ret = taps < 0 || (argc == 2 && taps != 1);
+        }
+#endif
         else if (strcmp(cmd, "bootlog") == 0)  ret = cmd_bootlog();
 #endif
         else if (strcmp(cmd, "peek") == 0)     ret = cmd_peek(argc, argv);
@@ -2159,6 +2172,9 @@ private:
         println("  basename/dirname  - Path manipulation utilities");
         println("  backlight <0-100> - Set LCD backlight brightness percentage");
 #if defined(MAIA_SHELL_BOOTLOG)
+#ifdef MAIA_DIAGNOSTIC_LVGL
+        println("  lvwin [--test]    - Open touch diagnostic over the desktop via USB");
+#endif
         println("  bootlog           - Console output captured since reset (8 KiB)");
 #endif
         println("  peek/poke <addr>  - Direct 32-bit hardware register access");
