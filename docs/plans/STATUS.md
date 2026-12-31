@@ -18,8 +18,11 @@ HARDWARE-TESTED. Both [Mac-built control flow modules](../hardware/EVIDENCE.md#n
 returned 42 on Tab5. No changes to the installed firmware or applications.
 Studio cross-built at 1,286,256 bytes with size optimization for the
 compiler backend. The optional compact LVGL image used 1,304,928 bytes.
-The revised firmware profiles have not been flashed. Foreach is limited
-to named fixed-length local arrays and array parameters with matching
+Both temporary images passed [on-device compilation and SD tests](../hardware/EVIDENCE.md#on-device-maiascript-compilation-and-sd-round-trip).
+Each returned 42 twice, rejected an invalid break between runs and left
+no test files. Compact also passed the scripted LVGL window test.
+The original Studio partition was restored and verified byte for byte.
+Foreach is limited to named fixed-length local arrays and array parameters with matching
 scalar elements up to 32 bits. Overload resolution requires a unique
 match among the known argument types.
 

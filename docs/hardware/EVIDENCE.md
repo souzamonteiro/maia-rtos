@@ -19,8 +19,47 @@ absence in the SD listing. Both executions reported
 `Loader: Module returned 42 (0x2A)`. The shell then echoed flow-ready.
 The first exercised do/while, switch, break, continue and compound shift.
 The second exercised a binary literal, fixed-array foreach and ternary
-selection. The board ran host-generated code. The updated on-device
-compiler and the revised compact storage build were NOT RUN on hardware.
+selection. The board ran host-generated code. The following trial exercised the embedded compiler separately.
+
+## On-device MaiaScript compilation and SD round trip
+
+2026-12-31, Tab5, macOS USB Serial/JTAG, revision 148225e. Read the
+0x140000-byte app partition at 0x10000 with esptool and compared it
+with the [Studio backup](#visible-lvgl-window-on-tab5) before writing.
+Tested each temporary image at the same address.
+
+| Image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Studio | 1286256 | `ea33c896f0e306dac048eaa02edd8285974dcc597866714c9da786773bcc6a8a` |
+| Compact LVGL | 1304928 | `58e30291ca0e0b5ad909035e2aec57f0fcf95fdbccd309218183b5a987995380` |
+
+Both reached desktop first sync. Compact also reported `[LVGL] PASS peak=2524`
+and `lvwin --test` returned window result 1. For each image, checked
+unused names with `ls /sd`, pushed and verified each source with maia.py,
+then ran the following commands on the device, replacing F31A with
+the corresponding stem. Skipped execution for the rejected source.
+
+```text
+maiasc /sd/F31A.ms -o /sd/F31A.mobj
+run /sd/F31A.mobj
+```
+
+| Stem | Source | Result on each image |
+| --- | --- | --- |
+| F31A | decisions above | 748-byte ELF32, returned 42 |
+| F31C | `i32 main(){break;return 1;}` | `break outside loop or switch`, no output file |
+| F31B | select_readings above | 992-byte ELF32, returned 42 |
+
+Removed each temporary source and output and checked the directory
+after each case. The second successful compile exercised recovery after
+an error. This covers small SD files through FATFS and VFS. USB mass
+storage and sustained I/O were not tested. Module sizes match the Mac
+builds. The native shell's `modinfo` did not report SHA-256, so binary
+identity of the generated modules remains unchecked.
+
+Restored the original Studio partition. Readback matched all 1,310,720
+bytes of the initial backup and the desktop reached first sync again.
+Local logs and recovery files are in `../maia-rtos-recovery/lvgl-20261231/flow/`.
 
 ## Visible LVGL window on Tab5
 
