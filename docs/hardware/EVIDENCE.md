@@ -1,5 +1,48 @@
 # Hardware evidence register
 
+## Native LVGL off-screen probe on Tab5
+
+2026-12-31, M5Stack Tab5, Studio SMP, [75a797c](https://github.com/souzamonteiro/maia-rtos/commit/75a797c),
+[compact diagnostic build](../plans/MAIASCRIPT_LVGL.md#native-off-screen-measurement--2026-12-31).
+Read 0x140000 bytes at 0x10000 with esptool over USB. The first
+1,291,488 bytes matched the [Studio firmware](#serial-gui-return-on-tab5).
+Full partition SHA-256 was
+`16442e3f32b91b5994716a469e9b17a511c8f2319e7bd8f28ba47f8d5d0a8471`.
+The temporary 1,302,528-byte image had SHA-256
+`100cba88069115dc4208b3194beacfe29d56309179fbc66d783b487dd949cbf2`.
+
+The first run passed the off-screen check and Keys. The script stopped
+at the temporary NK30 path, which was absent from the SD listing.
+After restoring Studio, the installed 51,956-byte Notes module passed
+with --pointer-test. This mode bypasses note loading and saving.
+Meters and Selectors also passed on Studio. Repeated the diagnostic
+using the installed module. Shell commands via tools/maia-cli/maia.py
+exec were as follows.
+
+```sh
+bootlog
+mem
+run /sd/KEY30.mobj --pointer-test
+run /sd/notes.mobj --pointer-test
+run /sd/MET30.mobj --timer-test
+run /sd/SEL30.mobj --pointer-test
+```
+
+Both temporary boots logged `[LVGL] PASS peak=2524` followed by
+`[DESKTOP] First sync returned`. The 2,524 bytes are peak LVGL pool
+usage within the 14,704-byte RV32 workspace. On the second run all
+four modules logged `[DISPLAY] Serial overlay restored` and
+`Loader: Module returned 0 (0x0)`. After each trial, restored the
+original application partition and compared a fresh readback byte for
+byte. Both matched. The original desktop reached first sync on both
+restored boots. Local recovery files are in
+`../maia-rtos-recovery/lvgl-20261231/`.
+
+The LVGL input was synthetic and its rendering off-screen. The four
+modules exercised the existing graphics path. Physical touch on LVGL,
+a visible LVGL window, Alarm, SciCalc, network and TLS were NOT RUN
+on the compact image.
+
 ## MaiaScript touch keyboard on Tab5
 
 2026-12-30, M5Stack Tab5, native Studio 7319093, unchanged firmware.

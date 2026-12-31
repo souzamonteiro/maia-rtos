@@ -4,6 +4,16 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Tab5 LVGL probe — 2026-12-31
+
+HARDWARE-TESTED. The [compact diagnostic](../hardware/EVIDENCE.md#native-lvgl-off-screen-probe-on-tab5)
+passed twice with a 2,524-byte LVGL pool peak. Keys, installed Notes,
+Meters and Selectors returned successfully on the second run. Both
+restorations matched the full original Studio partition. The compact
+profile remains experimental. Next, test a visible window with physical
+touch and verify return to the desktop. The owner also reported a
+successful local desktop VM test.
+
 ## Native LVGL measurement — 2026-12-31
 
 HOST-TESTED. All 185 host tests passed. Four off-screen LVGL cycles
