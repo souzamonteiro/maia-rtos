@@ -350,6 +350,10 @@ static std::shared_ptr<Expr> convertPrimary(const CSTNode* node) {
                     int64_t val = 0;
                     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
                         val = std::strtoll(text.c_str(), nullptr, 16);
+                    } else if (text.rfind("0b", 0) == 0) {
+                        val = std::strtoll(text.c_str() + 2, nullptr, 2);
+                    } else if (text.find_first_of("eE") != std::string::npos) {
+                        return std::make_shared<LiteralExpr>(std::strtod(text.c_str(), nullptr));
                     } else {
                         val = std::strtoll(text.c_str(), nullptr, 10);
                     }
@@ -627,7 +631,12 @@ static std::shared_ptr<Expr> convertLogicalOr(const CSTNode* node) {
 static std::shared_ptr<Expr> convertConditional(const CSTNode* node) {
     if (!node) return nullptr;
     auto logOr = node->findFirst("LogicalOr");
-    return convertLogicalOr(logOr);
+    auto test = convertLogicalOr(logOr);
+    if (auto yes = node->findFirst("Expression")) {
+        return std::make_shared<ConditionalExpr>(test, convertExpr(yes),
+                                                  convertConditional(node->findFirst("Conditional")));
+    }
+    return test;
 }
 
 static std::shared_ptr<Expr> convertAssignment(const CSTNode* node) {
@@ -693,11 +702,32 @@ static std::shared_ptr<Stmt> convertStmt(const CSTNode* node) {
         if (ch->name == "IfStmt") {
             return convertIfStmt(ch);
         }
-        if (ch->name == "WhileStmt") {
+        if (ch->name == "BreakStmt") return std::make_shared<BreakStmt>();
+        if (ch->name == "ContinueStmt") return std::make_shared<ContinueStmt>();
+        if (ch->name == "SwitchStmt") {
+            auto result = std::make_shared<SwitchStmt>(convertExpr(ch->findFirst("Expression")));
+            for (auto arm : ch->children) {
+                if (arm->name == "SwitchArm" || arm->name == "DefaultArm") {
+                    result->arms.push_back({convertExpr(arm->findFirst("Expression")), convertBlock(arm)});
+                }
+            }
+            return result;
+        }
+        if (ch->name == "ForeachStmt") {
+            std::string name;
+            for (auto token : ch->children) {
+                if (!token->isToken()) continue;
+                if (token->tokenVal == ":") break;
+                name = token->tokenVal;
+            }
+            return std::make_shared<ForeachStmt>(convertType(ch->findFirst("Type")), name,
+                convertExpr(ch->findFirst("Expression")), convertBlock(ch->findFirst("Block")));
+        }
+        if (ch->name == "WhileStmt" || ch->name == "DoStmt") {
             auto condNode = ch->findFirst("Expression");
             auto cond = convertExpr(condNode);
             auto blockNode = ch->findFirst("Block");
-            return std::make_shared<WhileStmt>(cond, convertBlock(blockNode));
+            return std::make_shared<WhileStmt>(cond, convertBlock(blockNode), ch->name == "DoStmt");
         }
         if (ch->name == "ForStmt") {
             std::shared_ptr<Stmt> init = nullptr;
@@ -721,14 +751,13 @@ static std::shared_ptr<Stmt> convertStmt(const CSTNode* node) {
                     if (eNode) init = std::make_shared<ExprStmt>(convertExpr(eNode));
                 }
             }
-            auto exprs = ch->findAll("Expression");
-            std::shared_ptr<Expr> cond = nullptr;
-            std::shared_ptr<Expr> step = nullptr;
-            if (exprs.size() == 2) {
-                cond = convertExpr(exprs[0]);
-                step = convertExpr(exprs[1]);
-            } else if (exprs.size() == 1) {
-                cond = convertExpr(exprs[0]);
+            std::shared_ptr<Expr> cond, step;
+            int separators = 0;
+            for (auto part : ch->children) {
+                if (part->isToken() && part->tokenVal == ";") ++separators;
+                if (part->name == "Expression") {
+                    (separators == 1 ? cond : step) = convertExpr(part);
+                }
             }
             auto blockNode = ch->findFirst("Block");
             return std::make_shared<ForStmt>(init, cond, step, convertBlock(blockNode));
@@ -1076,14 +1105,6 @@ static std::string resolveIncludePath(const std::string& requested,
     if (requested.size() < 3 || requested.substr(requested.size() - 3) != ".ms") {
         nameCandidates.push_back(requested + ".ms");
     }
-    if (requested.rfind("maia/", 0) == 0) {
-        std::string sub = requested.substr(5);
-        nameCandidates.push_back(sub);
-        if (sub.size() < 3 || sub.substr(sub.size() - 3) != ".ms") {
-            nameCandidates.push_back(sub + ".ms");
-        }
-    }
-
     // If the target is absolute and exists
     for (const auto& cand : nameCandidates) {
         fs::path p = fs::path(cand).lexically_normal();
@@ -1143,6 +1164,10 @@ static std::string resolveIncludePath(const std::string& requested,
         }
     }
 
+    // Try the legacy short name only after exhausting qualified paths.
+    // A sibling pointer.ms must not hide an explicit import maia.pointer.
+    if (requested.rfind("maia/", 0) == 0)
+        return resolveIncludePath(requested.substr(5), currentPath, searchPaths);
     return "";
 }
 
@@ -1155,7 +1180,12 @@ std::string Parser::expandIncludes(const std::string& source, const std::string&
     std::string output;
     bool inBlockComment = false;
 
-    while (std::getline(in, line)) {
+    std::string remainder;
+    while (!remainder.empty() || std::getline(in, line)) {
+        if (!remainder.empty()) {
+            line.swap(remainder);
+            remainder.clear();
+        }
         std::string trimmed = trimString(line);
 
         if (inBlockComment) {
@@ -1220,7 +1250,9 @@ std::string Parser::expandIncludes(const std::string& source, const std::string&
                 std::string rest = trimString(trimmed.substr(6));
                 size_t semi = rest.find(';');
                 if (semi != std::string::npos) {
-                    rest = rest.substr(0, semi);
+                    // Keep declarations or further imports on this same line.
+                    remainder = rest.substr(semi + 1);
+                    rest.resize(semi);
                 }
                 size_t asPos = rest.find(" as ");
                 if (asPos != std::string::npos) {

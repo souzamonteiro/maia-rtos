@@ -5,7 +5,7 @@
 The native implementation in MaiaRTOS defines the current MaiaScript language.
 The earlier standalone proposal and conceptual manuals are historical design
 material. Use this edition for new programs and for a future standalone
-distribution. The book follows the RV32 implementation at MaiaRTOS 19c1169.
+distribution. The book follows the RV32 implementation with native control flow and typed UI factories.
 
 | Start here | What you will learn |
 | --- | --- |
@@ -27,7 +27,7 @@ python3 docs/manual/check.py
 ```
 
 The checker writes fresh copies to `build-ui/manual/examples/`. It checks
-17 emulator return values, one rejected source and three compiled ELF modules.
+19 emulator return values, one rejected source and three compiled ELF modules.
 Copy an example elsewhere before modifying it. For the optional GUI tests,
 install the [desktop dependencies](../../desktop/README.md#native-rv32-vm)
 and run the following from maiascript/ on macOS or Linux.

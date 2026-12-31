@@ -23,7 +23,8 @@ parser: $(GRAMMAR_EBNF)
 	@echo "==> Running full regression test suite after grammar update..."
 	$(MAKE) test
 
-src/parser.o: src/parser.cpp $(PARSER_INC)
+src/codegen_riscv.o: include/codegen_riscv.hpp include/ast.hpp
+src/parser.o: src/parser.cpp $(PARSER_INC) include/parser.hpp include/ast.hpp
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
 ../lib/maiaregex/maia_regex.o: $(REGEX_SRC)
@@ -48,7 +49,7 @@ bin/test_parser_lifetime: tests/test_parser_lifetime.cpp src/parser.o ../lib/mai
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< src/parser.o ../lib/maiaregex/maia_regex.o -o $@
 
-test: bin/test_compiler bin/test_parser_lifetime
+test: bin/test_compiler bin/test_parser_lifetime test-control-flow
 	@./bin/test_compiler
 	@./bin/test_parser_lifetime
 
@@ -57,6 +58,10 @@ clean:
 
 # Desktop builds stay separate from the checked-in compiler binaries.
 UI_DIR = build-ui
+.PHONY: test-control-flow
+test-control-flow: $(UI_DIR)/maiasc
+	python3 tests/control_flow.py $<
+
 UI_APPS = gallery selectors meters keys scicalc alarm notes
 UI_ASM = $(UI_APPS:%=$(UI_DIR)/%.s)
 UI_LIBS = $(wildcard lib/*.ms lib/maia/*.ms)

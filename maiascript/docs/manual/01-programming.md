@@ -234,4 +234,4 @@ i32 main() {
 }
 ```
 
-The accepted readings are 0, 50 and 100. Both comparisons are safe to evaluate for every input. That detail matters when a condition involves an array access or another operation that needs a guard.
+The accepted readings are 0, 50 and 100. The second comparison only runs when the first succeeds. This also lets a bounds check guard a later array access.

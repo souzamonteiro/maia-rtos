@@ -89,6 +89,10 @@ int main(int argc, char* argv[]) {
     // 2. Generate RISC-V assembly
     maiascript::CodegenRISCV codegen;
     std::string asmCode = codegen.generateAssembly(prog);
+    if (asmCode.empty()) {
+        std::cerr << "Code generation error in " << inputPath << ": " << codegen.error() << "\n";
+        return 1;
+    }
 
     if (outputPath.empty() && !runEmu && !emitBin && !showDisasm) {
         std::cout << asmCode;

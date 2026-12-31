@@ -11,7 +11,7 @@ Use the extension `.ms`. A file can declare functions, types, namespaces, import
 - Names are case-sensitive. Begin with an ASCII letter or underscore and continue with letters, digits or underscores.
 - Use `//` for a line comment and `/* ... */` for a block comment.
 - Use double quotes for strings, single quotes for a character. The grammar includes escapes for newline, carriage return, tab, zero, quotes and backslash.
-- Prefer decimal integers and `0x` hexadecimal. Use a decimal point for a floating literal. Do not assume a literal suffix changes arithmetic precision.
+- Prefer decimal integers and `0x` hexadecimal. Binary integers use the 0b prefix. Use a decimal point or exponent for a floating literal. Do not assume a literal suffix changes arithmetic precision.
 - End declarations and expressions with a semicolon. Use braces around the branches of if and the bodies of loops.
 
 ### Reserved words
@@ -89,7 +89,7 @@ The table follows the EBNF from tightest binding to loosest. It describes parsin
 | Conditional | `condition ? yes : no` |
 | Assignment | Simple and compound assignments, right associative in the grammar |
 
-Write bitwise operators as `&`, `^` and `|`. Logical operators are `&&` and `||`. Do not put a side effect or an unsafe dereference behind a logical guard. The RV32 implementation can evaluate both sides. Put the guarded work in a separate branch.
+Write bitwise operators as `&`, `^` and `|`. Logical operators are `&&` and `||`. Logical AND skips its right operand when the left is false. Logical OR skips it when the left is true. Both produce 0 or 1. The conditional operator evaluates exactly one branch.
 
 <!-- run bits 43 -->
 ```cpp
@@ -105,7 +105,7 @@ Here 0x28 is 40. Setting the lowest two bits gives 43. Use parentheses around ma
 
 ## Control flow and recursion
 
-Use if, else if and else to select a branch. Use while for a precondition and for when the initial value, condition and step belong together. Use an explicit loop flag if an iteration must stop early. Recursion needs a base case and a depth bound.
+Use if, else if and else to select a branch. Use while for a precondition and for when the initial value, condition and step belong together. Use break to leave the nearest switch or loop. Continue advances the enclosing loop, even inside a switch. In a for loop it runs the step expression before testing again. In a do loop it checks the condition. Recursion needs a base case and a depth bound.
 
 <!-- run recursion 120 -->
 ```cpp
@@ -140,7 +140,7 @@ i32 main() {
 }
 ```
 
-An import such as `import maia.math;` can resolve to `lib/maia/math.ms`. The parser considers the importing file's directory, user search paths and fallback locations. Use `-I lib` explicitly. The resolver also tries the short name for a maia import. A neighboring pointer.ms can shadow maia.pointer. Give application files distinct names. Many files under lib/maia forward to another file with `#include`. Use `#pragma once` in a shared include to avoid repeated definitions. Inspect the namespace inside the library. Its name can differ from the last path component.
+An import such as `import maia.math;` can resolve to `lib/maia/math.ms`. The parser considers the importing file's directory, user search paths and fallback locations. Use `-I lib` explicitly. The resolver also tries the short name for a maia import. The compiler checks the qualified path in all search directories first. A neighboring pointer.ms no longer hides an available maia/pointer.ms. Many files under lib/maia forward to another file with `#include`. Use `#pragma once` in a shared include to avoid repeated definitions. Inspect the namespace inside the library. Its name can differ from the last path component.
 
 An extern declaration names a function the host must supply. Match its return type and parameter order exactly. If a module compiles but fails at load or call time, inspect the imports against that runtime. An extern declaration does not install a driver.
 
@@ -247,19 +247,54 @@ i32 main() {
 }
 ```
 
-## Implementation limits to check before porting
+## Loop, branch and assignment examples
 
-These are observations from small programs on the compiler at 19c1169. They describe issues to fix. Do not make application behavior depend on these results.
+A do loop executes its body at least once. A switch evaluates its selector once. Integer case arms continue into the next arm unless a jump leaves the arm. A default arm runs when no case matches or a previous arm falls through. A defer in a loop body runs when that block ends, including on break and continue.
 
-| Probe | Observed | Recommended spelling |
-|---|---|---|
-| A do loop incrementing i from zero until three | Returned 0 | Use while with an explicit first iteration |
-| A switch selecting case 1 to return 42 | Fell through to the return after the switch | Use if and else if |
-| A foreach summing 2 and 3 | Returned 0 | Use a counted loop |
-| A for loop skipping 2 and stopping at 4 | Summed all six iterations | Use a condition and a loop flag in place of continue and break |
-| `x == 3 ? 42 : 1` for x equal to 3 | Returned 1 | Return from explicit branches |
-| `0 && ++i` with i initially zero | Incremented i | Nest guarded operations inside if |
-| `0b1010` | Returned 0 | Use 10 or 0xA |
-| `x <<= 3` with x initially one | Returned 3 | Write `x = x << 3;` |
+<!-- run decisions 42 -->
+```cpp
+i32 main() {
+    i32 total = 0;
+    i32 n = 0;
+    do {
+        n++;
+        switch (n) {
+            case 1: total += 10; break;
+            case 2: continue;
+            default: total += 11;
+        }
+    } while (n < 3);
+    total <<= 1;
+    return total;
+}
+```
+
+The first pass adds 10. The second skips directly to the loop test. The third adds 11. The left shift doubles 21 to 42.
+
+Use foreach with a named, fixed-length local array or fixed-length array parameter. The variable holds a copy of each element. Use a matching scalar type of at most 32 bits. A pointer alone has no iteration count. Use a counted loop for a pointer and a separately supplied length.
+
+<!-- run select_readings 42 -->
+```cpp
+i32 main() {
+    i32[4] samples;
+    samples[0] = 0b1010;
+    samples[1] = 0;
+    samples[2] = 32;
+    samples[3] = -1;
+    i32 total = 0;
+    foreach (i32 sample : samples) {
+        if (sample < 0) { break; }
+        if (sample == 0) { continue; }
+        total += sample;
+    }
+    return total == 42 ? total : 1;
+}
+```
+
+The binary literal represents ten. The zero is skipped and the negative value ends the loop. For integers, compound assignment supports arithmetic, remainder, shifts and bitwise operations. An indexed target such as `a[i++] <<= 1` evaluates the index once.
+
+## Portability limits
+
+The compiler distinguishes overloaded functions by argument count and known argument types. Give widget parents an explicit type. Calls with no unique match produce a code generation error. Avoid relying on implicit conversions to select an overload.
 
 Treat import aliases, exports, named arguments, slices, inline assembly, unsafe blocks and generic options as requiring separate verification. A grammar production cannot by itself guarantee type checking, ownership, execution or portability. The original proposals for SQL, GPU computation, matrices, neural networks and asynchronous functions are outside this native reference.

@@ -31,9 +31,15 @@ struct StructInfo {
 class CodegenRISCV {
 public:
     explicit CodegenRISCV(const CodegenOptions& opts = CodegenOptions());
+    // Empty output indicates a diagnostic. Reusing the generator clears it.
+    const std::string& error() const { return diagnostic; }
     std::string generateAssembly(const std::shared_ptr<Program>& program);
 
 private:
+    std::string diagnostic;
+    void fail(const std::string& message) {
+        if (diagnostic.empty()) diagnostic = message;
+    }
     CodegenOptions options;
     int labelCounter;
     int currentFrameSize;
@@ -48,8 +54,26 @@ private:
     std::unordered_set<std::string> namespaces;
     std::unordered_map<std::string, Type> currentVarTypes;
     std::unordered_map<std::string, Type> functionReturnTypes;
+    struct Overload {
+        std::string symbol;
+        std::vector<ParamDecl> params;
+    };
+    std::unordered_map<std::string, std::vector<Overload>> overloads;
+    std::string selectOverload(const std::string& name,
+                               const std::vector<std::shared_ptr<Expr>>& args);
     Type currentFuncReturnType;
     std::vector<std::shared_ptr<Stmt>> currentDefers;
+    struct JumpScope {
+        std::string exit, next;
+        size_t deferBase;
+    };
+    std::vector<JumpScope> jumps;
+    std::unordered_map<const ForeachStmt*, std::string> iterators;
+    std::unordered_map<std::string, int> arrayLengths;
+    void emitCleanup(size_t base, std::stringstream& out,
+                     std::unordered_map<std::string, int>& varOffsets);
+    void emitTruth(const std::shared_ptr<Expr>& expr, std::stringstream& out,
+                   std::unordered_map<std::string, int>& varOffsets, int depth);
 
     std::string getOrCreateString(const std::string& str);
     std::string resolveClassName(const std::string& name) const;

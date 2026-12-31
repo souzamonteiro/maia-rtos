@@ -133,6 +133,8 @@ enum class ASTKind {
     BlockStmt,
     IfStmt,
     WhileStmt,
+    SwitchStmt,
+    ForeachStmt,
     ForStmt,
     ReturnStmt,
     BreakStmt,
@@ -141,6 +143,7 @@ enum class ASTKind {
     LiteralExpr,
     VarExpr,
     BinaryExpr,
+    ConditionalExpr,
     UnaryExpr,
     AssignExpr,
     CallExpr,
@@ -212,6 +215,14 @@ public:
 
     BinaryExpr(const std::string& o, std::shared_ptr<Expr> l, std::shared_ptr<Expr> r)
         : Expr(KIND), op(o), left(l), right(r) {}
+};
+
+class ConditionalExpr : public Expr {
+public:
+    static constexpr ASTKind KIND = ASTKind::ConditionalExpr;
+    std::shared_ptr<Expr> cond, yes, no;
+    ConditionalExpr(std::shared_ptr<Expr> c, std::shared_ptr<Expr> y, std::shared_ptr<Expr> n)
+        : Expr(KIND), cond(c), yes(y), no(n) {}
 };
 
 class UnaryExpr : public Expr {
@@ -362,8 +373,32 @@ public:
     std::shared_ptr<Expr> cond;
     std::shared_ptr<Stmt> body;
 
-    WhileStmt(std::shared_ptr<Expr> c, std::shared_ptr<Stmt> b)
-        : Stmt(KIND), cond(c), body(b) {}
+    bool postTest;
+    WhileStmt(std::shared_ptr<Expr> c, std::shared_ptr<Stmt> b, bool post = false)
+        : Stmt(KIND), cond(c), body(b), postTest(post) {}
+};
+
+class SwitchStmt : public Stmt {
+public:
+    static constexpr ASTKind KIND = ASTKind::SwitchStmt;
+    struct Arm {
+        std::shared_ptr<Expr> match; // Null denotes default.
+        std::shared_ptr<BlockStmt> body;
+    };
+    std::shared_ptr<Expr> selector;
+    std::vector<Arm> arms;
+    explicit SwitchStmt(std::shared_ptr<Expr> e) : Stmt(KIND), selector(e) {}
+};
+
+class ForeachStmt : public Stmt {
+public:
+    static constexpr ASTKind KIND = ASTKind::ForeachStmt;
+    Type type;
+    std::string name;
+    std::shared_ptr<Expr> range;
+    std::shared_ptr<BlockStmt> body;
+    ForeachStmt(Type t, std::string n, std::shared_ptr<Expr> r, std::shared_ptr<BlockStmt> b)
+        : Stmt(KIND), type(t), name(n), range(r), body(b) {}
 };
 
 class ForStmt : public Stmt {

@@ -545,7 +545,8 @@ or during F10, after the drivers are integrated.
 - [ ] Retest Alarm and SciCalc on the compact window build and verify timeout recovery.
 - [ ] Expose LVGL widgets, controls and events to MaiaScript while preserving existing applications.
 - [x] Publish the [native MaiaScript manuals and checked examples](../../maiascript/docs/manual/README.md) using the MaiaRTOS implementation as the syntax baseline.
-- [ ] Add compiler regressions for the [observed execution gaps](../../maiascript/docs/manual/02-language.md#implementation-limits-to-check-before-porting) and ui.Button overload selection. Verify each fix before extending the portable subset.
+- [x] Fix the native compiler [control flow and expression regressions](../../maiascript/tests/control_flow.py), typed UI factories and qualified imports. Check [two compiled modules on Tab5](../hardware/EVIDENCE.md#native-maiascript-control-flow-on-tab5).
+- [ ] Check on-device compilation of both control flow examples and exercise storage on the updated compact diagnostic image.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

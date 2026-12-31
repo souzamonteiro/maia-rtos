@@ -57,14 +57,10 @@ i32 main() {
     win->show();
     status = ui.Label(win, "Ready.");
     status->setPosition(24, 160);
-    ui.Column* column = ui.Column(win);
-    ui.Row* row = ui.Row(column);
-    ui.Button* action = ui.Button(row, "Greet");
+    ui.Button* action = ui.Button(win, "Greet");
     action->onClick(greet);
     i32 result = app.run();
     delete action;
-    delete row;
-    delete column;
     delete status;
     delete win;
     return result;
@@ -76,7 +72,7 @@ build-ui/maiasc build-ui/manual/examples/welcome.ms -I lib -c -o build-ui/welcom
 build-ui/native/maia-vm build-ui/welcome.mobj
 ```
 
-**Call order matters.** The window factory centers a window on a logical 1280 × 720 surface. Calling show draws the window. A label draws when positioned or updated. The row button draws at its initial position. Use the Row form shown here. Passing a Window directly selected the wrong layout in this compiler and produced a zero-width button. Calling onClick registers a callback against its current drawing coordinates. If you move a button, check the previous drawing and binding, then register at the final position. In this example the initial button is at logical (436, 295).
+**Call order matters.** The window factory centers a window on a logical 1280 × 720 surface. Calling show draws the window. A label draws when positioned or updated. A button can use a Window or a Row parent. The compiler selects the factory from the declared parent type. This example uses a Window. Calling onClick registers a callback against its current drawing coordinates. If you move a button, check the previous drawing and binding, then register at the final position. In this example the initial button is at logical (424, 320).
 
 The function name passed to onClick has no parentheses. Parentheses would call it immediately. Keep callbacks short. Use `app.quit(0)` to request exit from a callback. The Window close method alone changes a visibility field. It does not implement the application loop. Release dependent objects after app.run returns and before deleting their parent.
 

@@ -3212,6 +3212,11 @@ private:
 
             maiascript::CodegenRISCV codegen;
             asm_code = codegen.generateAssembly(prog);
+            if (asm_code.empty()) {
+                print("maiasc: code generation error: ");
+                println(codegen.error().c_str());
+                return 1;
+            }
         }
 
         char out_path[128];

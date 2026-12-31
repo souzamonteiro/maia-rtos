@@ -150,6 +150,9 @@ bool CodegenRISCV::isFloatExpr(const std::shared_ptr<Expr>& expr) {
             }
         }
     }
+    if (auto choice = ast_cast<ConditionalExpr>(expr)) {
+        return isFloatExpr(choice->yes) || isFloatExpr(choice->no);
+    }
     if (auto bin = ast_cast<BinaryExpr>(expr)) {
         if (bin->op == "<" || bin->op == ">" || bin->op == "<=" || bin->op == ">=" || bin->op == "==" || bin->op == "!=" || bin->op == "&&" || bin->op == "||") {
             return false;
@@ -160,7 +163,7 @@ bool CodegenRISCV::isFloatExpr(const std::shared_ptr<Expr>& expr) {
         if (u->op == "-") return isFloatExpr(u->operand);
     }
     if (auto call = ast_cast<CallExpr>(expr)) {
-        auto fit = functionReturnTypes.find(call->callee);
+        auto fit = functionReturnTypes.find(selectOverload(call->callee, call->args));
         if (fit != functionReturnTypes.end()) {
             return fit->second.isFloat();
         }
@@ -193,7 +196,7 @@ bool CodegenRISCV::isFloatExpr(const std::shared_ptr<Expr>& expr) {
         }
         if (auto targetVar = ast_cast<VarExpr>(mcall->object)) {
             if (namespaces.count(targetVar->name)) {
-                auto fit = functionReturnTypes.find(targetVar->name + "_" + mcall->method);
+                auto fit = functionReturnTypes.find(selectOverload(targetVar->name + "_" + mcall->method, mcall->args));
                 if (fit != functionReturnTypes.end()) {
                     return fit->second.isFloat();
                 }
@@ -218,6 +221,53 @@ bool CodegenRISCV::isFloatExpr(const std::shared_ptr<Expr>& expr) {
     return false;
 }
 
+// Resolve overloads by arity and known argument types. Unknown arguments
+// cannot break ties. Reject ambiguity instead of silently using the last label.
+std::string CodegenRISCV::selectOverload(const std::string& name,
+                                        const std::vector<std::shared_ptr<Expr>>& args) {
+    auto found = overloads.find(name);
+    if (found == overloads.end() || found->second.size() == 1) return name;
+    std::string match;
+    for (const auto& candidate : found->second) {
+        if (candidate.params.size() != args.size()) continue;
+        bool compatible = true;
+        for (size_t i = 0; i < args.size(); ++i) {
+            Type actual;
+            const auto& param = candidate.params[i].type;
+            auto unary = ast_cast<UnaryExpr>(args[i]);
+            bool address = unary && unary->op == "&";
+            if (auto v = ast_cast<VarExpr>(address ? unary->operand : args[i])) {
+                if (currentVarTypes.count(v->name)) actual = currentVarTypes.at(v->name);
+                else if (globalVars.count(v->name)) actual = globalVars.at(v->name)->type;
+                else continue;
+                if (address) ++actual.pointerLevel;
+            } else if (auto obj = ast_cast<NewExpr>(args[i])) {
+                actual = Type(TypeKind::Custom, obj->className, 1);
+            } else if (auto literal = ast_cast<LiteralExpr>(args[i])) {
+                if (literal->litKind == LiteralKind::String) actual.kind = TypeKind::String;
+                else if (literal->litKind == LiteralKind::Float) actual.kind = TypeKind::F32;
+                else if (literal->litKind != LiteralKind::Int) continue;
+            } else if (auto call = ast_cast<MethodCallExpr>(args[i])) {
+                auto ns = ast_cast<VarExpr>(call->object);
+                if (!ns || !namespaces.count(ns->name)) continue;
+                auto fn = functionReturnTypes.find(ns->name + "_" + call->method);
+                if (fn == functionReturnTypes.end()) continue;
+                actual = fn->second;
+            } else continue;
+            if (param.kind != actual.kind || param.pointerLevel != actual.pointerLevel ||
+                (param.kind == TypeKind::Custom && resolveClassName(param.name) != resolveClassName(actual.name))) {
+                compatible = false;
+                break;
+            }
+        }
+        if (!compatible) continue;
+        if (!match.empty()) fail("ambiguous overload for " + name);
+        match = candidate.symbol;
+    }
+    if (match.empty()) fail("no matching overload for " + name);
+    return match.empty() ? name : match;
+}
+
 void CodegenRISCV::scanLocals(const std::shared_ptr<Stmt>& stmt, std::vector<std::pair<std::string, Type>>& locals) {
     if (!stmt) return;
     if (auto v = ast_cast<VarDeclStmt>(stmt)) {
@@ -237,10 +287,21 @@ void CodegenRISCV::scanLocals(const std::shared_ptr<Stmt>& stmt, std::vector<std
         scanLocals(ifs->elseBranch, locals);
     } else if (auto wh = ast_cast<WhileStmt>(stmt)) {
         scanLocals(wh->body, locals);
+    } else if (auto sw = ast_cast<SwitchStmt>(stmt)) {
+        for (const auto& arm : sw->arms) scanLocals(arm.body, locals);
+    } else if (auto each = ast_cast<ForeachStmt>(stmt)) {
+        // Private slots let nested loops reuse the source-level element name.
+        auto key = newLabel("iterator");
+        iterators[each.get()] = key;
+        locals.emplace_back(key, Type(TypeKind::I32));
+        locals.emplace_back(key + "_item", each->type);
+        scanLocals(each->body, locals);
     } else if (auto fr = ast_cast<ForStmt>(stmt)) {
         scanLocals(fr->init, locals);
         scanLocals(fr->body, locals);
     } else if (auto df = ast_cast<DeferStmt>(stmt)) {
+        if (std::none_of(locals.begin(), locals.end(), [](const auto& l) { return l.first == ".return"; }))
+            locals.emplace_back(".return", Type(TypeKind::I32));
         scanLocals(df->stmt, locals);
     }
 }
@@ -250,7 +311,11 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
     out << ".text\n";
     out << ".align 2\n\n";
 
-    if (!program) return out.str();
+    diagnostic.clear();
+    if (!program) {
+        fail("missing program");
+        return {};
+    }
 
     stringLiterals.clear();
     stringLabels.clear();
@@ -310,15 +375,22 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
         }
     }
 
-    // 2. Pre-scan function signatures
-    for (const auto& fn : program->getFunctions()) {
+    // Keep the public spelling for the first definition. Additional
+    // overloads require distinct assembly labels, including their epilogues.
+    overloads.clear();
+    auto functions = program->getFunctions();
+    for (auto& fn : functions) {
+        if (!fn->isExtern) {
+            auto& variants = overloads[fn->name];
+            if (!variants.empty()) {
+                fn = std::make_shared<FunctionDecl>(*fn);
+                fn->name += "__overload" + std::to_string(variants.size());
+            }
+            variants.push_back({fn->name, fn->params});
+        }
         functionReturnTypes[fn->name] = fn->returnType;
     }
-
-    // 3. Emit functions
-    for (const auto& fn : program->getFunctions()) {
-        emitFunction(fn, out);
-    }
+    for (const auto& fn : functions) emitFunction(fn, out);
 
     // 3b. Emit class methods
     for (const auto& c : program->getClasses()) {
@@ -408,6 +480,7 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
         out << "\n";
     }
 
+    if (!diagnostic.empty()) return {};
     std::string rawAssembly = out.str();
     out.str(std::string());
     out.clear();
@@ -537,6 +610,9 @@ void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::st
     currentFuncReturnType = fn->returnType;
     currentVarTypes.clear();
     currentDefers.clear();
+    jumps.clear();
+    iterators.clear();
+    arrayLengths.clear();
 
     out << ".globl " << fn->name << "\n";
     if (fn->name == "main") {
@@ -550,7 +626,13 @@ void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::st
     // 1. Collect params and locals
     std::vector<std::pair<std::string, Type>> locals;
     for (const auto& p : fn->params) {
-        locals.emplace_back(p.name, p.type);
+        Type parameter = p.type;
+        if (parameter.isArray()) {
+            arrayLengths[p.name] = parameter.arraySize;
+            parameter.arraySize = 0;
+            ++parameter.pointerLevel;
+        }
+        locals.emplace_back(p.name, parameter);
     }
     scanLocals(fn->body, locals);
 
@@ -599,9 +681,7 @@ void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::st
 
     // Execute defers if fell through without explicit return
     if (!currentDefers.empty()) {
-        for (auto it = currentDefers.rbegin(); it != currentDefers.rend(); ++it) {
-            emitStmt(*it, out, varOffsets);
-        }
+        emitCleanup(0, out, varOffsets);
     }
 
     // Default return 0 if reached end of function
@@ -628,6 +708,9 @@ void CodegenRISCV::emitMethod(const std::shared_ptr<ClassDecl>& c,
     currentFuncReturnType = m->returnType;
     currentVarTypes.clear();
     currentDefers.clear();
+    jumps.clear();
+    iterators.clear();
+    arrayLengths.clear();
 
     out << ".globl " << mangledName << "\n";
     out << mangledName << ":\n";
@@ -639,7 +722,13 @@ void CodegenRISCV::emitMethod(const std::shared_ptr<ClassDecl>& c,
     locals.emplace_back("this", thisType);
 
     for (const auto& p : m->params) {
-        locals.emplace_back(p.name, p.type);
+        Type parameter = p.type;
+        if (parameter.isArray()) {
+            arrayLengths[p.name] = parameter.arraySize;
+            parameter.arraySize = 0;
+            ++parameter.pointerLevel;
+        }
+        locals.emplace_back(p.name, parameter);
     }
     scanLocals(m->body, locals);
 
@@ -691,9 +780,7 @@ void CodegenRISCV::emitMethod(const std::shared_ptr<ClassDecl>& c,
 
     // Execute defers if fell through without explicit return
     if (!currentDefers.empty()) {
-        for (auto it = currentDefers.rbegin(); it != currentDefers.rend(); ++it) {
-            emitStmt(*it, out, varOffsets);
-        }
+        emitCleanup(0, out, varOffsets);
     }
 
     // Default return 0 or this (for constructor)
@@ -712,6 +799,29 @@ void CodegenRISCV::emitMethod(const std::shared_ptr<ClassDecl>& c,
     out << "    ret\n\n";
 
     currentClass.clear();
+}
+
+// Emit only cleanup owned by scopes crossed by this edge. Keep the
+// compile-time stack intact for other paths through the same statement.
+void CodegenRISCV::emitCleanup(size_t base, std::stringstream& out,
+                              std::unordered_map<std::string, int>& varOffsets) {
+    if (base == currentDefers.size()) return;
+    auto saved = currentDefers;
+    for (size_t i = saved.size(); i > base; --i) {
+        currentDefers.resize(i - 1);
+        emitStmt(saved[i - 1], out, varOffsets);
+    }
+    currentDefers = std::move(saved);
+}
+
+void CodegenRISCV::emitTruth(const std::shared_ptr<Expr>& expr, std::stringstream& out,
+                            std::unordered_map<std::string, int>& varOffsets, int depth) {
+    if (isFloatExpr(expr)) {
+        emitExpr(expr, "ft0", out, varOffsets, depth);
+        out << "    fmv.w.x ft1, zero\n    feq.s t0, ft0, ft1\n    xori t0, t0, 1\n";
+    } else {
+        emitExpr(expr, "t0", out, varOffsets, depth);
+    }
 }
 
 void CodegenRISCV::emitStmt(const std::shared_ptr<Stmt>& stmt, std::stringstream& out,
@@ -807,19 +917,17 @@ void CodegenRISCV::emitStmt(const std::shared_ptr<Stmt>& stmt, std::stringstream
         if (!currentDefers.empty()) {
             if (hasVal) {
                 if (currentFuncReturnType.isFloat()) {
-                    out << "    fsw fa0, 0(sp)\n";
+                    out << "    fsw fa0, " << varOffsets.at(".return") << "(sp)\n";
                 } else {
-                    out << "    sw a0, 0(sp)\n";
+                    out << "    sw a0, " << varOffsets.at(".return") << "(sp)\n";
                 }
             }
-            for (auto it = currentDefers.rbegin(); it != currentDefers.rend(); ++it) {
-                emitStmt(*it, out, varOffsets);
-            }
+            emitCleanup(0, out, varOffsets);
             if (hasVal) {
                 if (currentFuncReturnType.isFloat()) {
-                    out << "    flw fa0, 0(sp)\n";
+                    out << "    flw fa0, " << varOffsets.at(".return") << "(sp)\n";
                 } else {
-                    out << "    lw a0, 0(sp)\n";
+                    out << "    lw a0, " << varOffsets.at(".return") << "(sp)\n";
                 }
             }
         }
@@ -827,14 +935,15 @@ void CodegenRISCV::emitStmt(const std::shared_ptr<Stmt>& stmt, std::stringstream
     } else if (auto def = ast_cast<DeferStmt>(stmt)) {
         currentDefers.push_back(def->stmt);
     } else if (auto b = ast_cast<BlockStmt>(stmt)) {
-        for (const auto& s : b->statements) {
-            emitStmt(s, out, varOffsets);
-        }
+        size_t base = currentDefers.size();
+        for (const auto& s : b->statements) emitStmt(s, out, varOffsets);
+        emitCleanup(base, out, varOffsets);
+        currentDefers.resize(base);
     } else if (auto ifs = ast_cast<IfStmt>(stmt)) {
         std::string lblElse = newLabel("else");
         std::string lblEnd = newLabel("ifend");
 
-        emitExpr(ifs->cond, "t0", out, varOffsets);
+        emitTruth(ifs->cond, out, varOffsets, 0);
         out << "    beq t0, zero, " << lblElse << "\n";
         emitStmt(ifs->thenBranch, out, varOffsets);
         out << "    jal zero, " << lblEnd << "\n";
@@ -843,39 +952,127 @@ void CodegenRISCV::emitStmt(const std::shared_ptr<Stmt>& stmt, std::stringstream
             emitStmt(ifs->elseBranch, out, varOffsets);
         }
         out << lblEnd << ":\n";
+    } else if (ast_cast<BreakStmt>(stmt) || ast_cast<ContinueStmt>(stmt)) {
+        bool next = bool(ast_cast<ContinueStmt>(stmt));
+        for (auto it = jumps.rbegin(); it != jumps.rend(); ++it) {
+            if (next && it->next.empty()) continue;
+            auto target = next ? it->next : it->exit;
+            emitCleanup(it->deferBase, out, varOffsets);
+            out << "    jal zero, " << target << "\n";
+            return;
+        }
+        return fail(next ? "continue outside loop" : "break outside loop or switch");
+    } else if (auto sw = ast_cast<SwitchStmt>(stmt)) {
+        auto end = newLabel("switch_end");
+        auto fallback = end;
+        std::vector<std::string> labels;
+        emitExpr(sw->selector, "t0", out, varOffsets);
+        out << "    sw t0, 0(sp)\n";
+        for (const auto& arm : sw->arms) {
+            labels.push_back(newLabel("case"));
+            if (!arm.match) {
+                fallback = labels.back();
+                continue;
+            }
+            emitExpr(arm.match, "t0", out, varOffsets, 1);
+            out << "    lw t1, 0(sp)\n    beq t0, t1, " << labels.back() << "\n";
+        }
+        out << "    jal zero, " << fallback << "\n";
+        jumps.push_back({end, "", currentDefers.size()});
+        for (size_t i = 0; i < labels.size(); ++i) {
+            out << labels[i] << ":\n";
+            emitStmt(sw->arms[i].body, out, varOffsets);
+        }
+        jumps.pop_back();
+        out << end << ":\n";
     } else if (auto wh = ast_cast<WhileStmt>(stmt)) {
-        std::string lblStart = newLabel("while_start");
-        std::string lblEnd = newLabel("while_end");
-
-        out << lblStart << ":\n";
-        emitExpr(wh->cond, "t0", out, varOffsets);
-        out << "    beq t0, zero, " << lblEnd << "\n";
+        auto body = newLabel("while_body"), test = newLabel("while_test"), end = newLabel("while_end");
+        if (!wh->postTest) out << "    jal zero, " << test << "\n";
+        out << body << ":\n";
+        jumps.push_back({end, test, currentDefers.size()});
         emitStmt(wh->body, out, varOffsets);
-        out << "    jal zero, " << lblStart << "\n";
-        out << lblEnd << ":\n";
+        jumps.pop_back();
+        out << test << ":\n";
+        emitTruth(wh->cond, out, varOffsets, 0);
+        out << "    bne t0, zero, " << body << "\n" << end << ":\n";
     } else if (auto fr = ast_cast<ForStmt>(stmt)) {
-        std::string lblStart = newLabel("for_start");
-        std::string lblEnd = newLabel("for_end");
-
+        auto start = newLabel("for_start"), step = newLabel("for_step"), end = newLabel("for_end");
         if (fr->init) emitStmt(fr->init, out, varOffsets);
-        out << lblStart << ":\n";
+        out << start << ":\n";
         if (fr->cond) {
-            emitExpr(fr->cond, "t0", out, varOffsets);
-            out << "    beq t0, zero, " << lblEnd << "\n";
+            emitTruth(fr->cond, out, varOffsets, 0);
+            out << "    beq t0, zero, " << end << "\n";
         }
+        jumps.push_back({end, step, currentDefers.size()});
         emitStmt(fr->body, out, varOffsets);
-        if (fr->step) {
-            emitExpr(fr->step, "t0", out, varOffsets);
+        jumps.pop_back();
+        out << step << ":\n";
+        if (fr->step) emitExpr(fr->step, "t0", out, varOffsets);
+        out << "    jal zero, " << start << "\n" << end << ":\n";
+    } else if (auto each = ast_cast<ForeachStmt>(stmt)) {
+        auto source = ast_cast<VarExpr>(each->range);
+        if (!source || !currentVarTypes.count(source->name))
+            return fail("foreach requires a named fixed array");
+        auto type = currentVarTypes.at(source->name);
+        int count = type.arraySize;
+        if (arrayLengths.count(source->name)) {
+            count = arrayLengths.at(source->name);
+            --type.pointerLevel;
         }
-        out << "    jal zero, " << lblStart << "\n";
-        out << lblEnd << ":\n";
+        type.arraySize = 0;
+        if (!count || type.kind != each->type.kind || type.isPointer() ||
+            each->type.isPointer() || each->type.isArray() ||
+            (!type.isInteger() && !type.isFloat()) || getElemSize(type) > 4)
+            return fail("foreach requires matching RV32 scalar array elements");
+        const auto key = iterators.at(each.get());
+        int index = varOffsets.at(key), item = varOffsets.at(key + "_item");
+        auto start = newLabel("each"), step = newLabel("each_step"), end = newLabel("each_end");
+        out << "    sw zero, " << index << "(sp)\n" << start << ":\n";
+        emitExpr(each->range, "t0", out, varOffsets);
+        out << "    lw t1, " << index << "(sp)\n    li t2, " << count << "\n";
+        out << "    bge t1, t2, " << end << "\n";
+        int size = getElemSize(type);
+        if (size != 1) out << "    slli t1, t1, " << (size == 2 ? 1 : 2) << "\n";
+        const char* load = size == 4 ? "lw" : size == 2 ? (type.kind == TypeKind::I16 ? "lh" : "lhu")
+                                                       : (type.kind == TypeKind::I8 ? "lb" : "lbu");
+        out << "    add t0, t0, t1\n    " << load << " t0, 0(t0)\n    sw t0, " << item << "(sp)\n";
+        auto offsets = varOffsets;
+        auto types = currentVarTypes;
+        offsets[each->name] = item;
+        currentVarTypes[each->name] = type;
+        jumps.push_back({end, step, currentDefers.size()});
+        emitStmt(each->body, out, offsets);
+        jumps.pop_back();
+        currentVarTypes = std::move(types);
+        out << step << ":\n    lw t0, " << index << "(sp)\n    addi t0, t0, 1\n";
+        out << "    sw t0, " << index << "(sp)\n    jal zero, " << start << "\n" << end << ":\n";
+
+    }
+}
+
+// RHS is in t0. Use the already computed address so that a[i++] op= rhs
+// advances the index once, even when the address itself requires a call.
+static void emitCompound(std::stringstream& out, const std::string& op,
+                         int offset, const char* base, int width = 4) {
+    if (op == "=") return;
+    static constexpr std::pair<const char*, const char*> operations[] = {
+        {"+=", "add"}, {"-=", "sub"}, {"*=", "mul"}, {"/=", "div"}, {"%=", "rem"},
+        {"&=", "and"}, {"|=", "or"}, {"^=", "xor"}, {"<<=", "sll"}, {">>=", "sra"}
+    };
+    const char* load = width == 1 ? "lbu" : width == 2 ? "lhu" : "lw";
+    out << "    " << load << " t2, " << offset << "(" << base << ")\n";
+    for (const auto& operation : operations) {
+        if (op == operation.first) {
+            out << "    " << operation.second << " t0, t2, t0\n";
+            return;
+        }
     }
 }
 
 void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string& targetReg,
                             std::stringstream& out, std::unordered_map<std::string, int>& varOffsets,
                             int depth) {
-    if (!expr) return;
+    if (!expr || !diagnostic.empty()) return;
 
     if (auto lit = ast_cast<LiteralExpr>(expr)) {
         if (lit->litKind == LiteralKind::Int) {
@@ -1240,28 +1437,43 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         } else if (u->op == "~") {
             emitExpr(u->operand, targetReg, out, varOffsets, depth);
             out << "    not " << targetReg << ", " << targetReg << "\n";
-        } else if (u->op == "++") {
-            if (auto targetVar = ast_cast<VarExpr>(u->operand)) {
-                int off = varOffsets[targetVar->name];
-                out << "    lw " << targetReg << ", " << off << "(sp)\n";
-                out << "    addi t2, " << targetReg << ", 1\n";
-                out << "    sw t2, " << off << "(sp)\n";
-                if (u->isPrefix) {
-                    out << "    addi " << targetReg << ", " << targetReg << ", 1\n";
-                }
-            }
-        } else if (u->op == "--") {
-            if (auto targetVar = ast_cast<VarExpr>(u->operand)) {
-                int off = varOffsets[targetVar->name];
-                out << "    lw " << targetReg << ", " << off << "(sp)\n";
-                out << "    addi t2, " << targetReg << ", -1\n";
-                out << "    sw t2, " << off << "(sp)\n";
-                if (u->isPrefix) {
-                    out << "    addi " << targetReg << ", " << targetReg << ", -1\n";
-                }
-            }
+        } else if (u->op == "++" || u->op == "--") {
+            auto var = ast_cast<VarExpr>(u->operand);
+            if (!var) return fail("increment requires a variable");
+            std::string address;
+            if (varOffsets.count(var->name)) {
+                address = std::to_string(varOffsets.at(var->name)) + "(sp)";
+            } else if (!currentClass.empty() && structs.at(currentClass).fields.count(var->name)) {
+                out << "    lw t1, " << varOffsets.at("this") << "(sp)\n";
+                address = std::to_string(structs.at(currentClass).fields.at(var->name).offset) + "(t1)";
+            } else if (globalVars.count(var->name)) {
+                out << "    la t1, " << var->name << "\n";
+                address = "0(t1)";
+            } else return fail("unknown increment target " + var->name);
+            out << "    lw t0, " << address << "\n";
+            out << "    addi t2, t0, " << (u->op == "++" ? 1 : -1) << "\n";
+            out << "    sw t2, " << address << "\n";
+            out << "    addi " << targetReg << ", " << (u->isPrefix ? "t2" : "t0") << ", 0\n";
         }
+    } else if (auto choice = ast_cast<ConditionalExpr>(expr)) {
+        auto other = newLabel("otherwise"), end = newLabel("choice_end");
+        emitTruth(choice->cond, out, varOffsets, depth);
+        out << "    beq t0, zero, " << other << "\n";
+        emitExpr(choice->yes, targetReg, out, varOffsets, depth);
+        out << "    jal zero, " << end << "\n" << other << ":\n";
+        emitExpr(choice->no, targetReg, out, varOffsets, depth);
+        out << end << ":\n";
     } else if (auto bin = ast_cast<BinaryExpr>(expr)) {
+        if (bin->op == "&&" || bin->op == "||") {
+            auto end = newLabel("logical_end");
+            emitTruth(bin->left, out, varOffsets, depth);
+            out << (bin->op == "&&" ? "    beq" : "    bne") << " t0, zero, " << end << "\n";
+            emitTruth(bin->right, out, varOffsets, depth);
+            out << end << ":\n    snez t0, t0\n";
+            if (targetReg[0] == 'f') out << "    fcvt.s.w " << targetReg << ", t0\n";
+            else if (targetReg != "t0") out << "    addi " << targetReg << ", t0, 0\n";
+            return;
+        }
         if (isFloatExpr(bin->left) || isFloatExpr(bin->right)) {
             int scratchOffset = depth * 4;
             emitExpr(bin->left, "ft0", out, varOffsets, depth);
@@ -1409,13 +1621,6 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         } else if (op == "!=") {
             out << "    sub t2, t0, t1\n";
             out << "    snez " << targetReg << ", t2\n";
-        } else if (op == "&&") {
-            out << "    snez t0, t0\n";
-            out << "    snez t1, t1\n";
-            out << "    and " << targetReg << ", t0, t1\n";
-        } else if (op == "||") {
-            out << "    or t2, t0, t1\n";
-            out << "    snez " << targetReg << ", t2\n";
         }
     } else if (auto asgn = ast_cast<AssignExpr>(expr)) {
         if (auto v = ast_cast<VarExpr>(asgn->target)) {
@@ -1457,16 +1662,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
 
                         emitExpr(asgn->value, "t0", out, varOffsets, depth);
                         out << "    lw t1, " << varOffsets["this"] << "(sp)\n";
-                        if (asgn->op == "+=") {
-                            out << "    lw t2, " << mOffset << "(t1)\n";
-                            out << "    add t0, t2, t0\n";
-                        } else if (asgn->op == "-=") {
-                            out << "    lw t2, " << mOffset << "(t1)\n";
-                            out << "    sub t0, t2, t0\n";
-                        } else if (asgn->op == "*=") {
-                            out << "    lw t2, " << mOffset << "(t1)\n";
-                            out << "    mul t0, t2, t0\n";
-                        }
+                        emitCompound(out, asgn->op, mOffset, "t1");
                         out << "    sw t0, " << mOffset << "(t1)\n";
                         if (targetReg != "t0") {
                             out << "    addi " << targetReg << ", t0, 0\n";
@@ -1506,16 +1702,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                 }
                 emitExpr(asgn->value, "t0", out, varOffsets, depth);
                 out << "    la t1, " << gName << "\n";
-                if (asgn->op == "+=") {
-                    out << "    lw t2, 0(t1)\n";
-                    out << "    add t0, t2, t0\n";
-                } else if (asgn->op == "-=") {
-                    out << "    lw t2, 0(t1)\n";
-                    out << "    sub t0, t2, t0\n";
-                } else if (asgn->op == "*=") {
-                    out << "    lw t2, 0(t1)\n";
-                    out << "    mul t0, t2, t0\n";
-                }
+                emitCompound(out, asgn->op, 0, "t1");
                 out << "    sw t0, 0(t1)\n";
                 if (targetReg != "t0") {
                     out << "    addi " << targetReg << ", t0, 0\n";
@@ -1554,16 +1741,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
             }
 
             emitExpr(asgn->value, "t0", out, varOffsets, depth);
-            if (asgn->op == "+=") {
-                out << "    lw t1, " << off << "(sp)\n";
-                out << "    add t0, t1, t0\n";
-            } else if (asgn->op == "-=") {
-                out << "    lw t1, " << off << "(sp)\n";
-                out << "    sub t0, t1, t0\n";
-            } else if (asgn->op == "*=") {
-                out << "    lw t1, " << off << "(sp)\n";
-                out << "    mul t0, t1, t0\n";
-            }
+            emitCompound(out, asgn->op, off, "sp");
             out << "    sw t0, " << off << "(sp)\n";
             if (targetReg != "t0") {
                 out << "    addi " << targetReg << ", t0, 0\n";
@@ -1603,16 +1781,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                     }
                 }
                 out << "    lw t0, " << scratchOffset << "(sp)\n";
-                if (asgn->op == "+=") {
-                    out << "    lw t2, " << mOffset << "(t1)\n";
-                    out << "    add t0, t2, t0\n";
-                } else if (asgn->op == "-=") {
-                    out << "    lw t2, " << mOffset << "(t1)\n";
-                    out << "    sub t0, t2, t0\n";
-                } else if (asgn->op == "*=") {
-                    out << "    lw t2, " << mOffset << "(t1)\n";
-                    out << "    mul t0, t2, t0\n";
-                }
+                emitCompound(out, asgn->op, mOffset, "t1");
                 out << "    sw t0, " << mOffset << "(t1)\n";
             } else {
                 if (auto targetVar = ast_cast<VarExpr>(mem->target)) {
@@ -1625,16 +1794,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                         }
                         out << "    lw t1, " << varOffsets["this"] << "(sp)\n";
                         out << "    lw t0, " << scratchOffset << "(sp)\n";
-                        if (asgn->op == "+=") {
-                            out << "    lw t2, " << mOffset << "(t1)\n";
-                            out << "    add t0, t2, t0\n";
-                        } else if (asgn->op == "-=") {
-                            out << "    lw t2, " << mOffset << "(t1)\n";
-                            out << "    sub t0, t2, t0\n";
-                        } else if (asgn->op == "*=") {
-                            out << "    lw t2, " << mOffset << "(t1)\n";
-                            out << "    mul t0, t2, t0\n";
-                        }
+                        emitCompound(out, asgn->op, mOffset, "t1");
                         out << "    sw t0, " << mOffset << "(t1)\n";
                     } else {
                         auto vtIt = currentVarTypes.find(targetVar->name);
@@ -1648,16 +1808,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                         }
                         int totalOff = varOffsets[targetVar->name] + mOffset;
                         out << "    lw t0, " << scratchOffset << "(sp)\n";
-                        if (asgn->op == "+=") {
-                            out << "    lw t2, " << totalOff << "(sp)\n";
-                            out << "    add t0, t2, t0\n";
-                        } else if (asgn->op == "-=") {
-                            out << "    lw t2, " << totalOff << "(sp)\n";
-                            out << "    sub t0, t2, t0\n";
-                        } else if (asgn->op == "*=") {
-                            out << "    lw t2, " << totalOff << "(sp)\n";
-                            out << "    mul t0, t2, t0\n";
-                        }
+                        emitCompound(out, asgn->op, totalOff, "sp");
                         out << "    sw t0, " << totalOff << "(sp)\n";
                     }
                 }
@@ -1729,14 +1880,17 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
 
             if (esize == 1) {
                 out << "    add t1, t1, t2\n";
+                emitCompound(out, asgn->op, 0, "t1", 1);
                 out << "    sb t0, 0(t1)\n";
             } else if (esize == 2) {
                 out << "    slli t2, t2, 1\n";
                 out << "    add t1, t1, t2\n";
+                emitCompound(out, asgn->op, 0, "t1", 2);
                 out << "    sh t0, 0(t1)\n";
             } else {
                 out << "    slli t2, t2, 2\n";
                 out << "    add t1, t1, t2\n";
+                emitCompound(out, asgn->op, 0, "t1", 4);
                 out << "    sw t0, 0(t1)\n";
             }
             if (targetReg != "t0") {
@@ -1749,6 +1903,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                 out << "    sw t0, " << scratchOffset << "(sp)\n";
                 emitExpr(u->operand, "t1", out, varOffsets, depth + 1);
                 out << "    lw t0, " << scratchOffset << "(sp)\n";
+                emitCompound(out, asgn->op, 0, "t1", 4);
                 out << "    sw t0, 0(t1)\n";
                 if (targetReg != "t0") {
                     out << "    addi " << targetReg << ", t0, 0\n";
@@ -1823,6 +1978,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
             }
         }
 
+        targetCallee = selectOverload(targetCallee, call->args);
         int intArgIdx = isMethodOnThis ? 1 : 0;
         int floatArgIdx = 0;
         for (size_t i = 0; i < call->args.size() && i < 8; ++i) {
@@ -1922,7 +2078,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         // Check if object is a namespace
         if (auto targetVar = ast_cast<VarExpr>(mcall->object)) {
             if (namespaces.count(targetVar->name)) {
-                std::string mangledName = targetVar->name + "_" + mcall->method;
+                std::string mangledName = selectOverload(targetVar->name + "_" + mcall->method, mcall->args);
                 int intArgIdx = 0;
                 int floatArgIdx = 0;
                 for (size_t i = 0; i < mcall->args.size() && i < 8; ++i) {
@@ -2175,11 +2331,9 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         // It's an error: propagate Result* by loading into a0, run defers, and return immediately!
         out << "    addi a0, t0, 0\n";
         if (!currentDefers.empty()) {
-            out << "    sw a0, 0(sp)\n";
-            for (auto it = currentDefers.rbegin(); it != currentDefers.rend(); ++it) {
-                emitStmt(*it, out, varOffsets);
-            }
-            out << "    lw a0, 0(sp)\n";
+            out << "    sw a0, " << varOffsets.at(".return") << "(sp)\n";
+            emitCleanup(0, out, varOffsets);
+            out << "    lw a0, " << varOffsets.at(".return") << "(sp)\n";
         }
         out << "    jal zero, .Lret_" << currentFunc << "\n";
         out << lblOk << ":\n";

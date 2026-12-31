@@ -166,8 +166,12 @@ measurement. Keep LVGL types private to the backend and preserve the module ABI.
 
 Use the compact diagnostic build described above with the desktop
 already active. The measurements above refer to 75a797c, before the
-window was added. The window build uses 1,307,632 bytes and leaves
-3,088 bytes in the installed application partition. Keep both options
+window was added. The original window build at 19c1169 used 1,307,632 bytes.
+After the compiler changes, Studio builds the RV32 code generator with
+-Os. The optional compact profile also uses -Os and -msave-restore for
+FatFs and VFS and -msave-restore for the LVGL probe. The revised window
+image uses 1,304,928 bytes and leaves 5,792 bytes. Storage validation on
+that experimental profile remains open. Keep both options
 off for ordinary Studio builds.
 
 ```sh

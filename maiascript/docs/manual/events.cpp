@@ -9,7 +9,7 @@ struct Screen : desktop::Backend {
 
     void draw(const std::string &name, const int32_t *a, int, int,
               const std::string &text) override {
-        if (name == "draw_button" && text == "Greet" && a[0] == 436 && a[1] == 295 &&
+        if (name == "draw_button" && text == "Greet" && a[0] == 424 && a[1] == 320 &&
             a[2] > 0 && a[3] > 0) button = true;
         if (name == "draw_text" && text == "Hello!" && step == 1) greeting = true;
         if (name == "fill_rect" && a[0] == 432 && a[1] == 380 && a[2] == 360) {
@@ -19,7 +19,7 @@ struct Screen : desktop::Backend {
     }
 
     desktop::Event next(int) override {
-        if (button) return step++ == 0 ? desktop::Event{"click", 1, 436, 295}
+        if (button) return step++ == 0 ? desktop::Event{"click", 1, 424, 320}
                                        : desktop::Event{"quit"};
         if (step >= 4) return {"quit"};
         ++step;

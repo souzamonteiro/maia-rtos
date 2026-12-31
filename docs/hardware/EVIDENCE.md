@@ -1,5 +1,27 @@
 # Hardware evidence register
 
+## Native MaiaScript control flow on Tab5
+
+2026-12-31, M5Stack Tab5, installed Studio firmware unchanged. Compiled
+the two [control flow examples](../../maiascript/docs/manual/02-language.md#loop-branch-and-assignment-examples)
+on macOS with build-ui/maiasc. Both produced byte-identical modules on
+a repeat build after the import line fix.
+
+| Example | Temporary SD filename | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| decisions | FLOW31.mobj | 748 | `5ea9933d070ff679805e230dfa6c372b0f97aba33d07f5fc3523ddecdf5b807f` |
+| select_readings | SEL31.mobj | 992 | `848450701e796844991c469fbfd8c169303e8a7f69d53649d0921c1dd6d32281` |
+
+Checked that both filenames were unused. For each module, used
+tools/maia-cli/maia.py to push and verify the file, execute
+`run /sd/<filename>`, remove only that test file and verify its
+absence in the SD listing. Both executions reported
+`Loader: Module returned 42 (0x2A)`. The shell then echoed flow-ready.
+The first exercised do/while, switch, break, continue and compound shift.
+The second exercised a binary literal, fixed-array foreach and ternary
+selection. The board ran host-generated code. The updated on-device
+compiler and the revised compact storage build were NOT RUN on hardware.
+
 ## Visible LVGL window on Tab5
 
 2026-12-31, Studio SMP on M5Stack Tab5. Started with a fresh read of

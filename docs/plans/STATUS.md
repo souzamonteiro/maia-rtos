@@ -4,6 +4,25 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript control flow and overload resolution — 2026-12-31
+
+HOST-TESTED. From maiascript/, `make test-control-flow` passed 45/45.
+The existing compiler suite passed 34/34 and parser lifetime checks passed.
+All seven freshly compiled applications passed scripted VM interaction
+tests. The [manual](../../maiascript/docs/manual/README.md) now has 23
+checked examples. The VM tested the Window form of Button directly,
+including its position, size and click callback. The grammar and
+generated parser were unchanged. The MaiaRTOS host suite passed 185/185.
+
+HARDWARE-TESTED. Both [Mac-built control flow modules](../hardware/EVIDENCE.md#native-maiascript-control-flow-on-tab5)
+returned 42 on Tab5. No changes to the installed firmware or applications.
+Studio cross-built at 1,286,256 bytes with size optimization for the
+compiler backend. The optional compact LVGL image used 1,304,928 bytes.
+The revised firmware profiles have not been flashed. Foreach is limited
+to named fixed-length local arrays and array parameters with matching
+scalar elements up to 32 bits. Overload resolution requires a unique
+match among the known argument types.
+
 ## MaiaScript Native manuals — 2026-12-31
 
 HOST-TESTED. The [three manuals and source index](../../maiascript/docs/manual/README.md)
@@ -14,7 +33,7 @@ GUI examples and processed scripted events. Its separate application suite
 passed 8/8. The key-value example was compiled only. Hardware deployment
 and visual inspection of these two new programs were NOT RUN.
 
-The [language limits](../../maiascript/docs/manual/02-language.md#implementation-limits-to-check-before-porting)
+The [language limits](https://github.com/souzamonteiro/maia-rtos/blob/8a6d4c8/maiascript/docs/manual/02-language.md#implementation-limits-to-check-before-porting)
 record accepted constructs with incorrect execution. A Window argument
 to ui.Button also produced a zero-width button in the new example. Use
 the documented Row form pending overload resolution tests. No changes
