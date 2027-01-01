@@ -4,6 +4,22 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript console output — 2027-01-01
+
+HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-console-output-on-tab5)
+for text and integer output. The desktop VM implements all five loader
+console calls. [Console mode](../../maiascript/docs/manual/03-applications.md#write-to-the-console)
+runs without SDL initialization and accepts SD and KV options. The Tk
+adapter encodes output separately from drawing commands. The binding
+inventory now finds 51 library declarations and 47 desktop hooks among
+54 native service names.
+
+On macOS, tests/console_vm.py passed with an unavailable video driver.
+CTest passed 10/10 and MAIA_TK_TEST=1 passed 23/23. All 30 manual
+listings and the buffer, text, KV and SD suites passed. The desktop
+formatter reads f32 from MaiaScript float registers. Native C variadic
+double promotion and argument placement remain open.
+
 ## MaiaScript byte buffers — 2027-01-01
 
 HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-byte-buffers-on-tab5).

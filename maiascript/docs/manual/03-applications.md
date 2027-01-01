@@ -37,6 +37,48 @@ ctest --test-dir build-ui/pinned -C Release --output-on-failure
 
 The pinned build downloads SDL2 during configuration. With a multi-configuration generator, look under Release for the executable. The tested Windows path uses Visual Studio for the VM. The source compiler commands here assume a Unix-like shell.
 
+## Write to the console
+
+Import maia.sys to write to the terminal on the desktop or to the USB
+console on Tab5. print writes a string verbatim. println and print_int
+append a newline. puts appends a newline and returns a nonnegative value
+on success. printf returns the number of bytes written or a negative
+value on output failure. Supply the correct types and argument count.
+
+<!-- module report -->
+```cpp
+import maia.sys;
+
+i32 main() {
+    print("sensor ");
+    println("ready");
+    if (printf("value=%04X\n", 42) != 11) { return 1; }
+    return 0;
+}
+```
+
+From maiascript/ after building the VM and checking the manual, run
+
+```sh
+build-ui/native/maia-vm build-ui/manual/examples/report.mobj --console
+```
+
+The output is two lines, `sensor ready` and `value=002A`. The VM sends
+console output to standard output even when a window is open. Use
+--console for programs that need no SDL window, audio or event loop.
+It accepts the SD and KV options. The process returns the guest exit code.
+
+The desktop VM supports %d, %i, %u, %x, %X, %c, %s, %% and %f, with up to
+seven arguments after the format, numeric widths through 256 and optional
+zero padding. Use up to nine decimal places for %f. Unsupported conversions
+and invalid guest string addresses stop execution with a diagnostic.
+Use print for arbitrary strings containing percent signs.
+
+Float formatting in the VM reads MaiaScript f32 registers. Native C printf
+expects promoted double arguments for %f. Avoid %f and sys.printFloat on
+Tab5 until the compiler supports that calling convention. The compiler's
+--run emulator has separate host hooks.
+
 ## Build a window with a real callback
 
 The following module draws a button and a status label. Press the button to change the label. Close the window with X. The status pointer must remain available to the callback while the event loop runs.
@@ -388,7 +430,7 @@ The following distinctions apply to the library sources shipped with this editio
 
 | Import | What to expect |
 |---|---|
-| maia.sys | Output and timing wrappers. Check host availability for printf, cycles and millis |
+| maia.sys | Console output and timing wrappers. The desktop VM lacks cycles |
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
 | maia.buffer | Byte fill, copy, overlapping move and equality on Tab5 and the desktop VM |
 | maia.text | Native byte length, comparison and prefix tests on Tab5 and the desktop VM |

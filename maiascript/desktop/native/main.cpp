@@ -33,6 +33,15 @@ lv_obj_t *label(lv_obj_t *parent, const std::string &caption, int color) {
     return obj;
 }
 
+class Console final : public desktop::Backend {
+    void draw(const std::string &, const int32_t *, int, int, const std::string &) override {
+        throw std::runtime_error("Display or audio requested in console mode");
+    }
+    desktop::Event next(int) override {
+        throw std::runtime_error("Event loop requested in console mode");
+    }
+};
+
 class Display final : public desktop::Backend {
     lv_obj_t *screen;
     SDL_Window *window;
@@ -341,7 +350,7 @@ static int runApp(const desktop::Image &image, const char *option, const char *n
 }
 
 int main(int argc, char **argv) try {
-    const char *usage = "Usage: maia-vm file.mobj [--notes | --sd DIR | --sd-ro DIR] "
+    const char *usage = "Usage: maia-vm file.mobj [--notes | [--console] [--sd DIR | --sd-ro DIR]] "
                         "[--kv DIR | --kv-ro DIR] or file.mobj --<app>-test";
     if (argc < 2) throw std::runtime_error(usage);
     auto image = loadModule(argv[1]);
@@ -350,10 +359,11 @@ int main(int argc, char **argv) try {
             return runApp(app,option,path,sd);
         });
     std::optional<desktop::SdRoot> sd, kv;
-    bool notes = false;
+    bool notes = false, console = false;
     for (int i=2; i<argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--notes" && !notes && !sd) notes = true;
+        if (arg == "--console" && !console && !notes) console = true;
+        else if (arg == "--notes" && !notes && !sd && !console) notes = true;
         else if ((arg == "--sd" || arg == "--sd-ro") && !sd && !notes && i+1 < argc)
             sd.emplace(argv[++i],arg == "--sd-ro");
         else if ((arg == "--kv" || arg == "--kv-ro") && !kv && i+1 < argc)
@@ -368,6 +378,10 @@ int main(int argc, char **argv) try {
                 throw std::runtime_error("Keep the KV directory outside /sd");
             if (p == p.root_path()) break;
         }
+    }
+    if (console) {
+        Console terminal;
+        return desktop::run(image,terminal,nullptr,false,sd ? &*sd : nullptr,kv ? &*kv : nullptr);
     }
     if (sd) std::cout << "/sd " << (sd->isReadOnly() ? "(read only) " : "(read/write) ")
                       << sd->path() << std::endl;

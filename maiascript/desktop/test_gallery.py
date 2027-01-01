@@ -1,4 +1,5 @@
 """Run the shipped MaiaScript sources, including their real RV32 callbacks."""
+import io
 import os
 import subprocess
 import tempfile
@@ -29,6 +30,16 @@ class Apps(unittest.TestCase):
         session = Session(app, self.notes)
         self.addCleanup(session.close)
         return session, session.exchange()
+
+    def test_console_protocol(self):
+        session = Session.__new__(Session)
+        data = "ready 999\nação\n"
+        lines = ["console " + data.encode().hex() + "\n", "ready 50\n"]
+        session.proc = SimpleNamespace(stdout=iter(lines))
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(session.exchange(), [])
+            self.assertEqual(output.getvalue(), data)
+        self.assertEqual(session.tick, 50)
 
     def test_pointer_self_test(self):
         result = subprocess.run([BUILD / "runner", BUILD / "gallery.s", self.notes,

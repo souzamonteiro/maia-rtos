@@ -5,6 +5,11 @@
 #include <stdexcept>
 
 struct Screen : desktop::Backend {
+    std::string output;
+    bool console(const std::string &bytes) override {
+        output += bytes;
+        return true;
+    }
     bool button = false, greeting = false, filled = false, cleared = false;
     int step = 0;
 
@@ -51,6 +56,8 @@ int main(int argc, char **argv) {
     if (desktop::run(loadModule("pulse.mobj"), timer) || timer.calls != 2 || timer.tones != 1)
         throw std::runtime_error("Expected two callbacks and one beep");
     Screen first, second;
+    if (desktop::run(loadModule("report.mobj"), first) || first.output != "sensor ready\nvalue=002A\n")
+        throw std::runtime_error("Unexpected console report");
     if (desktop::run(loadModule("packet.mobj"), first) != 42)
         throw std::runtime_error("Unexpected buffer result");
     if (desktop::run(loadModule("check_prefix.mobj"), first) != 42)

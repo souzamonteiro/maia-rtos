@@ -556,6 +556,8 @@ or during F10, after the drivers are integrated.
 - [x] Verify [native Result ownership](STATUS.md#native-maiascript-result-values--2027-01-01), propagation, deferred cleanup and repeated KV reads. Copies share pointer payloads.
 - [x] Expose [byte length, comparison and prefixes](STATUS.md#maiascript-text-services--2027-01-01) on Tab5 and the desktop VM.
 - [x] Check [binary buffer operations](STATUS.md#maiascript-byte-buffers--2027-01-01) on Tab5 and the VM, including overlap and VM memory limits.
+- [x] Verify [console text and integer output](STATUS.md#maiascript-console-output--2027-01-01) on Tab5 and in the desktop VM.
+- [ ] Support native variadic float promotion and RV32 argument placement for printf. Verify mixed integer and float output on Tab5.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

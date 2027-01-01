@@ -1,5 +1,6 @@
 """Tk display and input adapter for the MaiaScript RV32 desktop runner."""
 import subprocess
+import sys
 import time
 import tkinter as tk
 from tkinter import messagebox
@@ -36,6 +37,10 @@ class Session:
             self.proc.stdin.flush()
         batch = []
         for line in self.proc.stdout:
+            if line.startswith("console "):
+                sys.stdout.write(bytes.fromhex(line[8:]).decode("utf-8", "replace"))
+                sys.stdout.flush()
+                continue
             op, args = decode(line)
             if op == "ready":
                 self.tick = args[0]

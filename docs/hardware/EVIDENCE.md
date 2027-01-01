@@ -1,5 +1,24 @@
 # Hardware evidence register
 
+## MaiaScript console output on Tab5
+
+2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. From
+maiascript/ on macOS, ran
+`build-ui/maiasc tests/console_values.ms -I lib -c -o /private/tmp/CON01.mobj`.
+Local SHA-256 of the 2,716-byte module was
+`926e8c3f43913c82ad6bcd526a9303e81e0b5afe47886bffe163330f77f0d791`.
+Verified the SD name was unused, transferred the file with maia.py push
+and checked the readback, size and MNM-1 status.
+
+All three runs of `run /sd/CON01.mobj` returned 42. Each USB transcript
+contained the same seven output lines as maia-vm --console after newline
+normalization. The [probe](../../maiascript/tests/console_values.ms)
+exercised print, println, print_int, puts, printf, sys wrappers, integer
+padding, escaped percent signs and formatted byte counts. Verified removal
+of the temporary module. Local log is at
+`../maia-rtos-recovery/lvgl-20261231/console-20270101/results.log`.
+Float formatting and malformed input tests ran only in the VM.
+
 ## MaiaScript byte buffers on Tab5
 
 2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. From

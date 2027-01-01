@@ -388,6 +388,9 @@ namespace strings
 ## lib/sys.ms
 
 ```text
+extern void print(string value);
+extern void println(string value);
+extern void print_int(i32 value);
 extern i32 printf(string fmt, ...);
 extern i32 puts(string s);
 extern u32 cycles();

@@ -13,6 +13,23 @@ The launcher builds the host tools and the seven applications under
 `maiascript/build-ui`. Run the command again after editing an application.
 No board, SD card, network service or firmware change is required.
 
+## Run a console program
+
+Build from the repository root. The VM uses standard output and returns
+the guest exit code. This probe prints seven lines and exits with 42.
+
+```sh
+cd maiascript
+make build-ui/maiasc vm-build
+build-ui/maiasc tests/console_values.ms -I lib -c -o build-ui/console.mobj
+build-ui/native/maia-vm build-ui/console.mobj --console
+```
+
+The --console option skips SDL initialization and accepts --sd, --sd-ro,
+--kv and --kv-ro. Use the regular window mode for UI and audio.
+See the [console guide](../docs/manual/03-applications.md#write-to-the-console)
+for supported formats and the native floating-point limitation.
+
 ## Native RV32 VM
 
 Open **MaiaScript VM Apps.command** on macOS to choose one of seven

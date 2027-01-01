@@ -22,6 +22,7 @@ struct Backend {
     virtual ~Backend() = default;
     virtual void draw(const std::string &name, const int32_t *args, int count,
                       int label, const std::string &caption) = 0;
+    virtual bool console(const std::string &bytes);
     virtual void dirty(bool) {}
     virtual Event next(int interval) = 0;
 };

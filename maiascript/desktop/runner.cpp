@@ -12,6 +12,12 @@ static void hexText(const std::string &s) {
 }
 
 struct TkBackend : desktop::Backend {
+    bool console(const std::string &bytes) override {
+        std::cout << "console ";
+        hexText(bytes);
+        std::cout << std::endl;
+        return bool(std::cout);
+    }
     void draw(const std::string &name, const int32_t *args, int count,
               int label, const std::string &caption) override {
         std::cout << name;
