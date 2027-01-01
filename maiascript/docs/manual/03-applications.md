@@ -53,6 +53,8 @@ i32 main() {
     print("sensor ");
     println("ready");
     if (printf("value=%04X\n", 42) != 11) { return 1; }
+    f32 reading = 21.25;
+    printf("sensor %d = %.2f %s\n", 2, reading, "C");
     return 0;
 }
 ```
@@ -63,7 +65,8 @@ From maiascript/ after building the VM and checking the manual, run
 build-ui/native/maia-vm build-ui/manual/examples/report.mobj --console
 ```
 
-The output is two lines, `sensor ready` and `value=002A`. The VM sends
+The output is `sensor ready`, `value=002A` and `sensor 2 = 21.25 C` on
+separate lines. The VM sends
 console output to standard output even when a window is open. Use
 --console for programs that need no SDL window, audio or event loop.
 It accepts the SD and KV options. The process returns the guest exit code.
@@ -74,10 +77,17 @@ zero padding. Use up to nine decimal places for %f. Unsupported conversions
 and invalid guest string addresses stop execution with a diagnostic.
 Use print for arbitrary strings containing percent signs.
 
-Float formatting in the VM reads MaiaScript f32 registers. Native C printf
-expects promoted double arguments for %f. Avoid %f and sys.printFloat on
-Tab5 until the compiler supports that calling convention. The compiler's
---run emulator has separate host hooks.
+Pass an f32 expression to %f. An integer such as 2 requires %d, while
+2.0 uses %f. The compiler promotes each floating argument of an external
+printf call to a C double. The Tab5, desktop VM and compiler --run emulator
+read aligned pairs of integer registers and then the stack. Ordinary
+MaiaScript functions still receive f32 arguments in floating registers.
+The promotion applies specifically to printf. It does not implement
+general variadic calls or change the precision of MaiaScript arithmetic.
+
+Recompile modules that call printf with floats or use sys.printFloat.
+A module built with the updated compiler works on the existing Tab5
+loader. Update the desktop VM together with the compiler.
 
 ## Build a window with a real callback
 

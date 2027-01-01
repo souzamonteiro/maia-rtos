@@ -25,6 +25,14 @@ with tempfile.TemporaryDirectory() as folder:
     check(root / "tests/console_values.ms", expected)
     check(root / "tests/console_values.ms", expected, options=("--console", "--sd-ro", folder))
     check(root / "tests/pairs/17_printf/main.ms", "Format test: int=42, hex=ff, char=A, str=PASS\n")
+    floats = root / "tests/printf_float.ms"
+    lines = ("1.250000\n-17 2.50 ok -3.5\n1.0 2.0 3.0 4 5.25 end\n"
+             "1 2 3 4 5 6.5 7\n1.5 2.5 3.5 4.5 5.5 6.5 7.5\n")
+    check(floats, lines)
+    emulated = subprocess.run([root / "build-ui/maiasc", floats, "-I", "lib", "--run"],
+                              cwd=root, capture_output=True, text=True, timeout=30)
+    if emulated.returncode != 42 or emulated.stdout != lines + "42\n":
+        sys.exit(f"Unexpected compiler printf output: {emulated!r}")
     source = Path(folder) / "probe.ms"
     source.write_text(r'''import maia.sys;
 i32 main() {
@@ -37,6 +45,11 @@ i32 main() {
 }
 ''', encoding="utf-8")
     check(source, "\n1.250000\n-17 2.50 4294967295\nação")
+    source.write_text('import maia.sys;\ni32 main() { printf("x",1,2,3,4,5,6,7,8); return 42; }')
+    rejected = subprocess.run([root / "build-ui/maiasc", source, "-I", "lib", "-o", module],
+                              cwd=root, capture_output=True, text=True, timeout=30)
+    if not rejected.returncode or "invalid printf argument count" not in rejected.stderr:
+        sys.exit(f"Excess arguments must fail at compile time: {rejected!r}")
     for statement, error in [
         ('printf("bad%n", 1)', "Unsupported printf format"),
         ('printf("bad%")', "Incomplete printf format"),

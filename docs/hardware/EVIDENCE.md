@@ -1,5 +1,28 @@
 # Hardware evidence register
 
+## MaiaScript floating printf on Tab5
+
+2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. The
+[RV32 integer calling convention](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention)
+defines register pairing and stack placement for aligned variadic arguments.
+From maiascript/ on macOS ran
+`build-ui/maiasc tests/printf_float.ms -I lib -c -o /private/tmp/FLT01.mobj`.
+Local SHA-256 of the 3,324-byte module was
+`521689321bbeb5504fe4ff1141ff70ff90cc268a3866b6dadd0d19143b981424`.
+Verified the name was free, used maia.py push with byte readback and
+checked the MNM-1 status and size.
+
+Three runs of `run /sd/FLT01.mobj` returned 42. Each USB transcript
+matched the five lines from maia-vm --console after newline normalization.
+The [probe](../../maiascript/tests/printf_float.ms) checks sys.printFloat,
+mixed strings, integers and floats, the formatted byte count, a register
+gap, an integer following a spilled double and seven floating arguments.
+Verified SD cleanup. Local log is at
+`../maia-rtos-recovery/lvgl-20261231/float-20270101/results.log`.
+A final rebuild after compacting compiler strings produced an identical module.
+The Studio and optional compact LVGL images passed structural checks
+only. The installed on-device compiler was not updated or tested.
+
 ## MaiaScript console output on Tab5
 
 2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. From

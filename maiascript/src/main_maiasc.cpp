@@ -7,6 +7,7 @@
 #include "parser.hpp"
 #include "codegen_riscv.hpp"
 #include "emulator_rv32.hpp"
+#include "guest_printf.hpp"
 #include "../../assembler/include/riscv_asm.hpp"
 #include "../../assembler/include/riscv_disasm.hpp"
 
@@ -224,51 +225,9 @@ int main(int argc, char* argv[]) {
             return 0;
         });
         emu.registerHostFunction("printf", [](maiascript::EmulatorRV32& e) -> int32_t {
-            uint32_t fmt_ptr = e.regs[10];
-            int argIdx = 11; // a1 is reg 11
-            int fArgIdx = 0;
-            int count = 0;
-            while (fmt_ptr < e.memory.size() && e.memory[fmt_ptr] != 0) {
-                char ch = (char)e.memory[fmt_ptr++];
-                if (ch == '%' && fmt_ptr < e.memory.size()) {
-                    char spec = (char)e.memory[fmt_ptr++];
-                    if (spec == 'd' || spec == 'i') {
-                        int32_t val = (argIdx <= 17) ? (int32_t)e.regs[argIdx++] : 0;
-                        std::cout << val;
-                    } else if (spec == 'u') {
-                        uint32_t val = (argIdx <= 17) ? e.regs[argIdx++] : 0;
-                        std::cout << val;
-                    } else if (spec == 'x') {
-                        uint32_t val = (argIdx <= 17) ? e.regs[argIdx++] : 0;
-                        std::cout << std::hex << val << std::dec;
-                    } else if (spec == 'X') {
-                        uint32_t val = (argIdx <= 17) ? e.regs[argIdx++] : 0;
-                        std::cout << std::uppercase << std::hex << val << std::nouppercase << std::dec;
-                    } else if (spec == 'c') {
-                        char val = (argIdx <= 17) ? (char)e.regs[argIdx++] : 0;
-                        std::cout << val;
-                    } else if (spec == 's') {
-                        uint32_t s_ptr = (argIdx <= 17) ? e.regs[argIdx++] : 0;
-                        while (s_ptr < e.memory.size() && e.memory[s_ptr] != 0) {
-                            std::cout << (char)e.memory[s_ptr++];
-                        }
-                    } else if (spec == 'f') {
-                        float f = 0.0f;
-                        if (fArgIdx < 8) {
-                            uint32_t raw = e.fregs[fArgIdx++];
-                            std::memcpy(&f, &raw, 4);
-                        }
-                        std::cout << f;
-                    } else if (spec == '%') {
-                        std::cout << '%';
-                    }
-                } else {
-                    std::cout << ch;
-                }
-                count++;
-            }
-            std::cout << std::flush;
-            return count;
+            auto bytes = maiascript::guest::formatConsole(e);
+            std::cout << bytes << std::flush;
+            return std::cout ? int(bytes.size()) : -1;
         });
 
         // Patch external calls from relocations

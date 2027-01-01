@@ -316,6 +316,7 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
     out << ".align 2\n\n";
 
     diagnostic.clear();
+    needsDoublePromotion = false;
     if (!program) {
         fail("missing program");
         return {};
@@ -438,6 +439,43 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
             out << "    ret\n\n";
         }
     }
+
+    // RV32F lacks fcvt.d.s. Widen the exact binary32 bits in t0 to t0:t1
+    // without a new runtime import. Preserve a0..a7 across this local call.
+    // t2 holds the left-aligned fraction, t3 the rebased exponent.
+    if (needsDoublePromotion) out << R"(
+.Lpromote:
+	srli t1, t0, 31
+	slli t1, t1, 31
+	slli t2, t0, 9
+	slli t3, t0, 1
+	srli t3, t3, 24
+	beq t3, zero, .Ltiny
+	li t4, 255
+	beq t3, t4, .Lspecial
+	addi t3, t3, 896
+	jal zero, .Lpack
+.Lspecial:
+	li t3, 2047
+	jal zero, .Lpack
+.Ltiny:
+	beq t2, zero, .Lpack
+	li t3, 896
+.Lnormalize:
+	blt t2, zero, .Lleading
+	slli t2, t2, 1
+	addi t3, t3, -1
+	jal zero, .Lnormalize
+.Lleading:
+	slli t2, t2, 1
+.Lpack:
+	slli t0, t2, 20
+	srli t2, t2, 12
+	slli t3, t3, 20
+	or t1, t1, t3
+	or t1, t1, t2
+	ret
+)";
 
     // 4. Emit global variables in .data
     if (!globalVars.empty()) {
@@ -1995,9 +2033,21 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         std::string targetCallee = callTarget(call,isMethodOnThis);
         int intArgIdx = isMethodOnThis ? 1 : 0;
         int floatArgIdx = 0;
+        auto vit = varOffsets.find(targetCallee);
+        const bool cPrintf = targetCallee == "printf" && vit == varOffsets.end()
+                             && !overloads.count(targetCallee);
+        if (cPrintf && (call->args.empty() || call->args.size() > 8 || depth + call->args.size() >= 16))
+            return fail("invalid printf argument count or depth");
+        // psABI integer calling convention for variadic doubles. Word 8
+        // starts the outgoing stack area, including any alignment gap.
+        int words = 0;
+        bool wide[8] = {};
         for (size_t i = 0; i < call->args.size() && i < 8; ++i) {
             int argSlot = (depth + 1 + i) * 4;
-            if (isFloatExpr(call->args[i])) {
+            wide[i] = isFloatExpr(call->args[i]);
+            if (cPrintf && wide[i] && !i) return fail("invalid printf format");
+            if (cPrintf) words = wide[i] ? ((words + 1) & ~1) + 2 : words + 1;
+            if (wide[i]) {
                 emitExpr(call->args[i], "ft0", out, varOffsets, depth + 1 + i);
                 out << "    fsw ft0, " << argSlot << "(sp)\n";
             } else {
@@ -2005,22 +2055,34 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                 out << "    sw t0, " << argSlot << "(sp)\n";
             }
         }
+        const int outgoing = words > 8 ? ((words - 8) * 4 + 15) & ~15 : 0;
+        if (outgoing) out << "    addi sp, sp, -" << outgoing << "\n";
         if (isMethodOnThis) {
             out << "    lw a0, " << varOffsets["this"] << "(sp)\n";
         }
         for (size_t i = 0; i < call->args.size() && i < 8; ++i) {
             int argSlot = (depth + 1 + i) * 4;
-            if (isFloatExpr(call->args[i])) {
+            if (cPrintf && (wide[i] || intArgIdx >= 8)) {
+                out << "    lw t0, " << argSlot + outgoing << "(sp)\n";
+                if (wide[i]) {
+                    needsDoublePromotion = true;
+                    intArgIdx = (intArgIdx + 1) & ~1;
+                    out << "    jal ra, .Lpromote\n";
+                }
+                for (int j = 0; j < (wide[i] ? 2 : 1); ++j, ++intArgIdx) {
+                    if (intArgIdx < 8) out << "    mv a" << intArgIdx << ", t" << j << "\n";
+                    else out << "    sw t" << j << ", " << (intArgIdx - 8) * 4 << "(sp)\n";
+                }
+            } else if (wide[i]) {
                 if (floatArgIdx < 8) {
                     out << "    flw fa" << floatArgIdx++ << ", " << argSlot << "(sp)\n";
                 }
             } else {
                 if (intArgIdx < 8) {
-                    out << "    lw a" << intArgIdx++ << ", " << argSlot << "(sp)\n";
+                    out << "    lw a" << intArgIdx++ << ", " << argSlot + outgoing << "(sp)\n";
                 }
             }
         }
-        auto vit = varOffsets.find(targetCallee);
         if (vit != varOffsets.end()) {
             out << "    lw t2, " << vit->second << "(sp)\n";
             out << "    jalr ra, 0(t2)\n";
@@ -2028,6 +2090,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
             out << "    call " << targetCallee << "\n";
         }
 
+        if (outgoing) out << "    addi sp, sp, " << outgoing << "\n";
         bool isFloatRet = false;
         auto fit = functionReturnTypes.find(targetCallee);
         if (fit != functionReturnTypes.end() && resultValue(fit->second)) emitResultCall(depth, out);

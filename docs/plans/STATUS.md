@@ -4,6 +4,21 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript floating printf — 2027-01-01
+
+HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-floating-printf-on-tab5)
+with a host-built module. External printf calls promote f32 to binary64
+with a local RV32 helper. The VM and compiler emulator now share a decoder.
+[Rebuild affected modules](../../maiascript/docs/manual/03-applications.md#write-to-the-console)
+and update the VM. Other variadic C functions remain outside this change.
+
+On macOS, make -C maiascript test-printf checked 100,016 input patterns.
+Finite values and infinities matched host conversion exactly. NaNs were
+checked by classification. The console tests, 60 control flow cases, 34
+compiler regressions, 10 CTest cases, 23 Tk tests and 30 manual listings
+passed. Studio built at 1,291,440 bytes. The optional compact LVGL image
+built at 1,310,032 bytes with only 688 bytes remaining in the app partition.
+
 ## MaiaScript console output — 2027-01-01
 
 HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-console-output-on-tab5)
@@ -16,9 +31,8 @@ inventory now finds 51 library declarations and 47 desktop hooks among
 
 On macOS, tests/console_vm.py passed with an unavailable video driver.
 CTest passed 10/10 and MAIA_TK_TEST=1 passed 23/23. All 30 manual
-listings and the buffer, text, KV and SD suites passed. The desktop
-formatter reads f32 from MaiaScript float registers. Native C variadic
-double promotion and argument placement remain open.
+listings and the buffer, text, KV and SD suites passed. The subsequent floating printf change above supersedes the initial
+VM-only calling convention for floats.
 
 ## MaiaScript byte buffers — 2027-01-01
 

@@ -10,6 +10,7 @@
 #include "parser.hpp"
 #include "codegen_riscv.hpp"
 #include "emulator_rv32.hpp"
+#include "guest_printf.hpp"
 
 #include "../../assembler/include/riscv_asm.hpp"
 #include "../../assembler/include/riscv_disasm.hpp"
@@ -295,25 +296,7 @@ int main() {
                 ++logs;
                 if (!debug) unexpected_log = true;
             }
-            uint32_t fmt_ptr = e.regs[10];
-            int argIdx = 11;
-            int fArgIdx = 0;
-            int count = 0;
-            while (fmt_ptr < e.memory.size() && e.memory[fmt_ptr] != 0) {
-                char ch = (char)e.memory[fmt_ptr++];
-                if (ch == '%' && fmt_ptr < e.memory.size()) {
-                    char spec = (char)e.memory[fmt_ptr++];
-                    if (spec == 'd' || spec == 'i') {
-                        if (argIdx <= 17) argIdx++;
-                    } else if (spec == 'u' || spec == 'x' || spec == 'X' || spec == 'c' || spec == 's') {
-                        if (argIdx <= 17) argIdx++;
-                    } else if (spec == 'f') {
-                        if (fArgIdx < 8) fArgIdx++;
-                    }
-                }
-                count++;
-            }
-            return count;
+            return int(maiascript::guest::formatConsole(e).size());
         });
 
         // Patch external calls from relocations

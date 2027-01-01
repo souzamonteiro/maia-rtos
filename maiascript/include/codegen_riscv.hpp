@@ -41,6 +41,7 @@ private:
         if (diagnostic.empty()) diagnostic = message;
     }
     CodegenOptions options;
+    bool needsDoublePromotion = false;
     int labelCounter;
     int currentFrameSize;
     int resultBase = 0, resultEnd = 0;

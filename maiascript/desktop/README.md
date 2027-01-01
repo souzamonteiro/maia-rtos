@@ -28,7 +28,8 @@ build-ui/native/maia-vm build-ui/console.mobj --console
 The --console option skips SDL initialization and accepts --sd, --sd-ro,
 --kv and --kv-ro. Use the regular window mode for UI and audio.
 See the [console guide](../docs/manual/03-applications.md#write-to-the-console)
-for supported formats and the native floating-point limitation.
+for supported formats. Rebuild modules that pass floating arguments to
+printf when upgrading the VM and compiler.
 
 ## Native RV32 VM
 

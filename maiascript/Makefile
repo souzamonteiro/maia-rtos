@@ -36,12 +36,12 @@ src/%.o: src/%.cpp
 ../assembler/src/%.o: ../assembler/src/%.cpp
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
-bin/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp $(COMMON_OBJS)
+bin/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp include/guest_printf.hpp $(COMMON_OBJS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< $(COMMON_OBJS) -o $@
 	@cp $@ maiasc
 
-bin/test_compiler: tests/test_compiler.cpp include/emulator_rv32.hpp $(COMMON_OBJS)
+bin/test_compiler: tests/test_compiler.cpp include/emulator_rv32.hpp include/guest_printf.hpp $(COMMON_OBJS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< $(COMMON_OBJS) -o $@
 
@@ -49,7 +49,7 @@ bin/test_parser_lifetime: tests/test_parser_lifetime.cpp src/parser.o ../lib/mai
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< src/parser.o ../lib/maiaregex/maia_regex.o -o $@
 
-test: bin/test_compiler bin/test_parser_lifetime test-control-flow
+test: bin/test_compiler bin/test_parser_lifetime test-control-flow test-printf
 	@./bin/test_compiler
 	@./bin/test_parser_lifetime
 
@@ -58,6 +58,14 @@ clean:
 
 # Desktop builds stay separate from the checked-in compiler binaries.
 UI_DIR = build-ui
+$(UI_DIR)/printf-promotion: tests/printf_promotion.cpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(filter %.cpp %.o,$^) -o $@
+
+.PHONY: test-printf
+test-printf: $(UI_DIR)/maiasc $(UI_DIR)/printf-promotion
+	$(UI_DIR)/maiasc tests/printf_float.ms -I lib -o $(UI_DIR)/printf_float.s
+	$(UI_DIR)/printf-promotion $(UI_DIR)/printf_float.s
+
 .PHONY: test-control-flow
 test-control-flow: $(UI_DIR)/maiasc
 	python3 tests/control_flow.py $<
@@ -71,10 +79,10 @@ $(UI_DIR):
 $(UI_DIR)/kv.o: ../services/kv.c ../include/maia/services/kv.h | $(UI_DIR)
 	$(CC) -std=c11 -O2 -I../include -c $< -o $@
 
-$(UI_DIR)/runner: desktop/kv.cpp desktop/kv.hpp $(UI_DIR)/kv.o desktop/runner.cpp desktop/runtime.cpp desktop/sd.cpp desktop/sd.hpp desktop/runtime.hpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
+$(UI_DIR)/runner: desktop/kv.cpp desktop/kv.hpp $(UI_DIR)/kv.o desktop/runner.cpp desktop/runtime.cpp desktop/sd.cpp desktop/sd.hpp desktop/runtime.hpp include/emulator_rv32.hpp include/guest_printf.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -I../include $(filter %.cpp %.o,$^) -o $@
 
-$(UI_DIR)/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp $(COMMON_OBJS) | $(UI_DIR)
+$(UI_DIR)/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp include/guest_printf.hpp $(COMMON_OBJS) | $(UI_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< $(COMMON_OBJS) -o $@
 
 $(UI_DIR)/%.s: apps/%/main.ms $(UI_LIBS) $(UI_DIR)/maiasc
