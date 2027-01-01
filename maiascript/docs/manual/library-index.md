@@ -266,6 +266,18 @@ namespace ui
     SpinBox* SpinBox(Window* win, i32 low, i32 high, i32 initial)
 ```
 
+## lib/maia/text.ms
+
+```text
+extern u32 strlen(string value);
+extern i32 strcmp(string left, string right);
+extern i32 strncmp(string left, string right, u32 count);
+namespace text
+    u32 byteLength(string value)
+    i32 compare(string left, string right)
+    i32 startsWith(string value, string prefix)
+```
+
 ## lib/math.ms
 
 ```text

@@ -1,5 +1,24 @@
 # Hardware evidence register
 
+## MaiaScript text services on Tab5
+
+2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. From
+maiascript/ on macOS, ran
+`build-ui/maiasc tests/text_values.ms -I lib -c -o /private/tmp/TXT01.mobj`.
+The 3,616-byte module had local SHA-256
+`821231c0ef0364831e94587e2e25aead6de8dac689ccef33a78e9d6730226d6a`.
+The installed modinfo omits the digest. The initial digest assertion
+stopped before execution. After cleanup, repeated the transfer with
+maia.py push, verified by byte-for-byte readback and checked the size
+and valid MNM-1 status with modinfo.
+
+Three invocations of `run /sd/TXT01.mobj` returned 42. The
+[probe](../../maiascript/tests/text_values.ms) checks UTF-8 byte length,
+unsigned comparison, empty and null strings, prefixes and comparison limits.
+Verified removal of the temporary file. Logs are in
+`../maia-rtos-recovery/lvgl-20261231/text-20270101/installed.log`.
+The invalid-address tests in text_vm.py are exclusive to the VM.
+
 ## MaiaScript Result values on Tab5
 
 2027-01-01, M5Stack Tab5. Backed up the installed Studio application

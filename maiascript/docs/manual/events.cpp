@@ -51,6 +51,8 @@ int main(int argc, char **argv) {
     if (desktop::run(loadModule("pulse.mobj"), timer) || timer.calls != 2 || timer.tones != 1)
         throw std::runtime_error("Expected two callbacks and one beep");
     Screen first, second;
+    if (desktop::run(loadModule("check_prefix.mobj"), first) != 42)
+        throw std::runtime_error("Unexpected text prefix result");
     desktop::SdRoot writable(argv[1],false), readOnly(argv[1],true);
     auto save = loadModule("save_setting.mobj"), read = loadModule("setting.mobj");
     if (desktop::run(read,first) != 3 ||

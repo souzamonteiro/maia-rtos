@@ -217,6 +217,32 @@ longer than 2,000 ms. A zero return does not guarantee audible output.
 
 **Dialogs.** A modal dialog owns input until resolved. Keep its state separate from the background window. The VM supports one modal dialog and one active pointer. Do not assume that every native LVGL widget or event has a MaiaScript binding.
 
+## Compare text by byte
+
+Import maia.text for the Tab5 loader and desktop VM. These calls borrow
+NUL-terminated strings during the call. byteLength counts bytes up to the
+first NUL. compare returns a negative number, zero or a positive number
+in unsigned byte order. startsWith checks a case-sensitive prefix. An empty
+prefix matches every non-null string. There is no Unicode normalization.
+
+<!-- module check_prefix -->
+```cpp
+import maia.text;
+
+i32 main() {
+    string name = "ação.txt";
+    if (text.byteLength(name) != 10) { return 1; }
+    if (text.compare(name, "z") >= 0) { return 2; }
+    if (text.startsWith(name, "aç")) { return 42; }
+    return 3;
+}
+```
+
+A null string has length zero and compares below any non-null string.
+Two null strings compare equal. startsWith returns false if either argument
+is null. The desktop VM returns the result of main for modules that do
+not import host_app_run. The example above exits with code 42.
+
 ## Text files and persistent settings
 
 The file wrapper in lib/fs.ms provides fs.exists, fs.readText, fs.writeText and fs.remove. Check results before extracting values. For each new runtime verify the individual hooks. The presence of a wrapper does not establish that all four operations work there.
@@ -327,6 +353,7 @@ The following distinctions apply to the library sources shipped with this editio
 |---|---|
 | maia.sys | Output and timing wrappers. Check host availability for printf, cycles and millis |
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
+| maia.text | Native byte length, comparison and prefix tests on Tab5 and the desktop VM |
 | string, str | Byte-string functions including length, comparison, search and bounded copy |
 | maia.fs | The VM exposes all eight file hooks with --sd. The --sd-ro mode denies writes and removal |
 | maia.kv | Tab5 and desktop VM. Use --kv or --kv-ro for persistent VM settings |

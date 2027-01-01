@@ -17,12 +17,32 @@ namespace desktop {
 using CPU = maiascript::EmulatorRV32;
 using Address = uint32_t;
 
-static std::string text(CPU &cpu, Address p) {
+static size_t textLength(const CPU &cpu, Address p) {
     if (p >= cpu.memory.size()) throw std::runtime_error("Invalid text address");
     auto first = cpu.memory.begin() + p;
     auto last = std::find(first, cpu.memory.end(), 0);
     if (last == cpu.memory.end()) throw std::runtime_error("Unterminated string");
-    return std::string(first, last);
+    return size_t(last - first);
+}
+
+static std::string text(CPU &cpu, Address p) {
+    auto length = textLength(cpu, p);
+    return std::string(cpu.memory.begin() + p, cpu.memory.begin() + p + length);
+}
+
+// Match the loader's unsigned byte comparisons. Stop at the first difference,
+// NUL or byte limit, even when a bounded span ends at the last guest byte.
+static int compareText(const CPU &cpu, Address a, Address b, uint32_t limit) {
+    if (!limit || (!a && !b)) return 0;
+    if (!a) return -1;
+    if (!b) return 1;
+    while (limit--) {
+        if (a >= cpu.memory.size() || b >= cpu.memory.size())
+            throw std::runtime_error("Invalid text address");
+        int left = cpu.memory[a++], right = cpu.memory[b++];
+        if (!left || left != right) return left - right;
+    }
+    return 0;
 }
 
 int run(const Image &image, Backend &backend, const char *notesPath, bool selfTest,
@@ -81,6 +101,12 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     hooks["host_has_arg"] = [&](CPU &e) {
         return selfTest && text(e, e.regs[10]) == "--pointer-test";
     };
+    hooks["strlen"] = [](CPU &e) -> int {
+        Address start = e.regs[10];
+        return start ? int(textLength(e, start)) : 0;
+    };
+    hooks["strcmp"] = [](CPU &e) { return compareText(e, e.regs[10], e.regs[11], UINT32_MAX); };
+    hooks["strncmp"] = [](CPU &e) { return compareText(e, e.regs[10], e.regs[11], e.regs[12]); };
     hooks["millis"] = [&](CPU &) { return now; };
     hooks["powf"] = [](CPU &e) {
         float a, b;
@@ -251,7 +277,9 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     draw("fill_rect",5);
     draw("draw_line",6);
     draw("play_beep",2);
+    bool importsRun = false;
     for (const auto &r : image.calls) {
+        if (r.symbol == "host_app_run") importsRun = true;
         if (r.offset > image.bytes.size() || image.bytes.size() - r.offset < 8)
             throw std::runtime_error("Invalid call relocation");
         cpu.patchCall(r.offset, r.symbol);
@@ -277,7 +305,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         if (running) throw std::runtime_error("Missing pointer self-test");
         return int32_t(cpu.regs[10]);
     }
-    if (!running && (sd || kvDirectory || usedKV)) return int32_t(cpu.regs[10]);
+    if (!running && (!importsRun || sd || kvDirectory || usedKV)) return int32_t(cpu.regs[10]);
     if (!running) throw std::runtime_error("Application exited before app.run");
     while (!quit) {
         if (noteBuffer) {

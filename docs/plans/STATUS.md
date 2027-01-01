@@ -4,6 +4,21 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript text services — 2027-01-01
+
+HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-text-services-on-tab5).
+[maia.text](../../maiascript/docs/manual/03-applications.md#compare-text-by-byte)
+uses strlen, strcmp and strncmp. The VM bounds reads to guest memory
+and returns main's exit code for modules without a host_app_run import.
+The [inventory](../../maiascript/docs/manual/bindings.md) counts 44
+library declarations and 38 desktop hooks among 54 native module service
+names. This excludes C APIs outside the loader interface.
+
+On macOS, text_vm.py passed the shared probe and seven guest memory
+boundary cases. CTest passed 10/10. The KV and SD process tests and
+28 manual listings passed, including execution of the prefix example.
+Text operations use bytes and do not perform Unicode normalization.
+
 ## Native MaiaScript Result values — 2027-01-01
 
 HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-result-values-on-tab5).
