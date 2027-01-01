@@ -553,7 +553,7 @@ or during F10, after the drivers are integrated.
 - [x] Map [desktop /sd](STATUS.md#desktop-vm-mounted-sd-directories--2027-01-01) to an explicit host folder, including read-only and mounted exFAT tests.
 - [ ] Confirm the Mac folder picker and Notes on removable media using a disposable test folder.
 - [x] Support [persistent desktop MaiaKV](STATUS.md#persistent-desktop-maiakv--2027-01-01) and verify cross-process access, rollback and recovery.
-- [ ] Review native Result ownership and cleanup in long-running applications, including propagation and borrowed values.
+- [x] Verify [native Result ownership](STATUS.md#native-maiascript-result-values--2027-01-01), propagation, deferred cleanup and repeated KV reads. Copies share pointer payloads.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

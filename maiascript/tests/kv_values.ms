@@ -18,7 +18,6 @@ i32 main() {
         Result<string, i32> next = kv.get("empty");
         if (next.isError()) { return 7; }
         string value = next.value();
-        delete next;
         if (value[0] != 99 || value[7] != 0) { return 8; }
         kv.freeText(value);
     }

@@ -4,6 +4,19 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Native MaiaScript Result values — 2027-01-01
+
+HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-result-values-on-tab5).
+RV32 Result wrappers now use three words of value storage. Return values
+survive deferred assignments and error propagation. Rebuild modules together
+to use the new internal calling convention. Payload ownership is unchanged.
+See [Result lifetime](../../maiascript/docs/manual/02-language.md#result-lifetime)
+for supported types and restrictions.
+
+On macOS, 60 control flow checks, 34 compiler regressions, seven SDL app
+tests and 27 manual examples passed. The [KV regression](../../maiascript/tests/kv_values.ms)
+completed 10,000 reads with only the returned text released.
+
 ## Persistent desktop MaiaKV — 2027-01-01
 
 HOST-TESTED. The [desktop VM](../../maiascript/desktop/README.md#persistent-maiascript-settings)
@@ -20,10 +33,9 @@ four Windows processes under Wine and returned 0/42/42/42. The SD client
 passed again, and all 26 manual examples passed with the VM library.
 The desktop-only changes did not touch device storage or firmware.
 
-Repeated reads require releasing the separately allocated Result and
-its text. The first stress test exhausted guest memory when only the text
-was freed. The [corrected case](../../maiascript/tests/kv_values.ms)
-passed 10,000 iterations. Automatic Result ownership remains open.
+The original stress test exhausted guest memory when only the text was
+freed. The Result change above removes the additional wrapper allocation
+in newly compiled modules.
 
 ## Desktop VM mounted SD directories — 2027-01-01
 

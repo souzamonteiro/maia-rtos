@@ -111,7 +111,7 @@ struct Type {
         if (s == "f32") return Type(TypeKind::F32, s, ptr, arr);
         if (s == "f64") return Type(TypeKind::F64, s, ptr, arr);
         if (s == "string") return Type(TypeKind::String, s, ptr, arr);
-        if (s.rfind("Result", 0) == 0) return Type(TypeKind::Result, s, ptr, arr);
+        if (s == "Result" || s.rfind("Result<", 0) == 0) return Type(TypeKind::Result, s, ptr, arr);
         if (s.rfind("Option", 0) == 0) return Type(TypeKind::Option, s, ptr, arr);
         std::string norm = s;
         for (char& c : norm) {

@@ -227,6 +227,46 @@ i32 main() {
 }
 ```
 
+### Result lifetime
+
+A Result is a value. Local variables and temporaries live in the current
+stack frame. Assignments, parameters and returns copy the tag, success word
+and error word. A later assignment to one copy leaves the other unchanged.
+The compiler saves a return value before running deferred statements.
+A successful question mark unwraps the payload. On failure it propagates
+the error and performs cleanup. In an integer entry point it returns the
+error code.
+
+<!-- run result_copy 42 -->
+```cpp
+Result<i32, i32> keep(Result<i32, i32> item) {
+    defer item = Err(1);
+    return item;
+}
+
+i32 main() {
+    Result<i32, i32> initial = Ok(42);
+    Result<i32, i32> saved = keep(initial);
+    initial = Err(7);
+    return saved.value();
+}
+```
+
+Use one-word payloads such as i32, f32, strings and object pointers.
+A copy of a pointer still references the same object. Follow the payload
+owner's release contract. The wrapper needs no delete. Old explicit
+deletes of typed Result variables are accepted for source compatibility.
+Avoid taking or retaining addresses of temporaries. Result fields, arrays,
+pointers to Result and nested Result payloads are unsupported.
+Initialize a global Result by assignment inside a function.
+
+Recompile all parts of a module together. Internal RV32 functions return
+the three words in a0, a1 and a2. The external module entry and the host
+service calls retain their previous interfaces. Existing binaries keep
+their original allocation behavior until rebuilt.
+
+### Deferred cleanup
+
 Place a defer after successful acquisition. This example makes cleanup observable to the caller. The compiler regression pair 21 also exercises cleanup on a propagated error.
 
 <!-- run cleanup 42 -->

@@ -1,5 +1,27 @@
 # Hardware evidence register
 
+## MaiaScript Result values on Tab5
+
+2027-01-01, M5Stack Tab5. Backed up the installed Studio application
+partition at 0x10000 (0x140000 bytes) and booted a temporary native Studio
+image (1,290,176 bytes, SHA-256
+`8741491cc0770cfb54e24d22e00390fa0370dc0aababf2cc09fb8323a6309132`).
+The optional compact LVGL image passed structural checks only.
+
+Compiled [result_values.ms](../../maiascript/tests/result_values.ms)
+using `maiasc /sd/RES01.ms -o /sd/RES01.mobj`. The 3,008-byte MNM-1
+module matched the macOS build by SHA-256
+`9fdaf2f64bed602dcdc1b004d8f5d0a3dc2d4e32588bcf0048062f6caf709ca8`.
+Three runs returned 42. Each checked independent copies, multiple arguments,
+deferred reassignment, 4,096 success and error pairs and 8,192 cleanups.
+The host assembly check found no allocator calls in this probe.
+
+Verified removal of both RES01 files. Restored and verified the original
+partition byte for byte (SHA-256
+`16442e3f32b91b5994716a469e9b17a511c8f2319e7bd8f28ba47f8d5d0a8471`).
+The desktop reported its first sync after reboot. Local logs and backup
+are in `../maia-rtos-recovery/lvgl-20261231/result-20270101/`.
+
 ## Native MaiaScript control flow on Tab5
 
 2026-12-31, M5Stack Tab5, installed Studio firmware unchanged. Compiled

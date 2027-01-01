@@ -31,7 +31,7 @@ python3 docs/manual/check.py
 ```
 
 The checker writes fresh copies to `build-ui/manual/examples/`. It checks
-19 emulator return values, one rejected source and six compiled ELF modules.
+20 emulator return values, one rejected source and six compiled ELF modules.
 Copy an example elsewhere before modifying it. For the optional GUI tests,
 install the [desktop dependencies](../../desktop/README.md#native-rv32-vm)
 and run the following from maiascript/ on macOS or Linux.

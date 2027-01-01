@@ -46,6 +46,10 @@ std::string CodegenRISCV::resolveClassName(const std::string& name) const {
     return s;
 }
 
+static bool resultValue(const Type& type) {
+    return type.kind == TypeKind::Result && !type.isPointer() && !type.isArray();
+}
+
 int CodegenRISCV::getTypeSize(const Type& t) {
     if (t.isPointer()) return 4;
     if (t.kind == TypeKind::Custom) {
@@ -59,7 +63,7 @@ int CodegenRISCV::getTypeSize(const Type& t) {
         return t.isArray() ? 4 * t.arraySize : 4;
     }
     if (t.kind == TypeKind::String) return 4;
-    if (t.kind == TypeKind::Result || t.kind == TypeKind::Option) return 4;
+    if (t.kind == TypeKind::Option) return 4;
     uint32_t sz = t.size();
     return sz > 0 ? (int)sz : 4;
 }
@@ -326,6 +330,8 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
     functionReturnTypes.clear();
     globalVars.clear();
     for (const auto& g : program->getGlobals()) {
+        if (g->type.kind == TypeKind::Result && (g->init || !resultValue(g->type)))
+            fail("declare a scalar Result global and initialize it in a function");
         globalVars[g->name] = g;
     }
 
@@ -335,6 +341,7 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
         sinfo.name = s->name;
         int offset = 0;
         for (const auto& f : s->fields) {
+            if (f.type.kind == TypeKind::Result) fail("Result fields are unsupported");
             int fsize = f.type.size();
             if (fsize == 0) fsize = 4;
             int align = (fsize >= 4) ? 4 : (fsize == 2 ? 2 : 1);
@@ -353,6 +360,7 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
         sinfo.name = c->name;
         int offset = 0;
         for (const auto& f : c->fields) {
+            if (f.type.kind == TypeKind::Result) fail("Result fields are unsupported");
             int fsize = f.type.size();
             if (fsize == 0) fsize = 4;
             int align = (fsize >= 4) ? 4 : (fsize == 2 ? 2 : 1);
@@ -439,7 +447,9 @@ std::string CodegenRISCV::generateAssembly(const std::shared_ptr<Program>& progr
             const auto& g = pair.second;
             out << ".globl " << g->name << "\n";
             out << g->name << ":\n";
-            if (g->init) {
+            if (resultValue(g->type)) {
+                out << "    .word 0\n    .word 0\n    .word 0\n";
+            } else if (g->init) {
                 if (auto lit = ast_cast<LiteralExpr>(g->init)) {
                     if (lit->litKind == LiteralKind::Int) {
                         out << "    .word " << lit->intVal << "\n";
@@ -600,32 +610,150 @@ std::string CodegenRISCV::optimizeAssembly(std::string input) {
     return input;
 }
 
+std::string CodegenRISCV::callTarget(const std::shared_ptr<CallExpr>& call, bool& isMethodOnThis) {
+    std::string targetCallee = call->callee;
+    isMethodOnThis = false;
+    if (!currentClass.empty() && functionReturnTypes.count(currentClass + "_" + call->callee)) {
+        targetCallee = currentClass + "_" + call->callee;
+        isMethodOnThis = true;
+    } else if (!currentFunc.empty()) {
+        size_t us = currentFunc.rfind('_');
+        if (us != std::string::npos && functionReturnTypes.count(currentFunc.substr(0, us + 1) + call->callee)) {
+            targetCallee = currentFunc.substr(0, us + 1) + call->callee;
+        } else {
+            size_t fs = currentFunc.find('_');
+            if (fs != std::string::npos && functionReturnTypes.count(currentFunc.substr(0, fs + 1) + call->callee)) {
+                targetCallee = currentFunc.substr(0, fs + 1) + call->callee;
+            }
+        }
+    }
+    return selectOverload(targetCallee, call->args);
+}
+
+bool CodegenRISCV::isResultExpr(const std::shared_ptr<Expr>& expr) {
+    std::string symbol;
+    if (auto v = ast_cast<VarExpr>(expr)) {
+        auto local = currentVarTypes.find(v->name);
+        if (local != currentVarTypes.end()) return resultValue(local->second);
+        auto global = globalVars.find(v->name);
+        return global != globalVars.end() && resultValue(global->second->type);
+    }
+    if (auto call = ast_cast<CallExpr>(expr)) {
+        if (call->callee == "Ok" || call->callee == "Err") return true;
+        bool method;
+        symbol = callTarget(call,method);
+    } else if (auto m = ast_cast<MethodCallExpr>(expr)) {
+        auto obj = ast_cast<VarExpr>(m->object);
+        if (!obj) return false;
+        std::string owner = obj->name;
+        if (owner == "this") owner = currentClass;
+        else if (currentVarTypes.count(owner)) owner = resolveClassName(currentVarTypes.at(owner).name);
+        else if (globalVars.count(owner)) owner = resolveClassName(globalVars.at(owner)->type.name);
+        symbol = selectOverload(owner+"_"+m->method,m->args);
+    } else if (auto c = ast_cast<ConditionalExpr>(expr)) {
+        return isResultExpr(c->yes) && isResultExpr(c->no);
+    } else if (auto a = ast_cast<AssignExpr>(expr)) {
+        return isResultExpr(a->target);
+    }
+    auto fn = functionReturnTypes.find(symbol);
+    return fn != functionReturnTypes.end() && resultValue(fn->second);
+}
+
+// A Result is three RV32 words: tag, success payload, error payload.
+// Internal calls return these in a0..a2. Arguments use an address valid
+// through the call and are copied into the callee's own frame on entry.
+static void copyResult(std::stringstream& out, const std::string& source,
+                       int offset, const char* base = "sp") {
+    for (int word : {0,4,8}) {
+        out << "    lw t3, " << word << "(" << source << ")\n";
+        out << "    sw t3, " << offset + word << "(" << base << ")\n";
+    }
+}
+
+int CodegenRISCV::resultSlot(int depth) {
+    // Slot -1 pins a return value across deferred statements. Sibling
+    // arguments use distinct depths, and loop iterations reuse their slots.
+    int slot = resultBase + 12 * (depth + 1);
+    resultEnd = std::max(resultEnd, slot + 12);
+    return slot;
+}
+
+void CodegenRISCV::emitResultCall(int depth, std::stringstream& out) {
+    int slot = resultSlot(depth);
+    for (int i = 0; i < 3; ++i)
+        out << "    sw a" << i << ", " << slot + i*4 << "(sp)\n";
+    out << "    addi a0, sp, " << slot << "\n";
+}
+
+void CodegenRISCV::emitResultReturn(std::stringstream& out,
+                                    std::unordered_map<std::string, int>& offsets) {
+    if (!currentDefers.empty()) {
+        int slot = resultSlot(-1);
+        copyResult(out, "a0", slot);
+        emitCleanup(0, out, offsets);
+        out << "    addi a0, sp, " << slot << "\n";
+    }
+    out << "    lw a2, 8(a0)\n    lw a1, 4(a0)\n    lw a0, 0(a0)\n";
+    out << "    jal zero, .Lret_" << currentFunc << "\n";
+}
+
+void CodegenRISCV::emitBody(const std::shared_ptr<BlockStmt>& block, int base,
+                            std::stringstream& code, std::unordered_map<std::string,int>& offsets) {
+    resultBase = resultEnd = base;
+    if (block) for (const auto& stmt : block->statements) emitStmt(stmt, code, offsets);
+    emitCleanup(0, code, offsets);
+    // Size the frame after lowering so functions only reserve live temporary depths.
+    currentFrameSize = (resultEnd + 4 + 15) & ~15;
+    if (currentFrameSize > 2047) fail("RV32 frame too large in " + currentFunc);
+}
+
 void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::stringstream& out) {
     if (fn->isExtern) {
+        if (fn->returnType.kind == TypeKind::Result) return fail("external Result return has no native ABI");
         out << ".globl " << fn->name << "\n";
         return;
     }
 
     currentFunc = fn->name;
     currentFuncReturnType = fn->returnType;
+    emitFrame(fn->params, fn->body, false, out);
+}
+
+void CodegenRISCV::emitMethod(const std::shared_ptr<ClassDecl>& c,
+                              const std::shared_ptr<MethodDecl>& m,
+                              std::stringstream& out) {
+    currentClass = c->name;
+    currentFunc = c->name + "_" + (m->isConstructor ? c->name : m->name);
+    currentFuncReturnType = m->returnType;
+    emitFrame(m->params, m->body, m->isConstructor, out);
+    currentClass.clear();
+}
+
+void CodegenRISCV::emitFrame(const std::vector<ParamDecl>& params,
+                             const std::shared_ptr<BlockStmt>& block,
+                             bool constructor, std::stringstream& out) {
+    if (currentFuncReturnType.kind == TypeKind::Result && !resultValue(currentFuncReturnType))
+        return fail("invalid Result return type");
     currentVarTypes.clear();
     currentDefers.clear();
     jumps.clear();
     iterators.clear();
     arrayLengths.clear();
 
-    out << ".globl " << fn->name << "\n";
-    if (fn->name == "main") {
+    out << ".globl " << currentFunc << "\n";
+    if (currentFunc == "main") {
         out << ".globl maia_module_main\n";
     }
-    out << fn->name << ":\n";
-    if (fn->name == "main") {
+    out << currentFunc << ":\n";
+    if (currentFunc == "main") {
         out << "maia_module_main:\n";
     }
 
     // 1. Collect params and locals
     std::vector<std::pair<std::string, Type>> locals;
-    for (const auto& p : fn->params) {
+    if (!currentClass.empty())
+        locals.emplace_back("this", Type(TypeKind::Custom,currentClass,1,0));
+    for (const auto& p : params) {
         Type parameter = p.type;
         if (parameter.isArray()) {
             arrayLengths[p.name] = parameter.arraySize;
@@ -634,13 +762,15 @@ void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::st
         }
         locals.emplace_back(p.name, parameter);
     }
-    scanLocals(fn->body, locals);
+    scanLocals(block, locals);
 
     int scratchWords = 16;
     int runningOffset = scratchWords * 4;
     std::unordered_map<std::string, int> varOffsets;
 
     for (const auto& loc : locals) {
+        if (loc.second.kind == TypeKind::Result && !resultValue(loc.second))
+            return fail("Result pointers and arrays are unsupported");
         int varSize = getTypeSize(loc.second);
         varSize = (varSize + 3) & ~3; // 4-byte align
         varOffsets[loc.first] = runningOffset;
@@ -648,8 +778,8 @@ void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::st
         runningOffset += varSize;
     }
 
-    int totalBytes = runningOffset + 4; // for saved ra
-    currentFrameSize = (totalBytes + 15) & ~15;
+    std::stringstream body;
+    emitBody(block, runningOffset, body, varOffsets);
     int raOffset = currentFrameSize - 4;
 
     // Prologue
@@ -658,147 +788,45 @@ void CodegenRISCV::emitFunction(const std::shared_ptr<FunctionDecl>& fn, std::st
 
     // Save incoming arguments to their stack slots
     int intArgIdx = 0;
+    if (!currentClass.empty()) {
+        out << "    sw a0, " << varOffsets.at("this") << "(sp)\n";
+        ++intArgIdx;
+    }
     int floatArgIdx = 0;
-    for (size_t i = 0; i < fn->params.size(); ++i) {
-        int off = varOffsets[fn->params[i].name];
-        if (fn->params[i].type.isFloat()) {
+    for (size_t i = 0; i < params.size(); ++i) {
+        int off = varOffsets[params[i].name];
+        if (params[i].type.isFloat()) {
             if (floatArgIdx < 8) {
                 out << "    fsw fa" << floatArgIdx++ << ", " << off << "(sp)\n";
             }
         } else {
             if (intArgIdx < 8) {
-                out << "    sw a" << intArgIdx++ << ", " << off << "(sp)\n";
+                if (resultValue(params[i].type))
+                    copyResult(out, "a" + std::to_string(intArgIdx++), off);
+                else
+                    out << "    sw a" << intArgIdx++ << ", " << off << "(sp)\n";
             }
         }
     }
 
-    // Body
-    if (fn->body) {
-        for (const auto& s : fn->body->statements) {
-            emitStmt(s, out, varOffsets);
-        }
-    }
-
-    // Execute defers if fell through without explicit return
-    if (!currentDefers.empty()) {
-        emitCleanup(0, out, varOffsets);
-    }
+    if (body.tellp() > 0) out << body.rdbuf();
 
     // Default return 0 if reached end of function
-    if (currentFuncReturnType.isFloat()) {
-        out << "    fmv.w.x fa0, zero\n";
-    } else {
-        out << "    addi a0, zero, 0\n";
-    }
-
-    // Epilogue
-    out << ".Lret_" << fn->name << ":\n";
-    out << "    lw ra, " << raOffset << "(sp)\n";
-    out << "    addi sp, sp, " << currentFrameSize << "\n";
-    out << "    ret\n\n";
-}
-
-void CodegenRISCV::emitMethod(const std::shared_ptr<ClassDecl>& c,
-                              const std::shared_ptr<MethodDecl>& m,
-                              std::stringstream& out) {
-    std::string mName = m->isConstructor ? c->name : m->name;
-    std::string mangledName = c->name + "_" + mName;
-    currentFunc = mangledName;
-    currentClass = c->name;
-    currentFuncReturnType = m->returnType;
-    currentVarTypes.clear();
-    currentDefers.clear();
-    jumps.clear();
-    iterators.clear();
-    arrayLengths.clear();
-
-    out << ".globl " << mangledName << "\n";
-    out << mangledName << ":\n";
-
-    // 1. Collect params and locals
-    // Param 0 is implicit "this"
-    std::vector<std::pair<std::string, Type>> locals;
-    Type thisType(TypeKind::Custom, c->name, 1, 0); // ClassName*
-    locals.emplace_back("this", thisType);
-
-    for (const auto& p : m->params) {
-        Type parameter = p.type;
-        if (parameter.isArray()) {
-            arrayLengths[p.name] = parameter.arraySize;
-            parameter.arraySize = 0;
-            ++parameter.pointerLevel;
-        }
-        locals.emplace_back(p.name, parameter);
-    }
-    scanLocals(m->body, locals);
-
-    int scratchWords = 16;
-    int runningOffset = scratchWords * 4;
-    std::unordered_map<std::string, int> varOffsets;
-
-    for (const auto& loc : locals) {
-        int varSize = getTypeSize(loc.second);
-        varSize = (varSize + 3) & ~3; // 4-byte align
-        varOffsets[loc.first] = runningOffset;
-        currentVarTypes[loc.first] = loc.second;
-        runningOffset += varSize;
-    }
-
-    int totalBytes = runningOffset + 4; // for saved ra
-    currentFrameSize = (totalBytes + 15) & ~15;
-    int raOffset = currentFrameSize - 4;
-
-    // Prologue
-    out << "    addi sp, sp, -" << currentFrameSize << "\n";
-    out << "    sw ra, " << raOffset << "(sp)\n";
-
-    // Save incoming "this" from a0 to its stack slot
-    out << "    sw a0, " << varOffsets["this"] << "(sp)\n";
-
-    // Save incoming arguments (starting at a1 / fa0)
-    int intArgIdx = 1; // a1 onwards
-    int floatArgIdx = 0;
-    for (size_t i = 0; i < m->params.size(); ++i) {
-        int off = varOffsets[m->params[i].name];
-        if (m->params[i].type.isFloat()) {
-            if (floatArgIdx < 8) {
-                out << "    fsw fa" << floatArgIdx++ << ", " << off << "(sp)\n";
-            }
-        } else {
-            if (intArgIdx < 8) {
-                out << "    sw a" << intArgIdx++ << ", " << off << "(sp)\n";
-            }
-        }
-    }
-
-    // Body
-    if (m->body) {
-        for (const auto& s : m->body->statements) {
-            emitStmt(s, out, varOffsets);
-        }
-    }
-
-    // Execute defers if fell through without explicit return
-    if (!currentDefers.empty()) {
-        emitCleanup(0, out, varOffsets);
-    }
-
-    // Default return 0 or this (for constructor)
-    if (m->isConstructor) {
-        out << "    lw a0, " << varOffsets["this"] << "(sp)\n";
+    if (constructor) {
+        out << "    lw a0, " << varOffsets.at("this") << "(sp)\n";
     } else if (currentFuncReturnType.isFloat()) {
         out << "    fmv.w.x fa0, zero\n";
     } else {
         out << "    addi a0, zero, 0\n";
     }
 
+    if (resultValue(currentFuncReturnType)) out << "    li a1, 0\n    li a2, 0\n";
+
     // Epilogue
-    out << ".Lret_" << mangledName << ":\n";
+    out << ".Lret_" << currentFunc << ":\n";
     out << "    lw ra, " << raOffset << "(sp)\n";
     out << "    addi sp, sp, " << currentFrameSize << "\n";
     out << "    ret\n\n";
-
-    currentClass.clear();
 }
 
 // Emit only cleanup owned by scopes crossed by this edge. Keep the
@@ -831,7 +859,15 @@ void CodegenRISCV::emitStmt(const std::shared_ptr<Stmt>& stmt, std::stringstream
     if (auto v = ast_cast<VarDeclStmt>(stmt)) {
         int off = varOffsets[v->name];
         std::string clsName = resolveClassName(v->type.name);
-        if (classes.find(clsName) != classes.end() && !v->type.isPointer()) {
+        if (resultValue(v->type)) {
+            if (v->initExpr) {
+                if (!isResultExpr(v->initExpr)) return fail("expected Result initializer");
+                emitExpr(v->initExpr, "t0", out, varOffsets);
+                copyResult(out, "t0", off);
+            } else {
+                for (int word : {0,4,8}) out << "    sw zero, " << off + word << "(sp)\n";
+            }
+        } else if (classes.find(clsName) != classes.end() && !v->type.isPointer()) {
             auto call = ast_cast<CallExpr>(v->initExpr);
             if (call && call->callee == v->type.name) {
                 // Constructor call with args
@@ -897,6 +933,12 @@ void CodegenRISCV::emitStmt(const std::shared_ptr<Stmt>& stmt, std::stringstream
         }
     } else if (auto r = ast_cast<ReturnStmt>(stmt)) {
         bool hasVal = (r->expr != nullptr);
+        if (resultValue(currentFuncReturnType)) {
+            if (!hasVal || !isResultExpr(r->expr)) return fail("expected Result return value");
+            emitExpr(r->expr, "a0", out, varOffsets);
+            return emitResultReturn(out, varOffsets);
+        }
+        if (hasVal && isResultExpr(r->expr)) return fail("cannot return a Result as a scalar");
         if (hasVal) {
             if (currentFuncReturnType.isFloat()) {
                 if (isFloatExpr(r->expr)) {
@@ -1119,7 +1161,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                     }
                     return;
                 }
-                if ((vtIt->second.kind == TypeKind::Custom && !vtIt->second.isPointer()) || vtIt->second.isArray()) {
+                if (resultValue(vtIt->second) || (vtIt->second.kind == TypeKind::Custom && !vtIt->second.isPointer()) || vtIt->second.isArray()) {
                     out << "    addi " << targetReg << ", sp, " << it->second << "\n";
                     return;
                 }
@@ -1176,6 +1218,10 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                         gName = currentFunc.substr(0, fs + 1) + v->name;
                     }
                 }
+            }
+            if (resultValue(globalVars[gName]->type)) {
+                out << "    la " << targetReg << ", " << gName << "\n";
+                return;
             }
             bool isFloatVar = globalVars[gName]->type.isFloat();
             out << "    la t1, " << gName << "\n";
@@ -1625,6 +1671,13 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
     } else if (auto asgn = ast_cast<AssignExpr>(expr)) {
         if (auto v = ast_cast<VarExpr>(asgn->target)) {
             auto it = varOffsets.find(v->name);
+            if (it != varOffsets.end() && resultValue(currentVarTypes.at(v->name))) {
+                if (asgn->op != "=" || !isResultExpr(asgn->value)) return fail("invalid Result assignment");
+                emitExpr(asgn->value, "t0", out, varOffsets, depth);
+                copyResult(out, "t0", it->second);
+                out << "    addi " << targetReg << ", sp, " << it->second << "\n";
+                return;
+            }
             if (it == varOffsets.end() && !currentClass.empty()) {
                 auto sit = structs.find(currentClass);
                 if (sit != structs.end()) {
@@ -1685,6 +1738,14 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
                 }
             }
             if (globalVars.count(gName)) {
+                if (resultValue(globalVars[gName]->type)) {
+                    if (asgn->op != "=" || !isResultExpr(asgn->value)) return fail("invalid Result assignment");
+                    emitExpr(asgn->value, "t0", out, varOffsets, depth);
+                    out << "    la t1, " << gName << "\n";
+                    copyResult(out,"t0",0,"t1");
+                    out << "    addi " << targetReg << ", t1, 0\n";
+                    return;
+                }
                 bool isFloatVar = globalVars[gName]->type.isFloat();
                 if (isFloatVar) {
                     if (isFloatExpr(asgn->value)) {
@@ -1911,74 +1972,27 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
             }
         }
     } else if (auto call = ast_cast<CallExpr>(expr)) {
-        if (call->callee == "Ok") {
-            if (!call->args.empty()) {
-                int argSlot = (depth + 1) * 4;
-                if (isFloatExpr(call->args[0])) {
-                    emitExpr(call->args[0], "ft0", out, varOffsets, depth + 1);
-                    out << "    fsw ft0, " << argSlot << "(sp)\n";
-                } else {
-                    emitExpr(call->args[0], "t0", out, varOffsets, depth + 1);
-                    out << "    sw t0, " << argSlot << "(sp)\n";
-                }
-            }
-            out << "    li a0, 12\n";
-            out << "    call malloc\n";
-            out << "    sw zero, 0(a0)\n";
-            if (!call->args.empty()) {
-                int argSlot = (depth + 1) * 4;
-                out << "    lw t1, " << argSlot << "(sp)\n";
-                out << "    sw t1, 4(a0)\n";
-            } else {
-                out << "    sw zero, 4(a0)\n";
-            }
-            out << "    sw zero, 8(a0)\n";
-            if (targetReg != "a0") {
-                out << "    addi " << targetReg << ", a0, 0\n";
-            }
-            return;
-        } else if (call->callee == "Err") {
-            if (!call->args.empty()) {
-                int argSlot = (depth + 1) * 4;
-                emitExpr(call->args[0], "t0", out, varOffsets, depth + 1);
-                out << "    sw t0, " << argSlot << "(sp)\n";
-            }
-            out << "    li a0, 12\n";
-            out << "    call malloc\n";
-            out << "    li t1, 1\n";
-            out << "    sw t1, 0(a0)\n";
-            out << "    sw zero, 4(a0)\n";
-            if (!call->args.empty()) {
-                int argSlot = (depth + 1) * 4;
-                out << "    lw t1, " << argSlot << "(sp)\n";
-                out << "    sw t1, 8(a0)\n";
-            } else {
-                out << "    sw zero, 8(a0)\n";
-            }
-            if (targetReg != "a0") {
-                out << "    addi " << targetReg << ", a0, 0\n";
-            }
+        if (call->callee == "Ok" || call->callee == "Err") {
+            bool error = call->callee == "Err";
+            if (!call->args.empty() && isResultExpr(call->args.front()))
+                return fail("nested Result payload is unsupported");
+            if (call->args.size() > 1) return fail("expected a single Result payload");
+            if (call->args.empty()) out << "    li t0, 0\n";
+            else if (isFloatExpr(call->args[0])) {
+                emitExpr(call->args[0], "ft0", out, varOffsets, depth+1);
+                out << "    fmv.x.w t0, ft0\n";
+            } else emitExpr(call->args[0], "t0", out, varOffsets, depth+1);
+            int slot = resultSlot(depth);
+            out << "    li t1, " << error << "\n";
+            out << "    sw t1, " << slot << "(sp)\n";
+            out << "    sw " << (error ? "zero" : "t0") << ", " << slot+4 << "(sp)\n";
+            out << "    sw " << (error ? "t0" : "zero") << ", " << slot+8 << "(sp)\n";
+            out << "    addi " << targetReg << ", sp, " << slot << "\n";
             return;
         }
 
-        std::string targetCallee = call->callee;
-        bool isMethodOnThis = false;
-        if (!currentClass.empty() && functionReturnTypes.count(currentClass + "_" + call->callee)) {
-            targetCallee = currentClass + "_" + call->callee;
-            isMethodOnThis = true;
-        } else if (!currentFunc.empty()) {
-            size_t us = currentFunc.rfind('_');
-            if (us != std::string::npos && functionReturnTypes.count(currentFunc.substr(0, us + 1) + call->callee)) {
-                targetCallee = currentFunc.substr(0, us + 1) + call->callee;
-            } else {
-                size_t fs = currentFunc.find('_');
-                if (fs != std::string::npos && functionReturnTypes.count(currentFunc.substr(0, fs + 1) + call->callee)) {
-                    targetCallee = currentFunc.substr(0, fs + 1) + call->callee;
-                }
-            }
-        }
-
-        targetCallee = selectOverload(targetCallee, call->args);
+        bool isMethodOnThis;
+        std::string targetCallee = callTarget(call,isMethodOnThis);
         int intArgIdx = isMethodOnThis ? 1 : 0;
         int floatArgIdx = 0;
         for (size_t i = 0; i < call->args.size() && i < 8; ++i) {
@@ -2016,6 +2030,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
 
         bool isFloatRet = false;
         auto fit = functionReturnTypes.find(targetCallee);
+        if (fit != functionReturnTypes.end() && resultValue(fit->second)) emitResultCall(depth, out);
         if (fit != functionReturnTypes.end() && fit->second.isFloat()) isFloatRet = true;
 
         if (isFloatRet) {
@@ -2107,6 +2122,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
 
                 bool isFloatRet = false;
                 auto fit = functionReturnTypes.find(mangledName);
+                if (fit != functionReturnTypes.end() && resultValue(fit->second)) emitResultCall(depth, out);
                 if (fit != functionReturnTypes.end() && fit->second.isFloat()) isFloatRet = true;
 
                 if (isFloatRet) {
@@ -2231,6 +2247,7 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         // 7. Handle return value
         bool isFloatRet = false;
         auto fit = functionReturnTypes.find(mangledName);
+        if (fit != functionReturnTypes.end() && resultValue(fit->second)) emitResultCall(depth, out);
         if (fit != functionReturnTypes.end() && fit->second.isFloat()) isFloatRet = true;
 
         if (isFloatRet) {
@@ -2259,7 +2276,8 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         }
     } else if (auto del = ast_cast<DeleteExpr>(expr)) {
         emitExpr(del->target, "a0", out, varOffsets, depth);
-        out << "    call free\n";
+        // Earlier source explicitly deleted heap-allocated Result wrappers.
+        if (!isResultExpr(del->target)) out << "    call free\n";
         if (targetReg != "a0") {
             out << "    addi " << targetReg << ", zero, 0\n";
         }
@@ -2328,14 +2346,19 @@ void CodegenRISCV::emitExpr(const std::shared_ptr<Expr>& expr, const std::string
         std::string lblOk = newLabel("try_ok");
         out << "    lw t1, 0(t0)\n";
         out << "    beq t1, zero, " << lblOk << "\n";
-        // It's an error: propagate Result* by loading into a0, run defers, and return immediately!
-        out << "    addi a0, t0, 0\n";
-        if (!currentDefers.empty()) {
-            out << "    sw a0, " << varOffsets.at(".return") << "(sp)\n";
-            emitCleanup(0, out, varOffsets);
-            out << "    lw a0, " << varOffsets.at(".return") << "(sp)\n";
+        if (resultValue(currentFuncReturnType)) {
+            out << "    addi a0, t0, 0\n";
+            emitResultReturn(out, varOffsets);
+        } else {
+            // A scalar entry point returns the error code, never a frame address.
+            out << "    lw a0, 8(t0)\n";
+            if (!currentDefers.empty()) {
+                out << "    sw a0, " << varOffsets.at(".return") << "(sp)\n";
+                emitCleanup(0, out, varOffsets);
+                out << "    lw a0, " << varOffsets.at(".return") << "(sp)\n";
+            }
+            out << "    jal zero, .Lret_" << currentFunc << "\n";
         }
-        out << "    jal zero, .Lret_" << currentFunc << "\n";
         out << lblOk << ":\n";
         // Success: extract the unwrapped value from 4(t0) into targetReg
         if (targetReg[0] == 'f') {

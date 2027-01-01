@@ -43,6 +43,16 @@ private:
     CodegenOptions options;
     int labelCounter;
     int currentFrameSize;
+    int resultBase = 0, resultEnd = 0;
+    int resultSlot(int depth);
+    void emitResultCall(int depth, std::stringstream& out);
+    void emitResultReturn(std::stringstream& out, std::unordered_map<std::string, int>& offsets);
+    void emitFrame(const std::vector<ParamDecl>& params, const std::shared_ptr<BlockStmt>& block,
+                   bool constructor, std::stringstream& out);
+    void emitBody(const std::shared_ptr<BlockStmt>& block, int base,
+                  std::stringstream& code, std::unordered_map<std::string, int>& offsets);
+    std::string callTarget(const std::shared_ptr<CallExpr>& call, bool& isMethodOnThis);
+    bool isResultExpr(const std::shared_ptr<Expr>& expr);
     std::string currentFunc;
     std::string currentClass;
 

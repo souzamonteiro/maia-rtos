@@ -273,7 +273,6 @@ import maia.kv;
 
 i32 main() {
     Result<i32, i32> saved = kv.set("manual.title", "Maia");
-    defer delete saved;
     if (saved.isError()) { return saved.error(); }
     return 0;
 }
@@ -289,7 +288,6 @@ import string;
 
 i32 main() {
     Result<string, i32> r = kv.get("manual.title");
-    defer delete r;
     if (r.isError()) { return r.error(); }
     string text = r.value();
     i32 length = strings.len(text);
@@ -307,9 +305,10 @@ build-ui/native/maia-vm build-ui/manual/examples/setting.mobj --kv-ro build-ui/d
 echo $?
 ```
 
-The current compiler allocates a Result separately from its text. Use
-`defer delete` on a locally owned result, especially in loops. Release
-the text independently. Do not delete a result being returned to a caller.
+The compiler manages Result storage, including in loops. The text returned
+by kv.get belongs to the caller. Copying the Result copies the text address,
+so all copies refer to the same allocation. Call kv.freeText once after
+the last use. A failed lookup has no text to release.
 
 Keys are limited to 31 bytes and text values to 1024 bytes. Release a successful get exactly once with kv.freeText. Copy the contents first if a widget will keep using them. The other operations are kv.contains, kv.set and kv.remove. Keep a failed lookup distinct from a valid empty string.
 

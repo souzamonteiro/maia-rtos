@@ -6,6 +6,24 @@ import sys
 
 compiler = Path(sys.argv[1]).resolve()
 cases = {
+    'result_copy': (42, 'Result<i32,i32> x=Ok(42); Result<i32,i32> y=x; x=Err(7); return y.value();'),
+    'result_legacy': (42, 'Result<i32,i32> r=Ok(42);defer delete r;return r.value();'),
+    'result_recursion': (42, 'return fold(4).value();',
+        'Result<i32,i32> fold(i32 k){if(k==0){return Ok(38);} i32 n=fold(k-1)?;return Ok(n+1);}'),
+    'result_class': (42, 'Reader r;return r.read(42).value();',
+        'class Reader { Result<i32,i32> read(i32 n){return Ok(n);} }'),
+    'result_global': (42, 'save();return last.value();',
+        'Result<i32,i32> last;void save(){Result<i32,i32> x=Ok(42);last=x;x=Err(5);}'),
+    'result_ternary': (42, 'Result<i32,i32> r=1 ? Ok(42) : Err(4);return r.value();'),
+    'result_float': (42, 'Result<f32,i32> r=Ok(42.0); i32 n=r.value();return n;'),
+    'result_break': (42, 'i32 x=0;for(i32 i=0;i<3;i++){Result<i32,i32> r=Ok(21);defer x+=r.value();if(i==0){continue;}break;}return x;'),
+    'result_scalar_try': (42, 'defer mark();failNow()?;return 1;',
+        'void mark(){} Result<i32,i32> failNow(){return Err(42);}'),
+    'result_invalid_return': (None, 'return Ok(42);'),
+    'result_invalid_init': (None, 'Result<i32,i32> r=42;return r.value();'),
+    'result_nested': (None, 'Ok(Err(1));return 42;'),
+    'result_extern': (None, 'return 42;', 'extern Result<i32,i32> read();'),
+    'result_name': (42, 'ResultCounter v;v.n=42;return v.n;', 'struct ResultCounter {i32 n;};'),
     'inline_import': (8, 'return math.pow(2,3);', 'import maia.math; '),
     'binary': (10, 'return 0b1010;'),
     'shift': (8, 'i32 x=1; x<<=3; return x;'),
@@ -68,6 +86,13 @@ cases = {
 }
 failures = []
 with tempfile.TemporaryDirectory() as tmp:
+    stress = Path('tests/result_values.ms')
+    assembly = Path(tmp) / 'stress.s'
+    subprocess.run([compiler, stress, '-o', assembly], check=True, timeout=10)
+    if any('call ' + symbol in assembly.read_text() for symbol in ('malloc', 'free')):
+        sys.exit('Result expressions must not require allocator calls')
+    cases['result_stress'] = (42, 'return stressTest();',
+        stress.read_text().replace('i32 main()', 'i32 stressTest()'))
     # Simulate a sibling with the same short name as a qualified import.
     (Path(tmp) / 'math.ms').write_text('invalid local source')
     cases['qualified'] = (8, 'return math.pow(2,3);', 'import maia.math;\n')
