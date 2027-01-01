@@ -57,6 +57,9 @@ namespace fs
     i32 readInto(string path, string buffer, i32 capacity)
     Result<string, i32> readText(string path)
     Result<i32, i32> remove(string path)
+    i32 listCount(string path)
+    string itemName(string path, i32 index)
+    i32 itemIsDirectory(string path, i32 index)
     i32 exists(string path)
 ```
 

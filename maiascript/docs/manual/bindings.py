@@ -48,7 +48,7 @@ rows = [
     f"Of {len(native)} native service names, {len(native & library)} occur in the library",
     f"and {len(native & vm)} have a desktop hook. See the [application guide](03-applications.md)",
     "for simulated behavior. VM delay and display sync hooks do nothing. VM file",
-    "access is restricted to Notes. VM argument checks serve the pointer self-test.",
+    "access requires --notes, --sd or --sd-ro. VM argument checks serve the pointer self-test.",
     "",
     "| Symbol | Library extern | App extern | Native source | VM hook |",
     "| --- | --- | --- | --- | --- |",

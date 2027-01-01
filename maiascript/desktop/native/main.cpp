@@ -2,6 +2,7 @@
 #include <SDL.h>
 #include <lvgl.h>
 #include "module.hpp"
+#include "sd.hpp"
 #include "audio.hpp"
 #include "interaction.hpp"
 #include "notes_test.hpp"
@@ -329,22 +330,30 @@ public:
 };
 }
 
-static int runApp(const desktop::Image &image, const char *option, const char *notesPath) {
+static int runApp(const desktop::Image &image, const char *option, const char *notesPath,
+                  const desktop::SdRoot *sd = nullptr) {
     std::optional<desktop::InteractionTest> test;
     if (option) test.emplace(option);
     Display display(test ? &*test : nullptr);
-    int result = desktop::run(image,display,notesPath);
+    int result = desktop::run(image,display,notesPath,false,sd);
     if (test) test->verify();
     return result;
 }
 
 int main(int argc, char **argv) try {
     const bool notes = argc==3 && std::string(argv[2])=="--notes";
-    if (argc!=2 && argc!=3)
-        throw std::runtime_error("Usage: maia-vm file.mobj [--notes | --self-test | --<app>-test]");
+    const bool mount = argc >= 3 && (std::string(argv[2]) == "--sd" || std::string(argv[2]) == "--sd-ro");
+    if (mount ? argc != 4 : (argc!=2 && argc!=3))
+        throw std::runtime_error("Usage: maia-vm file.mobj [--sd DIR | --sd-ro DIR | --notes | --self-test | --<app>-test]");
     auto image = loadModule(argv[1]);
     if (argc==3 && std::string(argv[2])=="--notes-test")
         return desktop::testNotes(image,runApp);
+    if (mount) {
+        bool readOnly = std::string(argv[2]) == "--sd-ro";
+        desktop::SdRoot sd(argv[3],readOnly);
+        std::cout << "/sd " << (readOnly ? "(read only) " : "(read/write) ") << sd.path() << std::endl;
+        return runApp(image,nullptr,nullptr,&sd);
+    }
     if (notes) {
         SDL_SetMainReady();
         char *dir = SDL_GetPrefPath("MaiaRTOS","MaiaScript VM");

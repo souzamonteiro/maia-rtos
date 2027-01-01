@@ -56,6 +56,46 @@ The `--alarm-test` option runs a ten-second countdown, checks the fired
 label and queued sounds, resets with Space and closes with X. Automated
 runs use dummy audio. They cannot verify audible playback.
 
+### Mount a folder or SD card
+
+Use option 8 in **MaiaScript VM Apps.command** to choose a directory for
+Notes on macOS. It opens read-only unless you explicitly allow saving.
+Option 5 keeps using the original local preferences file.
+
+For any trusted module, mount an existing directory for one invocation.
+The operating system must already have mounted the card. From the repository
+root, after building the VM, replace these example paths with your own.
+
+```sh
+maiascript/build-ui/native/maia-vm include/maia/exec/notes.mobj --sd-ro "/Volumes/MY CARD"
+maiascript/build-ui/native/maia-vm include/maia/exec/notes.mobj --sd "/media/user/MY CARD"
+```
+
+On Windows, from the build directory in PowerShell, use
+`./Release/maia-vm.exe notes.mobj --sd-ro 'E:\'`. A folder such as
+`'E:\Maia'` also works. Inside the guest, /sd/notes.txt refers to notes.txt
+directly under that folder. The selection is never saved.
+
+**Write access affects the real files.** With `--sd` a module can replace
+and delete ordinary files throughout the selected tree. Use a dedicated
+folder or `--sd-ro` to inspect a card. Save will fail on a read-only mount.
+Exit the VM before ejecting the volume. Do not change the tree concurrently.
+The VM checks path components and root identity, but it runs trusted modules
+and cannot prevent another host process from swapping paths during a call.
+Staged replacement protects against ordinary save failures. It provides no
+power-loss guarantee.
+
+The VM accepts absolute /sd paths. It rejects dot components, backslashes,
+drive prefixes, symbolic links below the root, hard-linked files and special
+files. Directories must exist. Only regular files can be removed.
+Directory entries use bytewise name order, which can differ from FAT order.
+Call fs.listCount to refresh the VM snapshot. A guest write or removal
+invalidates it. Directory entries include host metadata such as ._ files.
+Text reads share the 64 KiB guest address space. Prefer fs.readInto for a
+bounded read. See the [file API](../docs/manual/03-applications.md).
+Run `python3 maiascript/tests/sd_mount.py maiascript/build-ui/native/maia-vm`
+after building the compiler to check both modes in a temporary directory.
+
 ### Selectors, Meters, Keys and Notes
 
 | Command | What to try |
@@ -192,8 +232,7 @@ The Tk and LVGL adapters share RV32 execution and host services in
 `runtime.cpp`. Only the LVGL adapter loads the distributed module directly.
 It renders the applications' windows, labels, buttons, lines and rectangles in a
 1280 × 720 SDL2 window. Timing and rendering can differ from the board.
-Guest delays are skipped. Guest file access is disabled unless the local
-Notes mapping is enabled.
+Guest delays are skipped. The native VM grants file access only with --notes, --sd or --sd-ro.
 One active pointer and one modal dialog are supported. The guest controls
 use the portable drawing API. Full native widget bindings remain open.
 

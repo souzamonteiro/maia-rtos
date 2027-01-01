@@ -30,6 +30,7 @@ jobs:
         run: |
           git submodule update --init lib/maiaregex
           make -C maiascript test-control-flow
+          python3 maiascript/tests/sd_mount.py vm-build/maia-vm
           python3 maiascript/docs/manual/bindings.py --check
           python3 maiascript/docs/manual/index.py --check
           python3 maiascript/docs/manual/check.py --vm-library vm-build/libvm_runtime.a

@@ -1,6 +1,7 @@
 // Host services and callback dispatch for trusted MaiaScript applications.
 #include "emulator_rv32.hpp"
 #include "runtime.hpp"
+#include "sd.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cerrno>
@@ -22,7 +23,7 @@ static std::string text(CPU &cpu, Address p) {
     return std::string(first, last);
 }
 
-int run(const Image &image, Backend &backend, const char *notesPath, bool selfTest) {
+int run(const Image &image, Backend &backend, const char *notesPath, bool selfTest, const SdRoot *sd) {
     CPU cpu;
     cpu.loadCode(image.bytes.data(), image.bytes.size());
     Address heap = (image.bytes.size() + 15) & ~15U;
@@ -36,8 +37,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     // Reuse exact-size slots, leaving the application stack undisturbed.
     std::map<Address, Address> allocated;
     std::multimap<Address, Address> available;
-    hooks["malloc"] = [&](CPU &e) -> int {
-        auto size = e.regs[10];
+    auto allocate = [&](CPU &e, Address size) -> Address {
         if (size > stackFloor) throw std::runtime_error("RV32 heap exhausted");
         if (!size) return 0;
         Address bytes = (size + 7) & ~7U;
@@ -55,8 +55,13 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         allocated.emplace(ptr, bytes);
         return ptr;
     };
+    hooks["malloc"] = [&](CPU &e) { return allocate(e,e.regs[10]); };
+    Address noteBuffer = 0, nameBuffer = 0, emptyString = 0;
     hooks["free"] = [&](CPU &e) {
         if (!e.regs[10]) return 0;
+        if (e.regs[10] == nameBuffer || e.regs[10] == emptyString)
+            throw std::runtime_error("Cannot free borrowed file service strings");
+        if (e.regs[10] == noteBuffer) noteBuffer = 0;
         auto slot = allocated.find(e.regs[10]);
         if (slot == allocated.end()) throw std::runtime_error("Invalid RV32 free");
         available.emplace(slot->second, slot->first);
@@ -77,16 +82,73 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         std::memcpy(&e.fregs[10], &result, 4);
         return 0;
     };
+    // The board lends a single directory name buffer until the next name lookup.
+    auto guestString = [&](CPU &e, const std::string &value, bool borrowed) {
+        if (borrowed && !nameBuffer) nameBuffer = allocate(e,256);
+        Address dest = borrowed ? nameBuffer : allocate(e,Address(value.size()+1));
+        std::copy(value.begin(),value.end(),e.memory.begin()+dest);
+        e.memory[dest+value.size()] = 0;
+        return dest;
+    };
+    hooks["host_fs_exists"] = [&](CPU &e) {
+        return sd && sd->exists(text(e,e.regs[10]));
+    };
+    hooks["host_fs_read_text"] = [&](CPU &e) {
+        if (sd) {
+            std::vector<char> data(stackFloor-heap);
+            int n = sd->read(text(e,e.regs[10]),data.data(),data.size(),true);
+            if (n > 0) return guestString(e,std::string(data.data(),n),false);
+        }
+        if (!emptyString) emptyString = allocate(e,1);
+        return emptyString;
+    };
+    // One sorted snapshot per count, so indexed browsing scans the card once.
+    std::string listedPath;
+    std::vector<SdRoot::Entry> entries;
+    auto refresh = [&](CPU &e) {
+        listedPath = text(e,e.regs[10]);
+        entries = sd->list(listedPath);
+    };
+    hooks["host_fs_remove"] = [&](CPU &e) {
+        listedPath.clear();
+        return sd ? sd->remove(text(e,e.regs[10])) : -1;
+    };
+    hooks["host_fs_list_count"] = [&](CPU &e) {
+        if (!sd) return 0;
+        refresh(e);
+        return int(entries.size());
+    };
+    auto item = [&](CPU &e) {
+        if (sd) {
+            if (listedPath.empty() || listedPath != text(e,e.regs[10])) refresh(e);
+            if (e.regs[11] < entries.size()) return entries[e.regs[11]];
+        }
+        return SdRoot::Entry{"",false};
+    };
+    hooks["host_fs_list_item_name"] = [&](CPU &e) {
+        return guestString(e,item(e).name,true);
+    };
+    hooks["host_fs_list_item_is_dir"] = [&](CPU &e) { return item(e).directory; };
     // Notes keeps the loaded text in this buffer throughout app.run.
     // Cursor moves and layout changes redraw the editor without edits.
-    Address noteBuffer = 0;
     std::string savedNote;
     bool dirty = false;
     hooks["host_fs_read_into"] = [&](CPU &e) -> int {
         if (selfTest) throw std::runtime_error("Unexpected file read during pointer test");
         Address dest = e.regs[11], capacity = e.regs[12];
-        if (!notesPath || text(e,e.regs[10]) != "/sd/notes.txt" || capacity != 2050 ||
-            dest > CPU::MEM_SIZE - capacity) return -1;
+        if (!dest || !capacity || capacity > CPU::MEM_SIZE || dest > CPU::MEM_SIZE-capacity)
+            return -1;
+        auto path = text(e,e.regs[10]);
+        if (sd) {
+            int n = sd->read(path,reinterpret_cast<char *>(e.memory.data()+dest),capacity,false);
+            if (n >= 0 && path == "/sd/notes.txt" && capacity == 2050) {
+                if (n > 2048 || text(e,dest).size() != size_t(n)) return -1;
+                noteBuffer = dest;
+                savedNote = text(e,dest);
+            }
+            return n;
+        }
+        if (!notesPath || path != "/sd/notes.txt" || capacity != 2050) return -1;
         noteBuffer = dest;
         savedNote.clear();
         std::ifstream in(std::filesystem::u8path(notesPath), std::ios::binary);
@@ -104,26 +166,17 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     };
     hooks["host_fs_write_text"] = [&](CPU &e) -> int {
         if (selfTest) throw std::runtime_error("Unexpected file write during pointer test");
-        if (!notesPath || text(e,e.regs[10]) != "/sd/notes.txt") return -1;
+        auto path = text(e,e.regs[10]);
         auto contents = text(e,e.regs[11]);
-        if (contents.size() > 2048) return -1;
-        // Stage on the same volume. A directory created by another writer
-        // must never be reused or cleaned up by this save.
-        namespace fs = std::filesystem;
-        auto destination = fs::u8path(notesPath);
-        auto stage = destination;
-        stage += ".saving";
-        std::error_code error;
-        if (!fs::create_directory(stage,error)) return -1;
-        auto temp = stage / "notes.txt";
-        std::ofstream out(temp, std::ios::binary);
-        out << contents;
-        out.close();
-        if (out) fs::rename(temp,destination,error);
-        bool ok = out && !error;
-        if (!ok) fs::remove(temp,error);
-        fs::remove(stage,error);
-        if (!ok) return -1;
+        if (sd) {
+            if (path == "/sd/notes.txt" && noteBuffer && contents.size() > 2048) return -1;
+            listedPath.clear();
+            int n = sd->write(path,contents);
+            if (n >= 0 && path == "/sd/notes.txt") savedNote = contents;
+            return n;
+        }
+        if (!notesPath || path != "/sd/notes.txt" || contents.size() > 2048 ||
+            !replaceText(std::filesystem::u8path(notesPath),contents)) return -1;
         savedNote = contents;
         return contents.size();
     };
@@ -183,6 +236,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         if (running) throw std::runtime_error("Missing pointer self-test");
         return int32_t(cpu.regs[10]);
     }
+    if (!running && sd) return int32_t(cpu.regs[10]);
     if (!running) throw std::runtime_error("Application exited before app.run");
     while (!quit) {
         if (noteBuffer) {

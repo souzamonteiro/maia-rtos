@@ -46,6 +46,19 @@ namespace fs {
         return Ok(0);
     }
 
+    i32 listCount(string path) {
+        return host_fs_list_count(path);
+    }
+
+    // Borrowed until the next itemName call.
+    string itemName(string path, i32 index) {
+        return host_fs_list_item_name(path, index);
+    }
+
+    i32 itemIsDirectory(string path, i32 index) {
+        return host_fs_list_item_is_dir(path, index);
+    }
+
     i32 exists(string path) {
         return host_fs_exists(path);
     }

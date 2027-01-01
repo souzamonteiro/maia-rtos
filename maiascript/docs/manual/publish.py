@@ -18,7 +18,7 @@ subprocess.run(['pandoc', '--from=markdown-smart', '--to=html5', '--standalone',
                 '--toc', '--toc-depth=2', '--syntax-highlighting=none', '--number-sections',
                 '-M', 'title=MaiaScript Native', '-M', 'lang=en',
                 '-M', 'subtitle=Programming guide · Language reference · Application development',
-                '-M', 'date=MaiaRTOS edition • 31 December 2026 • RV32',
+                '-M', 'date=MaiaRTOS edition • 1 January 2027 • RV32',
                 '--css=book.css', '--embed-resources', '-o', html,
                 '01-programming.md', '02-language.md', '03-applications.md',
                 'library-index.md'], cwd=here, check=True)

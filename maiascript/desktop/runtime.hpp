@@ -26,6 +26,7 @@ struct Backend {
     virtual Event next(int interval) = 0;
 };
 
+class SdRoot;
 int run(const Image &image, Backend &backend, const char *notesPath = nullptr,
-        bool pointerTest = false);
+        bool pointerTest = false, const SdRoot *sd = nullptr);
 }

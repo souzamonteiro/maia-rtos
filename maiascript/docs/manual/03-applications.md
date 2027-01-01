@@ -228,6 +228,33 @@ a byte count or a negative error. A successful read appends a zero byte.
 A missing file reads as empty. A full buffer can hide truncation. To enforce
 a limit of N bytes, allocate N + 2 and reject a count greater than N.
 
+### Mapping a folder or mounted SD card
+
+The native desktop VM disables file access by default. Use an existing
+directory as the root of /sd for one run. For example, from maiascript/
+on macOS, run the following with a mounted card named MY CARD.
+
+```sh
+build-ui/native/maia-vm ../include/maia/exec/notes.mobj --sd-ro "/Volumes/MY CARD"
+```
+
+Use --sd in place of --sd-ro to permit writes and deletion of real files.
+Only run trusted modules. Choose a dedicated folder, avoid concurrent
+changes and quit before ejecting the drive. Neither option mounts a raw
+device. Relative paths, parent traversal and links below the root are
+rejected. A program that returns before app.run in either mode returns
+its main result to the host.
+
+For directory browsing, call fs.listCount(path), then fs.itemName(path,
+index) and fs.itemIsDirectory(path, index) with zero-based indexes.
+The name is borrowed until the next name lookup. Copy it to keep it.
+An unavailable directory counts as empty. Call fs.listCount to refresh the VM snapshot. It sorts names by byte
+value. Avoid relying on this order on Tab5. Mounted media can include
+metadata files such as macOS names starting with ._. Look up entries by
+name instead of assuming fixed indexes. Whole-file text reads consume
+guest heap and may return empty text on failure. Prefer fs.readInto when
+the size is unknown.
+
 The desktop Notes adapter requires explicit opt-in. Run `make vm-notes` to see the local preferences path. It maps only `/sd/notes.txt` to a local file. The reader requires a capacity of 2050 and accepts at most 2048 bytes without embedded zero bytes. Use fs.readInto with this adapter. A missing file starts empty. Test edits with disposable content. Use the automated Notes test for temporary-file isolation.
 
 For short device settings, use the native Tab5 key-value extension. This read-only example distinguishes an error from the length of a successfully retrieved value. Treat it as a module example for a compatible host. It does not create a key.
@@ -258,7 +285,7 @@ The following distinctions apply to the library sources shipped with this editio
 | maia.sys | Output and timing wrappers. Check host availability for printf, cycles and millis |
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
 | string, str | Byte-string functions including length, comparison, search and bounded copy |
-| maia.fs | Text operations depend on individual host imports |
+| maia.fs | The VM exposes all eight file hooks with --sd. The --sd-ro mode denies writes and removal |
 | maia.kv | Native product key-value hooks. The desktop Notes mapping does not supply these |
 | maia.audio | audio.beep calls the host. System sound IDs and volume remain simulated |
 | maia.net.wifi | scan constructs two fixed networks and isConnected returns 1. No radio measurement |

@@ -7,9 +7,9 @@ compatibility, successful execution or availability in every firmware build.
 Application declarations are direct externs, independent of imports.
 
 Of 54 native service names, 41 occur in the library
-and 23 have a desktop hook. See the [application guide](03-applications.md)
+and 29 have a desktop hook. See the [application guide](03-applications.md)
 for simulated behavior. VM delay and display sync hooks do nothing. VM file
-access is restricted to Notes. VM argument checks serve the pointer self-test.
+access requires --notes, --sd or --sd-ro. VM argument checks serve the pointer self-test.
 
 | Symbol | Library extern | App extern | Native source | VM hook |
 | --- | --- | --- | --- | --- |
@@ -30,13 +30,13 @@ access is restricted to Notes. VM argument checks serve the pointer self-test.
 | `host_bind_key` | yes | — | Compatibility | yes |
 | `host_bind_pointer` | yes | — | Compatibility | yes |
 | `host_bind_tick` | yes | — | Compatibility | yes |
-| `host_fs_exists` | yes | — | Tab5 FS | — |
-| `host_fs_list_count` | yes | — | Tab5 FS | — |
-| `host_fs_list_item_is_dir` | yes | — | Tab5 FS | — |
-| `host_fs_list_item_name` | yes | — | Tab5 FS | — |
+| `host_fs_exists` | yes | — | Tab5 FS | yes |
+| `host_fs_list_count` | yes | — | Tab5 FS | yes |
+| `host_fs_list_item_is_dir` | yes | — | Tab5 FS | yes |
+| `host_fs_list_item_name` | yes | — | Tab5 FS | yes |
 | `host_fs_read_into` | yes | — | Tab5 FS | yes |
-| `host_fs_read_text` | yes | — | Tab5 FS | — |
-| `host_fs_remove` | yes | — | Tab5 FS | — |
+| `host_fs_read_text` | yes | — | Tab5 FS | yes |
+| `host_fs_remove` | yes | — | Tab5 FS | yes |
 | `host_fs_write_text` | yes | — | Tab5 FS | yes |
 | `host_has_arg` | yes | — | Loader | yes |
 | `host_kv_contains_text` | yes | — | Tab5 KV | — |

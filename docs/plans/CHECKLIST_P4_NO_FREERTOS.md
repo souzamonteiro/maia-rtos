@@ -550,6 +550,8 @@ or during F10, after the drivers are integrated.
 - [x] Verify [native modinfo digests](../hardware/EVIDENCE.md#native-modinfo-sha-256-on-tab5), both compiler outputs and manifest diagnostics.
 - [x] Inventory [module symbols](../../maiascript/docs/manual/bindings.md) and test [app.hasArg](../hardware/EVIDENCE.md#maiascript-launch-arguments-on-tab5).
 - [x] Wrap timers, bounded file reads and beeps. Check [Tab5 services](../hardware/EVIDENCE.md#maiascript-timers-bounded-input-and-beep-on-tab5) and VM interactions.
+- [x] Map [desktop /sd](STATUS.md#desktop-vm-mounted-sd-directories--2027-01-01) to an explicit host folder, including read-only and mounted exFAT tests.
+- [ ] Confirm the Mac folder picker and Notes on removable media using a disposable test folder.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

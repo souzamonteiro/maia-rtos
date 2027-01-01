@@ -1,8 +1,32 @@
 # Project status
 
-Date: 2026-12-31
+Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
+
+## Desktop VM mounted SD directories — 2027-01-01
+
+HOST-TESTED. The [VM](../../maiascript/desktop/README.md#mount-a-folder-or-sd-card)
+accepts an explicit read-only or writable directory for /sd. All eight
+file hooks are available with a mount. The existing local Notes option
+remains separate. Use trusted modules and avoid concurrent host mutations.
+A cached listing refreshes on listCount, directory change or guest writes.
+
+On Apple Silicon, CTest passed 9/9 and all 25 manual examples passed.
+The [RV32 client](../../maiascript/tests/sd_mount.py) checked both access
+modes with the native VM. Repeated it and the Notes save/reopen tests
+with TMPDIR inside a temporary 96 MiB exFAT image mounted by macOS.
+The first fixture assumed exactly two entries. AppleDouble files made
+four, so the client now matches the two required names. The final tests
+passed and the temporary image was detached and removed. MinGW builds
+of sd-checks and the Notes test passed under Wine. The launcher defaults
+and path forwarding were checked with a simulated folder chooser.
+
+NOT RUN on a physical card, during a live eject, or with the interactive
+Mac picker. For manual acceptance use option 8, select a mounted test
+folder, decline writes and verify Save fails without altering notes.txt.
+Repeat with write access, save, close and reopen. Quit before ejecting.
+No firmware or device storage was changed.
 
 ## MaiaScript application services — 2026-12-31
 
