@@ -152,18 +152,53 @@ i32 main() {
 | Slider or Arc | control->onChange(fn) | New value |
 | Window pointer | win->onPointer(fn) and pointer.bind(win) | Borrowed ui.PointerEvent* |
 | Raw keyboard | host_bind_key(fn) | Integer key code |
-| Periodic callback | host_bind_interval(fn, period_ms) | No parameters |
+| Default timer | app.onTick(fn) | No parameters, 500 ms |
+| Custom timer | app.onInterval(fn, periodMs) | No parameters |
 | Application exit | app.quit(code) | Request termination from the host |
 
 The pointer dispatcher tracks a single bound window. Pointer phases are Down (1), Up (2) and Move (3). Coordinates are absolute until a control subtracts its parent origin. Never retain the temporary event object. Copy data you need before returning. Unbind the pointer before deleting the window. The window's onKey method stores a callback. Programs such as Alarm register the host key hook explicitly.
 
-The VM clamps an interval to 20 through 60,000 ms. The basic tick hook requests 500 ms. Dispatch timing depends on the host. Compute time differences instead of treating a tick as an exact elapsed duration. The compiler emulator returns zero for millis. A delay in the desktop runner cannot substitute for testing a hardware deadline.
+Tab5 and the VM clamp the requested period to 20 through 60,000 ms. Each application has one timer slot. A new registration replaces the previous one. Pass 0 as the callback to disable it. Dispatch timing depends on the host. Compute time differences instead of treating a tick as an exact elapsed duration. The compiler emulator returns zero for millis. A delay in the desktop runner cannot substitute for testing a hardware deadline.
+
+### Changing the timer period
+
+The first callback requests a short beep and changes the interval from
+500 to 80 ms. The second ends the event loop. This example has no window.
+Run the compiled module from the Tab5 shell or use the manual VM checks.
+
+<!-- module pulse -->
+```cpp
+import maia.app;
+import maia.audio;
+
+i32 count = 0;
+void onTimer() {
+    count++;
+    if (count == 1) {
+        audio.beep(800, 20);
+        app.onInterval(onTimer, 80);
+    } else {
+        app.quit(0);
+    }
+}
+
+i32 main() {
+    if (audio.beep(800, -1) >= 0) { return 1; }
+    app.onTick(onTimer);
+    return app.run();
+}
+```
+
+Use positive frequencies in hertz and durations in milliseconds. A negative
+return indicates an error. Tab5 accepts 100 to 12,000 Hz and caps the
+duration at 5,000 ms. SDL queues sound asynchronously and ignores requests
+longer than 2,000 ms. A zero return does not guarantee audible output.
 
 ## Widget and drawing guide
 
 | Import | Objects and functions | Example under apps/ |
 |---|---|---|
-| maia.app | app.run, app.quit, app.hasArg | All GUI applications |
+| maia.app | app.run, app.quit, app.hasArg, app.onTick, app.onInterval | All GUI applications |
 | maia.ui | Window, Label, Button, Column, Row, CheckBox, Slider, TextArea, ListView, Dialog | gallery/main.ms |
 | maia.pointer | pointer.bind, pointer.unbind, dispatchPointer | gallery/main.ms |
 | maia.controls | ui.Switch, ui.Bar | gallery/main.ms |
@@ -186,7 +221,14 @@ The VM clamps an interval to 20 through 60,000 ms. The basic tick hook requests 
 
 The file wrapper in lib/fs.ms provides fs.exists, fs.readText, fs.writeText and fs.remove. Check results before extracting values. For each new runtime verify the individual hooks. The presence of a wrapper does not establish that all four operations work there.
 
-The desktop Notes adapter requires explicit opt-in. Run `make vm-notes` to see the local preferences path. It maps only `/sd/notes.txt` to a local file. The reader requires a capacity of 2050 and accepts at most 2048 bytes without embedded zero bytes. It uses host_fs_read_into, a different contract from fs.readText. A missing file starts empty. Test edits with disposable content. Use the automated Notes test for temporary-file isolation.
+For bounded input use `fs.readInto(path, buffer, capacity)`. Allocate at
+least capacity writable bytes and keep the buffer alive while it is in use.
+Never pass a string literal as the destination. On Tab5 the result is
+a byte count or a negative error. A successful read appends a zero byte.
+A missing file reads as empty. A full buffer can hide truncation. To enforce
+a limit of N bytes, allocate N + 2 and reject a count greater than N.
+
+The desktop Notes adapter requires explicit opt-in. Run `make vm-notes` to see the local preferences path. It maps only `/sd/notes.txt` to a local file. The reader requires a capacity of 2050 and accepts at most 2048 bytes without embedded zero bytes. Use fs.readInto with this adapter. A missing file starts empty. Test edits with disposable content. Use the automated Notes test for temporary-file isolation.
 
 For short device settings, use the native Tab5 key-value extension. This read-only example distinguishes an error from the length of a successfully retrieved value. Treat it as a module example for a compatible host. It does not create a key.
 
@@ -218,7 +260,7 @@ The following distinctions apply to the library sources shipped with this editio
 | string, str | Byte-string functions including length, comparison, search and bounded copy |
 | maia.fs | Text operations depend on individual host imports |
 | maia.kv | Native product key-value hooks. The desktop Notes mapping does not supply these |
-| maia.audio | Tracks a sound ID and volume in variables. Alarm uses the separate play_beep hook |
+| maia.audio | audio.beep calls the host. System sound IDs and volume remain simulated |
 | maia.net.wifi | scan constructs two fixed networks and isConnected returns 1. No radio measurement |
 | maia.hardware.i2c | Sample register responses. No physical bus transaction |
 | maia.storage | Simulated storage operations. A success message cannot prove a mount |

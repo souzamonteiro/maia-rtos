@@ -21,6 +21,27 @@ The first exercised do/while, switch, break, continue and compound shift.
 The second exercised a binary literal, fixed-array foreach and ternary
 selection. The board ran host-generated code. The following trial exercised the embedded compiler separately.
 
+## MaiaScript timers, bounded input and beep on Tab5
+
+2026-12-31, installed Studio firmware unchanged. From maiascript/ on macOS,
+compiled the [probe](../../tests/hardware/maiascript_services.ms) with
+`build-ui/maiasc ../tests/hardware/maiascript_services.ms -I lib -c -o build-ui/services.mobj`.
+The resulting 7,140 bytes had SHA-256
+`0b007b517bd831224e7da4ca94d346793807bc754cb62e568ba1cf2dc27af4a6`.
+Checked that AP31 names were unused, then used tools/maia-cli/maia.py
+to upload and verify the six ASCII bytes ABCDEF as /sd/AP31.txt and
+the module as /sd/AP31.mobj. The command `run /sd/AP31.mobj` reported
+`Loader: Module returned 42 (0x2A)`. Removed both files and verified
+their absence.
+
+The test checked a four-byte read into five bytes, boundary characters
+and terminator, invalid capacity, invalid duration and a successful
+800 Hz, 20 ms beep request. The first timer callback registered a 40 ms
+period and the second requested exit. Actual periods and audible output
+were not measured. The host also logged `Legacy touch input unavailable;
+retaining prior state`. This probe does not exercise touch. The cause
+and duration of the unavailable sample are unknown.
+
 ## MaiaScript launch arguments on Tab5
 
 2026-12-31, same temporary [Studio trial](#native-modinfo-sha-256-on-tab5).

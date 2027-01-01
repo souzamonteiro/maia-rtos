@@ -1,5 +1,7 @@
 #pragma once
 
+extern i32 play_beep(i32 frequencyHz, i32 durationMs);
+
 namespace audio {
     namespace Sound {
         const i32 Click = 1;
@@ -17,6 +19,11 @@ namespace audio {
 
     i32 g_system_volume = 0;
     i32 g_last_sound = 0;
+
+    i32 beep(i32 frequencyHz, i32 durationMs) {
+        if (frequencyHz < 1 || durationMs < 1) { return -1; }
+        return play_beep(frequencyHz, durationMs);
+    }
 
     Result<i32, i32> playSystemSound(i32 soundId) {
         g_last_sound = soundId;

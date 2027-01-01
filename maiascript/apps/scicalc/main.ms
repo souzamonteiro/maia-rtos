@@ -5,11 +5,10 @@
  */
 
 import maia.app;
+import maia.audio;
 import maia.ui;
 import maia.math;
-
-extern i32 printf(string fmt, ...);
-extern void play_beep(i32 freq, i32 ms);
+import maia.sys;
 
 string g_expr_buf = 0;
 i32 g_expr_len = 0;
@@ -384,7 +383,7 @@ void pushDigit(i32 d) {
         g_expr_len = 0;
     }
     appendChar(48 + d);
-    play_beep(1200 + d * 60, 20);
+    audio.beep(1200 + d * 60, 20);
     updateDisplay();
 }
 
@@ -408,7 +407,7 @@ void onDecimal() {
         g_clear_on_next = 0;
     }
     appendChar(46);
-    play_beep(1400, 20);
+    audio.beep(1400, 20);
     updateDisplay();
 }
 
@@ -422,13 +421,13 @@ void pushOpChar(i32 op_ch) {
         i32 last = g_expr_buf[g_expr_len - 1];
         if (last == 43 || last == 45 || last == 42 || last == 47 || last == 94) {
             g_expr_buf[g_expr_len - 1] = op_ch;
-            play_beep(1600, 25);
+            audio.beep(1600, 25);
             updateDisplay();
             return;
         }
     }
     appendChar(op_ch);
-    play_beep(1600, 25);
+    audio.beep(1600, 25);
     updateDisplay();
 }
 
@@ -447,7 +446,7 @@ void onParenOpen() {
         g_expr_len = 0;
     }
     appendChar(40); // '('
-    play_beep(1500, 25);
+    audio.beep(1500, 25);
     updateDisplay();
 }
 
@@ -456,7 +455,7 @@ void onParenClose() {
     if (g_clear_on_next == 0 && g_expr_len > 0) {
         appendChar(41); // ')'
     }
-    play_beep(1500, 25);
+    audio.beep(1500, 25);
     updateDisplay();
 }
 
@@ -471,7 +470,7 @@ void onDel() {
         g_expr_len = g_expr_len - 1;
         g_expr_buf[g_expr_len] = 0;
     }
-    play_beep(900, 25);
+    audio.beep(900, 25);
     updateDisplay();
 }
 
@@ -483,7 +482,7 @@ void opClear() {
     g_last_val = 0.0;
     g_clear_on_next = 1;
     formatFloatToBuf(0.0, g_res_buf, 1);
-    play_beep(880, 40);
+    audio.beep(880, 40);
     updateDisplay();
 }
 
@@ -524,7 +523,7 @@ void opEquals() {
         formatFloatToBuf(res, g_res_buf, 1);
     }
     g_clear_on_next = 1;
-    play_beep(2200, 50);
+    audio.beep(2200, 50);
     updateDisplay();
     if (app.hasArg("--debug-usb")) { printf("[SciCalc] %s %s\n", g_expr_buf, g_res_buf); }
 }
@@ -541,7 +540,7 @@ void pushSciFunc(string fn_prefix) {
             g_expr_len = 0;
             g_clear_on_next = 0;
             appendStr(fn_prefix);
-            play_beep(1760, 35);
+            audio.beep(1760, 35);
             updateDisplay();
             return;
         }
@@ -560,7 +559,7 @@ void pushSciFunc(string fn_prefix) {
         i32 last = g_expr_buf[g_expr_len - 1];
         if (last == 43 || last == 45 || last == 42 || last == 47 || last == 94 || last == 40) {
             appendStr(fn_prefix);
-            play_beep(1760, 35);
+            audio.beep(1760, 35);
             updateDisplay();
             return;
         }
@@ -597,7 +596,7 @@ void opPi() {
         g_expr_len = 0;
     }
     appendStr("pi");
-    play_beep(1760, 35);
+    audio.beep(1760, 35);
     updateDisplay();
 }
 
@@ -769,6 +768,6 @@ i32 main() {
     g_clear_on_next = 1;
     ensureBuffers();
     updateDisplay();
-    play_beep(1760, 60);
+    audio.beep(1760, 60);
     return app.run();
 }

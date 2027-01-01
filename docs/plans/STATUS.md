@@ -4,6 +4,19 @@ Date: 2026-12-31
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript application services — 2026-12-31
+
+HARDWARE-TESTED. A [dedicated Tab5 probe](../hardware/EVIDENCE.md#maiascript-timers-bounded-input-and-beep-on-tab5)
+exercised app.onTick, app.onInterval, fs.readInto and audio.beep using
+the installed runtime. No firmware or bundled modules were replaced.
+HOST-TESTED. Rebuilt all seven apps from source on macOS and passed
+their SDL dummy interaction tests. No application source needs a local
+extern declaration. The [inventory](../../maiascript/docs/manual/bindings.md)
+finds 41 of 54 native module service names in library declarations.
+The VM still limits file reads to the Notes adapter. All 25 checked
+manual examples passed, including the scripted 500 to 80 ms interval
+change, rejection of a negative duration and a single valid beep request.
+
 ## MaiaScript application arguments — 2026-12-31
 
 HARDWARE-TESTED. [app.hasArg](../hardware/EVIDENCE.md#maiascript-launch-arguments-on-tab5)

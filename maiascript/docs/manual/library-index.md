@@ -7,9 +7,13 @@ Use this appendix to look up spellings, parameters and return types. It lists si
 ```text
 extern void host_app_quit(i32 code);
 extern i32 host_app_run();
+extern void host_bind_tick(i32 callback);
+extern void host_bind_interval(i32 callback, i32 periodMs);
 extern i32 host_has_arg(string arg);
 namespace app
     i32 hasArg(string arg)
+    void onTick(i32 callback)
+    void onInterval(i32 callback, i32 periodMs)
     void quit(i32 code)
     i32 run()
 ```
@@ -17,6 +21,7 @@ namespace app
 ## lib/audio.ms
 
 ```text
+extern i32 play_beep(i32 frequencyHz, i32 durationMs);
 namespace audio
     namespace Sound
         const i32 Click = 1
@@ -28,6 +33,7 @@ namespace audio
         const i32 System = 1
         const i32 Media = 2
         const i32 Voice = 3
+    i32 beep(i32 frequencyHz, i32 durationMs)
     Result<i32, i32> playSystemSound(i32 soundId)
     Result<i32, i32> setVolume(i32 channel, i32 volume)
     i32 getVolume(i32 channel)
@@ -38,6 +44,7 @@ namespace audio
 
 ```text
 extern i32 host_fs_write_text(string path, string content);
+extern i32 host_fs_read_into(string path, string buffer, i32 capacity);
 extern string host_fs_read_text(string path);
 extern i32 host_fs_remove(string path);
 extern i32 host_fs_exists(string path);
@@ -47,6 +54,7 @@ extern i32 host_fs_list_item_is_dir(string path, i32 idx);
 namespace fs
     struct Entry
     Result<i32, i32> writeText(string path, string content)
+    i32 readInto(string path, string buffer, i32 capacity)
     Result<string, i32> readText(string path)
     Result<i32, i32> remove(string path)
     i32 exists(string path)

@@ -27,7 +27,27 @@ struct Screen : desktop::Backend {
     }
 };
 
+struct Timer : desktop::Backend {
+    int calls = 0, tones = 0;
+
+    void draw(const std::string &name, const int32_t *a, int n, int,
+              const std::string &) override {
+        if (name != "play_beep" || n != 2 || a[0] != 800 || a[1] != 20 || calls != 1)
+            throw std::runtime_error("Unexpected tone request");
+        ++tones;
+    }
+
+    desktop::Event next(int interval) override {
+        if (calls >= 2 || interval != (calls == 0 ? 500 : 80))
+            throw std::runtime_error("Unexpected timer period");
+        return {"tick", ++calls == 1 ? 500U : 580U};
+    }
+};
+
 int main() {
+    Timer timer;
+    if (desktop::run(loadModule("pulse.mobj"), timer) || timer.calls != 2 || timer.tones != 1)
+        throw std::runtime_error("Expected two callbacks and one beep");
     Screen first, second;
     if (desktop::run(loadModule("flags.mobj"), first, nullptr, true) != 42)
         throw std::runtime_error("Expected an exact pointer test argument");

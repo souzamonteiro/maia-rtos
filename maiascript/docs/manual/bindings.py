@@ -20,6 +20,8 @@ def declarations(directory):
 
 
 library = declarations("maiascript/lib")
+app_sources = list((ROOT / "maiascript/apps").glob("*/main.ms"))
+# An application may use only library imports and declare no externs.
 apps = declarations("maiascript/apps")
 loader = names("components/exec/elf_loader.c", r'strcmp\(symbol_name, "(\w+)"\)')
 loader = {name for name in loader if not name.startswith("__")}
@@ -31,7 +33,7 @@ vm = names(runtime, r'hooks\["(\w+)"\]') | names(runtime, r'draw\("(\w+)",')
 for group in names(runtime, r'for \(auto name : \{([^}]+)\}\)'):
     vm.update(re.findall(r'"(\w+)"', group))
 native = loader | compat | fs | kv
-if not all((library, apps, loader, compat, fs, kv, vm)):
+if not all((library, app_sources, loader, compat, fs, kv, vm)):
     sys.exit("A binding source is empty. Review source patterns before publishing.")
 
 rows = [

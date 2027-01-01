@@ -5,8 +5,6 @@ import maia.pointer;
 import maia.meters;
 import maia.sys;
 
-extern void host_bind_interval(i32 cb, i32 period_ms);
-
 ui.Window* win;
 ui.Arc* arc;
 ui.LED* lamp;
@@ -120,7 +118,7 @@ i32 main() {
     if (app.hasArg("--pointer-test")) { result = pointerTest(); }
     else {
         timed = app.hasArg("--timer-test");
-        host_bind_interval(onFrame, 80);
+        app.onInterval(onFrame, 80);
         started = millis();
         result = app.run();
         if (timed && (frames != 16 || spin->getPhase() != 0)) { result = 7; }

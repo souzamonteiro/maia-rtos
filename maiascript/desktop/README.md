@@ -329,11 +329,11 @@ area and set its RGB565 `background` before calling `render()`.
   `advance()` from a timer and control motion with `start()` and
   `stop()`. The spinner retains its phase when stopped.
 
-The example registers `host_bind_interval(onFrame, 80)` before
+The example registers `app.onInterval(onFrame, 80)` before
 `app.run()`. Each foreground module has one timer callback. The host
 clamps the requested period to 20 through 60000 ms and dispatches on
 the application loop. Drawing and scheduling can delay the next step.
-`host_bind_tick(callback)` retains its 500 ms period for existing apps.
+`app.onTick(callback)` retains its 500 ms period for existing apps.
 
 ## Touch keyboard and button matrix
 

@@ -1,6 +1,7 @@
 #pragma once
 
 extern i32 host_fs_write_text(string path, string content);
+extern i32 host_fs_read_into(string path, string buffer, i32 capacity);
 extern string host_fs_read_text(string path);
 extern i32 host_fs_remove(string path);
 extern i32 host_fs_exists(string path);
@@ -20,6 +21,12 @@ namespace fs {
             return Err(-res);
         }
         return Ok(res);
+    }
+
+    // The caller owns the writable buffer. Capacity includes the trailing zero.
+    i32 readInto(string path, string buffer, i32 capacity) {
+        if (!buffer || capacity < 1) { return -1; }
+        return host_fs_read_into(path, buffer, capacity);
     }
 
     Result<string, i32> readText(string path) {

@@ -4,8 +4,6 @@ import maia.fs;
 import maia.pointer;
 import maia.keyboard;
 
-extern i32 host_fs_read_into(string path, string dest, i32 capacity);
-
 ui.TextArea* editor;
 string currentPath;
 ui.Keyboard* keyboard;
@@ -180,7 +178,7 @@ i32 main() {
     if (!buffer || !visible) { return 1; }
     i32 testing = app.hasArg("--pointer-test");
     if (testing) { buffer[0] = 0; }
-    else { length = host_fs_read_into(currentPath, buffer, 2050); }
+    else { length = fs.readInto(currentPath, buffer, 2050); }
     if (length < 0 || length > 2048) {
         ui.notify("Cannot load. Use Editor.");
         free(buffer);

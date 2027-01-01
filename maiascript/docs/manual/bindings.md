@@ -6,7 +6,7 @@ and C APIs outside the module interface. An entry does not prove signature
 compatibility, successful execution or availability in every firmware build.
 Application declarations are direct externs, independent of imports.
 
-Of 54 native service names, 37 occur in the library
+Of 54 native service names, 41 occur in the library
 and 23 have a desktop hook. See the [application guide](03-applications.md)
 for simulated behavior. VM delay and display sync hooks do nothing. VM file
 access is restricted to Notes. VM argument checks serve the pointer self-test.
@@ -26,15 +26,15 @@ access is restricted to Notes. VM argument checks serve the pointer self-test.
 | `host_app_quit` | yes | — | Compatibility | yes |
 | `host_app_run` | yes | — | Compatibility | yes |
 | `host_bind_button` | yes | — | Compatibility | yes |
-| `host_bind_interval` | — | yes | Compatibility | yes |
+| `host_bind_interval` | yes | — | Compatibility | yes |
 | `host_bind_key` | yes | — | Compatibility | yes |
 | `host_bind_pointer` | yes | — | Compatibility | yes |
-| `host_bind_tick` | — | yes | Compatibility | yes |
+| `host_bind_tick` | yes | — | Compatibility | yes |
 | `host_fs_exists` | yes | — | Tab5 FS | — |
 | `host_fs_list_count` | yes | — | Tab5 FS | — |
 | `host_fs_list_item_is_dir` | yes | — | Tab5 FS | — |
 | `host_fs_list_item_name` | yes | — | Tab5 FS | — |
-| `host_fs_read_into` | — | yes | Tab5 FS | yes |
+| `host_fs_read_into` | yes | — | Tab5 FS | yes |
 | `host_fs_read_text` | yes | — | Tab5 FS | — |
 | `host_fs_remove` | yes | — | Tab5 FS | — |
 | `host_fs_write_text` | yes | — | Tab5 FS | yes |
@@ -51,11 +51,11 @@ access is restricted to Notes. VM argument checks serve the pointer self-test.
 | `memmove` | — | — | Loader | — |
 | `memset` | — | — | Loader | — |
 | `millis` | yes | — | Loader | yes |
-| `play_beep` | — | yes | Loader | yes |
+| `play_beep` | yes | — | Loader | yes |
 | `powf` | yes | — | Compatibility | yes |
 | `print` | — | — | Loader | — |
 | `print_int` | — | — | Loader | — |
-| `printf` | yes | yes | Loader | — |
+| `printf` | yes | — | Loader | — |
 | `println` | — | — | Loader | — |
 | `puts` | yes | — | Loader | — |
 | `rdcycle` | — | — | Loader | — |

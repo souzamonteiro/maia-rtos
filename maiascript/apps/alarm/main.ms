@@ -5,11 +5,9 @@
  */
 
 import maia.app;
+import maia.audio;
 import maia.ui;
 import maia.sys;
-
-extern void play_beep(i32 freq, i32 ms);
-extern void host_bind_tick(i32 cb);
 
 i32 g_alarm_armed = 0;
 i32 g_alarm_fired = 0;
@@ -32,10 +30,10 @@ void write2Digits(string b, i32 pos, i32 val) {
  * @brief Plays the 4-tone acoustic alarm melody on the ES8388 stereo speaker.
  */
 void playAlarmMelody() {
-    play_beep(1046, 110); // C6
-    play_beep(1318, 110); // E6
-    play_beep(1567, 110); // G6
-    play_beep(2093, 220); // C7
+    audio.beep(1046, 110); // C6
+    audio.beep(1318, 110); // E6
+    audio.beep(1567, 110); // G6
+    audio.beep(2093, 220); // C7
 }
 
 /**
@@ -152,7 +150,7 @@ void scheduleAlarm(i32 add_s, string msg) {
     g_alarm_armed = 1;
     g_alarm_fired = 0;
     g_state_msg = msg;
-    play_beep(1760, 50);
+    audio.beep(1760, 50);
     renderClockDashboard();
 }
 
@@ -169,7 +167,7 @@ void onTestMelody() {
 
 void onShortBeep() {
     g_state_msg = "TIME SIGNAL: BEEP 1760Hz";
-    play_beep(1760, 80);
+    audio.beep(1760, 80);
     renderClockDashboard();
 }
 
@@ -178,7 +176,7 @@ void onTogglePause() {
         g_alarm_armed = 0;
         g_alarm_fired = 0;
         g_state_msg = "ALARM PAUSED BY USER";
-        play_beep(880, 40);
+        audio.beep(880, 40);
     } else {
         scheduleAlarm(15, "QUICK ALARM ARMED (15s)");
         return;
@@ -192,7 +190,7 @@ void onCancelReset() {
     g_alarm_fired = 0;
     g_target_uptime_s = 0;
     g_state_msg = "ALARM DISARMED AND RESET";
-    play_beep(660, 50);
+    audio.beep(660, 50);
     renderClockDashboard();
 }
 
@@ -211,7 +209,7 @@ void onAlarmTick() {
         return;
     }
     if (g_alarm_fired != 0) {
-        play_beep(2093, 90);
+        audio.beep(2093, 90);
     }
     renderClockDashboard();
 }
@@ -285,7 +283,7 @@ i32 main() {
     draw_text(320, 415, "Acoustic Synthesizer ES8388 I2S\nAudio: 44.1kHz Stereo (C6-E6-G6-C7)\nTouch: +10s +30s +1m +5m\nKeys: [1..4] [T]Sound [Space]Reset", 0xffff, 0x1082);
 
     host_bind_key(onAlarmKey);
-    host_bind_tick(onAlarmTick);
+    app.onTick(onAlarmTick);
     g_alarm_armed = 0;
     g_alarm_fired = 0;
     g_target_uptime_s = 0;
@@ -294,6 +292,6 @@ i32 main() {
     g_timer_buf = 0;
     g_state_msg = "STATUS: READY (CHOOSE THE TIME)";
     renderClockDashboard();
-    play_beep(1567, 70);
+    audio.beep(1567, 70);
     return app.run();
 }

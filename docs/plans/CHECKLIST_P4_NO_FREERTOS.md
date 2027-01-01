@@ -549,7 +549,7 @@ or during F10, after the drivers are integrated.
 - [x] Check [on-device compilation and SD round trips](../hardware/EVIDENCE.md#on-device-maiascript-compilation-and-sd-round-trip) on Studio and the updated compact diagnostic image, including recovery after an invalid break.
 - [x] Verify [native modinfo digests](../hardware/EVIDENCE.md#native-modinfo-sha-256-on-tab5), both compiler outputs and manifest diagnostics.
 - [x] Inventory [module symbols](../../maiascript/docs/manual/bindings.md) and test [app.hasArg](../hardware/EVIDENCE.md#maiascript-launch-arguments-on-tab5).
-- [ ] Wrap the remaining app-specific imports for timers, buffered file reads and beeps. Verify device and desktop behavior separately.
+- [x] Wrap timers, bounded file reads and beeps. Check [Tab5 services](../hardware/EVIDENCE.md#maiascript-timers-bounded-input-and-beep-on-tab5) and VM interactions.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.
