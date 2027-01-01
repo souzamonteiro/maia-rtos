@@ -257,7 +257,30 @@ the size is unknown.
 
 The desktop Notes adapter requires explicit opt-in. Run `make vm-notes` to see the local preferences path. It maps only `/sd/notes.txt` to a local file. The reader requires a capacity of 2050 and accepts at most 2048 bytes without embedded zero bytes. Use fs.readInto with this adapter. A missing file starts empty. Test edits with disposable content. Use the automated Notes test for temporary-file isolation.
 
-For short device settings, use the native Tab5 key-value extension. This read-only example distinguishes an error from the length of a successfully retrieved value. Treat it as a module example for a compatible host. It does not create a key.
+### Persistent settings
+
+Use maia.kv for short settings. The VM uses the same two-bank store as
+the Tab5. A normal VM run starts with empty, temporary settings. Pass
+`--kv DIR` to share settings between runs, or `--kv-ro DIR` to read them
+without saving changes. Choose an existing directory outside the guest
+SD tree. Modules using the same directory share every key.
+
+First save a title. Zero means success.
+
+<!-- module save_setting -->
+```cpp
+import maia.kv;
+
+i32 main() {
+    Result<i32, i32> saved = kv.set("manual.title", "Maia");
+    defer delete saved;
+    if (saved.isError()) { return saved.error(); }
+    return 0;
+}
+```
+
+Now read the title from another module. The expected exit code is 4,
+the length of Maia in bytes.
 
 <!-- module setting -->
 ```cpp
@@ -266,7 +289,8 @@ import string;
 
 i32 main() {
     Result<string, i32> r = kv.get("manual.title");
-    if (r.isError()) { return 1; }
+    defer delete r;
+    if (r.isError()) { return r.error(); }
     string text = r.value();
     i32 length = strings.len(text);
     kv.freeText(text);
@@ -274,7 +298,27 @@ i32 main() {
 }
 ```
 
+From maiascript/ after running the manual checker, use a new test folder.
+
+```sh
+mkdir build-ui/demo-settings
+build-ui/native/maia-vm build-ui/manual/examples/save_setting.mobj --kv build-ui/demo-settings
+build-ui/native/maia-vm build-ui/manual/examples/setting.mobj --kv-ro build-ui/demo-settings
+echo $?
+```
+
+The current compiler allocates a Result separately from its text. Use
+`defer delete` on a locally owned result, especially in loops. Release
+the text independently. Do not delete a result being returned to a caller.
+
 Keys are limited to 31 bytes and text values to 1024 bytes. Release a successful get exactly once with kv.freeText. Copy the contents first if a widget will keep using them. The other operations are kv.contains, kv.set and kv.remove. Keep a failed lookup distinct from a valid empty string.
+
+Error codes include 1 for invalid input, 3 for a missing key, 5 for no
+space, 6 for a conflicting update and 7 for an I/O failure or a read-only
+write. Restart a stale session to reload the file. The 16 KiB maia.kv
+file contains two snapshots with space for at most 64 entries in each.
+Record headers, keys and values must fit in one 8 KiB bank. Avoid frequent
+writes. The file is unencrypted and may retain earlier values.
 
 ## Library availability and simulations
 
@@ -286,7 +330,7 @@ The following distinctions apply to the library sources shipped with this editio
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
 | string, str | Byte-string functions including length, comparison, search and bounded copy |
 | maia.fs | The VM exposes all eight file hooks with --sd. The --sd-ro mode denies writes and removal |
-| maia.kv | Native product key-value hooks. The desktop Notes mapping does not supply these |
+| maia.kv | Tab5 and desktop VM. Use --kv or --kv-ro for persistent VM settings |
 | maia.audio | audio.beep calls the host. System sound IDs and volume remain simulated |
 | maia.net.wifi | scan constructs two fixed networks and isConnected returns 1. No radio measurement |
 | maia.hardware.i2c | Sample register responses. No physical bus transaction |

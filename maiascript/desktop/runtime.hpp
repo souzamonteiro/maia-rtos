@@ -28,5 +28,6 @@ struct Backend {
 
 class SdRoot;
 int run(const Image &image, Backend &backend, const char *notesPath = nullptr,
-        bool pointerTest = false, const SdRoot *sd = nullptr);
+        bool pointerTest = false, const SdRoot *sd = nullptr,
+        const SdRoot *kvDirectory = nullptr);
 }

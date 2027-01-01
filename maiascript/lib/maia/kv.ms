@@ -1,6 +1,6 @@
 #pragma once
 
-// Available only in the native Tab5 product profile, not the ESP-IDF compatibility app.
+// Native Tab5 and desktop VM text settings. Release each successful get with freeText.
 extern i32 host_kv_set_text(string key, string value);
 extern string host_kv_get_text(string key);
 extern i32 host_kv_last_get_error();

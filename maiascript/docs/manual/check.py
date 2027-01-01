@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -56,7 +57,8 @@ def main():
         subprocess.run(['c++', '-std=c++17', '-Idesktop', '-Idesktop/native',
                         HERE / 'events.cpp', args.vm_library.resolve(), '-o', exe],
                        cwd=ROOT, check=True)
-        subprocess.run([exe], cwd=OUT, check=True, timeout=15)
+        with tempfile.TemporaryDirectory() as settings:
+            subprocess.run([exe, settings], cwd=OUT, check=True, timeout=15)
     print(f'{len(names)} examples checked')
 
 

@@ -31,7 +31,7 @@ python3 docs/manual/check.py
 ```
 
 The checker writes fresh copies to `build-ui/manual/examples/`. It checks
-19 emulator return values, one rejected source and five compiled ELF modules.
+19 emulator return values, one rejected source and six compiled ELF modules.
 Copy an example elsewhere before modifying it. For the optional GUI tests,
 install the [desktop dependencies](../../desktop/README.md#native-rv32-vm)
 and run the following from maiascript/ on macOS or Linux.
@@ -43,10 +43,10 @@ build-ui/native/maia-vm build-ui/manual/examples/welcome.mobj
 build-ui/native/maia-vm build-ui/manual/examples/levels.mobj
 ```
 
-The checker loads both ELF modules into the VM and supplies scripted events
-to a recording display. It verifies a button click, label update, switch and
-bar. The final two commands open actual windows for manual testing. The
-key-value example is compile-only and requires a compatible product runtime.
+The checker exercises the six modules in the VM, including button and
+switch events, argument matching, timer and beep requests, and a pair of
+settings programs sharing an isolated temporary store. The final two
+commands open actual windows for manual testing.
 
 ## Maintain the book
 

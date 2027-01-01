@@ -1,5 +1,6 @@
 // Run the book's actual ELF modules with the desktop VM and a scripted display.
 #include "module.hpp"
+#include "sd.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -44,11 +45,19 @@ struct Timer : desktop::Backend {
     }
 };
 
-int main() {
+int main(int argc, char **argv) {
+    if (argc != 2) throw std::runtime_error("Expected an isolated KV directory");
     Timer timer;
     if (desktop::run(loadModule("pulse.mobj"), timer) || timer.calls != 2 || timer.tones != 1)
         throw std::runtime_error("Expected two callbacks and one beep");
     Screen first, second;
+    desktop::SdRoot writable(argv[1],false), readOnly(argv[1],true);
+    auto save = loadModule("save_setting.mobj"), read = loadModule("setting.mobj");
+    if (desktop::run(read,first) != 3 ||
+        desktop::run(save,first,nullptr,false,nullptr,&writable) != 0 ||
+        desktop::run(read,first,nullptr,false,nullptr,&readOnly) != 4 ||
+        desktop::run(save,first,nullptr,false,nullptr,&readOnly) != 7)
+        throw std::runtime_error("Unexpected settings persistence or read-only result");
     if (desktop::run(loadModule("flags.mobj"), first, nullptr, true) != 42)
         throw std::runtime_error("Expected an exact pointer test argument");
     if (desktop::run(loadModule("welcome.mobj"), first) || !first.button || !first.greeting)

@@ -7,9 +7,10 @@ compatibility, successful execution or availability in every firmware build.
 Application declarations are direct externs, independent of imports.
 
 Of 54 native service names, 41 occur in the library
-and 29 have a desktop hook. See the [application guide](03-applications.md)
+and 35 have a desktop hook. See the [application guide](03-applications.md)
 for simulated behavior. VM delay and display sync hooks do nothing. VM file
-access requires --notes, --sd or --sd-ro. VM argument checks serve the pointer self-test.
+access uses --notes, --sd or --sd-ro. Persistent settings use --kv or --kv-ro.
+VM argument checks serve the pointer self-test.
 
 | Symbol | Library extern | App extern | Native source | VM hook |
 | --- | --- | --- | --- | --- |
@@ -39,12 +40,12 @@ access requires --notes, --sd or --sd-ro. VM argument checks serve the pointer s
 | `host_fs_remove` | yes | — | Tab5 FS | yes |
 | `host_fs_write_text` | yes | — | Tab5 FS | yes |
 | `host_has_arg` | yes | — | Loader | yes |
-| `host_kv_contains_text` | yes | — | Tab5 KV | — |
-| `host_kv_delete_text` | yes | — | Tab5 KV | — |
-| `host_kv_free_text` | yes | — | Tab5 KV | — |
-| `host_kv_get_text` | yes | — | Tab5 KV | — |
-| `host_kv_last_get_error` | yes | — | Tab5 KV | — |
-| `host_kv_set_text` | yes | — | Tab5 KV | — |
+| `host_kv_contains_text` | yes | — | Tab5 KV | yes |
+| `host_kv_delete_text` | yes | — | Tab5 KV | yes |
+| `host_kv_free_text` | yes | — | Tab5 KV | yes |
+| `host_kv_get_text` | yes | — | Tab5 KV | yes |
+| `host_kv_last_get_error` | yes | — | Tab5 KV | yes |
+| `host_kv_set_text` | yes | — | Tab5 KV | yes |
 | `malloc` | yes | — | Loader | yes |
 | `memcmp` | — | — | Loader | — |
 | `memcpy` | — | — | Loader | — |

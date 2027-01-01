@@ -12,9 +12,13 @@ public:
     struct Entry { std::string name; bool directory; };
     SdRoot(const std::string &directory, bool readOnly);
     const std::filesystem::path &path() const { return root; }
+    bool isReadOnly() const { return readOnly; }
     bool exists(const std::string &guest) const;
     int read(const std::string &guest, char *buffer, size_t capacity, bool requireWhole) const;
-    int write(const std::string &guest, const std::string &data) const;
+    // Optional expected bytes are checked inside the staging lock. An empty
+    // expectation requires an absent file. Returns -2 on conflict, -1 on I/O.
+    int write(const std::string &guest, const std::string &data,
+              const std::string *expected = nullptr) const;
     int remove(const std::string &guest) const;
     std::vector<Entry> list(const std::string &guest) const;
 private:

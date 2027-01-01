@@ -331,29 +331,48 @@ public:
 }
 
 static int runApp(const desktop::Image &image, const char *option, const char *notesPath,
-                  const desktop::SdRoot *sd = nullptr) {
+                  const desktop::SdRoot *sd, const desktop::SdRoot *kv = nullptr) {
     std::optional<desktop::InteractionTest> test;
     if (option) test.emplace(option);
     Display display(test ? &*test : nullptr);
-    int result = desktop::run(image,display,notesPath,false,sd);
+    int result = desktop::run(image,display,notesPath,false,sd,kv);
     if (test) test->verify();
     return result;
 }
 
 int main(int argc, char **argv) try {
-    const bool notes = argc==3 && std::string(argv[2])=="--notes";
-    const bool mount = argc >= 3 && (std::string(argv[2]) == "--sd" || std::string(argv[2]) == "--sd-ro");
-    if (mount ? argc != 4 : (argc!=2 && argc!=3))
-        throw std::runtime_error("Usage: maia-vm file.mobj [--sd DIR | --sd-ro DIR | --notes | --self-test | --<app>-test]");
+    const char *usage = "Usage: maia-vm file.mobj [--notes | --sd DIR | --sd-ro DIR] "
+                        "[--kv DIR | --kv-ro DIR] or file.mobj --<app>-test";
+    if (argc < 2) throw std::runtime_error(usage);
     auto image = loadModule(argv[1]);
-    if (argc==3 && std::string(argv[2])=="--notes-test")
-        return desktop::testNotes(image,runApp);
-    if (mount) {
-        bool readOnly = std::string(argv[2]) == "--sd-ro";
-        desktop::SdRoot sd(argv[3],readOnly);
-        std::cout << "/sd " << (readOnly ? "(read only) " : "(read/write) ") << sd.path() << std::endl;
-        return runApp(image,nullptr,nullptr,&sd);
+    if (argc == 3 && std::string(argv[2]) == "--notes-test")
+        return desktop::testNotes(image,[](const auto &app, auto option, auto path, auto sd) {
+            return runApp(app,option,path,sd);
+        });
+    std::optional<desktop::SdRoot> sd, kv;
+    bool notes = false;
+    for (int i=2; i<argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--notes" && !notes && !sd) notes = true;
+        else if ((arg == "--sd" || arg == "--sd-ro") && !sd && !notes && i+1 < argc)
+            sd.emplace(argv[++i],arg == "--sd-ro");
+        else if ((arg == "--kv" || arg == "--kv-ro") && !kv && i+1 < argc)
+            kv.emplace(argv[++i],arg == "--kv-ro");
+        else if (argc == 3 && arg.size() >= 5 && arg.substr(arg.size()-5) == "-test")
+            return runApp(image,argv[i],nullptr,nullptr);
+        else throw std::runtime_error(usage);
     }
+    if (kv && sd) {
+        for (auto p = kv->path(); ; p = p.parent_path()) {
+            if (std::filesystem::equivalent(p,sd->path()))
+                throw std::runtime_error("Keep the KV directory outside /sd");
+            if (p == p.root_path()) break;
+        }
+    }
+    if (sd) std::cout << "/sd " << (sd->isReadOnly() ? "(read only) " : "(read/write) ")
+                      << sd->path() << std::endl;
+    if (kv) std::cout << "Settings " << (kv->isReadOnly() ? "(read only) " : "(read/write) ")
+                      << kv->path() / "maia.kv" << std::endl;
     if (notes) {
         SDL_SetMainReady();
         char *dir = SDL_GetPrefPath("MaiaRTOS","MaiaScript VM");
@@ -361,9 +380,9 @@ int main(int argc, char **argv) try {
         std::string path = std::string(dir)+"notes.txt";
         SDL_free(dir);
         std::cout << "Local Notes file: " << path << std::endl;
-        return runApp(image,nullptr,path.c_str());
+        return runApp(image,nullptr,path.c_str(),nullptr,kv ? &*kv : nullptr);
     }
-    return runApp(image,argc==3 ? argv[2] : nullptr,nullptr);
+    return runApp(image,nullptr,nullptr,sd ? &*sd : nullptr,kv ? &*kv : nullptr);
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

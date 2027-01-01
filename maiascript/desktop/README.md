@@ -56,6 +56,39 @@ The `--alarm-test` option runs a ten-second countdown, checks the fired
 label and queued sounds, resets with Space and closes with X. Automated
 runs use dummy audio. They cannot verify audible playback.
 
+### Persistent MaiaScript settings
+
+The native VM accepts the six maia.kv imports. By default each launch
+starts with a private, empty in-memory store. For persistent settings,
+choose an existing directory dedicated to that application or profile.
+A writable session creates maia.kv there on its first successful change.
+Use the same directory in a later session to read the saved settings.
+
+```sh
+maia-vm app.mobj --kv ./settings
+maia-vm app.mobj --kv-ro ./settings
+maia-vm app.mobj --sd-ro ./card --kv ./settings
+```
+
+Access modes are independent. The KV folder must be outside the /sd
+tree. A key is data, never a filename. All modules sharing a folder can
+read its settings. Do not store secrets. Use `--kv-ro` for read-only
+access. With a missing file the store starts empty. An invalid file size
+or an unrecoverable snapshot stops startup without overwriting the file.
+
+The VM links the [MaiaRTOS store](../../services/kv.c). The 16 KiB image
+uses two alternating snapshots. If the newest bank fails validation,
+the older committed bank can still be loaded. Each successful mutation
+replaces the image through a sibling staging directory. The VM checks for
+a conflicting change before replacement. Restart to reload a stale session.
+There is no live merge or power-loss guarantee. If maia.kv.saving remains
+after an interruption, close all writers and inspect it before moving it aside.
+
+See the [two-module example](../docs/manual/03-applications.md#persistent-settings).
+Run `python3 maiascript/tests/kv_vm.py maiascript/build-ui/native/maia-vm`
+from the repository root after building the compiler and VM. It runs
+the Tab5 test sources in isolated processes with a temporary directory.
+
 ### Mount a folder or SD card
 
 Use option 8 in **MaiaScript VM Apps.command** to choose a directory for

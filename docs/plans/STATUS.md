@@ -4,6 +4,27 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## Persistent desktop MaiaKV — 2027-01-01
+
+HOST-TESTED. The [desktop VM](../../maiascript/desktop/README.md#persistent-maiascript-settings)
+links services/kv.c for all six maia.kv imports. Settings are ephemeral by
+default. --kv and --kv-ro select a directory separate from the guest SD.
+The [inventory](../../maiascript/docs/manual/bindings.md) now finds 35
+desktop hooks among 54 native module names.
+
+Native macOS CTest passed 10/10. The KV storage test passed on Rosetta
+and Wine, including stale writers, failed saves, capacity limits and
+fallback after corrupting the newest bank. The [process tests](../../maiascript/tests/kv_vm.py)
+passed on macOS. The Tab5 set/get/remove/check_removed probes also ran as
+four Windows processes under Wine and returned 0/42/42/42. The SD client
+passed again, and all 26 manual examples passed with the VM library.
+The desktop-only changes did not touch device storage or firmware.
+
+Repeated reads require releasing the separately allocated Result and
+its text. The first stress test exhausted guest memory when only the text
+was freed. The [corrected case](../../maiascript/tests/kv_values.ms)
+passed 10,000 iterations. Automatic Result ownership remains open.
+
 ## Desktop VM mounted SD directories — 2027-01-01
 
 HOST-TESTED. The [VM](../../maiascript/desktop/README.md#mount-a-folder-or-sd-card)

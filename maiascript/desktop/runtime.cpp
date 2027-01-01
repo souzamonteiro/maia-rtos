@@ -2,6 +2,8 @@
 #include "emulator_rv32.hpp"
 #include "runtime.hpp"
 #include "sd.hpp"
+#include "kv.hpp"
+#include <set>
 #include <algorithm>
 #include <cmath>
 #include <cerrno>
@@ -23,7 +25,8 @@ static std::string text(CPU &cpu, Address p) {
     return std::string(first, last);
 }
 
-int run(const Image &image, Backend &backend, const char *notesPath, bool selfTest, const SdRoot *sd) {
+int run(const Image &image, Backend &backend, const char *notesPath, bool selfTest,
+        const SdRoot *sd, const SdRoot *kvDirectory) {
     CPU cpu;
     cpu.loadCode(image.bytes.data(), image.bytes.size());
     Address heap = (image.bytes.size() + 15) & ~15U;
@@ -57,7 +60,8 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     };
     hooks["malloc"] = [&](CPU &e) { return allocate(e,e.regs[10]); };
     Address noteBuffer = 0, nameBuffer = 0, emptyString = 0;
-    hooks["free"] = [&](CPU &e) {
+    std::set<Address> kvValues;
+    auto release = [&](CPU &e) {
         if (!e.regs[10]) return 0;
         if (e.regs[10] == nameBuffer || e.regs[10] == emptyString)
             throw std::runtime_error("Cannot free borrowed file service strings");
@@ -67,6 +71,10 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         available.emplace(slot->second, slot->first);
         allocated.erase(slot);
         return 0;
+    };
+    hooks["free"] = [&](CPU &e) {
+        if (kvValues.count(e.regs[10])) throw std::runtime_error("Use kv.freeText for KV values");
+        return release(e);
     };
     for (auto name : {"display_sync", "delay_ms"})
         hooks[name] = [](CPU &) { return 0; };
@@ -89,6 +97,39 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         std::copy(value.begin(),value.end(),e.memory.begin()+dest);
         e.memory[dest+value.size()] = 0;
         return dest;
+    };
+    Settings settings(kvDirectory);
+    int lastGet = MAIA_KV_OK;
+    bool usedKV = false;
+    auto keyText = [&](CPU &e) {
+        usedKV = true;
+        return e.regs[10] ? text(e,e.regs[10]) : std::string{};
+    };
+    hooks["host_kv_set_text"] = [&](CPU &e) -> int {
+        auto key = keyText(e);
+        if (!e.regs[11]) return MAIA_KV_INVALID;
+        return settings.set(key,text(e,e.regs[11]));
+    };
+    hooks["host_kv_contains_text"] = [&](CPU &e) { return settings.contains(keyText(e)); };
+    hooks["host_kv_delete_text"] = [&](CPU &e) { return settings.remove(keyText(e)); };
+    hooks["host_kv_get_text"] = [&](CPU &e) -> int {
+        std::string value;
+        lastGet = settings.get(keyText(e),value);
+        if (lastGet != MAIA_KV_OK) return 0;
+        Address bytes = (Address(value.size())+8U) & ~7U;
+        if (bytes > stackFloor-heap && !available.count(bytes)) {
+            lastGet = MAIA_KV_NO_SPACE;
+            return 0;
+        }
+        Address ptr = guestString(e,value,false);
+        kvValues.insert(ptr);
+        return ptr;
+    };
+    hooks["host_kv_last_get_error"] = [&](CPU &) { return lastGet; };
+    hooks["host_kv_free_text"] = [&](CPU &e) {
+        if (e.regs[10] && !kvValues.erase(e.regs[10]))
+            throw std::runtime_error("Invalid kv.freeText pointer");
+        return release(e);
     };
     hooks["host_fs_exists"] = [&](CPU &e) {
         return sd && sd->exists(text(e,e.regs[10]));
@@ -236,7 +277,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         if (running) throw std::runtime_error("Missing pointer self-test");
         return int32_t(cpu.regs[10]);
     }
-    if (!running && sd) return int32_t(cpu.regs[10]);
+    if (!running && (sd || kvDirectory || usedKV)) return int32_t(cpu.regs[10]);
     if (!running) throw std::runtime_error("Application exited before app.run");
     while (!quit) {
         if (noteBuffer) {

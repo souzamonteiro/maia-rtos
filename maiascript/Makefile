@@ -68,8 +68,11 @@ UI_LIBS = $(wildcard lib/*.ms lib/maia/*.ms)
 $(UI_DIR):
 	mkdir -p $@
 
-$(UI_DIR)/runner: desktop/runner.cpp desktop/runtime.cpp desktop/sd.cpp desktop/sd.hpp desktop/runtime.hpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) $(filter %.cpp %.o,$^) -o $@
+$(UI_DIR)/kv.o: ../services/kv.c ../include/maia/services/kv.h | $(UI_DIR)
+	$(CC) -std=c11 -O2 -I../include -c $< -o $@
+
+$(UI_DIR)/runner: desktop/kv.cpp desktop/kv.hpp $(UI_DIR)/kv.o desktop/runner.cpp desktop/runtime.cpp desktop/sd.cpp desktop/sd.hpp desktop/runtime.hpp include/emulator_rv32.hpp ../assembler/src/riscv_isa.o ../assembler/src/riscv_asm.o | $(UI_DIR)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -I../include $(filter %.cpp %.o,$^) -o $@
 
 $(UI_DIR)/maiasc: src/main_maiasc.cpp include/emulator_rv32.hpp $(COMMON_OBJS) | $(UI_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $< $(COMMON_OBJS) -o $@
@@ -115,6 +118,7 @@ vm-wine: vm-win64
 	"$(WINE)" $(UI_DIR)/win64/maia-vm.exe "$(VM_MODULE)"
 
 vm-wine-test: vm-win64
+	cd $(UI_DIR)/win64 && "$(WINE)" ./kv-checks.exe
 	cd $(UI_DIR)/win64 && "$(WINE)" ./sd-checks.exe
 	cd $(UI_DIR)/win64 && "$(WINE)" ./vm-checks.exe scicalc.mobj
 	cd $(UI_DIR)/win64 && SDL_VIDEODRIVER=dummy "$(WINE)" ./maia-vm.exe scicalc.mobj --self-test

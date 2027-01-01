@@ -115,28 +115,47 @@ int SdRoot::read(const std::string &guest, char *buffer, size_t capacity, bool r
 }
 
 // Keep the staging file on the same volume. Never reuse another writer's directory.
-bool replaceText(const fs::path &destination, const std::string &contents) {
+static int replaceFile(const fs::path &destination, const std::string &contents,
+                       const std::string *expected) {
     auto stage = destination;
     stage += ".saving";
     std::error_code ec;
-    if (!fs::create_directory(stage,ec)) return false;
-    auto temp = stage / "notes.txt";
+    if (!fs::create_directory(stage,ec)) return -1;
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup() { std::error_code ignored; fs::remove(path,ignored); }
+    } cleanup{stage};
+    if (expected) {
+        if (expected->empty()) {
+            if (fs::exists(destination,ec) || ec) return -2;
+        } else {
+            std::ifstream current(destination,std::ios::binary);
+            std::string bytes(expected->size(),0);
+            if (!current.read(bytes.data(),bytes.size()) || bytes != *expected ||
+                current.peek() != EOF || current.bad()) return -2;
+        }
+    }
+    auto temp = stage / "payload";
     std::ofstream out(temp, std::ios::binary);
     out << contents;
     out.close();
     if (out) fs::rename(temp,destination,ec);
     bool ok = out && !ec;
     if (!ok) fs::remove(temp,ec);
-    fs::remove(stage,ec);
-    return ok;
+    return ok ? int(contents.size()) : -1;
 }
 
-int SdRoot::write(const std::string &guest, const std::string &data) const {
+bool replaceText(const fs::path &destination, const std::string &contents) {
+    return replaceFile(destination,contents,nullptr) >= 0;
+}
+
+int SdRoot::write(const std::string &guest, const std::string &data,
+                  const std::string *expected) const {
     if (readOnly || data.size() > INT32_MAX) return -1;
     auto path = resolve(guest,true);
     std::error_code ec;
     if (path.empty() || path == root || fs::is_directory(path,ec)) return -1;
-    return replaceText(path,data) ? int(data.size()) : -1;
+    return replaceFile(path,data,expected);
 }
 
 int SdRoot::remove(const std::string &guest) const {
