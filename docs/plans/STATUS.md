@@ -4,6 +4,20 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript byte buffers — 2027-01-01
+
+HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-byte-buffers-on-tab5).
+[maia.buffer](../../maiascript/docs/manual/03-applications.md#work-with-binary-buffers)
+wraps memcpy, memmove, memset and memcmp. Callers provide accurate byte
+capacities. VM checks protect the guest address boundary. They cannot
+detect an overrun into an adjacent object within guest memory.
+The [inventory](../../maiascript/docs/manual/bindings.md) now counts 48
+library declarations and 42 desktop hooks among 54 native service names.
+
+On macOS, tests/buffer_vm.py passed the shared module and 17 VM boundary
+cases. The text suite, 10 CTest cases and 29 manual listings passed.
+The VM executed the packet example from the manual.
+
 ## MaiaScript text services — 2027-01-01
 
 HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-text-services-on-tab5).

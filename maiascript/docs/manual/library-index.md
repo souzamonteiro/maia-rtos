@@ -123,6 +123,21 @@ namespace lvgl
     Label* Label(Container* root)
 ```
 
+## lib/maia/buffer.ms
+
+```text
+extern u8* memcpy(u8* dst, u8* src, u32 count);
+extern u8* memmove(u8* dst, u8* src, u32 count);
+extern u8* memset(u8* dst, i32 value, u32 count);
+extern i32 memcmp(u8* left, u8* right, u32 count);
+namespace buffer
+    i32 fits(u8* data, i32 capacity, i32 count)
+    i32 fill(u8* dst, i32 capacity, i32 value, i32 count)
+    i32 copy(u8* dst, i32 space, u8* src, i32 available, i32 count)
+    i32 move(u8* dst, i32 space, u8* src, i32 available, i32 count)
+    i32 equal(u8* left, i32 leftSize, u8* right, i32 rightSize)
+```
+
 ## lib/maia/controls.ms
 
 ```text

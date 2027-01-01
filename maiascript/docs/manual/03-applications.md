@@ -243,6 +243,43 @@ Two null strings compare equal. startsWith returns false if either argument
 is null. The desktop VM returns the result of main for modules that do
 not import host_app_run. The example above exits with code 42.
 
+## Work with binary buffers
+
+Use maia.buffer to process bytes including embedded zeros. All sizes and
+offsets are in bytes. For a pointer inside an array, pass the remaining
+capacity from that pointer. This example shifts a packet to insert a header.
+
+<!-- module packet -->
+```cpp
+import maia.buffer;
+
+i32 main() {
+    u8[4] payload;
+    u8[5] packet;
+    if (!buffer.fill(payload, 4, 42, 4)) { return 1; }
+    payload[1] = 0;
+    if (!buffer.copy(packet, 5, payload, 4, 4)) { return 2; }
+    if (!buffer.move(packet + 1, 4, packet, 5, 4)) { return 3; }
+    packet[0] = 4;
+    if (!buffer.equal(packet + 1, 4, payload, 4)) { return 4; }
+    return packet[1];
+}
+```
+
+- fill writes the low eight bits of the value.
+- copy requires disjoint ranges. move allows overlap in either direction.
+  Both take destination, writable capacity, source, readable size and count.
+- fill, copy and move return 1 on success. Negative sizes, insufficient
+  capacity and null pointers for nonempty spans return 0 before writing.
+- equal returns 1 for identical lengths and contents, including two empty
+  spans. Invalid spans return 0. No operation adds a string terminator.
+
+The caller owns the storage and must provide accurate sizes. The wrappers
+cannot infer allocation boundaries. The raw memcpy, memmove, memset and
+memcmp imports bypass these capacity checks. The VM checks nonempty ranges
+against guest memory and rejects overlapping raw memcpy calls. Native code
+must supply valid pointers and disjoint ranges for memcpy.
+
 ## Text files and persistent settings
 
 The file wrapper in lib/fs.ms provides fs.exists, fs.readText, fs.writeText and fs.remove. Check results before extracting values. For each new runtime verify the individual hooks. The presence of a wrapper does not establish that all four operations work there.
@@ -353,6 +390,7 @@ The following distinctions apply to the library sources shipped with this editio
 |---|---|
 | maia.sys | Output and timing wrappers. Check host availability for printf, cycles and millis |
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
+| maia.buffer | Byte fill, copy, overlapping move and equality on Tab5 and the desktop VM |
 | maia.text | Native byte length, comparison and prefix tests on Tab5 and the desktop VM |
 | string, str | Byte-string functions including length, comparison, search and bounded copy |
 | maia.fs | The VM exposes all eight file hooks with --sd. The --sd-ro mode denies writes and removal |

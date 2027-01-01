@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <filesystem>
 #include <map>
@@ -16,6 +17,28 @@ namespace desktop {
 
 using CPU = maiascript::EmulatorRV32;
 using Address = uint32_t;
+
+// Only form a host pointer after validating the entire nonempty guest span.
+static uint8_t *guestSpan(CPU &cpu, Address start, uint32_t count) {
+    if (!start || start >= cpu.memory.size() || count > cpu.memory.size() - start)
+        throw std::runtime_error("Invalid guest buffer range");
+    return cpu.memory.data() + start;
+}
+
+static Address transferBytes(CPU &cpu, bool move) {
+    Address dst = cpu.regs[10], src = cpu.regs[11], count = cpu.regs[12];
+    if (!count) return dst;
+    auto out = guestSpan(cpu, dst, count);
+    auto in = guestSpan(cpu, src, count);
+    if (move) {
+        std::memmove(out, in, count);
+    } else {
+        if ((dst > src ? dst - src : src - dst) < count)
+            throw std::runtime_error("Overlapping memcpy ranges");
+        std::memcpy(out, in, count);
+    }
+    return dst;
+}
 
 static size_t textLength(const CPU &cpu, Address p) {
     if (p >= cpu.memory.size()) throw std::runtime_error("Invalid text address");
@@ -100,6 +123,20 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         hooks[name] = [](CPU &) { return 0; };
     hooks["host_has_arg"] = [&](CPU &e) {
         return selfTest && text(e, e.regs[10]) == "--pointer-test";
+    };
+    hooks["memcpy"] = [](CPU &e) { return transferBytes(e, false); };
+    hooks["memmove"] = [](CPU &e) { return transferBytes(e, true); };
+    hooks["memset"] = [](CPU &e) {
+        Address dst = e.regs[10], count = e.regs[12];
+        if (count) std::memset(guestSpan(e, dst, count), e.regs[11] & 255, count);
+        return dst;
+    };
+    hooks["memcmp"] = [](CPU &e) {
+        Address count = e.regs[12];
+        if (!count) return 0;
+        auto left = guestSpan(e, e.regs[10], count);
+        auto right = guestSpan(e, e.regs[11], count);
+        return std::memcmp(left, right, count);
     };
     hooks["strlen"] = [](CPU &e) -> int {
         Address start = e.regs[10];

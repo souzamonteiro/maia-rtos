@@ -1,5 +1,23 @@
 # Hardware evidence register
 
+## MaiaScript byte buffers on Tab5
+
+2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. From
+maiascript/ on macOS, ran
+`build-ui/maiasc tests/buffer_values.ms -I lib -c -o /private/tmp/BUF01.mobj`.
+Local SHA-256 of the 6,508-byte module was
+`c9b72eb7d9c60786ddbbe09f43a6c0e1eb51d879e593a825472dcdc1be33a783`.
+Checked the name was unused, transferred it with maia.py push and verified
+the readback. The device reported a valid MNM-1 module of the same size.
+
+Three runs of `run /sd/BUF01.mobj` returned 42. The
+[probe](../../maiascript/tests/buffer_values.ms) checked all four loader
+imports, embedded zeros, fill truncation, adjacent copies, overlapping
+moves in both directions, wrapper rejection paths and empty spans.
+Verified removal of the test file. Local log is at
+`../maia-rtos-recovery/lvgl-20261231/buffer-20270101/results.log`.
+Invalid guest-address and raw overlapping memcpy probes ran only in the VM.
+
 ## MaiaScript text services on Tab5
 
 2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. From

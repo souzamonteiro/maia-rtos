@@ -6,8 +6,8 @@ and C APIs outside the module interface. An entry does not prove signature
 compatibility, successful execution or availability in every firmware build.
 Application declarations are direct externs, independent of imports.
 
-Of 54 native service names, 44 occur in the library
-and 38 have a desktop hook. See the [application guide](03-applications.md)
+Of 54 native service names, 48 occur in the library
+and 42 have a desktop hook. See the [application guide](03-applications.md)
 for simulated behavior. VM delay and display sync hooks do nothing. VM file
 access uses --notes, --sd or --sd-ro. Persistent settings use --kv or --kv-ro.
 VM argument checks serve the pointer self-test.
@@ -47,10 +47,10 @@ VM argument checks serve the pointer self-test.
 | `host_kv_last_get_error` | yes | — | Tab5 KV | yes |
 | `host_kv_set_text` | yes | — | Tab5 KV | yes |
 | `malloc` | yes | — | Loader | yes |
-| `memcmp` | — | — | Loader | — |
-| `memcpy` | — | — | Loader | — |
-| `memmove` | — | — | Loader | — |
-| `memset` | — | — | Loader | — |
+| `memcmp` | yes | — | Loader | yes |
+| `memcpy` | yes | — | Loader | yes |
+| `memmove` | yes | — | Loader | yes |
+| `memset` | yes | — | Loader | yes |
 | `millis` | yes | — | Loader | yes |
 | `play_beep` | yes | — | Loader | yes |
 | `powf` | yes | — | Compatibility | yes |
