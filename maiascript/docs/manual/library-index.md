@@ -284,13 +284,27 @@ namespace ui
 ## lib/maia/text.ms
 
 ```text
+extern u8* strncpy(u8* dst, string src, u32 count);
 extern u32 strlen(string value);
 extern i32 strcmp(string left, string right);
 extern i32 strncmp(string left, string right, u32 count);
 namespace text
+    i32 copy(u8* dst, i32 capacity, string src)
     u32 byteLength(string value)
     i32 compare(string left, string right)
     i32 startsWith(string value, string prefix)
+```
+
+## lib/maia/touch.ms
+
+```text
+extern i32 touch_poll();
+extern i32 touch_x();
+extern i32 touch_y();
+namespace touch
+    i32 read()
+    i32 getX()
+    i32 getY()
 ```
 
 ## lib/math.ms
@@ -421,9 +435,6 @@ extern void draw_rect(i32 x, i32 y, i32 w, i32 h, i32 color);
 extern void fill_rect(i32 x, i32 y, i32 w, i32 h, i32 color);
 extern void draw_line(i32 x1, i32 y1, i32 x2, i32 y2, i32 color, i32 width);
 extern void display_sync();
-extern i32 touch_poll();
-extern i32 touch_x();
-extern i32 touch_y();
 extern void delay_ms(i32 ms);
 extern void host_bind_button(i32 x, i32 y, i32 cb);
 extern void host_bind_key(i32 cb);

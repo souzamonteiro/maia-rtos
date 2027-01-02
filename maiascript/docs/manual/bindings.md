@@ -6,8 +6,8 @@ and C APIs outside the module interface. An entry does not prove signature
 compatibility, successful execution or availability in every firmware build.
 Application declarations are direct externs, independent of imports.
 
-Of 54 native service names, 53 occur in the library
-and 50 have a desktop hook. See the [application guide](03-applications.md)
+Of 54 native service names, 54 occur in the library
+and 54 have a desktop hook. See the [application guide](03-applications.md)
 for simulated behavior. VM cycles count instructions. Display sync is a no-op. VM file
 access uses --notes, --sd or --sd-ro. Persistent settings use --kv or --kv-ro.
 VM argument checks serve the pointer self-test.
@@ -64,7 +64,7 @@ VM argument checks serve the pointer self-test.
 | `strcmp` | yes | — | Loader | yes |
 | `strlen` | yes | — | Loader | yes |
 | `strncmp` | yes | — | Loader | yes |
-| `strncpy` | — | — | Loader | — |
-| `touch_poll` | yes | — | Compatibility | — |
-| `touch_x` | yes | — | Compatibility | — |
-| `touch_y` | yes | — | Compatibility | — |
+| `strncpy` | yes | — | Loader | yes |
+| `touch_poll` | yes | — | Compatibility | yes |
+| `touch_x` | yes | — | Compatibility | yes |
+| `touch_y` | yes | — | Compatibility | yes |

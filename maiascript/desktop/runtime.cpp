@@ -43,6 +43,28 @@ static Address transferBytes(CPU &cpu, bool move) {
     return dst;
 }
 
+// Validate only the bytes the loader reads, including a NUL if present.
+// Check the entire destination and source before modifying guest memory.
+static Address copyText(CPU &cpu) {
+    Address dst = cpu.regs[10], src = cpu.regs[11], count = cpu.regs[12];
+    if (!dst || !count) return dst;
+    auto out = guestSpan(cpu, dst, count);
+    uint32_t length = 0;
+    if (src) {
+        auto in = guestSpan(cpu, src, 1);
+        size_t available = std::min<size_t>(count, cpu.memory.size() - src);
+        length = uint32_t(std::find(in, in + available, 0) - in);
+        if (length == available && length < count)
+            throw std::runtime_error("Invalid guest buffer range");
+        uint32_t read = length + (length < count);
+        if (dst < src + read && src < dst + count)
+            throw std::runtime_error("Overlapping strncpy ranges");
+        std::memcpy(out, in, length);
+    }
+    std::memset(out + length, 0, count - length);
+    return dst;
+}
+
 using maiascript::guest::textLength;
 using maiascript::guest::text;
 using maiascript::guest::formatConsole;
@@ -156,6 +178,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         auto bytes = formatConsole(e);
         return backend.console(bytes) ? int(bytes.size()) : -1;
     };
+    hooks["strncpy"] = copyText;
     hooks["strlen"] = [](CPU &e) -> int {
         Address start = e.regs[10];
         return start ? int(textLength(e, start)) : 0;
@@ -301,6 +324,14 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         savedNote = contents;
         return contents.size();
     };
+    Touch touch;
+    bool pointerCallback = false;
+    hooks["touch_poll"] = [&](CPU &) {
+        if (!pointerCallback && !backend.pollTouch(touch)) return -1;
+        return touch.pressed ? 1 : 0;
+    };
+    hooks["touch_x"] = [&](CPU &) { return touch.x; };
+    hooks["touch_y"] = [&](CPU &) { return touch.y; };
     hooks["host_bind_pointer"] = [&](CPU &e) { pointer = e.regs[10]; return 0; };
     hooks["host_bind_key"] = [&](CPU &e) { key = e.regs[10]; return 0; };
     int interval = 500;
@@ -376,7 +407,13 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         Address cb = 0;
         if (op == "quit") break;
         int phase = op == "down" ? 1 : op == "up" ? 2 : op == "move" ? 3 : 0;
-        if (phase) cb = pointer;
+        if (phase) {
+            // Update polling state even without a registered callback.
+            // Like the Tab5, queries keep the last pressed coordinates on release.
+            if (phase == 2) touch.pressed = false;
+            else touch = {x, y, true};
+            cb = pointer;
+        }
         if (op == "key") cb = key;
         if (op == "tick") cb = tick;
         if (op == "click") {
@@ -395,7 +432,10 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
             cpu.regs[12] = y;
         }
         cpu.pc = cb;
+        // Keep a queued gesture coherent even if SDL has a newer sample.
+        pointerCallback = phase != 0;
         execute(false);
+        pointerCallback = false;
         std::memcpy(cpu.regs,regs,sizeof regs);
         std::memcpy(cpu.fregs,fp,sizeof fp);
         cpu.pc = savedPC;

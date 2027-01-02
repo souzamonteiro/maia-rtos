@@ -35,6 +35,10 @@ class InteractionTest {
         {"CLEAR","= 8"}, {"X","= 0"}
     };
 
+    static constexpr Action touchActions[] = {
+        {"down",nullptr,false,180,220}, {"tick"},
+        {"move",nullptr,false,280,290}, {"up",nullptr,false,305,315}, {"tick"}
+    };
     static constexpr Action alarmActions[] = {
         {"+10 SEC","TIMER: 00:00"}, {" ","ALARM FIRED! TAP RESET",true},
         {"X","ALARM DISARMED AND RESET"}
@@ -107,6 +111,7 @@ public:
     static constexpr Uint32 mouseId = 0x4d414941;
     explicit InteractionTest(const std::string &option) : name(option) {
         if (option=="--self-test") select(calculatorActions);
+        else if (option=="--touch-test") select(touchActions);
         else if (option=="--alarm-test") select(alarmActions);
         else if (option=="--gallery-test") select(galleryActions);
         else if (option=="--selectors-test") select(selectorActions);
@@ -230,7 +235,7 @@ inline void InteractionTest::advance(lv_obj_t *layer, SDL_Window *window, unsign
         mouse(action=="move" ? SDL_MOUSEMOTION :
               action=="down" ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP,
               actions[step].x,actions[step].y);
-        if (actions==meterActions) pump(90);
+        if (actions==meterActions || actions==touchActions) pump(90);
     } else if (actions[step].keyboard) {
         SDL_Event e{};
         if (action.size()>1) {

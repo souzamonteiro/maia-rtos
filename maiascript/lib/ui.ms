@@ -8,9 +8,7 @@ extern void draw_rect(i32 x, i32 y, i32 w, i32 h, i32 color);
 extern void fill_rect(i32 x, i32 y, i32 w, i32 h, i32 color);
 extern void draw_line(i32 x1, i32 y1, i32 x2, i32 y2, i32 color, i32 width);
 extern void display_sync();
-extern i32 touch_poll();
-extern i32 touch_x();
-extern i32 touch_y();
+#include "maia/touch.ms"
 extern void delay_ms(i32 ms);
 extern void host_bind_button(i32 x, i32 y, i32 cb);
 extern void host_bind_key(i32 cb);

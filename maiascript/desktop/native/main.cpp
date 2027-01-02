@@ -34,6 +34,7 @@ lv_obj_t *label(lv_obj_t *parent, const std::string &caption, int color) {
 }
 
 class Console final : public desktop::Backend {
+    bool pollTouch(desktop::Touch &) override { return false; }
     void draw(const std::string &, const int32_t *, int, int, const std::string &) override {
         throw std::runtime_error("Display or audio requested in console mode");
     }
@@ -72,6 +73,16 @@ class Display final : public desktop::Backend {
     std::mutex lock;
     std::deque<desktop::Event> pending;
     std::optional<lv_point_t> release;
+    desktop::Touch contact;
+
+    bool pollTouch(desktop::Touch &sample) override {
+        // Run on the main thread. The filter only records state and queues
+        // events, so polling never calls into the guest or consumes input.
+        SDL_PumpEvents();
+        std::lock_guard<std::mutex> guard(lock);
+        sample = contact;
+        return true;
+    }
     uint32_t lastTick = 0;
     Audio audio;
     desktop::InteractionTest *test;
@@ -93,11 +104,21 @@ class Display final : public desktop::Backend {
         // Keep real mouse motion out of scripted drags in visible windows.
         if (ui.test && event->type==SDL_MOUSEMOTION &&
             event->motion.which!=desktop::InteractionTest::mouseId) return 0;
+        if (event->type==SDL_MOUSEMOTION && (event->motion.state & SDL_BUTTON_LMASK)) {
+            std::lock_guard<std::mutex> guard(ui.lock);
+            ui.contact = {event->motion.x, event->motion.y, true};
+        }
+        if (event->type==SDL_WINDOWEVENT && event->window.event==SDL_WINDOWEVENT_FOCUS_LOST) {
+            std::lock_guard<std::mutex> guard(ui.lock);
+            ui.contact.pressed = false;
+        }
         if (event->type==SDL_MOUSEBUTTONDOWN || event->type==SDL_MOUSEBUTTONUP) {
             auto &button = event->button;
             if (ui.test && button.which!=desktop::InteractionTest::mouseId) return 0;
             if (button.button==SDL_BUTTON_LEFT) {
                 std::lock_guard<std::mutex> guard(ui.lock);
+                if (event->type == SDL_MOUSEBUTTONDOWN) ui.contact = {button.x, button.y, true};
+                else ui.contact.pressed = false;
                 ui.release.reset();
                 // LVGL's SDL mouse driver retains the previous motion position
                 // on button up. This display uses unscaled SDL coordinates.

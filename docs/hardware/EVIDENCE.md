@@ -1,5 +1,35 @@
 # Hardware evidence register
 
+## MaiaScript bounded text copy and touch queries on Tab5
+
+2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. Compiled
+both modules on macOS using `build-ui/maiasc tests/NAME.ms -I lib -c -o /private/tmp/FILE.mobj`
+from maiascript/. Verified unused SD names, uploaded with maia.py push,
+checked byte readback and MNM-1 status, ran the modules from the USB shell
+and verified removal of both temporary files.
+
+| Source | File | Bytes | Local SHA-256 |
+| --- | --- | ---: | --- |
+| [copy_touch](../../maiascript/tests/copy_touch.ms) | TCH01.mobj | 5900 | `f99d07d4820a76109d6945d71442869d99ee516cfed7a806d0d48b195fbe1a9a` |
+| [touch_samples](../../maiascript/tests/touch_samples.ms) | TCH02.mobj | 1864 | `4d2eac145b4343d8065af0bd5f5bc286e25466cfa3796b635419a2472f35a145` |
+
+HARDWARE-TESTED for text copy and the unavailable input path. Three runs
+of TCH01 returned 42, covering exact and insufficient capacity, UTF-8,
+padding, truncation, overlap rejection, empty strings and zero count.
+All three printed `poll=-1 x=0 y=0`. TCH02 returned 2 with
+`pressed=0 released=0 unavailable=100` across 100 polls spaced by 20 ms
+requests. The boot log reported the native ST7121 service ready.
+The [snapshot service](../../services/touch_input.c) requires a fresh
+report, a valid state and a recent poll. The query cannot distinguish
+these failure causes. Local logs are results.log and samples.log under
+`../maia-rtos-recovery/lvgl-20261231/touch-20270101/`.
+
+Physical press, drag and release through the new wrappers remain unverified.
+To repeat, run TCH02 after a fresh tap and press, move and release during
+the two-second sampling window. Check for both pressed and released
+samples, valid coordinates and return 42. Inspect the snapshot status
+and polling history if every query still returns -1.
+
 ## MaiaScript clocks on Tab5
 
 2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. Ran

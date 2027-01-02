@@ -290,7 +290,10 @@ the current thread. Use app.onInterval to keep the UI responsive.
 cycles and rdcycle report guest instructions modulo 2^32. See the
 [timing guide](../docs/manual/03-applications.md#measure-elapsed-time-and-guest-work).
 The native VM grants file access only with --notes, --sd or --sd-ro.
-One active pointer and one modal dialog are supported. The guest controls
+One active pointer and one modal dialog are supported.
+[Touch queries](../docs/manual/03-applications.md#read-the-current-touch-sample)
+preserve the last pressed coordinates after release. SDL supports direct
+polling and Tk uses dispatched pointer events. Console mode has no touch input. The guest controls
 use the portable drawing API. Full native widget bindings remain open.
 
 ## Try the applications

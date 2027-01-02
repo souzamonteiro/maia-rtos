@@ -191,6 +191,20 @@ int main(void) {
     maia_legacy_host_scope_t scope;
     assert(maia_legacy_host_scope_begin(&scope, &host) == 0);
 
+    typedef int32_t (*query_fn)(void);
+    query_fn poll = (query_fn)maia_legacy_host_resolve_symbol("touch_poll");
+    query_fn x = (query_fn)maia_legacy_host_resolve_symbol("touch_x");
+    query_fn y = (query_fn)maia_legacy_host_resolve_symbol("touch_y");
+    assert(poll && x && y);
+    assert(poll() == -1 && x() == 0 && y() == 0);
+    assert(poll() == 0 && x() == 0 && y() == 0);
+    assert(poll() == 1 && x() == 30 && y() == 30);
+    assert(touch_index == 3);
+    assert(maia_legacy_host_scope_end(&scope) == 0);
+    assert(poll() == -1 && x() == 0 && y() == 0);
+    touch_index = 0;
+    assert(maia_legacy_host_scope_begin(&scope, &host) == 0);
+
     uintptr_t draw_rect_address = maia_legacy_host_resolve_symbol("draw_rect");
     uintptr_t fill_rect_address = maia_legacy_host_resolve_symbol("fill_rect");
     uintptr_t display_sync_address = maia_legacy_host_resolve_symbol("display_sync");

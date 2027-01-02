@@ -4,6 +4,25 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript loader coverage — 2027-01-01
+
+The [inventory](../../maiascript/docs/manual/bindings.md) finds library
+declarations and desktop VM hooks for all 54 current loader service names.
+This measures symbol coverage. The wider public C API remains open.
+[Tab5](../hardware/EVIDENCE.md#maiascript-bounded-text-copy-and-touch-queries-on-tab5)
+passed text.copy and raw strncpy checks. The USB launch returned -1 on
+all touch queries. Valid physical samples remain unverified.
+
+HOST-TESTED. The [touch probe](../../maiascript/tests/touch_events.ms)
+covered press, held contact, drag, release and repeated polls on SDL.
+The scripted Tk runner and Rosetta produced the same five lines. The
+Windows build also completed the SDL test under Wine. The host C test
+checked the three query results with a fake input provider. On macOS,
+tests/text_vm.py, 10 CTest cases, all seven rebuilt applications, 23 Tk
+tests and 32 manual examples passed. Console mode has no touch provider.
+Use [maia.touch](../../maiascript/docs/manual/03-applications.md#read-the-current-touch-sample)
+for polling and pointer callbacks for gesture sequences.
+
 ## MaiaScript clocks and delays — 2027-01-01
 
 HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-clocks-on-tab5).

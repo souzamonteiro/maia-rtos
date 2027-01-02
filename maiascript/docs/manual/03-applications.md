@@ -178,6 +178,35 @@ build-ui/native/maia-vm build-ui/manual/examples/levels.mobj
 
 Press the switch at (440, 310). The bar should fill. Press it again to empty the bar. A press outside the switch should leave the value unchanged. The window begins at (400, 220). Its local switch position is (32, 84), so its absolute origin is (432, 304).
 
+### Read the current touch sample
+
+Import maia.touch to query a single contact without registering a callback.
+touch.read() returns 1 for a press, 0 for a release and -1 if no sample
+is available. Test for 1 explicitly. A negative result is also nonzero.
+Read touch.getX() and touch.getY() after a successful poll. These are
+absolute screen coordinates. Release retains the last pressed position.
+
+<!-- module sample_contact -->
+```cpp
+import maia.touch;
+
+i32 main() {
+    i32 state = touch.read();
+    if (state < 0) { return 2; }
+    if (state == 0) { return 0; }
+    i32 x = touch.getX();
+    i32 y = touch.getY();
+    if (x >= 0 && y >= 0) { return 1; }
+    return 3;
+}
+```
+
+The SDL backend samples the left mouse button. During a pointer callback
+the sample belongs to that event. Polling does not remove queued events.
+The Tk adapter uses dispatched pointer events. Console mode returns -1.
+On Tab5, a fresh sample may be unavailable at startup. Retry on a later
+timer tick. Use pointer callbacks to track individual gestures.
+
 ### Launch arguments
 
 Import maia.app to check for a complete, case-sensitive argument. On Tab5,
@@ -323,10 +352,20 @@ i32 main() {
     string name = "ação.txt";
     if (text.byteLength(name) != 10) { return 1; }
     if (text.compare(name, "z") >= 0) { return 2; }
-    if (text.startsWith(name, "aç")) { return 42; }
+    u8[11] copy;
+    if (!text.copy(copy, 11, name)) { return 3; }
+    if (text.startsWith(copy, "aç")) { return 42; }
     return 3;
 }
 ```
+
+text.copy takes a writable destination, its byte capacity and a terminated
+source. It returns 1 for a complete copy including the NUL. It returns 0
+without writing on insufficient capacity, null pointers or partial overlap.
+An exact self-copy succeeds if the capacity is sufficient. The caller must
+supply the true capacity. The raw strncpy import copies up to count bytes
+and pads short strings with zeros. When the source fills the span, strncpy
+leaves no terminator. Use disjoint spans for the raw call.
 
 A null string has length zero and compares below any non-null string.
 Two null strings compare equal. startsWith returns false if either argument
@@ -481,7 +520,8 @@ The following distinctions apply to the library sources shipped with this editio
 | maia.sys | Console output, monotonic time, blocking sleep and cycle counters |
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
 | maia.buffer | Byte fill, copy, overlapping move and equality on Tab5 and the desktop VM |
-| maia.text | Native byte length, comparison and prefix tests on Tab5 and the desktop VM |
+| maia.text | Native byte length, comparison, prefix tests and bounded copy |
+| maia.touch | Poll the current sample and read the last pressed coordinates |
 | string, str | Byte-string functions including length, comparison, search and bounded copy |
 | maia.fs | The VM exposes all eight file hooks with --sd. The --sd-ro mode denies writes and removal |
 | maia.kv | Tab5 and desktop VM. Use --kv or --kv-ro for persistent VM settings |
