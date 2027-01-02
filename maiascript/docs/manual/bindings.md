@@ -6,15 +6,15 @@ and C APIs outside the module interface. An entry does not prove signature
 compatibility, successful execution or availability in every firmware build.
 Application declarations are direct externs, independent of imports.
 
-Of 54 native service names, 51 occur in the library
-and 47 have a desktop hook. See the [application guide](03-applications.md)
-for simulated behavior. VM delay and display sync hooks do nothing. VM file
+Of 54 native service names, 53 occur in the library
+and 50 have a desktop hook. See the [application guide](03-applications.md)
+for simulated behavior. VM cycles count instructions. Display sync is a no-op. VM file
 access uses --notes, --sd or --sd-ro. Persistent settings use --kv or --kv-ro.
 VM argument checks serve the pointer self-test.
 
 | Symbol | Library extern | App extern | Native source | VM hook |
 | --- | --- | --- | --- | --- |
-| `cycles` | yes | — | Loader | — |
+| `cycles` | yes | — | Loader | yes |
 | `delay_ms` | yes | — | Loader | yes |
 | `display_sync` | yes | — | Loader, Compatibility | yes |
 | `draw_button` | yes | — | Compatibility | yes |
@@ -59,8 +59,8 @@ VM argument checks serve the pointer self-test.
 | `printf` | yes | — | Loader | yes |
 | `println` | yes | — | Loader | yes |
 | `puts` | yes | — | Loader | yes |
-| `rdcycle` | — | — | Loader | — |
-| `sleep_ms` | — | — | Loader | — |
+| `rdcycle` | yes | — | Loader | yes |
+| `sleep_ms` | yes | — | Loader | yes |
 | `strcmp` | yes | — | Loader | yes |
 | `strlen` | yes | — | Loader | yes |
 | `strncmp` | yes | — | Loader | yes |

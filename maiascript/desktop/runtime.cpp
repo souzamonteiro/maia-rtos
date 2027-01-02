@@ -1,6 +1,7 @@
 // Host services and callback dispatch for trusted MaiaScript applications.
 #include "emulator_rv32.hpp"
 #include "guest_printf.hpp"
+#include "guest_clock.hpp"
 #include "runtime.hpp"
 #include "sd.hpp"
 #include "kv.hpp"
@@ -73,7 +74,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     Address heap = (image.bytes.size() + 15) & ~15U;
     const Address stackFloor = CPU::STACK_TOP - 12288;
     if (heap >= stackFloor) throw std::runtime_error("Application exceeds RV32 memory budget");
-    Address key = 0, tick = 0, pointer = 0, now = 0;
+    Address key = 0, tick = 0, pointer = 0;
     bool running = false, quit = false;
     std::map<std::pair<int,int>, Address> buttons;
     auto &hooks = cpu.hostFunctions;
@@ -117,8 +118,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         if (kvValues.count(e.regs[10])) throw std::runtime_error("Use kv.freeText for KV values");
         return release(e);
     };
-    for (auto name : {"display_sync", "delay_ms"})
-        hooks[name] = [](CPU &) { return 0; };
+    hooks["display_sync"] = [](CPU &) { return 0; };
     hooks["host_has_arg"] = [&](CPU &e) {
         return selfTest && text(e, e.regs[10]) == "--pointer-test";
     };
@@ -162,7 +162,6 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
     };
     hooks["strcmp"] = [](CPU &e) { return compareText(e, e.regs[10], e.regs[11], UINT32_MAX); };
     hooks["strncmp"] = [](CPU &e) { return compareText(e, e.regs[10], e.regs[11], e.regs[12]); };
-    hooks["millis"] = [&](CPU &) { return now; };
     hooks["powf"] = [](CPU &e) {
         float a, b;
         std::memcpy(&a, &e.fregs[10], 4);
@@ -354,6 +353,8 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         }
         throw std::runtime_error("RV32 event exceeded instruction limit");
     };
+    maiascript::guest::Clock clock;
+    clock.install(cpu);
     cpu.pc = image.entry;
     execute(true);
     if (selfTest) {
@@ -370,7 +371,7 @@ int run(const Image &image, Backend &backend, const char *notesPath, bool selfTe
         }
         auto event = backend.next(tick ? interval : 0);
         const auto &op = event.op;
-        now = event.time;
+        clock.advanceTo(event.time);
         int x = event.x, y = event.y;
         Address cb = 0;
         if (op == "quit") break;

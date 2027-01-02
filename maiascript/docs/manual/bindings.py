@@ -30,6 +30,7 @@ fs = names("boards/m5stack/tab5/maiascript_fs.c", r'\{ "(host_fs_\w+)",')
 kv = names("boards/m5stack/tab5/maiascript_kv.c", r'mnm_register_symbol\("(host_kv_\w+)"')
 runtime = "maiascript/desktop/runtime.cpp"
 vm = names(runtime, r'hooks\["(\w+)"\]') | names(runtime, r'draw\("(\w+)",')
+vm.update(names("maiascript/include/guest_clock.hpp", r'hooks\["(\w+)"\]'))
 for group in names(runtime, r'for \(auto name : \{([^}]+)\}\)'):
     vm.update(re.findall(r'"(\w+)"', group))
 native = loader | compat | fs | kv
@@ -47,7 +48,7 @@ rows = [
     "",
     f"Of {len(native)} native service names, {len(native & library)} occur in the library",
     f"and {len(native & vm)} have a desktop hook. See the [application guide](03-applications.md)",
-    "for simulated behavior. VM delay and display sync hooks do nothing. VM file",
+    "for simulated behavior. VM cycles count instructions. Display sync is a no-op. VM file",
     "access uses --notes, --sd or --sd-ro. Persistent settings use --kv or --kv-ro.",
     "VM argument checks serve the pointer self-test.",
     "",

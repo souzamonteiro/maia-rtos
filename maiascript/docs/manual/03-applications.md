@@ -210,7 +210,45 @@ i32 main() {
 
 The pointer dispatcher tracks a single bound window. Pointer phases are Down (1), Up (2) and Move (3). Coordinates are absolute until a control subtracts its parent origin. Never retain the temporary event object. Copy data you need before returning. Unbind the pointer before deleting the window. The window's onKey method stores a callback. Programs such as Alarm register the host key hook explicitly.
 
-Tab5 and the VM clamp the requested period to 20 through 60,000 ms. Each application has one timer slot. A new registration replaces the previous one. Pass 0 as the callback to disable it. Dispatch timing depends on the host. Compute time differences instead of treating a tick as an exact elapsed duration. The compiler emulator returns zero for millis. A delay in the desktop runner cannot substitute for testing a hardware deadline.
+Tab5 and the VM clamp the requested period to 20 through 60,000 ms. Each application has one timer slot. A new registration replaces the previous one. Pass 0 as the callback to disable it. Dispatch timing depends on the host. Compute time differences instead of treating a tick as an exact elapsed duration. Use app.onInterval for recurring work. Sleeping in a callback blocks event dispatch.
+
+### Measure elapsed time and guest work
+
+Use sys.getMillis() to take a timestamp and sys.elapsedMillis(start) to
+subtract it from the current reading. A 32-bit millisecond value wraps
+after about 49.7 days. Subtract before comparing and keep intervals below
+2,147,483,648 ms for signed comparisons.
+
+<!-- module measure_time -->
+```cpp
+import maia.sys;
+
+i32 main() {
+    u32 start = sys.getMillis();
+    sys.sleepMs(20);
+    u32 elapsed = sys.elapsedMillis(start);
+    u32 before = sys.getCycles();
+    i32 sum = 0;
+    for (i32 i = 0; i < 10; i++) { sum += i; }
+    u32 work = rdcycle() - before;
+    if (elapsed == 0 || work == 0 || sum != 45) { return 1; }
+    return 42;
+}
+```
+
+The Tab5 reads uptime and the low 32 bits of its hardware cycle counter.
+The desktop VM and compiler --run start a monotonic clock for each run.
+Time advances without input events. Scripted events can advance the VM
+clock further. The cycles and rdcycle imports return the low 32 bits of
+the guest instruction count on these hosts. Use that count to compare
+guest execution paths. It does not predict physical CPU cycles.
+
+sys.sleepMs ignores nonpositive durations. The underlying sleep_ms and
+delay_ms imports request a blocking pause in milliseconds. Use values
+from 0 through 2,147,483,647. The VM rejects larger raw values. Native
+delays use scheduler ticks and can measure slightly short or long. On a
+Tab5 test a request for 40 ms measured 39 ms. These void calls do not
+report scheduler errors or guarantee a deadline.
 
 ### Changing the timer period
 
@@ -440,7 +478,7 @@ The following distinctions apply to the library sources shipped with this editio
 
 | Import | What to expect |
 |---|---|
-| maia.sys | Console output and timing wrappers. The desktop VM lacks cycles |
+| maia.sys | Console output, monotonic time, blocking sleep and cycle counters |
 | maia.math | Integer powers, floating functions and approximations. Some code references the powf host hook |
 | maia.buffer | Byte fill, copy, overlapping move and equality on Tab5 and the desktop VM |
 | maia.text | Native byte length, comparison and prefix tests on Tab5 and the desktop VM |

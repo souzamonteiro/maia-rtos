@@ -4,6 +4,24 @@ Date: 2027-01-01
 
 [Native P4 progress checklist](CHECKLIST_P4_NO_FREERTOS.md)
 
+## MaiaScript clocks and delays — 2027-01-01
+
+HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-clocks-on-tab5).
+The [timing guide](../../maiascript/docs/manual/03-applications.md#measure-elapsed-time-and-guest-work)
+covers sys.sleepMs and sys.elapsedMillis. The VM and compiler emulator
+share a monotonic clock per execution. The two cycle aliases report guest
+instructions. Delays block the caller, including UI callbacks. Prefer
+app.onInterval for repeated graphical work. The Tab5 uses scheduler
+ticks and measured 39 ms for a 40 ms request on all three runs.
+
+The probe counted 236 instructions in macOS --run and the desktop VM on
+Apple Silicon, Rosetta and Windows under Wine. Native VM checks covered
+counter wrap, stale timestamps and invalid delays. macOS passed 34 compiler
+regressions, 10 CTest cases, 23 Tk tests and 31 manual examples.
+The [inventory](../../maiascript/docs/manual/bindings.md) now finds 53
+library declarations and 50 desktop hooks among 54 native module service
+names. Remaining desktop imports are strncpy and the three touch queries.
+
 ## MaiaScript floating printf — 2027-01-01
 
 HARDWARE-TESTED on [Tab5](../hardware/EVIDENCE.md#maiascript-floating-printf-on-tab5)

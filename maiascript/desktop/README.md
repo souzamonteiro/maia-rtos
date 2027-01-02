@@ -67,7 +67,7 @@ To open the tracked [Alarm](../../examples/modules/alarm/alarm.mobj), run
 make -C maiascript vm VM_MODULE=../examples/modules/alarm/alarm.mobj
 ```
 
-Click +10 SEC or type 1. The guest clock advances from SDL ticks.
+Click +10 SEC or type 1. SDL timestamps and the monotonic guest clock drive the countdown.
 Space resets the alarm. Interactive runs queue guest beeps through SDL.
 With no audio device the application stays usable without sound.
 The `--alarm-test` option runs a ten-second countdown, checks the fired
@@ -283,7 +283,13 @@ The Tk and LVGL adapters share RV32 execution and host services in
 `runtime.cpp`. Only the LVGL adapter loads the distributed module directly.
 It renders the applications' windows, labels, buttons, lines and rectangles in a
 1280 × 720 SDL2 window. Timing and rendering can differ from the board.
-Guest delays are skipped. The native VM grants file access only with --notes, --sd or --sd-ro.
+Each module starts a monotonic clock. Event timestamps can advance it,
+including scripted jumps and wraparound. The guest clock advances during
+console execution and between events. Both delay_ms and sleep_ms block
+the current thread. Use app.onInterval to keep the UI responsive.
+cycles and rdcycle report guest instructions modulo 2^32. See the
+[timing guide](../docs/manual/03-applications.md#measure-elapsed-time-and-guest-work).
+The native VM grants file access only with --notes, --sd or --sd-ro.
 One active pointer and one modal dialog are supported. The guest controls
 use the portable drawing API. Full native widget bindings remain open.
 
@@ -312,7 +318,7 @@ use the portable drawing API. Full native widget bindings remain open.
   Try `2+3*4`, `2^3` or the R shortcut followed by `9)` and Return.
 - **Alarm** uses a monotonic host clock and a 500 ms tick. The window
   title shows the most recent tone frequency and duration. The runner
-  does not simulate audio hardware or block for delays.
+  does not simulate audio hardware.
 - **Notes** maps only `/sd/notes.txt` to `~/.maiascript/notes.txt`.
   Press Keys to open or hide the touch keyboard. The editor switches
   between three and ten visible rows and preserves the cursor position.

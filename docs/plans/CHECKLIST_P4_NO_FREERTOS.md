@@ -558,6 +558,7 @@ or during F10, after the drivers are integrated.
 - [x] Check [binary buffer operations](STATUS.md#maiascript-byte-buffers--2027-01-01) on Tab5 and the VM, including overlap and VM memory limits.
 - [x] Verify [console text and integer output](STATUS.md#maiascript-console-output--2027-01-01) on Tab5 and in the desktop VM.
 - [x] Support [native printf float promotion and RV32 argument placement](../hardware/EVIDENCE.md#maiascript-floating-printf-on-tab5). Verify mixed integer and float output on Tab5.
+- [x] Verify [clocks and blocking delays](../hardware/EVIDENCE.md#maiascript-clocks-on-tab5) on Tab5, the desktop VM and the compiler emulator.
 - [ ] Map the full public MaiaRTOS API to MaiaScript and test each binding.
 - [ ] Complete the remaining [POSIX work](POSIX_MINIMAL.md).
 - [ ] Locate the prior browser project. Evaluate an LVGL HTML widget and a MaiaScript browser using it.

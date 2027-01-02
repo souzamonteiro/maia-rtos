@@ -394,6 +394,8 @@ extern void print_int(i32 value);
 extern i32 printf(string fmt, ...);
 extern i32 puts(string s);
 extern u32 cycles();
+extern u32 rdcycle();
+extern void sleep_ms(i32 ms);
 extern u32 millis();
 extern i32* malloc(i32 size);
 extern void free(i32* ptr);
@@ -404,6 +406,8 @@ namespace sys
     void printInt(i32 n)
     void printFloat(f32 val)
     u32 getCycles()
+    void sleepMs(i32 ms)
+    u32 elapsedMillis(u32 start)
     u32 getMillis()
 ```
 

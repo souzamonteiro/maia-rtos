@@ -8,6 +8,7 @@
 #include "codegen_riscv.hpp"
 #include "emulator_rv32.hpp"
 #include "guest_printf.hpp"
+#include "guest_clock.hpp"
 #include "../../assembler/include/riscv_asm.hpp"
 #include "../../assembler/include/riscv_disasm.hpp"
 
@@ -183,15 +184,8 @@ int main(int argc, char* argv[]) {
         emu.loadCode(imgBin.data(), imgBin.size(), 0);
 
         // Register standard host runtime functions
-        emu.registerHostFunction("cycles", [](maiascript::EmulatorRV32& e) -> int32_t {
-            return (int32_t)e.getCycleCount();
-        });
-        emu.registerHostFunction("rdcycle", [](maiascript::EmulatorRV32& e) -> int32_t {
-            return (int32_t)e.getCycleCount();
-        });
-        emu.registerHostFunction("millis", [](maiascript::EmulatorRV32&) -> int32_t {
-            return 0;
-        });
+        maiascript::guest::Clock clock;
+        clock.install(emu);
         emu.registerHostFunction("print", [](maiascript::EmulatorRV32& e) -> int32_t {
             uint32_t ptr = e.regs[10];
             while (ptr < e.memory.size() && e.memory[ptr] != 0) {

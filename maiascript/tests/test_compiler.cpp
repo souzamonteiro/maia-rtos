@@ -11,6 +11,7 @@
 #include "codegen_riscv.hpp"
 #include "emulator_rv32.hpp"
 #include "guest_printf.hpp"
+#include "guest_clock.hpp"
 
 #include "../../assembler/include/riscv_asm.hpp"
 #include "../../assembler/include/riscv_disasm.hpp"
@@ -133,9 +134,8 @@ int main() {
             int32_t b = (int32_t)e.regs[11];
             return a * b;
         });
-        emu.registerHostFunction("cycles", [](maiascript::EmulatorRV32& e) -> int32_t {
-            return (int32_t)e.getCycleCount();
-        });
+        maiascript::guest::Clock clock;
+        clock.install(emu);
         // Reset for every guest. Large UI examples extend past 0x4000.
         static uint32_t s_test_heap;
         s_test_heap = (machineCode.size() + 15U) & ~15U;
@@ -169,7 +169,6 @@ int main() {
         emu.registerHostFunction("touch_poll", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
         emu.registerHostFunction("touch_x", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
         emu.registerHostFunction("touch_y", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
-        emu.registerHostFunction("delay_ms", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
         emu.registerHostFunction("host_bind_button", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
         static int32_t s_app_exit_code = 0;
         emu.registerHostFunction("host_app_quit", [](maiascript::EmulatorRV32& e) -> int32_t {
@@ -283,7 +282,6 @@ int main() {
         bool debug = false;
         unsigned logs = 0;
         bool unexpected_log = false;
-        emu.registerHostFunction("millis", [](maiascript::EmulatorRV32&) -> int32_t { return 0; });
         emu.registerHostFunction("test_enable_debug", [&](maiascript::EmulatorRV32&) -> int32_t {
             debug = true;
             return 0;

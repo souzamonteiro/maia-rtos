@@ -1,5 +1,34 @@
 # Hardware evidence register
 
+## MaiaScript clocks on Tab5
+
+2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. Ran
+`build-ui/maiasc tests/clock_values.ms -I lib -c -o /private/tmp/CLK01.mobj`
+from maiascript/ on macOS. The 3,388-byte module had local SHA-256
+`2dbdc6e83c5e0944d31b8ecd7b68a6c1da4386aed98d7b195b55cbd7f59f2ee9`.
+Checked that the name was unused, transferred the module with maia.py push,
+verified the readback and checked the MNM-1 status and size.
+
+Three invocations of `run /sd/CLK01.mobj` returned 42. The
+[probe](../../maiascript/tests/clock_values.ms) measured an integer loop
+between cycles and rdcycle and used millis around each blocking delay.
+Verified removal of the temporary file. Local log is at
+`../maia-rtos-recovery/lvgl-20261231/clock-20270101/results.log`.
+
+| Run | Cycle difference | sys.sleepMs(40) in ms | delay_ms(30) in ms |
+| --- | ---: | ---: | ---: |
+| 1 | 338 | 39 | 30 |
+| 2 | 334 | 39 | 30 |
+| 3 | 336 | 39 | 30 |
+
+The [loader](../../components/exec/elf_loader.c) reads rdcycle on RV32.
+The [shell](../../include/maia_shell/maia_shell.hpp) uses CLOCK_MONOTONIC
+and nanosleep. The [native syscall](../../runtime/newlib_syscalls.c)
+waits for [scheduler ticks](../../kernel/ksched.c). Tick phase is a
+possible source of the one-millisecond difference. These observations
+do not establish timing bounds. The host uses instruction counts for
+the same loop, so its numbers are not hardware cycle measurements.
+
 ## MaiaScript floating printf on Tab5
 
 2027-01-01, M5Stack Tab5, installed Studio firmware unchanged. The

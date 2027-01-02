@@ -30,6 +30,7 @@ jobs:
         run: |
           git submodule update --init lib/maiaregex
           make -C maiascript test-control-flow test-printf
+          python3 maiascript/tests/clock_vm.py vm-build/maia-vm
           python3 maiascript/tests/console_vm.py vm-build/maia-vm
           python3 maiascript/tests/buffer_vm.py vm-build/maia-vm
           python3 maiascript/tests/text_vm.py vm-build/maia-vm
